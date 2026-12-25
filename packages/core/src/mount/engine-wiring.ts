@@ -21,6 +21,7 @@ import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../runtime-sdk/versio
 import { commandSandboxHook, macCommandSandboxFor, MOUNT_WRITES_RUNTIME_MIN, PER_COMMAND_RUNTIME_MIN } from "./command-sandbox";
 import { linuxLauncherPair, macosHelperPath, mountSwitchOn, realLauncherPairDeps, thisComputerMountSupport } from "./engine-mounts";
 import { realFdOps, type FdOps, type formALink } from "./form-a";
+import { EngineGrants } from "./grants";
 import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
 import { mountRequests } from "./requests";
@@ -85,7 +86,7 @@ export interface MountWiring {
    *  session now, or not macOS, or the switch off). */
   macCommandSandbox: (session: { id: string; scratch: string }, base: Parameters<ReturnType<typeof commandSandboxHook>>[1]) => ReturnType<typeof macCommandSandboxFor> | undefined;
   /** The answers for `computer`'s mount, for a command of `session` (tests; the per-command sandbox uses it). */
-  requests: (computer: string, session: string) => MountRequests;
+  requests: (computer: string, session: string, call?: { toolUseId?: string; command: string }) => MountRequests;
   /** Whether a change through `computer`'s mount may succeed for `session`'s bot now (hello's `writable`). */
   writable: (computer: string, session: string) => boolean;
   /** Windows: the write grants settled for exactly `command` of `session`, taken for the command (their key). */
@@ -141,10 +142,11 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
   });
   // Windows: the command holding each sandbox account's lease (a change names the lease that opened its file).
   const held = new Map<string, string>();
-  const requests = (computer: string, session: string): MountRequests => mountRequests({
+  const requests: MountWiring["requests"] = (computer, session, call) => mountRequests({
     computer, grants: writes.grants, refused: writes.refused,
     sessions: () => o.manager.sessionsOf(session),
     reach: (treePath, s, signal) => o.tree.mountReach(treePath, callOf(s, signal)),
+    ...(call === undefined ? {} : { command: EngineGrants.key(session, call.toolUseId ?? "", call.command) }),
     ...(o.os === "windows" ? { commandOfLease: (lease: string) => held.get(lease.split("/")[0] ?? "") } : {}),
   });
   const writable = (computer: string, session: string) => writes.grants.anyLive(o.manager.sessionsOf(session), computer);

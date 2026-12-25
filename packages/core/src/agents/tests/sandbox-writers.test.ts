@@ -233,9 +233,10 @@ describe("the session holds the mode floor", () => {
   const agentPid = (w: World) => (w.report("started")[0] as unknown as { pid: number }).pid;
   const blockedOnWait = (w: World) => w.report("blocked").some((b) => b["on"] === "wait");
 
+  // (`held`: between levels that keep their sandbox. With none at the higher one the running turn ends: `bot-agent-start.test.ts`.)
   test("the level drops during a long turn: acceptEdits is switched under it by session/set_mode, and the edit after the drop asks", async () => {
     const w = make({
-      level: "accept-edits", acpModes: ["acceptEdits", "default"], editsFollowMode: true,
+      level: "accept-edits", held: true, acpModes: ["acceptEdits", "default"], editsFollowMode: true,
       script: [[{ say: "working" }, { wait: true }, { tool: { kind: "edit", title: "Edit a.txt" } }, { say: "done" }]],
     });
     await w.delegate();
@@ -249,7 +250,7 @@ describe("the session holds the mode floor", () => {
 
   test("the level drops during a long turn and the switch isn't confirmed in time: the turn is cancelled before its edit", async () => {
     const w = make({
-      level: "accept-edits", acpModes: ["acceptEdits", "default"], editsFollowMode: true, silentSetMode: true, modeConfirmMs: 300,
+      level: "accept-edits", held: true, acpModes: ["acceptEdits", "default"], editsFollowMode: true, silentSetMode: true, modeConfirmMs: 300,
       script: [[{ wait: true }, { tool: { kind: "edit", title: "Edit a.txt" } }, { say: "never" }], [{ say: "never" }]],
     });
     const r = await w.delegate();

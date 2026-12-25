@@ -11,7 +11,7 @@
 //   * resolved cards are kept for `card.get` for a day, at most 2,000 of them, then dropped oldest first;
 //   * its levels, its fence, the safety reviewer and the device-answer verifier are the daemon's (injected).
 // It runs B's conformance suite (`test/approvals/broker.test.ts`).
-import { opensAt } from "../fence/open-level";
+import { judgesAt, opensAt } from "../fence/open-level";
 import { withWish } from "./wanted-by";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -20,11 +20,11 @@ declare const __MOSS_TEST_BUILD__: string | false | undefined;
 /** A test-marked build: whether the harness has answered a card as the app's origin yet (logged once per run). */
 let harnessAnswered = false;
 import {
-  type AccessKind, type Card, type CardMeta, type CardOption, type CardOutcome, type Level, type Text,
+  type AccessKind, type Card, type CardMeta, type CardOption, type CardOutcome, type Level, type Os, type Text,
   DEFAULT_LEVEL, UNATTENDED_CARD_TIMEOUT_MS, answerTimeOk, cardHashInput,
 } from "@waifucave/moss-protocol";
 import {
-  ALWAYS_CARD_KINDS, bindsOutsideRequest, callBindingOf, cardExpires, cardMetaOf, deviceMayHaveCard, isBridgeCall, levelDecision, strictestLevel, writesRunLater,
+  ALWAYS_CARD_KINDS, bindsOutsideRequest, callBindingOf, cardExpires, cardMetaOf, deviceMayHaveCard, isBridgeCall, levelDecision, strictestLevel, WRITE_EFFECTS, writesRunLater,
   type AnswerOrigin, type AnswerResult, type ApprovalBroker, type ApprovalDecision, type ApprovalEvent,
   type ApprovalRequest, type CardAnswer, type CardRecord, type ProofVerifier, type Reviewer, type SavedRule,
 } from "../contracts/approval-broker";
@@ -113,6 +113,8 @@ export function outsideFolderReason(computer: string | undefined, folder: string
   return `This file is outside the folders its commands may write to at "Accept edits"${computer === undefined ? "" : ` on ${computer}`}. Its file tools may change files in ${folder} until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change.`;
 }
 export const FOLDER_OPTION_ID = "folder";
+/** On the card of an act the safety reviewer should have read, and gave no verdict on (`Reviewer`'s `unavailable`). */
+export const REVIEWER_SILENT = "The reviewer didn't answer.";
 export const UNLISTED_PATHS_REASON = "The agent's request names files MOSS couldn't list, so this asks every time. Check its input.";
 
 /** A saved rule in memory: the raw key only for a rule saved in this run, which `rules()` lists; one read back from
@@ -135,6 +137,8 @@ export interface MossApprovalBrokerOptions {
   rules?: RuleStore;
   /** This computer's name: a request with paths that names another computer has paths this one didn't resolve. */
   localComputer?: string;
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: this one. */
+  opensOn?: () => Os;
   /** The class of a bot's edit's paths on this computer (`ordinary-paths.ts`, the controller's ruling R1): `ordinary`
    *  runs without asking at ask for risky actions; `review` goes to the reviewer, then a card; `card` (a `.git`, a
    *  folder on the user's PATH) is a card at ask for risky actions and at accept edits, with no reviewer. Without it,
@@ -211,6 +215,8 @@ export class MossApprovalBroker implements ApprovalBroker {
   readonly #levels: (computer: string) => Level;
   readonly #fence: MossApprovalBrokerOptions["fence"];
   readonly #reviewer: Reviewer;
+  /** Whether there is a reviewer at all: a broker built without one has nothing to say of it. */
+  readonly #reviews: boolean;
   readonly #verify: ProofVerifier;
   readonly #localDevice: string | undefined;
   readonly #deviceKind: ((device: string) => string | undefined) | undefined;
@@ -222,6 +228,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   #botNames: ((id: string) => Text | undefined) | undefined;
   #isPrivate: ((id: string) => boolean) | undefined;
   readonly #localComputer: string | undefined;
+  readonly #opensOn: (() => Os) | undefined;
   readonly #pathClass: MossApprovalBrokerOptions["pathClass"];
   readonly #heldFolder: MossApprovalBrokerOptions["heldFolder"];
   readonly #pending = new Map<string, Pending>();
@@ -235,6 +242,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     this.#levels = opts.levels ?? (() => DEFAULT_LEVEL);
     this.#fence = opts.fence;
     this.#reviewer = opts.reviewer ?? (async () => "unavailable");
+    this.#reviews = opts.reviewer !== undefined;
     this.#verify = opts.verify ?? (() => false);
     this.#localDevice = opts.localDevice;
     this.#deviceKind = opts.deviceKind;
@@ -242,6 +250,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     this.#store = opts.rules;
     this.#log = opts.log ?? (() => {});
     this.#localComputer = opts.localComputer;
+    this.#opensOn = opts.opensOn;
     this.#pathClass = opts.pathClass;
     this.#heldFolder = opts.heldFolder;
     let loaded: StoredRule[] = [];
@@ -506,10 +515,15 @@ export class MossApprovalBroker implements ApprovalBroker {
     if (level === "read-only" && levelDecision(level, req.effect) !== "allow") return { allowed: false, by: "level", level };
     if (this.#unresolved(req)) return undefined; // paths no one resolved: a card every time, whatever rule or level
     if ((req as MossApprovalRequest).cardAlways === true) return undefined; // a card every time (#353's S3)
+    // A connector's tool at Ask: the person's card at every level below fully automatic; no reviewer answers it, and only their saved "always" does.
     const asks = (req as MossApprovalRequest).asksPerson === true && level !== "automatic";
     if (level === "read-only" && !bound && !asks) return { allowed: true, by: "level", level };
     // Where the level opens this environment (`fence/open-level.ts`) a bot's or an agent's act is as the person's own: no place is held back from it.
-    if (!bound && (req.kind === "tool" || req.kind === "agent-permission") && opensAt(level) && this.#here(req)) return { allowed: true, by: "level", level };
+    // Fully automatic asks nobody; at the two below it the reviewer reads what isn't plainly harmless (`#judged`).
+    if (!bound && (req.kind === "tool" || req.kind === "agent-permission") && opensAt(level, this.#opensOn?.()) && this.#here(req)) {
+      if (asks) return this.#ruleFor(req) ? { allowed: true, by: "rule" } : undefined;
+      return judgesAt(level, this.#opensOn?.()) ? this.#judged(req, level) : { allowed: true, by: "level", level };
+    }
     if (writesRunLater(req, this.#fence)) return { allowed: false, by: "fence" }; // rule 3: no bot or agent writes there
     // A file change in one of the person's PATH folders or tool homes (what their shells run by name): a card at every
     // level, fully automatic included; refused where nobody can answer (only a turn the user started may ask, as for a
@@ -527,11 +541,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     // A `.git` or a folder on the user's PATH (R1): a card below automatic, every time (no saved rule answers it, and it
     // offers no "always"), whatever the reviewer would say.
     if (paths === "card" && (level === "ask-risky" || level === "accept-edits")) return undefined;
-    if (this.#rememberable(req)) { // rule 4: a rule names every computer the request does
-      const hash = ruleKeyHash(req.ruleKey!);
-      const rule = this.#rules.find((r) => r.keyHash === hash && r.bot === req.bot && r.computers.length > 0 && req.computers.every((c) => r.computers.includes(c)));
-      if (rule) return { allowed: true, by: "rule" };
-    }
+    if (this.#ruleFor(req)) return { allowed: true, by: "rule" }; // rule 4: a rule names every computer the request does
     if (asks) return undefined;
     // At accept edits a bot's file tool writes freely only where its shell does (the owner's ruling, 2026-12-01): a path
     // outside the shell's write roots asks on a card, with no reviewer first (a saved rule above still answers it).
@@ -539,8 +549,42 @@ export class MossApprovalBroker implements ApprovalBroker {
     const verdict = levelDecision(level, req.effect, req.ownTarget, this.#contained(req, paths)); // rule 5
     if (verdict === "allow") return { allowed: true, by: "level", level };
     if (verdict === "deny") return { allowed: false, by: "level", level };
-    if (verdict === "review" && (await this.#reviewer(req)) === "safe") return { allowed: true, by: "level", level };
+    if (verdict === "review" && await this.#passes(req)) return { allowed: true, by: "level", level };
     return undefined;
+  }
+
+  /** An act with no sandbox under it, at a level that judges risk: what is plainly harmless runs, the person's saved "always" holds, the reviewer reads the rest
+   *  first, and only what it doesn't pass (or can't judge) asks. No place is refused; one that keeps keys or runs later is only read more carefully. */
+  async #judged(req: ApprovalRequest, level: Level): Promise<ApprovalDecision | undefined> {
+    const paths = this.#editClass(req);
+    const careful = req.careful === true || writesRunLater(req, this.#fence) || this.#held(req) !== undefined || paths === "card"
+      || (WRITE_EFFECTS.includes(req.effect) && req.paths !== undefined && req.paths.length > 0 && req.computers.some((c) => this.#fence?.(c)?.touches(req.paths!)));
+    if (!careful) {
+      if (this.#ruleFor(req)) return { allowed: true, by: "rule" };
+      const verdict = levelDecision(level, req.effect, req.ownTarget, this.#contained(req, paths));
+      if (verdict === "allow") return { allowed: true, by: "level", level };
+      // A purchase and another app's window stay the person's; a delete is a command like any other.
+      if (verdict === "ask" && req.effect !== "delete") return undefined;
+    }
+    return await this.#passes(req, true) ? { allowed: true, by: "level", level } : undefined;
+  }
+
+  /** Whether the safety reviewer lets it through. With no answer from it, its card says so: a person sees why something harmless asks. */
+  async #passes(req: ApprovalRequest, open = false): Promise<boolean> {
+    const said = await this.#reviewer(open ? { ...req, open: true } : req);
+    // On the request itself: the card may be raised apart from this (`decideOnly`, then `raiseHeld`).
+    if (said === "unavailable" && this.#reviews) {
+      req.fields = { ...req.fields, risk: { type: "text", text: REVIEWER_SILENT } };
+      req.words = { ...req.words, labels: { ...req.words?.labels, risk: "Good to know" } };
+    }
+    return said === "safe";
+  }
+
+  /** Rule 4: whether a saved "always" of the person's answers the request (a rule names every computer the request does). */
+  #ruleFor(req: ApprovalRequest): boolean {
+    if (!this.#rememberable(req)) return false;
+    const hash = ruleKeyHash(req.ruleKey!);
+    return this.#rules.some((r) => r.keyHash === hash && r.bot === req.bot && r.computers.length > 0 && req.computers.every((c) => r.computers.includes(c)));
   }
 
   #showCard(req: ApprovalRequest, signal: AbortSignal | undefined, onCard?: (cardId: string) => void, held = false): Promise<ApprovalDecision> {

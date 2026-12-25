@@ -385,7 +385,7 @@ describe("what holds the child to its bot", () => {
   const YES = { allowed: true as const, by: "card" as const, cardId: "card_yes" };
   const commandRequests = async (o: { level: Level; draws: boolean; held: () => boolean; commands?: number }) => {
     const steps = Array.from({ length: o.commands ?? 1 }, (_, i) => ({ tool: { kind: "execute" as const, title: `make ${i}`, rawInput: { command: `make ${i}` } } }));
-    const w = make({ level: o.level, childCommandsHeld: () => o.held(), script: [[...steps, { say: "Built." }]] });
+    const w = make({ level: o.level, held: o.level !== "automatic", childCommandsHeld: () => o.held(), script: [[...steps, { say: "Built." }]] });
     if (o.draws) (w.backend as { drawsBotChildSandbox?: boolean }).drawsBotChildSandbox = true;
     const seen: ApprovalRequest[] = [];
     const real = w.approvals.request.bind(w.approvals);
@@ -454,7 +454,7 @@ describe("what holds the child to its bot", () => {
     const n = o.commands ?? 1;
     const steps = Array.from({ length: n }, (_, i) => ({ tool: { kind: "execute" as const, title: `make ${i}`, rawInput: { command: `make ${i}` } } }));
     let held: ReturnType<typeof realHeld> | undefined;
-    const w = make({ level, childCommandsHeld: (c) => held!(c), script: [[...steps, { say: "Built." }]] });
+    const w = make({ level, held: true, childCommandsHeld: (c) => held!(c), script: [[...steps, { say: "Built." }]] });
     held = realHeld(w);
     (w.backend as { drawsBotChildSandbox?: boolean }).drawsBotChildSandbox = true;
     const seen: ApprovalRequest[] = [];
@@ -478,7 +478,7 @@ describe("what holds the child to its bot", () => {
   // The owner's "tie them" ruling reaches a bot's OWN coding agent too (lane mq-25): at accept edits a file edit is free only where the agent's sandbox writes
   // (a relative path is the agent's own root; an absolute one under /etc is outside every folder it writes).
   const editRequests = async (level: Level, paths: string[]) => {
-    const w = make({ level, script: [[{ tool: { kind: "edit" as const, title: "Edit a file", rawInput: {}, paths } }, { say: "Done." }]] });
+    const w = make({ level, held: true, script: [[{ tool: { kind: "edit" as const, title: "Edit a file", rawInput: {}, paths } }, { say: "Done." }]] });
     const seen: ApprovalRequest[] = [];
     const real = w.approvals.request.bind(w.approvals);
     (w.approvals as { request: typeof real }).request = async (r, opts) => { seen.push(r); return real(r, opts); };
@@ -500,6 +500,14 @@ describe("what holds the child to its bot", () => {
 
   test("the level lowered mid-run: the next command cards again", async () => {
     expect((await heldRequests("accept-edits", { lowerTo: "ask", commands: 2 })).map((r) => r.cardAlways)).toEqual([undefined, true]);
+  });
+
+  test.skipIf(process.platform === "win32")("lowered from a level with no sandbox to one that has it, mid-run: the running turn ends, since its agent was started without one", async () => {
+    const w = make({ level: "accept-edits", script: [[{ wait: true }]] });
+    await w.delegate();
+    await waitFor(() => w.report("blocked").length > 0, "the agent to block");
+    w.changeLevel("ask");
+    await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
   });
 
   test("never held by the bot's roots: ~/Library, a dot-folder, a link out of the home; a top-level folder is", () => {
@@ -586,8 +594,25 @@ describe("what holds the child to its bot", () => {
     expect(w.approvals.cards()).toEqual([]);
   });
 
+  // With no sandbox (the owner's word of 25 December 2026): a harmless command at once, any other read by the reviewer with where it starts, no card before that.
+  test.skipIf(process.platform === "win32")("at ask if risky and accept edits a bot's agent's command is marked harmless or left to the reviewer, whatever its bot was granted", async () => {
+    for (const level of ["ask-risky", "accept-edits"] as const) {
+      const command = (c: string) => ({ tool: { kind: "execute" as const, title: c, rawInput: { command: c, cwd: "" } } });
+      const w = make({ level, childCommandsHeld: () => false, reviewer: async () => "safe", script: [[command("ls -la && git status"), command("git push"), { say: "Built." }]] });
+      const seen: ApprovalRequest[] = [];
+      const real = w.approvals.request.bind(w.approvals);
+      (w.approvals as { request: typeof real }).request = (r, opts) => (seen.push(r), real(r, opts));
+      await w.delegate();
+      const commands = await waitFor(() => { const all = seen.filter((r) => r.kind === "agent-permission" && r.effect === "execute"); return all.length >= 2 ? all : undefined; }, "the agent's command requests");
+      expect(commands.map((r) => [level, r.contained === true, (r as { cardAlways?: boolean }).cardAlways])).toEqual([[level, true, undefined], [level, false, undefined]]);
+      expect(w.approvals.cards()).toEqual([]);
+      await world?.close();
+      world = undefined;
+    }
+  });
+
   test("a bot's agent's change of a run-later place is a card of its own below fully automatic, never a silent no; at fully automatic it is a yes", async () => {
-    for (const level of ["ask", "automatic"] as const) {
+    for (const level of ["ask", "ask-risky", "automatic"] as const) {
       const targets = [".husky/pre-commit", ".claude/settings.json", ".git/hooks/pre-commit", "mirror.git/hooks/post-checkout", ".vscode/tasks.json", ".envrc"];
       const w = make({ level, script: [[
         ...targets.map((t) => ({ tool: { kind: "edit" as const, title: `Write ${t}`, rawInput: { file_path: t } } })),
@@ -623,6 +648,9 @@ describe("what holds the child to its bot", () => {
     // The rule itself: any write root holding the folder goes; with none left, nothing starts.
     expect(botChildPolicy({ allowWrite: ["/Users/u", "/tmp/t"], denyWrite: [], denyRead: [] } as never, "/Users/u/project", "/Users/u").allowWrite).toEqual(["/tmp/t"]);
     expect(() => botChildPolicy({ allowWrite: ["/Users/u"], denyWrite: [], denyRead: [] } as never, "/Users/u/project", "/Users/u")).toThrow();
+    // In a folder inside the temp folder: held it has none left, with no sandbox it starts there as anywhere.
+    expect(() => botChildPolicy({ allowWrite: ["/tmp"], denyWrite: [], denyRead: [] } as never, "/tmp/work", "/Users/u")).toThrow();
+    expect(botChildPolicy({ allowWrite: ["/tmp"], denyWrite: [], denyRead: [] } as never, "/tmp/work", "/Users/u", true).allowWrite).toEqual([]);
   });
 
   test("a bot's agent's card names the agent as the one asking, never its bot, and offers no Always", async () => {

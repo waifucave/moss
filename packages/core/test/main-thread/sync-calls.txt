@@ -265,6 +265,8 @@ approvals/app-access.ts | writeSync | 1 | kept sync: the answers' file when the 
 approvals/bot-check.ts | lstatSync | 2 | TO FIX (LS)
 approvals/bot-check.ts | realpathSync | 2 | TO FIX (LS)
 approvals/edit-folders.ts | existsSync | 1 | NOT YET JUDGED (LS)
+approvals/harmless-command.ts | existsSync | 1 | kept sync: projectOf, .git looked for in the few folders above a command's own, only inside the person's home on this computer (never a hidden folder, so no live folder), kept 30 s
+approvals/harmless-command.ts | realpathSync | 1 | kept sync: harmlessHere, the session's own few folders and the temp folder, all on this computer
 approvals/ordinary-paths.ts | existsSync | 6 | TO FIX (LS)
 approvals/ordinary-paths.ts | lstatSync | 1 | TO FIX (LS)
 approvals/ordinary-paths.ts | readdirSync | 3 | TO FIX (LS)

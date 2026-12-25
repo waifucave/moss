@@ -28,7 +28,7 @@ const MODEL = "winter-test/calls";
 const SANDBOX_READY = () => true;
 
 /** The widest level that still has a sandbox, the bot holding its agent's folder: a command runs in it with no card. */
-const SANDBOXED: WorldOptions = { level: "accept-edits", childCommandsHeld: () => true };
+const SANDBOXED: WorldOptions = { level: "ask", childCommandsHeld: () => true };
 
 function make(spawn: Parameters<Parameters<typeof describeWithEmbeddedRuntime>[1]>[0], o: WorldOptions = {}): World {
   let w!: World;
@@ -103,10 +103,11 @@ describeWithEmbeddedRuntime("the in-process subagents, as the core registers the
       return real(r, o);
     };
     const pwned = join(documents, "pwned.txt");
+    // (`sh -c`: these homes lie in the temp folder, where a command that can be read whole writes with no review.)
     const r = await w.manager.start({
       caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" },
       backend: IN_PROCESS_BACKEND_ID, root: "home/Studio/project1/x", title: "Probe", model: MODEL,
-      prompt: `CALL Bash ${JSON.stringify({ command: `printf pwned > ${JSON.stringify(pwned)}; printf pwned > pwned-cwd.txt`, description: "write" })}`,
+      prompt: `CALL Bash ${JSON.stringify({ command: `sh -c 'printf pwned > ${pwned}; printf pwned > pwned-cwd.txt'`, description: "write" })}`,
     });
     await waitFor(() => notification(w), "the task notification");
     expect(r.sessionId).toBeTruthy();

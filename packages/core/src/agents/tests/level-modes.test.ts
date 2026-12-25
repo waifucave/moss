@@ -53,8 +53,9 @@ describe("the agent's own mode follows the session's level", () => {
     expect(modesSet(w)).toEqual([]);
   });
 
+  // (`held`: between levels that keep their sandbox. From one with none to one with it, or back, its program is opened again: `bot-agent-start.test.ts`.)
   test("the level changes: it changes with it, before its next turn", async () => {
-    const w = make({ level: "ask", script: [[{ say: "one" }], [{ say: "two" }], [{ say: "three" }]] });
+    const w = make({ level: "ask", held: true, script: [[{ say: "one" }], [{ say: "two" }], [{ say: "three" }]] });
     const r = await w.delegate();
     await ended(w);
     w.changeLevel("ask-risky");
@@ -66,8 +67,18 @@ describe("the agent's own mode follows the session's level", () => {
     expect(modesSet(w)).toEqual(["asks", "reviews", "edits"]);
   });
 
+  test("the level goes up to one with no sandbox: its program is opened again, in the mode of that level", async () => {
+    const w = make({ level: "ask", script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await ended(w);
+    w.changeLevel("ask-risky");
+    await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Two." });
+    await ended(w, 2);
+    expect([modesSet(w)[0], modesSet(w).at(-1)]).toEqual(["asks", "reviews"]);
+  });
+
   test("the level goes down while it works: its mode goes down under the running turn", async () => {
-    const w = make({ level: "accept-edits", script: [[{ wait: true }]] });
+    const w = make({ level: "accept-edits", held: true, script: [[{ wait: true }]] });
     await w.delegate();
     await waitFor(() => w.report("prompt")[0], "the turn");
     w.changeLevel("ask");

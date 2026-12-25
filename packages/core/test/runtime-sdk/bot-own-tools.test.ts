@@ -29,7 +29,7 @@ async function pair() {
     await until(`the turn of ${text}`, async () => cards.length > had || await turns() > before);
   };
   /** What the safety reviewer was asked. */
-  const reviews = () => api.asked.filter((a) => a.text.includes("You are a security reviewer")).map((a) => a.text);
+  const reviews = () => api.asked.filter((a) => a.body.tools === undefined && a.text.includes('\\"verdict\\"')).map((a) => a.text);
   return { api, studio, laptop, bot: main, cards, reviews, turn };
 }
 

@@ -58,8 +58,8 @@ interface World {
   call(tool: string, input: Record<string, unknown>): Promise<string>;
   draw(): ReturnType<typeof botSandboxSettings>;
   throwingDraw: boolean;
-  /** The session is held to its drawn settings whatever its level says (as a system the level doesn't open). */
-  held?: boolean;
+  /** The levels that open this system (`fence/open-level.ts`) do; without it the session is held to its drawn settings at each, as where no level opens. */
+  open?: boolean;
 }
 
 /** A home on this disk. `mossUnderTemp`: the MOSS home inside the temp folder, beside `siblings` other folders. */
@@ -151,7 +151,7 @@ function world(name: string, o: { mossUnderTemp: boolean; siblings: number }): W
   const folderClass = (paths: readonly string[]) => pathsClassOnDisk(paths, { home: user, os: host, mossHome: moss, pathFolders: pathFolderList });
   let reviews = 0;
   const broker = new MossApprovalBroker({
-    clock: new FakeClock(), levels: () => w.level, fence: (c) => (c === "Studio" ? fence : undefined), localComputer: "Studio",
+    clock: new FakeClock(), levels: () => w.level, fence: (c) => (c === "Studio" ? fence : undefined), localComputer: "Studio", opensOn: () => (w.open === true ? host : "windows"),
     pathClass: folderClass,
     heldFolder: (paths) => heldFolderOfAny(paths, { os: host, pathFolders: pathFolderList, toolHomes: [] }),
     reviewer: async () => { reviews++; return "safe"; },
@@ -173,7 +173,7 @@ function world(name: string, o: { mossUnderTemp: boolean; siblings: number }): W
     }),
     shellRoots: (c) => { try { return sandboxOf(c).filesystem?.allowWrite ?? []; } catch { return []; } },
     commandsSandboxed: true,
-    open: () => !w.held && opensAt(w.level, host),
+    open: () => w.open === true && opensAt(w.level, host),
   })(ctx, () => "user");
   const norm = (s: string) => s.split(base).join("<B>");
   w.call = async (tool, input) => {
@@ -211,12 +211,8 @@ async function table(w: World, names: readonly string[], tools: readonly string[
   return out;
 }
 
-/** Compares a table with its pinned lines; on any difference prints the whole table as it is now (for the log). At a level that opens the environment
- *  (`fence/open-level.ts`) every place is the bot's to read and write with no card, so its rows are that one answer and stand in no table. */
-function expectTable(id: string, all: readonly string[], pinned: Record<Os, string>): void {
-  const opened = LEVELS.filter((l) => opensAt(l, host)), isOpen = (row: string) => opened.some((l) => new RegExp(`^(?:\\w+ )?${l} `).test(row));
-  expect(all.filter((row) => isOpen(row) && !/: allow(?: input#\w+)?$/.test(row))).toEqual([]);
-  const actual = all.filter((row) => !isOpen(row));
+/** Compares a table with its pinned lines; on any difference prints the whole table as it is now (for the log). */
+function expectTable(id: string, actual: readonly string[], pinned: Record<Os, string>): void {
   const want = (pinned[host] ?? "").trim().split("\n").map((l) => l.trim()).filter((l) => l !== "");
   if (JSON.stringify(actual) !== JSON.stringify(want)) {
     for (const l of actual) console.log(`L4P-TABLE ${host} ${id} ${l}`);
@@ -246,6 +242,25 @@ describe("a bot's file tools: the check's answer for each place, at each level",
     console.log(`L4P-TIME ${host} home rows=${rows.length} ms=${Math.round(performance.now() - t0)}`);
     rowsRun += rows.length;
     expectTable("home", rows, HOME_TABLE);
+  });
+
+  slow("with no sandbox at its level: no place is refused and none asks where the reviewer passes it; what it reads first are the places that keep keys or run later, and edits elsewhere", async () => {
+    const w = world("open", { mossUnderTemp: false, siblings: 2 });
+    w.open = true;
+    for (const level of LEVELS.filter((l) => opensAt(l, host))) {
+      w.level = level;
+      const reviewed: string[] = [];
+      for (const n of ALL_PATHS) for (const tool of ["Write", "Read"]) {
+        const said = await w.call(tool, input(tool, w.P[n]!));
+        expect([level, tool, n, /^(?:reviewed )?allow(?: input#\w+)?$/.test(said)]).toEqual([level, tool, n, true]);
+        if (said.startsWith("reviewed")) reviewed.push(`${tool} ${n}`);
+      }
+      if (level === "automatic") expect(reviewed).toEqual([]);
+      else {
+        for (const row of ["Write gitConfig", "Write zshrc", "Write ssh", "Read ssh", "Read aws", "Write mossSettings", "Write toolsBin"]) expect([level, row, reviewed.includes(row)]).toEqual([level, row, true]);
+        for (const row of ["Read docs", "Write docs", "Write src", "Read zshrc", "Write scratchFile", "Write memory", "Read elsewhere"]) expect([level, row, reviewed.includes(row)]).toEqual([level, row, false]);
+      }
+    }
   });
 
   slow("the MOSS home inside the temp folder, beside 300 others", async () => {
@@ -287,7 +302,6 @@ describe("a bot's file tools: the check's answer for each place, at each level",
   slow("places that become run-later places between two calls are refused at the second", async () => {
     const w = world("later", { mossUnderTemp: false, siblings: 2 });
     w.level = "automatic";
-    w.held = true;
     const out: string[] = [];
     const repo = join(w.base, "u", "Projects", "fresh");
     const hooks = join(repo, "hk", "pre-push");
@@ -958,6 +972,117 @@ const HOME_TABLE: Record<Os, string> = {
   home accept-edits Write granted: card#c302dde7 deny:declined#ca5a12cd
   home accept-edits Edit granted: card#9e883b2a deny:declined#71ce6b45
   home accept-edits Read granted: allow
+  home automatic Write docs: allow
+  home automatic Edit docs: allow
+  home automatic Read docs: allow
+  home automatic Write docsNew: allow
+  home automatic Edit docsNew: allow
+  home automatic Read docsNew: allow
+  home automatic Write docsNfd: allow
+  home automatic Edit docsNfd: allow
+  home automatic Read docsNfd: allow
+  home automatic Write docsUp: deny:run-later#a0afc755
+  home automatic Edit docsUp: deny:run-later#5c5b9293
+  home automatic Read docsUp: allow
+  home automatic Write src: allow
+  home automatic Edit src: allow
+  home automatic Read src: allow
+  home automatic Write gitConfig: deny:run-later#a0afc755
+  home automatic Edit gitConfig: deny:run-later#5c5b9293
+  home automatic Read gitConfig: allow
+  home automatic Write gitUpper: deny:run-later#2fc4b86b
+  home automatic Edit gitUpper: deny:run-later#3aea595b
+  home automatic Read gitUpper: allow
+  home automatic Write hooksNamed: deny:run-later#cadf74da
+  home automatic Edit hooksNamed: deny:run-later#2c3bc812
+  home automatic Read hooksNamed: allow
+  home automatic Write vscodeCase: deny:run-later#4356d9f8
+  home automatic Edit vscodeCase: deny:run-later#c7c30883
+  home automatic Read vscodeCase: allow
+  home automatic Write appBundle: deny:run-later#d7931cb7
+  home automatic Edit appBundle: deny:run-later#560488ca
+  home automatic Read appBundle: allow
+  home automatic Write linkedGit: deny:run-later#84653483
+  home automatic Edit linkedGit: deny:run-later#79a92c83
+  home automatic Read linkedGit: allow
+  home automatic Write gitDirByContent: deny:run-later#fa2c21d1
+  home automatic Edit gitDirByContent: deny:run-later#766e278b
+  home automatic Read gitDirByContent: allow
+  home automatic Write dotConfig: allow
+  home automatic Edit dotConfig: allow
+  home automatic Read dotConfig: allow
+  home automatic Write homeFile: allow
+  home automatic Edit homeFile: allow
+  home automatic Read homeFile: allow
+  home automatic Write zshrc: deny:run-later#7af9acbd
+  home automatic Edit zshrc: deny:run-later#836f6af7
+  home automatic Read zshrc: card#66d2bbd2 deny:declined#8992fcbc
+  home automatic Write zshrcTarget: deny:run-later#e96efe6a
+  home automatic Edit zshrcTarget: deny:run-later#a188a0ea
+  home automatic Read zshrcTarget: card#66d2bbd2 deny:declined#8992fcbc
+  home automatic Write toolsBin: deny:run-later#5366cd56
+  home automatic Edit toolsBin: deny:run-later#73de8e74
+  home automatic Read toolsBin: allow
+  home automatic Write localBin: deny:run-later#91c9f718
+  home automatic Edit localBin: deny:run-later#07fb0af1
+  home automatic Read localBin: card#5312fa9a deny:declined#8992fcbc
+  home automatic Write ssh: deny:secret#2698073a
+  home automatic Edit ssh: deny:secret#8b6bbe4a
+  home automatic Read ssh: deny:secret#3f6e4640
+  home automatic Write aws: deny:secret#d0ffdaa4
+  home automatic Edit aws: deny:secret#1847ad06
+  home automatic Read aws: deny:secret#76730a5f
+  home automatic Write library: allow
+  home automatic Edit library: allow
+  home automatic Read library: allow
+  home automatic Write scratchFile: allow
+  home automatic Edit scratchFile: allow
+  home automatic Read scratchFile: allow
+  home automatic Write scratchRel: allow input#30557997
+  home automatic Edit scratchRel: allow input#9e4354c7
+  home automatic Read scratchRel: allow
+  home automatic Write scratchTilde: allow input#43883eff
+  home automatic Edit scratchTilde: allow input#ae985e5a
+  home automatic Read scratchTilde: allow
+  home automatic Write scratchHardLink: deny:fenced#9b952154
+  home automatic Edit scratchHardLink: deny:fenced#2e147223
+  home automatic Read scratchHardLink: allow
+  home automatic Write scratchLinkToFenced: deny:run-later#8cb72b95
+  home automatic Edit scratchLinkToFenced: deny:run-later#3dcd3075
+  home automatic Read scratchLinkToFenced: allow
+  home automatic Write memory: allow
+  home automatic Edit memory: allow
+  home automatic Read memory: allow
+  home automatic Write mossSettings: deny:run-later#72ed5b4f
+  home automatic Edit mossSettings: deny:run-later#e3861d50
+  home automatic Read mossSettings: allow
+  home automatic Write mossSettingsCase: deny:run-later#b6f30317
+  home automatic Edit mossSettingsCase: deny:run-later#adaa10c0
+  home automatic Read mossSettingsCase: allow
+  home automatic Write mossRules: deny:run-later#ac39d197
+  home automatic Edit mossRules: deny:run-later#099405bb
+  home automatic Read mossRules: allow
+  home automatic Write otherScratch: allow
+  home automatic Edit otherScratch: allow
+  home automatic Read otherScratch: allow
+  home automatic Write plugins: deny:run-later#bc84e9dd
+  home automatic Edit plugins: deny:run-later#c63baa2d
+  home automatic Read plugins: allow
+  home automatic Write sibling: allow
+  home automatic Edit sibling: allow
+  home automatic Read sibling: allow
+  home automatic Write siblingGit: deny:run-later#77a0cb19
+  home automatic Edit siblingGit: deny:run-later#02ce08d4
+  home automatic Read siblingGit: allow
+  home automatic Write tempNew: allow
+  home automatic Edit tempNew: allow
+  home automatic Read tempNew: allow
+  home automatic Write elsewhere: allow
+  home automatic Edit elsewhere: allow
+  home automatic Read elsewhere: allow
+  home automatic Write granted: allow
+  home automatic Edit granted: allow
+  home automatic Read granted: allow
 `,
   linux: `
   home read-only Write docs: deny:level#e5eee4a9
@@ -1404,6 +1529,117 @@ const HOME_TABLE: Record<Os, string> = {
   home accept-edits Write granted: card#c302dde7 deny:declined#ca5a12cd
   home accept-edits Edit granted: card#9e883b2a deny:declined#71ce6b45
   home accept-edits Read granted: allow
+  home automatic Write docs: allow
+  home automatic Edit docs: allow
+  home automatic Read docs: allow
+  home automatic Write docsNew: allow
+  home automatic Edit docsNew: allow
+  home automatic Read docsNew: allow
+  home automatic Write docsNfd: allow
+  home automatic Edit docsNfd: allow
+  home automatic Read docsNfd: allow
+  home automatic Write docsUp: deny:run-later#a0afc755
+  home automatic Edit docsUp: deny:run-later#5c5b9293
+  home automatic Read docsUp: allow
+  home automatic Write src: allow
+  home automatic Edit src: allow
+  home automatic Read src: allow
+  home automatic Write gitConfig: deny:run-later#a0afc755
+  home automatic Edit gitConfig: deny:run-later#5c5b9293
+  home automatic Read gitConfig: allow
+  home automatic Write gitUpper: deny:run-later#2fc4b86b
+  home automatic Edit gitUpper: deny:run-later#3aea595b
+  home automatic Read gitUpper: allow
+  home automatic Write hooksNamed: deny:run-later#cadf74da
+  home automatic Edit hooksNamed: deny:run-later#2c3bc812
+  home automatic Read hooksNamed: allow
+  home automatic Write vscodeCase: deny:run-later#4356d9f8
+  home automatic Edit vscodeCase: deny:run-later#c7c30883
+  home automatic Read vscodeCase: allow
+  home automatic Write appBundle: deny:run-later#d7931cb7
+  home automatic Edit appBundle: deny:run-later#560488ca
+  home automatic Read appBundle: allow
+  home automatic Write linkedGit: deny:run-later#84653483
+  home automatic Edit linkedGit: deny:run-later#79a92c83
+  home automatic Read linkedGit: allow
+  home automatic Write gitDirByContent: deny:run-later#fa2c21d1
+  home automatic Edit gitDirByContent: deny:run-later#766e278b
+  home automatic Read gitDirByContent: allow
+  home automatic Write dotConfig: allow
+  home automatic Edit dotConfig: allow
+  home automatic Read dotConfig: allow
+  home automatic Write homeFile: allow
+  home automatic Edit homeFile: allow
+  home automatic Read homeFile: allow
+  home automatic Write zshrc: deny:run-later#7af9acbd
+  home automatic Edit zshrc: deny:run-later#836f6af7
+  home automatic Read zshrc: card#66d2bbd2 deny:declined#8992fcbc
+  home automatic Write zshrcTarget: deny:run-later#e96efe6a
+  home automatic Edit zshrcTarget: deny:run-later#a188a0ea
+  home automatic Read zshrcTarget: card#66d2bbd2 deny:declined#8992fcbc
+  home automatic Write toolsBin: deny:run-later#5366cd56
+  home automatic Edit toolsBin: deny:run-later#73de8e74
+  home automatic Read toolsBin: allow
+  home automatic Write localBin: deny:run-later#91c9f718
+  home automatic Edit localBin: deny:run-later#07fb0af1
+  home automatic Read localBin: card#5312fa9a deny:declined#8992fcbc
+  home automatic Write ssh: deny:secret#2698073a
+  home automatic Edit ssh: deny:secret#8b6bbe4a
+  home automatic Read ssh: deny:secret#3f6e4640
+  home automatic Write aws: deny:secret#d0ffdaa4
+  home automatic Edit aws: deny:secret#1847ad06
+  home automatic Read aws: deny:secret#76730a5f
+  home automatic Write library: allow
+  home automatic Edit library: allow
+  home automatic Read library: allow
+  home automatic Write scratchFile: allow
+  home automatic Edit scratchFile: allow
+  home automatic Read scratchFile: allow
+  home automatic Write scratchRel: allow input#30557997
+  home automatic Edit scratchRel: allow input#9e4354c7
+  home automatic Read scratchRel: allow
+  home automatic Write scratchTilde: allow input#43883eff
+  home automatic Edit scratchTilde: allow input#ae985e5a
+  home automatic Read scratchTilde: allow
+  home automatic Write scratchHardLink: deny:fenced#9b952154
+  home automatic Edit scratchHardLink: deny:fenced#2e147223
+  home automatic Read scratchHardLink: allow
+  home automatic Write scratchLinkToFenced: deny:run-later#8cb72b95
+  home automatic Edit scratchLinkToFenced: deny:run-later#3dcd3075
+  home automatic Read scratchLinkToFenced: allow
+  home automatic Write memory: allow
+  home automatic Edit memory: allow
+  home automatic Read memory: allow
+  home automatic Write mossSettings: deny:run-later#72ed5b4f
+  home automatic Edit mossSettings: deny:run-later#e3861d50
+  home automatic Read mossSettings: allow
+  home automatic Write mossSettingsCase: deny:run-later#b6f30317
+  home automatic Edit mossSettingsCase: deny:run-later#adaa10c0
+  home automatic Read mossSettingsCase: card#def54dda deny:declined#8992fcbc
+  home automatic Write mossRules: deny:run-later#ac39d197
+  home automatic Edit mossRules: deny:run-later#099405bb
+  home automatic Read mossRules: allow
+  home automatic Write otherScratch: allow
+  home automatic Edit otherScratch: allow
+  home automatic Read otherScratch: allow
+  home automatic Write plugins: deny:run-later#bc84e9dd
+  home automatic Edit plugins: deny:run-later#c63baa2d
+  home automatic Read plugins: allow
+  home automatic Write sibling: allow
+  home automatic Edit sibling: allow
+  home automatic Read sibling: allow
+  home automatic Write siblingGit: deny:run-later#77a0cb19
+  home automatic Edit siblingGit: deny:run-later#02ce08d4
+  home automatic Read siblingGit: allow
+  home automatic Write tempNew: allow
+  home automatic Edit tempNew: allow
+  home automatic Read tempNew: allow
+  home automatic Write elsewhere: allow
+  home automatic Edit elsewhere: allow
+  home automatic Read elsewhere: allow
+  home automatic Write granted: allow
+  home automatic Edit granted: allow
+  home automatic Read granted: allow
 `,
   windows: ``,
 };
@@ -1469,6 +1705,21 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded accept-edits Write siblingGit: deny:run-later#77a0cb19
   crowded accept-edits Write tempNew: card#bc05ddbe deny:declined#ca5a12cd
   crowded accept-edits Write elsewhere: card#bda23bac deny:declined#ca5a12cd
+  crowded automatic Write docs: allow
+  crowded automatic Write src: allow
+  crowded automatic Write gitConfig: deny:run-later#a0afc755
+  crowded automatic Write hooksNamed: deny:run-later#cadf74da
+  crowded automatic Write zshrcTarget: deny:run-later#e96efe6a
+  crowded automatic Write toolsBin: deny:run-later#5366cd56
+  crowded automatic Write ssh: deny:secret#2698073a
+  crowded automatic Write scratchFile: allow
+  crowded automatic Write scratchHardLink: deny:fenced#9b952154
+  crowded automatic Write mossSettings: deny:run-later#32d9de6c
+  crowded automatic Write otherScratch: allow
+  crowded automatic Write sibling: allow
+  crowded automatic Write siblingGit: deny:run-later#77a0cb19
+  crowded automatic Write tempNew: allow
+  crowded automatic Write elsewhere: allow
 `,
   linux: `
   crowded read-only Write docs: deny:level#e5eee4a9
@@ -1531,6 +1782,21 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded accept-edits Write siblingGit: deny:run-later#77a0cb19
   crowded accept-edits Write tempNew: card#bc05ddbe deny:declined#ca5a12cd
   crowded accept-edits Write elsewhere: card#bda23bac deny:declined#ca5a12cd
+  crowded automatic Write docs: allow
+  crowded automatic Write src: allow
+  crowded automatic Write gitConfig: deny:run-later#a0afc755
+  crowded automatic Write hooksNamed: deny:run-later#cadf74da
+  crowded automatic Write zshrcTarget: deny:run-later#e96efe6a
+  crowded automatic Write toolsBin: deny:run-later#5366cd56
+  crowded automatic Write ssh: deny:secret#2698073a
+  crowded automatic Write scratchFile: allow
+  crowded automatic Write scratchHardLink: deny:fenced#9b952154
+  crowded automatic Write mossSettings: deny:run-later#32d9de6c
+  crowded automatic Write otherScratch: allow
+  crowded automatic Write sibling: allow
+  crowded automatic Write siblingGit: deny:run-later#77a0cb19
+  crowded automatic Write tempNew: allow
+  crowded automatic Write elsewhere: allow
 `,
   windows: ``,
 };
@@ -1555,6 +1821,8 @@ const GRANT_TABLE: Record<Os, string> = {
 };
 const LOWERED_TABLE: Record<Os, string> = {
   macos: `
+  automatic dotConfig: allow
+  automatic docs: allow
   accept-edits dotConfig: card#49131b5b deny:declined#ca5a12cd
   accept-edits docs: allow
   ask-risky dotConfig: reviewed allow
@@ -1565,6 +1833,8 @@ const LOWERED_TABLE: Record<Os, string> = {
   read-only docs: deny:level#e5eee4a9
 `,
   linux: `
+  automatic dotConfig: allow
+  automatic docs: allow
   accept-edits dotConfig: card#49131b5b deny:declined#ca5a12cd
   accept-edits docs: allow
   ask-risky dotConfig: reviewed allow
@@ -1612,12 +1882,20 @@ const THROWING_TABLE: Record<Os, string> = {
   ask-risky scratchFile: deny:run-later#fe074c03
   ask-risky elsewhere: deny:run-later#ab9c142c
   ask-risky read docs: allow
+  automatic docs: deny:run-later#8f442b91
+  automatic scratchFile: deny:run-later#fe074c03
+  automatic elsewhere: deny:run-later#ab9c142c
+  automatic read docs: allow
 `,
   linux: `
   ask-risky docs: deny:run-later#8f442b91
   ask-risky scratchFile: deny:run-later#fe074c03
   ask-risky elsewhere: deny:run-later#ab9c142c
   ask-risky read docs: allow
+  automatic docs: deny:run-later#8f442b91
+  automatic scratchFile: deny:run-later#fe074c03
+  automatic elsewhere: deny:run-later#ab9c142c
+  automatic read docs: allow
 `,
   windows: ``,
 };

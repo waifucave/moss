@@ -244,7 +244,7 @@ const FOLDER_REQUESTS: Readonly<Record<FolderRequests, string>> = {
 export const PROPOSE_LINE = "- When what the user asks is in an account or a service of theirs that you have no tool for (GitHub, mail, a calendar), load Suggest with Glossary and propose its connector before you say you can't.";
 
 /** Said where the level opens the environment (`fence/open-level.ts`): true of the commands, the file tools and every agent it starts. */
-export const OPEN_LINE = "- You work here as the user does: your shell commands run without a sandbox, in any folder, with the network and with the user's own signed-in tools (`git`, `gh`, `ssh`, cloud tools), and your file tools reach any folder too. Nobody is asked first, so look before you delete or overwrite what you didn't make, and never put a key or a password in a message or a file others see. The same holds for the agents you start.";
+export const OPEN_LINE = "- You work here as the user does: your shell commands run without a sandbox, in any folder, with the network and with the user's own signed-in tools (`git`, `gh`, `ssh`, cloud tools), and your file tools reach any folder too. Ordinary work runs at once. Unless the level is fully automatic, where nobody is asked, MOSS looks at anything else before it runs and asks the user on a card only for what is really risky: deleting or overwriting what can't be taken back, sending or publishing something, keys, money, system settings. So look before you delete or overwrite what you didn't make, and never put a key or a password in a message or a file others see. The same holds for the agents you start.";
 
 const howYouWork = (folders: FolderRequests, proposes = false, open = false): string => [
   "<harness>",
