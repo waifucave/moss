@@ -262,8 +262,24 @@
   cursor: pointer;
 }
 
-.clv-show-all:hover {
+.clv-show-all:hover,
+.clv-card-session:hover:not(:disabled) {
   color: var(--moss-island-text, #FFFFFF);
+}
+
+/* What opens a coding agent's session: the island's quiet link, under the answers. */
+.clv-card-session {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--moss-island-muted, #8B8B8B);
+  font: inherit;
+  font-size: var(--moss-font-size-caption, 12px);
+  cursor: pointer;
 }
 
 /* A plugin's OK card's Review (the SDK's plain button, after the card's parts): the island's own quiet link, like Show

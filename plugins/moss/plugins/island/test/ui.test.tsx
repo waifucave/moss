@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { cardGeometry, ISLAND } from "../src/model/geometry";
 import { FLUID } from "../src/model/fluid";
@@ -12,8 +12,9 @@ import { QuestionCardContent, SealedCardContent } from "../src/ui/CardContent";
 import { WaitingPill } from "../src/ui/WaitingPill";
 import { mockSealedKit } from "../src/mock-kit";
 import { SealedKitContext } from "../src/ui/sealed";
+import { IslandHostContext, type IslandHost } from "../src/ui/host";
 import { LiftRow, StatusWord } from "../src/ui/rows";
-import { APP_ACCESS, APPROVAL, APPROVAL_2, LINK, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "../src/fixtures";
+import { APP_ACCESS, APPROVAL, APPROVAL_2, APPROVAL_AGENT, LINK, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "../src/fixtures";
 
 const withKit = (ui: ReactElement, onAnswer?: (id: string, approved: boolean) => void) => (
   <SealedKitContext.Provider value={mockSealedKit(SEALED, onAnswer)}>{ui}</SealedKitContext.Provider>
@@ -122,6 +123,27 @@ describe("card contents", () => {
     expect(onAnswer).toHaveBeenCalledWith("approval-4", false);
     fireEvent.click(more);
     expect(answers()).toEqual(["always"]);
+  });
+
+  test("a coding agent's card opens its session on a press and stays; one with no session here has no such line", async () => {
+    const asked: string[] = [];
+    const opens = [true, false];
+    const host = { openSession: async (session: string) => { asked.push(session); return opens.shift()!; } } as unknown as IslandHost;
+    const at = (card: typeof APPROVAL_AGENT) => withKit(<IslandHostContext.Provider value={host}><SealedCardContent card={card} /></IslandHostContext.Provider>);
+    const { container, rerender } = render(at(APPROVAL_AGENT));
+    const line = () => container.querySelector<HTMLButtonElement>(".clv-card-session");
+    expect(line()?.textContent).toBe("Open its session");
+    fireEvent.click(line()!);
+    expect(line()?.textContent).toBe("Opening MOSS Code");
+    await act(async () => {});
+    expect(line()?.textContent).toBe("Open its session");
+    await act(async () => { fireEvent.click(line()!); });
+    expect(line()?.textContent).toBe("Couldn’t open MOSS Code.");
+    expect(asked).toEqual(["agent_1", "agent_1"]);
+    expect(container.querySelector('[data-sealed="approve"]')).not.toBeNull();
+    const { session: _none, ...elsewhere } = APPROVAL_AGENT;
+    rerender(at(elsewhere));
+    expect(line()).toBeNull();
   });
 
   test("an approval never draws words of its own: without a kit the parts are empty", () => {

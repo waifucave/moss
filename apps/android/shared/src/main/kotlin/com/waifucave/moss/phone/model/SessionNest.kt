@@ -39,7 +39,7 @@ class SessionNest(rows: List<SessionRow>) {
     companion object {
         /** The one [row] stands under now, when it is there to stand under. */
         fun upper(row: SessionRow, rows: List<SessionRow>): SessionRow? =
-            if (!row.nests || row.pinned) null else rows.firstOrNull { it.id == row.standsUnder && it.nests }
+            if (!row.nests || row.pinned) null else rows.firstOrNull { it.id == row.standsUnder && (it.nests || it.isBots && it.archived != true) }
 
         /** Those of the lists it can be put under, the last used first: not itself, and none that stands below it. */
         fun places(row: SessionRow, rows: List<SessionRow>): List<SessionRow> {

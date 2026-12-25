@@ -316,6 +316,9 @@ export interface SavedRule {
   bot?: string;
 }
 
+/** On the card of an act the safety reviewer should have read, and gave no verdict on (`unavailable`): a person sees why something harmless asks. */
+export const REVIEWER_SILENT = "The reviewer didn't answer.";
+
 /** The safety reviewer behind "ask for risky actions" (§9.1), injected: lane C's real one picks its model by
  *  the inherited `reviewer.model` rules and answers `unavailable` when no model can run. */
 export type Reviewer = (req: ApprovalRequest) => Promise<"safe" | "risky" | "unavailable">;

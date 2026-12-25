@@ -17,6 +17,9 @@ describe("the island's strip", () => {
     expect(islandCards([{ ...meta, away: "Laptop" }])[0]).toMatchObject({ away: "Laptop" });
     // A coding agent's card has a tool card's shape and draws the same way: the app's line and preview.
     expect(islandCards([{ ...meta, id: "card_3", kind: "agent-permission" }])[0]).toMatchObject({ kind: "approval", tool: true });
+    // Its session goes along, where this environment has one; no other card has a session to open.
+    expect(islandCards([{ ...meta, id: "card_3", kind: "agent-permission", session: "agent_1" }])[0]).toMatchObject({ session: "agent_1" });
+    for (const other of [{ ...meta, kind: "agent-permission" }, { ...meta, session: "s_1" }]) expect(islandCards([other])[0]).not.toHaveProperty("session");
     // A plugin's OK and a change are not a tool call.
     expect(islandCards([{ ...meta, id: "card_4", kind: "plugin-ok" }])[0]).not.toHaveProperty("tool");
     // A link request draws as a link; no computer and no options fall back to the island's own defaults.

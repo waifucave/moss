@@ -3,14 +3,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ASKED_MAX, type Level, type Os } from "@waifucave/moss-protocol";
+import { ASKED_MAX, TREE_TRANSFER, type Level, type Os } from "@waifucave/moss-protocol";
 import { personReadRules } from "../../src/fence/person-reads";
 import { askedParam } from "../../src/tree/remote";
 import { TREE_PEER_PARAMS } from "../../src/tree/service";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { peerOpenLevel } from "../../src/tree/peer-open";
 import { reviewInputFor } from "../../src/computers/node-parts";
-import type { PeerReviewer } from "../../src/tree/judge";
+import { REVIEWER_SILENT } from "../../src/contracts/approval-broker";
+import { answerNeeded, judgePeer, type NeedsAnswer, type PeerReviewer } from "../../src/tree/judge";
 import { Cluster } from "../tree/cluster-support";
 import { answersFor, makePhone } from "../tree/answer-support";
 
@@ -19,7 +20,7 @@ const os: Os = process.platform === "darwin" ? "macos" : "linux";
 let cluster: Cluster | undefined;
 afterEach(() => { cluster?.close(); cluster = undefined; });
 
-async function pair(o: { studio?: Level; beta: Level; verdict?: "safe" | "risky"; deny?: boolean; asked?: (session: string) => string | undefined; rules?: string[] }) {
+async function pair(o: { studio?: Level; beta: Level; verdict?: "safe" | "risky" | "unavailable"; deny?: boolean; asked?: (session: string) => string | undefined; rules?: string[] }) {
   const phone = await makePhone();
   if (o.deny) phone.deny = true;
   cluster = new Cluster();
@@ -73,6 +74,21 @@ describe("a command on another environment", () => {
       cluster?.close();
       cluster = undefined;
     }
+  });
+
+  posixTest("with no answer from the reviewer there its card says so, and the yes on it holds; one it found risky has no such line, nor has a copy between the two", async () => {
+    for (const verdict of ["unavailable", "risky"] as const) {
+      const w = await pair({ beta: "ask-risky", verdict });
+      const r = await w.run("sh -c 'printf b > ../../b.txt'");
+      expect([verdict, r.isError, existsSync(join(w.home, "b.txt"))]).toEqual([verdict, false, true]);
+      expect(w.phone.shown.map((s) => s.card!.fields.reason)).toEqual([verdict === "unavailable" ? { type: "text", text: REVIEWER_SILENT } : undefined]);
+      cluster?.close();
+      cluster = undefined;
+    }
+    const answers = answersFor(await makePhone()), as = { kind: "peer", device: "desk0000000000000001", sessionId: "s_1" } as const;
+    const params = { operation: "copy", from: "home/Studio/a", to: "home/Beta/a", source: "Studio", destination: "Beta" };
+    const no = await judgePeer({ computer: "Beta", ownLevel: "ask-risky", callLevel: "ask-risky", effect: "execute", method: TREE_TRANSFER, params, as, now: Date.now(), answers, reviewer: async () => "unavailable" }).catch((e: unknown) => answerNeeded(e));
+    expect((no as NeedsAnswer).card!.fields.reason).toBeUndefined();
   });
 
   posixTest("the stricter level counts: ask on either side asks and stays held, read only refuses", async () => {

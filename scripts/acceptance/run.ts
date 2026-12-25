@@ -5107,12 +5107,14 @@ async function computersRun(): Promise<void> {
       // app token, checked by its value and never printed.
       mkdirSync(join(betaHome, "bots", "sol", "memory"), { recursive: true });
       writeFileSync(join(betaHome, "bots", "sol", "memory", "notes.md"), BETA_MEMORY_DUMMY);
-      const secrets = join(betaHome, "secrets.enc");
+      // (A Mac keeps its secrets in the Keychain and has no such file: there it is a file in the credentials folder, which every system closes.)
+      const file = process.platform === "darwin" ? "credentials/row-dummy.txt" : "secrets.enc", secrets = join(betaHome, file);
+      mkdirSync(dirname(secrets), { recursive: true });
       const planted = !existsSync(secrets);
       if (planted) writeFileSync(secrets, BETA_SECRETS_DUMMY);
       const wrong = [
         refusedWrong("run/app.token", await callOn("Read", { file_path: "home/Beta/.moss/run/app.token" }), tokenOf(betaHome, "app.token")),
-        refusedWrong("secrets.enc", await callOn("Read", { file_path: "home/Beta/.moss/secrets.enc" }), planted ? BETA_SECRETS_DUMMY : readFileSync(secrets, "utf8").slice(0, 24)),
+        refusedWrong(file, await callOn("Read", { file_path: `home/Beta/.moss/${file}` }), planted ? BETA_SECRETS_DUMMY : readFileSync(secrets, "utf8").slice(0, 24)),
         refusedWrong("another bot's memory", await callOn("Read", { file_path: "home/Beta/.moss/bots/sol/memory/notes.md" }), BETA_MEMORY_DUMMY),
       ].filter((w): w is string => w !== undefined);
       if (wrong.length > 0) fail(wrong.join("; "));
@@ -6184,6 +6186,8 @@ async function computersRun(): Promise<void> {
         return got?.computer.state === "online";
       };
       const bothOnline = async () => (await Promise.all([linked(c, "Beta"), linked(betaApp, "Alpha")])).every(Boolean);
+      // (The rows before it leave a level that asks about every command, the one that moves the shell too.)
+      await bothAt("automatic");
       await toOwnFolder();
       await bothAt("automatic", bothOnline);
       // Include the first online read. A slow disk can already interrupt it
