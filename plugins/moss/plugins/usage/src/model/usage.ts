@@ -102,6 +102,11 @@ export function formatCost(usd: number | undefined): string {
   return money(Math.round(usd), 0);
 }
 
+/** What some use cost: a sum, "Free" where there was use and it cost nothing, "not priced" where nobody knows. */
+export function costWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
+  return g.costUsd === 0 && tokensOf(g) > 0 ? t("moss.usage.free") : formatCost(g.costUsd);
+}
+
 const formats = new Map<string, Intl.NumberFormat>();
 
 /** One formatter per language and options, made once; an unknown language falls back to English. */
@@ -183,9 +188,11 @@ export interface PlanRow {
   /** The source's own sentence, where it has one. */
   note?: string;
   stale: boolean;
+  /** What everybody together uses (`other:everyone, …`, for whoever runs the service), not what the person has. */
+  everyone: boolean;
 }
 
-/** The plans, the fullest first; a stale reading after the fresh ones. */
+/** The plans, the fullest first; everybody's after the person's own, a stale reading after the fresh ones. */
 export function planRows(readings: readonly PlanReading[], now: number): PlanRow[] {
   const computers = new Set(readings.map((r) => r.computer));
   const rows = readings.map((r): PlanRow => {
@@ -206,9 +213,10 @@ export function planRows(readings: readonly PlanReading[], now: number): PlanRow
       detail,
       ...(r.note !== undefined && !stale ? { note: r.note } : {}),
       stale,
+      everyone: /^other:everyone\b/i.test(r.window),
     };
   });
-  return rows.sort((a, b) => Number(a.stale) - Number(b.stale) || b.fraction - a.fraction || a.title.localeCompare(b.title));
+  return rows.sort((a, b) => Number(a.stale) - Number(b.stale) || Number(a.everyone) - Number(b.everyone) || b.fraction - a.fraction || a.title.localeCompare(b.title));
 }
 
 export type UsageRange = "day" | "week" | "month" | "all";
@@ -236,9 +244,9 @@ export function tokensOf(g: { inputTokens: number; outputTokens: number }): numb
 export interface UsageTotals {
   inputTokens: number;
   outputTokens: number;
-  /** Absent when no group was priced. */
+  /** Absent when no group was priced, or only free ones beside others without a price. */
   costUsd?: number;
-  /** Some groups were priced and some weren't: the cost is a floor. */
+  /** Some groups cost something and some have no price: the cost is a floor. */
   partlyPriced: boolean;
 }
 
@@ -253,6 +261,7 @@ export function totals(groups: readonly UsageGroup[]): UsageTotals {
     if (g.costUsd === undefined) unpriced++;
     else cost = (cost ?? 0) + g.costUsd;
   }
+  if (cost === 0 && unpriced > 0) cost = undefined;
   return { inputTokens, outputTokens, costUsd: cost, partlyPriced: cost !== undefined && unpriced > 0 };
 }
 
@@ -314,5 +323,5 @@ export function breakdown(groups: readonly UsageGroup[], by: GroupBy, metric: Me
 /** "1.2M tokens · $3.40", the island's line for a source today. */
 export function amountWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
   const tokens = t("moss.usage.tokens", { count: compactCount(tokensOf(g)) });
-  return g.costUsd === undefined ? tokens : `${tokens} · ${formatCost(g.costUsd)}`;
+  return g.costUsd === undefined ? tokens : `${tokens} · ${costWords(g)}`;
 }

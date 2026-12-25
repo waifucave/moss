@@ -77,10 +77,11 @@ describe("plans", () => {
 
   test("MOSS Cloud's day and, for whoever runs it, everybody's month; its own sentence is shown while the reading is fresh", () => {
     const cloud = { source: "moss-cloud", computer: "Studio", plan: "Free", usedPercent: 62, readAt: NOW, resetsAt: NOW + 3 * 3_600_000, note: "Today’s share is smaller because many people use MOSS Cloud." };
-    const rows = planRows([{ ...cloud, window: "other@1440" }, { ...cloud, window: "other:everyone, this month", usedPercent: 12 }], NOW);
+    const rows = planRows([{ ...cloud, window: "other@1440" }, { ...cloud, window: "other:everyone, this month", usedPercent: 81 }], NOW);
+    // What the person has comes first, also where everybody's is fuller.
     expect(rows.map((r) => [r.title, r.side, r.status, r.detail, r.note])).toEqual([
       ["MOSS Cloud · Free", "Daily", "62% used", "Resets in 3 h", cloud.note],
-      ["MOSS Cloud · Free", "Everyone, this month", "12% used", "Resets in 3 h", cloud.note],
+      ["MOSS Cloud · Free", "Everyone, this month", "81% used", "Resets in 3 h", cloud.note],
     ]);
     expect(planRows([{ ...cloud, window: "other@1440", readAt: NOW - 7 * 3_600_000 }], NOW)[0]!.note).toBeUndefined();
   });
@@ -216,6 +217,45 @@ describe("the island's Usage tab", () => {
 });
 
 describe("the Usage section of Settings", () => {
+  const use = (id: string, model: string, costUsd?: number) => ({ id, computer: "Studio", source: "moss" as const, provider: model.split("/")[0]!, model, at: NOW - 3_600_000, inputTokens: 1200, outputTokens: 300, ...(costUsd === undefined ? {} : { costUsd }) });
+  const CLOUD = use("c:1", "moss-cloud/claude-haiku-5-5", 0);
+  const page = async (rows: ReturnType<typeof use>[], by: "source" | "model" = "model") => {
+    const { container, unmount } = render(<UsageView api={memoryUsage(rows, [])} now={() => NOW} by={by} />);
+    await settle();
+    const said = { hero: container.querySelector(".cl-usage__hero")?.textContent, totals: container.querySelector(".cl-usage__totals")?.textContent, costs: [...container.querySelectorAll(".cl-usage__table tbody td:nth-child(4)")].map((c) => c.textContent), all: container.textContent ?? "" };
+    unmount();
+    return said;
+  };
+
+  test("nothing used: only that, with no large word and no zeros", async () => {
+    const empty = await page([]);
+    expect([empty.hero, empty.totals]).toEqual([undefined, undefined]);
+    expect(empty.all).toContain("No usage yet");
+    expect(empty.all).not.toContain("not priced");
+  });
+
+  test("MOSS Cloud alone is Free, with its tokens; beside a priced model the priced sum stands alone, however it is grouped", async () => {
+    for (const by of ["source", "model"] as const) {
+      const alone = await page([CLOUD], by);
+      expect([alone.hero, alone.totals, alone.costs]).toEqual(["Free", "Free1.2k in · 300 out", ["Free"]]);
+      const both = await page([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)], by);
+      expect(both.hero).toBe("$0.50");
+      expect(both.all).not.toContain("not priced");
+    }
+    expect((await page([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).costs).toEqual(["$0.50", "Free"]);
+  });
+
+  test("a local server beside a paid provider: the paid sum alone, the server's own row Free", async () => {
+    const both = await page([use("l:1", "ollama-local/qwen3:8b", 0), use("p:1", "anthropic/claude-sonnet-5-5", 0.5)]);
+    expect([both.hero, both.costs]).toEqual(["$0.50", ["$0.50", "Free"]]);
+    expect(both.all).not.toContain("not priced");
+  });
+
+  test("a model without a price is not priced, also beside MOSS Cloud", async () => {
+    expect((await page([use("u:1", "studio/text")])).hero).toBe("not priced");
+    for (const by of ["source", "model"] as const) expect((await page([CLOUD, use("u:1", "studio/text")], by)).hero).toBe("not priced");
+  });
+
   test("the total, a bar a day with its words, the table, and the plans", async () => {
     const rows = sampleRows();
     const api = memoryUsage(rows, SAMPLE_PLANS);
