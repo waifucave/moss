@@ -1,6 +1,8 @@
 // The picture of MOSS's Screen card (scripts/render.ts with MOSS_RENDER_SCENES=settings-screen): one scene, on the Settings page, run in light and
 // dark at the usual and the narrow size like the others, named for what it shows, and left out of the README's.
 import { describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
 const { SCENES, sceneFile, scenesFor } = await import("../src/main/test-runs");
@@ -55,13 +57,17 @@ describe("a bot's panel by tabs (its scenes)", () => {
   test("the render holds its own theme: a page that reads the person's look doesn't set the dark pass back to light", async () => {
     const { renderTheme } = await import("../src/main/test-runs");
     expect(renderTheme.held).toBeUndefined();
-    const { readFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
     const main = readFileSync(join(import.meta.dir, "..", "src", "main", "index.ts"), "utf8");
     expect(main).toContain('if (appearanceSeamOn() || (typeof __MOSS_TEST_BUILD__ === "string" && renderTheme.held !== undefined)) return;');
     const runs = readFileSync(join(import.meta.dir, "..", "src", "main", "test-runs.ts"), "utf8");
     expect(runs).toMatch(/renderTheme\.held = theme;\s*nativeTheme\.themeSource = theme;/);
   });
+});
+
+test("every picture waits until MOSS's opening page has left the window, before the scene's own wait", () => {
+  const runs = readFileSync(join(import.meta.dir, "..", "src", "main", "test-runs.ts"), "utf8");
+  const go = runs.indexOf("window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})"), left = runs.indexOf("if (!(await opened()))"), taken = runs.indexOf("capturePage()", go);
+  expect([go > 0, left > go, taken > left]).toEqual([true, true, true]);
 });
 
 describe("a bot panel with a very long model name (its scene)", () => {
