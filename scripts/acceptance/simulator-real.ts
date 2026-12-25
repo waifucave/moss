@@ -95,6 +95,7 @@ async function panelPictures(device: Device, touch: AgentEvent): Promise<void> {
     entrypoints: [join(plugin, "test/panel-page.tsx")], outdir: out, target: "browser", format: "iife", naming: "page.[ext]", define: { "process.env.NODE_ENV": '"production"' },
     // One React for the panel and the kit.
     plugins: [{ name: "one-react", setup(b) { b.onResolve({ filter: /^(react|react-dom)(\/.*)?$/ }, (a) => ({ path: Bun.resolveSync(a.path, plugin) })); } }],
+    ...{ macros: false },
   });
   if (!built.success) throw new AggregateError(built.logs, "the panel's page did not build");
   writeFileSync(join(out, "data.js"), `window.PANEL = ${JSON.stringify({ device, stream: frames.map((f) => Buffer.from(f).toString("base64")), agent: touch })};`);
