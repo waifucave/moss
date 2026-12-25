@@ -42,7 +42,7 @@ export interface GlossaryItem {
   loads?: readonly string[];
   /** Extra text the search reads but never shows (a tool's schema). */
   searchText?: string;
-  /** A tool the session has and hasn't loaded: a search it plainly fits loads it. */
+  /** A tool that waits to be loaded: a search it plainly fits loads it, again too: what a conversation had is gone once it starts over. */
   held?: true;
 }
 
@@ -466,8 +466,6 @@ export const RUNTIME_LOAD_KEY = "clover/load";
 
 /** The `Glossary` core tool. Its result asks the runtime to load the tools it names (`_meta["clover/load"]`). */
 export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
-  // What was loaded since this runtime was opened: its definition is in the conversation already.
-  const had = new Set<string>();
   return {
     name: GLOSSARY_TOOL_NAME,
     description: [
@@ -487,7 +485,7 @@ export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
     async run(input) {
       const rec = (input ?? {}) as { query?: unknown; load?: unknown };
       const still = await deps.starting?.() ?? [];
-      const items = glossaryIndex(deps).map((i) => { if (!had.has(i.name) || i.held !== true) return i; const { held: _had, ...rest } = i; return rest; });
+      const items = glossaryIndex(deps);
       const asked = resolveGlossary(items, { query: rec.query, load: rec.load });
       if (asked.empty) return { text: "Give a query to search, or names to load.", isError: true };
       const out: string[] = [];
@@ -503,7 +501,6 @@ export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
       const starting = startingLine(still);
       if (starting !== undefined) out.push(starting);
       deps.loaded?.(asked.toolNames);
-      for (const n of asked.toolNames) had.add(n);
       const loading = new Set(asked.toolNames);
       const model = deps.modelName ?? ((name: string) => name);
       const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
