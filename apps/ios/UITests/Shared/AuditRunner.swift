@@ -292,6 +292,12 @@ enum AuditRunner {
         return nil
     }
 
+    /// The point nearest to the middle of a box that isn't in a box inside it.
+    static func middle(of box: ScrollingBox) -> CGPoint? {
+        let points = stride(from: box.frame.minY + 12, through: box.frame.maxY - 12, by: 8).flatMap { y in stride(from: box.frame.minX + 12, through: box.frame.maxX - 12, by: 24).map { CGPoint(x: $0, y: y) } }
+        return points.filter { p in !box.inner.contains { $0.contains(p) } }.min { hypot($0.x - box.frame.midX, $0.y - box.frame.midY) < hypot($1.x - box.frame.midX, $1.y - box.frame.midY) }
+    }
+
     /// Waits until the screen stands, and moves a box a little in which a text stands so (`sliver`).
     static func stand(_ app: XCUIApplication, name: String, size: String?) throws {
         settle(app, name: name, size: size)
@@ -303,12 +309,11 @@ enum AuditRunner {
             // It didn't move: the box is at its end that way.
             if let last, abs(last.minY - element.frame.minY) < 0.5 { turned.toggle() }
             last = element.frame
-            let open = openPart(of: box.frame, under: bars(root)), down = atStart != turned
-            let aim = CGRect(x: open.minX, y: down ? open.minY - 4 : open.maxY + 3, width: 1, height: 1)
-            guard let way = pull(aim, into: ScrollingBox(frame: open, inner: box.inner)) else { return }
+            // From the middle of the page: at its top there may be a header, or the status bar.
+            guard let from = middle(of: ScrollingBox(frame: openPart(of: box.frame, under: bars(root)), inner: box.inner)) else { return }
             let corner = app.coordinate(withNormalizedOffset: .zero)
-            corner.withOffset(CGVector(dx: way.from.x, dy: way.from.y))
-                .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: way.from.x, dy: way.from.y + way.by.dy)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            corner.withOffset(CGVector(dx: from.x, dy: from.y))
+                .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: from.x, dy: from.y + (atStart != turned ? 24 : -24))), withVelocity: .slow, thenHoldForDuration: 0.3)
             settle(app, name: name, size: size)
         }
     }
