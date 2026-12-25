@@ -136,7 +136,7 @@ describe("a failed report that came as text alone", () => {
 
   test("words that read well stay: an agent's own, MOSS Cloud's line, an answer with code in it", () => {
     for (const text of ["", "The run was stopped.", "The run failed (error).", "The run failed (error): the disk is full",
-      "The run failed (error): MOSS Cloud is used up for today. This waits until 23:00, or goes on now with another model: an API key or a sign-in, in Settings.",
+      "The run failed (error): MOSS Cloud is used up for today. This run was skipped; the routine runs again at its next time.",
       'I wrote the settings:\n{"theme": "dark"}', "The page answers HTTP 404 — not found."]) expect([text, reportWords(text)]).toEqual([text, undefined]);
   });
 });

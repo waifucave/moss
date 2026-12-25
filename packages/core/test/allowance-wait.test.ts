@@ -117,10 +117,15 @@ describe("the allowance is used up", () => {
     expect([c.ends("luna")[0]!.reason, c.records("luna", "agent_error").length]).toEqual(["failed", 1]);
   });
 
-  test("a routine that is skipped where it can't run is skipped here, with the reason", async () => {
-    const c = computer({ skip: true });
-    const end = await c.driver.turn({ from: "routine", routine: "r", name: "Morning", sideThread: "s", text: "go" } as never, { signal: new AbortController().signal, record: () => {} } as unknown as TurnControl);
-    expect(end).toMatchObject({ reason: "failed", text: expect.stringContaining("MOSS Cloud is used up for today."), said: expect.stringContaining("MOSS Cloud is used up for today.") });
+  test("a routine that doesn't wait says its run was skipped, or stopped where it had begun, and that it runs again", async () => {
+    for (const works of [false, true]) {
+      const c = computer({ skip: true });
+      c.s.works = works;
+      const said = `MOSS Cloud is used up for today. This run ${works ? "stopped before it was finished" : "was skipped"}; the routine runs again at its next time.`;
+      const end = await c.driver.turn({ from: "routine", routine: "r", name: "Morning", sideThread: "s", text: "go" } as never, { signal: new AbortController().signal, record: () => {} } as unknown as TurnControl);
+      expect(end).toMatchObject({ reason: "failed", text: said, said });
+    }
+    expect(usedUpText({ name: "MOSS Cloud", until: new Date(2027, 0, 1).getTime(), now: NOW, local: false, run: "skipped" })).toBe("MOSS Cloud is used up for this month, by everybody together. This run was skipped; the routine runs again at its next time.");
   });
 });
 
