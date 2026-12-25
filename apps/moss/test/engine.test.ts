@@ -12,7 +12,7 @@ import { messageOf, MossEngine } from "../src/main/engine";
 import { PresenceReporter } from "../src/main/presence";
 import { SealedFrames } from "../src/main/sealed";
 import { mossHello } from "../src/main/connection";
-import { startFakeEngine, type FakeEngine, type FakePiece } from "./fake-engine/engine";
+import { HARBOUR, startFakeEngine, type FakeEngine, type FakePiece } from "./fake-engine/engine";
 import { sealedCard } from "./fake-engine/fixtures";
 
 const homes: string[] = [];
@@ -242,6 +242,8 @@ describe("presence and the router's placement", () => {
     const cards = new Map(engine.view().cards.map((c) => [c.id, c.place]));
     expect(cards.get("card_juniper_book")).toBe("conversation");
     expect(cards.get("card_kite_delete")).toBe("strip");
+    // The engine's short question is the card's line behind the bell; an older engine's card says its own title there.
+    expect(engine.view().cards.map((c) => [c.id, c.title])).toEqual([...cards.keys()].map((id) => [id, id === "card_kite_delete" ? "Run a command?" : "Submit the booking form?"]));
     // Not in front: both go to the island, and the window draws neither.
     presence.update({ focused: false, visible: true, showing: { kind: "bot", id: "juniper" } });
     await until(() => engine.view().cards.length === 0);
@@ -802,5 +804,24 @@ describe("the engine's notices", () => {
     ]);
     const lone = new MossEngine(new SealedFrames("moss"));
     expect(await lone.noticesSeen()).toBe(false);
+  });
+});
+
+describe("the library, from the engine", () => {
+  test("its list a page at a time: who sent a file, what the person sent, and what lies on an environment that is off", async () => {
+    const { engine } = await setup();
+    expect(await engine.library("")).toEqual({ asking: false, next: "2", items: [
+      { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, of: "Juniper" },
+      { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, of: "Juniper", attached: true },
+    ] });
+    expect(await engine.library("", "2")).toEqual({ asking: false, items: [{ id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: 1_000, of: "Plan the year", away: "Laptop" }] });
+    expect(await engine.library("harbour")).toMatchObject({ items: [{ id: "k.file_2" }] });
+  });
+
+  test("a picture's preview, and a file's opening with the reason when it can't be got", async () => {
+    const { engine } = await setup();
+    expect([await engine.libraryPreview("k.file_2"), await engine.libraryPreview("k.file_1")]).toEqual([{ picture: `data:image/jpeg;base64,${HARBOUR}` }, {}]);
+    expect(await engine.openShown("juniper", { library: "k.file_1" }, "open")).toEqual({ ok: true });
+    expect(await engine.openShown("juniper", { library: "o.c1.Budget.xlsx" }, "open")).toEqual({ ok: false, why: "Laptop can't be reached." });
   });
 });

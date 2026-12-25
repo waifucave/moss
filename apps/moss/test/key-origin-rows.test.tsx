@@ -23,6 +23,16 @@ describe("key origin text", () => {
     expect(addedLine(undefined, now)).toBeUndefined();
     expect(renewsLine({ computer: "Studio", self: true })).toBeUndefined();
   });
+  test("after a month the date is the day of the one who looks", () => {
+    const was = process.env.TZ, at = Date.UTC(2026, 9, 27, 23, 30);
+    try {
+      for (const [zone, day] of [["Europe/Berlin", "2026-10-28"], ["America/Los_Angeles", "2026-10-27"]] as const) {
+        process.env.TZ = zone;
+        expect(relativeTime(at, at + 40 * 86_400_000)).toBe(day);
+      }
+    } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+  });
+
   test("a row with nothing from elsewhere shows no origin line", () => {
     const r = render(h(SignInRow, { row: base, onChanged: () => {} }));
     expect(r.container.querySelector("[data-key-from]")).toBeNull();

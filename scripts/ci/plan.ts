@@ -134,8 +134,10 @@ function legs(job: Job, units: readonly string[], areas: Record<string, boolean 
 }
 
 /** Whether a job of windows-fence.yml runs with these inputs: its condition is a row of `inputs.… != …`, all of them asked. */
-function fenceJobRuns(cond: string, inputs: { only: string; skipE2e: boolean }): boolean {
+function fenceJobRuns(cond: string, inputs: { only: string; skipE2e: boolean; skipUsers?: boolean; skipArm64?: boolean }): boolean {
   if (inputs.skipE2e && cond.includes("inputs.skip_e2e != true")) return false;
+  if (inputs.skipUsers === true && cond.includes("inputs.skip_users != true")) return false;
+  if (inputs.skipArm64 === true && cond.includes("inputs.skip_arm64 != true")) return false;
   return ![...cond.matchAll(/inputs\.only != '([a-z0-9]+)'/g)].some((m) => m[1] === inputs.only);
 }
 
@@ -155,7 +157,7 @@ export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, 
       // What ci.yml passes the Windows fence's workflow: the guard takes its setup and end-to-end jobs alone, which the ordinary call then leaves to it;
       // in an own run the Windows consumers can request just the two unit runners.
       const fence = id === "windows-fence-guard" ? { only: "e2e", skipE2e: false }
-        : id === "windows-fence" ? { only: areas.windows_suite === false ? "unit" : "", skipE2e: String(ctx.areas.fenceguard) === "true" } : undefined;
+        : id === "windows-fence" ? { only: areas.windows_suite === false ? "unit" : "", skipE2e: String(ctx.areas.fenceguard) === "true" || areas.windows_users === false, skipUsers: areas.windows_users === false, skipArm64: areas.windows_arm === false } : undefined;
       const rows = Object.values(called.jobs).filter((j) => legsIn === "" || !(j.if ?? "").includes(`inputs.legs != '${legsIn}'`)).filter((j) => fence === undefined || fenceJobRuns(j.if ?? "", fence))
         // (parity's rows on Windows' fence start on a push to a rows branch alone, never when ci.yml calls it)
         .filter((j) => !(j.if ?? "").includes("github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/"));

@@ -26,6 +26,7 @@ export function usageMethods(deps: { ledger: UsageLedger; /** This environment's
         from: q.from, to: q.to, groupBy: q.groupBy,
         ...(q.bot === undefined ? {} : { bot: q.bot }),
         ...(q.session === undefined ? {} : { session: q.session }),
+        ...(q.timeZone === undefined ? {} : { timeZone: q.timeZone }),
       }),
     })),
   };

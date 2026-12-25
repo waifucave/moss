@@ -98,6 +98,8 @@ interface SetupView {
   local?: Record<string, number>;
   /** The model MOSS runs itself, where this environment has it: it answers while nothing is set up. */
   localModel?: { model: string; name: string };
+  /** While its files aren't on this environment yet: where they stand, in the engine's sentence. */
+  localNotHere?: string;
   dismissed: boolean;
   /** The default model whose provider is signed out, in names a person knows (`welcome.setup`). */
   signedOutAs?: { model: string; provider: string };
@@ -196,7 +198,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     page.body.append(signedOut, list);
     void (call("welcome.setup") as Promise<SetupView>).then((s) => {
       if (s.signedOutAs === undefined) return;
-      signedOut.textContent = t(s.signedOutWhy === "not-running" ? "welcome.not-running" : "welcome.signed-out", { model: s.signedOutAs.model, provider: s.signedOutAs.provider });
+      signedOut.textContent = s.localNotHere !== undefined && s.signedOut?.startsWith("local/") === true ? s.localNotHere : t(s.signedOutWhy === "not-running" ? "welcome.not-running" : "welcome.signed-out", { model: s.signedOutAs.model, provider: s.signedOutAs.provider });
       signedOut.hidden = false;
       signedOut.after(button(s.signedOutWhy ? "Check again" : "Repair sign-in", () => {
         const id = s.signedOut?.split("/")[0];

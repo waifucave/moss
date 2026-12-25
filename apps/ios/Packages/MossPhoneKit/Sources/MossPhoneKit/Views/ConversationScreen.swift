@@ -1111,6 +1111,7 @@ struct ReplyFilesRow: View {
     @Environment(\.keptFiles) private var library
     private var kept: KeptFiles { library ?? KeptFiles(client: NoEngineClient()) }
     private func image(_ f: ChatReplyFile) -> UIImage? {
+        if let id = f.file, let small = library?.small[id] { return small }
         guard f.picture, let p = f.preview, let d = Data(base64Encoded: p) else { return nil }
         return UIImage(data: d)
     }
@@ -1122,10 +1123,11 @@ struct ReplyFilesRow: View {
             }
             ForEach(message.files, id: \.n) { f in
                 let shut = kept.shut(f), key = KeptFiles.key(f, message), coming = kept.coming[key], line = kept.line(f, in: message), said = ([f.name] + (line.map { [$0] } ?? [])).joined(separator: " · ")
-                if let img = image(f) {
+                let img = image(f)
+                if img != nil || (library != nil && kept.pictured(f)) {
                     Button { if coming != nil { kept.stop(key) } else { onOpen?(f) } } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(RoundedRectangle(cornerRadius: 12))
+                            MessagePicture(image: img, shown: f.shown).clipShape(RoundedRectangle(cornerRadius: 12))
                                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }
                             if let word = kept.word(f) ?? kept.refused[key] { Text(word).font(.footnote).foregroundStyle(Theme.subtle) }
                         }
@@ -1156,6 +1158,33 @@ struct ReplyFilesRow: View {
             }
         }
         .task(id: message.files.compactMap(\.file)) { await library?.follow(message.files.compactMap(\.file)) }
+        // (Again when the environment it lies on is back.)
+        .task(id: message.files.map { $0.file.flatMap { kept.states[$0] }?.state == .away }) {
+            for f in message.files { await library?.look(f) }
+        }
+    }
+}
+
+/// A picture of a message. One the person sent has its place, in its own shape, before its small picture is here, so nothing below it moves.
+struct MessagePicture: View {
+    let image: UIImage?
+    let shown: CGSize?
+    static let most = CGSize(width: 280, height: 320)
+    /// As large as fits, in its own shape.
+    static func fits(_ shown: CGSize) -> CGSize {
+        let by = min(most.width / shown.width, most.height / shown.height)
+        return CGSize(width: max(1, shown.width * by), height: max(1, shown.height * by))
+    }
+    var body: some View {
+        if let shown, shown.width > 0, shown.height > 0 {
+            let size = Self.fits(shown)
+            Color.primary.opacity(0.06)
+                .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+                .clipped()
+                .aspectRatio(size, contentMode: .fit).frame(maxWidth: size.width)
+        } else if let image {
+            Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: Self.most.width)
+        }
     }
 }
 

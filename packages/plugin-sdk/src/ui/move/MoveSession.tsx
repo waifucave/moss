@@ -34,7 +34,7 @@ export interface MoveProject {
 /** How a move stands (the protocol's `MoveState`). */
 export type MoveStand =
   | { state: "packing"; computer: string; asking: boolean }
-  | { state: "ready"; computer: string; agent: "answered" | "silent" | "unasked"; note?: string; place?: string; worktree?: boolean; size: number; free: number; things: MoveItem[]; project?: MoveProject }
+  | { state: "ready"; computer: string; agent: "answered" | "silent" | "unasked"; note?: string; place?: string; worktree?: boolean; size: number; free: number; left?: string[]; things: MoveItem[]; project?: MoveProject }
   | { state: "moving"; computer: string; step: "reading" | "copying" | "placing"; percent?: number }
   | { state: "waiting"; computer: string; copy?: string }
   | { state: "done"; computer: string; root?: string }
@@ -181,6 +181,7 @@ export function MovePage({ title, to, stand, refused, busy = false, chat, projec
           <p className="cl-move__quiet">{S.moveSize(sizeWords(stand.size), sizeWords(stand.free))}</p>
           {chat !== undefined && chat.stays.length > 0 && <p>{S.moveFoldersStay(chat.stays.map((p) => p.split("/").filter(Boolean).at(-1) ?? p))}</p>}
           {stand.project !== undefined && <Stays of={stand.project} to={where} />}
+          {stand.left?.map((l) => <p key={l}>{l}</p>)}
           {stand.agent === "silent" && <p className="cl-move__quiet">{S.moveSilent}</p>}
           {stand.note !== undefined && stand.note !== "" && (
             <>

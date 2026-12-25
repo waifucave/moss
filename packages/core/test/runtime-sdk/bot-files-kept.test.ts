@@ -32,12 +32,26 @@ test("a file the person sends to a bot and one the bot made open on the other en
   const sent = (await events()).flatMap((e) => e.files ?? []).find((f) => f.path?.endsWith("seeds.txt"))!;
   expect([await opens(studio, sent.file!), await opens(laptop, sent.file!)]).toEqual(["forty tomato seeds", "forty tomato seeds"]);
 
+  // A picture the person sent: its message says how large it is, and its small picture is had by its id on either environment.
+  const photo = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 60, 0, 80, 1, 1, 0x11, 0, 0xff, 0xd9]);
+  const photos = join(folder, "attachments", "phone-1", "garden.jpg");
+  writeFileSync(photos, photo);
+  await studio.app.request("session.send", { id: bot.mainSession, message: { text: "look-at-this-one [Image #1]", images: [{ n: 1, path: photos }], clientMessageId: "photo-1" } });
+  await turns(2);
+  const pictures = (await events()).flatMap((e) => (e as { images?: { file?: string; width?: number; height?: number }[] }).images ?? []);
+  expect(pictures).toMatchObject([{ width: 80, height: 60 }]);
+  for (const e of [studio, laptop]) {
+    await until("the photo there", async () => (await e.app.request("library.files", { ids: [pictures[0]!.file] })).files[0].state === "ready");
+    expect(await e.app.request("library.small", { id: pictures[0]!.file })).toEqual({ picture: photo.toString("base64") });
+    expect(await e.app.request("library.small", { id: sent.file })).toEqual({});
+  }
+
   const report = join(folder, "report.txt");
   writeFileSync(report, "they will grow");
   // (A bot has no `send_file`: it names the file in its message, `bots/file-forms.ts`.)
   api.answer("show-me-the-report", { say: `Here it is.\n\n\`\`\`moss-bot\n${JSON.stringify({ type: "files", items: [report] })}\n\`\`\`\n` });
   await say(studio, bot.mainSession, "show-me-the-report");
-  await turns(2);
+  await turns(3);
   const shown = (await events()).flatMap((e) => e.files ?? []).find((f) => f.name === "report.txt");
   expect(shown?.file).toMatch(/^file_[0-9a-f]{32}$/);
   expect(await opens(laptop, shown!.file!)).toBe("they will grow");

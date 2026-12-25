@@ -35,7 +35,7 @@ const story = (id: string, title: string, notes: string, section: string, page: 
 
 export const settingsPages: Story[] = [
   story("page-usage", "Usage", "The usage plugin's page: a row for each choice, the chart, the table and the plans.", "moss/usage#settings",
-    () => <UsageView api={memoryUsage(sampleRows(), SAMPLE_PLANS)} now={() => NOW} range="month" metric="tokens" by="model" />),
+    () => <UsageView api={memoryUsage(sampleRows(), SAMPLE_PLANS)} now={() => NOW} timeZone="UTC" range="month" metric="tokens" by="model" />),
   story("page-other-apps", "Other apps", "What another app is given is copied, not shown; its row says where it goes.", "moss/delegation#settings",
     () => <DelegationView command="/Users/sam/.moss/bin/daemon/moss-core" copy={noop} />),
   story("page-avatar", "Avatar", "The figures the packs bring, the person's own, and the two switches.", "moss/character#settings", () => <Avatar />),

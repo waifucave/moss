@@ -127,6 +127,21 @@ describe("contrast", () => {
     }
   }
 
+  // Code stands on the plane, on its own block (2% of the text over the plane), in a panel, and on a change's added and removed lines.
+  const CODE = ["keyword", "string", "number", "call", "type"].map((k) => `plugin.moss.code.${k}`);
+  const over = (top: string, bottom: string, share?: number) => { const n = (c: string, i: number) => parseInt(c.slice(i, i + 2), 16), a = share ?? n(top, 7) / 255; return `#${[1, 3, 5].map((i) => Math.round(n(top, i) * a + n(bottom, i) * (1 - a)).toString(16).padStart(2, "0")).join("")}`; };
+  for (const [appearance, tokens] of [["light", light], ["dark", dark]] as const) {
+    test(`${appearance}: every colour of code reaches 4.5:1 wherever code stands`, () => {
+      const plane = hex(tokens, "color.surface"), low: string[] = [];
+      const grounds = { plane, block: over(hex(tokens, "color.text"), plane, 0.02), raised: hex(tokens, "color.raised"), added: over(hex(tokens, "plugin.moss.diff.added.soft"), plane), removed: over(hex(tokens, "plugin.moss.diff.removed.soft"), plane) };
+      for (const c of CODE) for (const [on, ground] of Object.entries(grounds)) if (contrast(hex(tokens, c), ground) < 4.5) low.push(`${c} on ${on}: ${contrast(hex(tokens, c), ground).toFixed(2)}`);
+      expect(low).toEqual([]);
+    });
+    test(`${appearance}: the blue of code is worn by nothing else`, () => {
+      expect(Object.entries(tokens).filter(([, v]) => v === hex(tokens, "plugin.moss.code.call")).map(([k]) => k)).toEqual(["plugin.moss.code.call"]);
+    });
+  }
+
   test("a selected row stands apart from a hovered one, and both from the canvas", () => {
     for (const tokens of [light, dark]) {
       expect(contrast(hex(tokens, "color.selected"), hex(tokens, "color.hover"))).toBeGreaterThanOrEqual(1.15);

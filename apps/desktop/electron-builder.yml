@@ -85,7 +85,7 @@ extraResources:
       - "!**/.env"
       - "!**/.env.*"
       - "!**/.DS_Store"
-  # The model MOSS runs itself (scripts/local-model.ts): its engine, weights and licence texts, beside the daemon and the plugins
+  # What runs MOSS's own model (scripts/local-model.ts): its engine and the licence texts, beside the daemon and the plugins; the model is downloaded
   # (packages/core/src/local-model/where.ts finds it there). A plain `bun run dist` stages none, and packages the app without it.
   - from: out/local-model
     to: local-model

@@ -12,7 +12,8 @@ export type OtherAgent = z.infer<typeof OtherAgent>;
 /** One thing that can be taken over. `id` stands for it as it was when looked at: one changed since is not taken. */
 export const TakeOverItem = z.object({
   id: utf16(80, 1),
-  kind: z.enum(["instructions", "connector", "rule", "skill"]),
+  /** `command`: it becomes a skill. */
+  kind: z.enum(["instructions", "connector", "rule", "skill", "command", "agent"]),
   name: utf16(200, 1),
   /** What it runs or reaches, its first words, or what it is for. */
   about: utf16(2000).optional(),
@@ -46,6 +47,6 @@ export const TAKE_OVER_METHODS = {
     name: "others.take", owner: "J", roles: ["app"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.programs,
     params: z.object({ ids: z.array(utf16(80, 1)).min(1).max(200) }),
     result: z.object({ done: z.array(z.object({ id: utf16(80, 1), ok: z.boolean(), /** It waits for the person's yes on this card. */ card: CardId.optional(), why: utf16(400).optional() })).max(200) }),
-    doc: "Takes over the things with these ids, as `others.look` gave them. A connector and a skill each wait for a yes on a card of their own.",
+    doc: "Takes over the things with these ids, as `others.look` gave them. A connector, a skill, a command and an agent each wait for a yes on a card of their own.",
   }),
 } as const;

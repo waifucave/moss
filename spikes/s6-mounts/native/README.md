@@ -6,7 +6,7 @@ helper here. The owner decided on November 5 that Clover mounts nothing (the rep
 so this folder is the record of why: FUSE, WinFsp and NFS loopback all worked, and mounts
 aren't needed. It moved here from `native/mounts/`, which the plan's `native/*` layout no
 longer has. The report is
-[docs/research/2026-11-05-s6-mounts.md](../../../docs/research/2026-11-05-s6-mounts.md).
+[docs/archive/research/2026-11-05-s6-mounts.md](../../../docs/archive/research/2026-11-05-s6-mounts.md).
 
 | Path | What |
 | :- | :- |

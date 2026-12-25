@@ -112,14 +112,14 @@ describe("the built site", () => {
     for (const path of ["/privacy/", "/terms/"]) expect(read(r, path)).toContain("coming with the first release");
   }, 60_000);
 
-  test("today's facts are said plainly: searches go to Exa, updates can't be turned off, a small model comes with it, 13 and older", async () => {
+  test("today's facts are said plainly: searches go to Exa, updates can't be turned off, a small model is downloaded once, 13 and older", async () => {
     const r = await build("unreleased", { state: "unreleased" });
     const text = (path: string) => read(r, path).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     const home = text("/");
     expect(home).toContain("Web searches go to Exa");
     expect(home).toContain("every 4 hours");
     expect(home).toContain("There is no switch to turn this off.");
-    expect(home).toContain("MOSS comes with a small model of its own");
+    expect(home).toContain("MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts.");
     expect(home).toContain("13 and older");
     expect(text("/docs/").length).toBeGreaterThan(0);
     expect(text("/docs/install/")).toContain("13 and older");
@@ -583,9 +583,11 @@ describe("removing MOSS, as the page says", () => {
   test("a bot's settings by tab, as the first-bot page says them", () => {
     const panel = readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "bots", "BotPanel.tsx"), "utf8");
     const page = readFileSync(join(SITE_DIR, "content", "docs", "first-bot.md"), "utf8");
-    expect(panel).toContain('export const BOT_TABS = ["face", "model", "visual-answers", "instructions", "memory", "archive"] as const;');
-    expect(panel).toContain('{ face: "Face", model: "Model", "visual-answers": "Visual answers", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" }');
-    expect(page).toContain("Each open starts on **Face**");
+    expect(panel).toContain('export const BOT_TABS = ["model", "visual-answers", "instructions", "memory", "archive"] as const;');
+    expect(panel).toContain('{ model: "Model", "visual-answers": "Visual answers", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" }');
+    // The look and the name are a page of their own since the design of 2026-12-24.
+    expect(page).toContain("Press the bot's name at the top of its conversation to change its [look](/docs/faces/) and its name.");
+    expect(page).toContain("Each open starts on **Model**");
     expect(page).toContain("**Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own");
     expect(readFileSync(join(SITE_DIR, "content", "docs", "archiving.md"), "utf8")).toContain("the **Archive and delete** tab");
   });

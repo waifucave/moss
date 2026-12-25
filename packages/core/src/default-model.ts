@@ -236,15 +236,17 @@ export function onlyWeakFamilies(catalog: Pick<WinterCatalog, "families">, prese
   return true;
 }
 
-let noDefaultContext: (() => { catalog: Pick<WinterCatalog, "families">; present: ReadonlySet<string> } | undefined) | undefined;
+let noDefaultContext: (() => { catalog: Pick<WinterCatalog, "families">; present: ReadonlySet<string>; localNotHere?: string } | undefined) | undefined;
 /** The engine says where the person's providers are read from (the setup service), so a refusal names the right case. */
 export function setNoDefaultModelContext(fn: typeof noDefaultContext): void {
   noDefaultContext = fn;
 }
 
-/** The plain sentence a turn with no model is refused with: the weak-only case its own, else the general one. */
+/** The plain sentence a turn with no model is refused with: the local model, which would answer and isn't here yet, and the weak-only case have
+ *  their own, else the general one. */
 export function noDefaultModelReason(): string {
   const c = noDefaultContext?.();
+  if (c?.localNotHere !== undefined) return c.localNotHere;
   return c !== undefined && onlyWeakFamilies(c.catalog, c.present) ? NO_RECOMMENDED_DEFAULT_REASON : NO_DEFAULT_MODEL_REASON;
 }
 

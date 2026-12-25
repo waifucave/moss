@@ -14,6 +14,9 @@ import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
+import { bytesText } from "../computers/copy-room";
+import type { ModelFilesState } from "../local-model/files";
+import { LOCAL_MODEL_LIMIT } from "../local-model/model";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
@@ -31,6 +34,23 @@ export interface OwnSetting {
 /** What the list reads and calls, all of it this engine's own handlers (the daemon gives them; a test gives fakes). */
 type AppearancePlugin = { pluginId: string; name?: unknown; themes: { id: string }[]; locales: { lang: string }[] };
 
+export type LocalFilesAct = "on" | "paused" | "removed" | "again";
+
+/** The one line of the local model's files: where they stand is its value, and what can be done about it are its other choices. */
+export function localFilesChoices(s: ModelFilesState): { value: string; choices: SettingChoice[] } {
+  const size = bytesText(s.total);
+  const far = "bytes" in s ? `${Math.floor((s.bytes / s.total) * 100)}% of ${size}` : size;
+  const pause = { value: "paused", title: "Pause" }, remove = { value: "removed", title: "Remove" };
+  switch (s.at) {
+    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, { value: "again", title: "Download again" }, remove] };
+    case "coming": return { value: "coming", choices: [{ value: "coming", title: `Downloading, ${far}` }, pause, remove] };
+    case "waiting": return { value: "waiting", choices: [{ value: "waiting", title: s.why ?? (s.bytes > 0 ? `Goes on by itself, ${far}` : "Starts by itself in a few minutes") }, { value: "on", title: "Download now" }, pause, remove] };
+    case "stopped": return { value: "stopped", choices: [{ value: "stopped", title: s.why }, { value: "on", title: "Try again" }, remove] };
+    case "paused": return { value: "paused", choices: [{ value: "paused", title: `Paused, ${far}` }, { value: "on", title: "Go on" }, remove] };
+    case "removed": return { value: "removed", choices: [{ value: "removed", title: "Not on this environment" }, { value: "on", title: `Download, ${size}` }] };
+  }
+}
+
 export interface SettingsSources {
   alerts?: {
     ready(): boolean;
@@ -43,8 +63,11 @@ export interface SettingsSources {
   appearance?(): AppearancePlugin[];
   defaultModel?(): string | undefined;
   /** The model MOSS runs itself: its state in words, whether it is on, and the switch. */
-  localModel?(): { state: "ready" | "off" | "unavailable"; name?: string; reason?: string };
+  localModel?(): { state: "ready" | "coming" | "off" | "unavailable"; name?: string; reason?: string };
   setLocalModel?(on: boolean): Promise<void>;
+  /** Where its files stand (`local-model/files.ts`), and the person's word on them. */
+  localFiles?(): ModelFilesState | undefined;
+  setLocalFiles?(what: LocalFilesAct): Promise<void>;
   /** What a turn and a routine do with no internet (`local-model/offline.ts`). */
   offline?(): { when: WhenOffline; routines: RoutineOffline };
   setOffline?(patch: { whenOffline?: WhenOffline; routines?: RoutineOffline }): Promise<void>;
@@ -220,14 +243,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "setLocalModel" | "setOffline" | "setAgentsPerBot" | "setTalks"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -350,10 +373,20 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   const own = state.localModel;
   if (own !== undefined && own.state !== "unavailable" && s.setLocalModel !== undefined) {
-    put({ id: "model.local", section: "models", title: "Local model", help: `${own.name ?? "A small model"} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here.`, apps: BOTH, kind: "toggle", value: own.state === "ready", belongs: "computer", rule: "open" }, async (value) => {
+    put({ id: "model.local", section: "models", title: "Local model", help: `${own.name ?? "A small model"} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here. ${LOCAL_MODEL_LIMIT}`, apps: BOTH, kind: "toggle", value: own.state !== "off", belongs: "computer", rule: "open" }, async (value) => {
       if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
       await s.setLocalModel!(value);
     });
+    const files = state.localFiles;
+    // Off, and nothing of it here: there is nothing to say.
+    if (files !== undefined && s.setLocalFiles !== undefined && (own.state !== "off" || files.at === "here" || ("bytes" in files && files.bytes > 0))) {
+      const { value, choices } = localFilesChoices(files);
+      put({ id: "model.localFiles", section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value) => {
+        if (value === files.at) return;
+        if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again") throw new ContractError("invalid", "Choose download, pause or remove.");
+        await s.setLocalFiles!(value);
+      });
+    }
   } else if (own?.reason !== undefined && own.name !== undefined) {
     // This computer can't run it: said, never tried.
     put({ id: "model.local", section: "models", title: "Local model", help: "A small model that answers when no provider is set up or there is no internet.", apps: BOTH, kind: "state", value: cut(own.reason, 8192), belongs: "computer", rule: "no" });

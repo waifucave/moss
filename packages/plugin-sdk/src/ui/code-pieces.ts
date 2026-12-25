@@ -24,6 +24,8 @@ const FAMILY: Record<string, string> = {
   javascript: "js", js: "js", jsx: "js", ts: "js", tsx: "js", typescript: "js", mjs: "js", java: "js", php: "js", dart: "js", css: "js", scss: "js",
   swift: "swift", rust: "rust", rs: "rust", go: "go", golang: "go", c: "c", h: "c", cpp: "c", "c++": "c", cc: "c", cs: "c", csharp: "c", objc: "c",
   kotlin: "kotlin", kt: "kotlin", python: "python", py: "python", ruby: "ruby", rb: "ruby", bash: "shell", sh: "shell", shell: "shell", zsh: "shell", fish: "shell",
+  // (Windows' own shells: a command, what it is given, quotes, options and `$names` stand the same way in them.)
+  powershell: "shell", pwsh: "shell", ps1: "shell", cmd: "shell", bat: "shell", batch: "shell",
   sql: "sql", json: "data", jsonc: "data", yaml: "data", yml: "data", toml: "data",
 };
 const HASH_COMMENTS = new Set(["python", "ruby", "data"]);

@@ -37,6 +37,7 @@ import { startablePath } from "./program-path";
 import { buildAgentEnv, launchContained, spawnPlan, type AgentJobLike } from "./process/launch";
 import { versionSatisfies } from "./version";
 import type { ModelListDecl } from "./model-list";
+import { SavedSessions, type SavedSessionsDecl } from "./saved-sessions";
 import { adapterPin, type AdapterStore } from "./adapter/store";
 import { adapterDeclinedLine, adapterFailedLine, type AdapterBackend, type AdapterDecl, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts, type AdapterUse } from "./adapter/types";
 
@@ -89,6 +90,8 @@ export interface AcpBackendOptions {
   readOnlyMode?: { option: string; values: readonly string[] };
   /** Where the agent keeps its own model list (its quirks file's `modelList`, a bundled plugin's only). */
   modelList?: ModelListDecl;
+  /** Where it keeps its conversations (its quirks file's `savedSessions`, a bundled plugin's only). */
+  savedSessions?: SavedSessionsDecl;
   /** The program is an adapter MOSS provides (the quirks file's `launch.adapter`, with its lock read): `adapters` is the
    *  place MOSS keeps them and `runtime` the Bun that runs one (MOSS's own, never the person's `node`). */
   adapter?: AdapterDecl;
@@ -198,6 +201,12 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
   /** Where this agent's own model list is declared (`agents/model-list.ts`). */
   get modelList(): ModelListDecl | undefined {
     return this.#opts.modelList;
+  }
+
+  /** Its conversations as they lie on this computer, where its plugin says how it keeps them. */
+  get saved(): SavedSessions | undefined {
+    const decl = this.#opts.savedSessions;
+    return decl === undefined ? undefined : new SavedSessions({ decl, name: this.name ?? this.id, env: () => this.#env() });
   }
 
   /** The agent's read-only mode (the approval level's option), which MOSS owns. */

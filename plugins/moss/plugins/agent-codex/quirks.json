@@ -38,6 +38,42 @@
       "defaultEffort": "default_reasoning_level"
     }
   },
+  "savedSessions": {
+    "home": ".codex",
+    "env": "CODEX_HOME",
+    "folders": [
+      "sessions",
+      "archived_sessions"
+    ],
+    "place": "same",
+    "file": "^rollout-[0-9T-]{19}-{id}(?:_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?\\.jsonl(?:\\.zst)?$",
+    "begunFrom": {
+      "key": [
+        "payload",
+        "history_base",
+        "thread_id"
+      ],
+      "file": "^rollout-[0-9T-]{19}-(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}_)?{id}\\.jsonl(?:\\.zst)?$"
+    },
+    "apart": {
+      "key": "images",
+      "has": "digest",
+      "what": "pictures"
+    },
+    "signedIn": {
+      "program": "codex",
+      "args": [
+        "login",
+        "status"
+      ],
+      "identity": {
+        "versionArgs": [
+          "--version"
+        ],
+        "versionPattern": "^codex-cli\\s+v?(\\d+\\.\\d+\\.\\d+)"
+      }
+    }
+  },
   "quirks": {
     "capabilities": {
       "snakeCaseDuplicates": false,

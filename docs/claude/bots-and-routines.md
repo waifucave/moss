@@ -1,0 +1,53 @@
+# Bots and routines
+
+*Read this before you touch a bot, its memory, its conversation, its side threads, or a routine.*
+
+A bot is the engine's own data, not a plugin. It has one conversation that never ends, instructions, a memory it writes itself, and a face made from its name. Only MOSS shows bots; MOSS Code has none. All bots have the same tools. The one difference is that the default bot, MOSS (its id is still `alpha`), may change settings.
+
+## Where things are
+
+| Part | Where |
+|---|---|
+| A bot's record and its files | `packages/core/src/bots/records.ts` (the header lists every path and who may write it), `bots/paths.ts` |
+| The service that keeps every bot running | `bots/service.ts` |
+| The turns: one kept runtime per conversation | `runtime-sdk/turn-loop/driver.ts` |
+| The system prompt | `runtime-sdk/turn-loop/prompt.ts`, with the memory part from `bots/prompt.ts` |
+| Tools: messages, listing agents, making and editing a bot | `bots/tools.ts`, `bots/records-tools.ts`, `bots/edit-bot.ts` |
+| Sessions on disk | `sessions/durable-host.ts`, `sessions/event-log.ts` |
+| When a conversation is compacted | `sessions/compaction.ts` |
+| Routines | `routines/`, with `engine.ts` in the middle |
+| MOSS Code's routines | `code-routines/service.ts` (the same engine over other files) |
+
+Paths without a folder are under `packages/core/src`.
+
+On disk, under the home: `bots/<bot>/` (`bot.json`, `instructions/instructions.md`, `memory/`, `agents/`), `transcripts/<bot>/`, `scratch/<bot>/` for its working files, `routines/<bot>/<name>.md`. A `/` in a bot's id is written `--`.
+
+## How it works
+
+- **The log is the truth.** A session is an append-only file of events. A record is written before the state it changes, so a restart finds everything again. A turn that was running is recorded as interrupted, and what was waiting runs next.
+- **A bot's conversation never fails.** A failed turn is recorded with its reason, and the next message goes on.
+- **The person interrupts, others join in.** A message from the person stops the step at once. One from another bot, an agent or a routine folds into the running turn.
+- **The engine owns the system prompt.** A bot changes only its own instructions. The prompt is rebuilt at the first turn, after each compaction and when the model's cache has run out, not at every turn.
+- **Memory is a folder**, `home/memory/` to the bot. It reads and writes it with its ordinary file tools; there is no memory tool. `MEMORY.md` is the index that goes into the prompt. No other bot's session reaches it.
+- **Bots run on the main environment.** The others keep copies of their records, memories and conversations, and take over when the main is off ([devices-and-environments.md](devices-and-environments.md)). A bot moves between turns, never in the middle of one.
+- **A question doesn't block a bot.** The card stays open, also across a restart, and the answer reaches the bot as a message. A coding agent does wait for its answer.
+- **The pause switch** holds everything the bots do: new turns, routines, the next tool call, their agents. The person's own coding sessions go on.
+
+## Routines
+
+A routine is a Markdown file: its triggers and settings in the frontmatter, its instructions in the body. The environment that holds the file runs it, and a change to the file counts at once.
+
+- A run works in a **side thread**: a session of its own, with the bot's instructions and memory. Its result goes to the bot, which writes it up for the person in its own words.
+- Times are in the routine's own time zone, or else the person's; never the computer's.
+- Runs missed while the computer was off run once, unless the file says to skip them.
+- A routine can have an approval level of its own. One above its environment's level waits for the person's OK, and one that a routine makes never gets more than that routine has.
+- A webhook trigger comes in through `services/forwarder`. Its key stays in the secret store and never reaches the model.
+
+## What to watch for
+
+- **A change to a bot's stored files or prompt touches every existing bot.** Read what is there in the old form too; the one-time moves are in `bots/move.ts` and `bots/default-bot-refresh.ts`.
+- **Who may write what is a rule, not a habit.** The core reads files a bot can write (its `MEMORY.md`, its instructions) as plain files of its own folder only, never through a link, and with a size limit.
+- Prompt text costs every turn, and changing it empties the model's cache. Keep it short.
+- A bot's settings page, the settings list and `EditBot` show the same fields under the same ids (`settings-list/`). Add a field once, there.
+- Timers use the injected clock (`contracts/clock.ts`), so tests don't wait.
+- Tests sit beside the code: `bots/tests/`, `routines/tests/`, `sessions/tests/`.
