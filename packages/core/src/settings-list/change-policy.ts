@@ -1,16 +1,16 @@
 import { Level, levelAbove, type SettingValue, type SettingsEntry } from "@waifucave/moss-protocol";
-type Params = Record<string, unknown>;
 /** Settings a bot changes only in a turn the person's own message started, because they asked: never from a routine, an agent's report
  *  or a message of anyone else's. */
 export const PERSONS_TURN_ONLY: ReadonlySet<string> = new Set(["bots.agentsPerBot"]);
 // The single change policy. 'owner' means the existing RPC owns both the card and the continuation.
 export const changePolicy = {
   "computer.level": (e: Pick<SettingsEntry, "value">, v: SettingValue) => levelAbove(Level.parse(v), Level.parse(e.value)),
-  "tools:": (e: Pick<SettingsEntry, "value">, v: SettingValue) => v === "allow" && e.value !== v,
+  /** What a tool may do is changed by an agent only with the person's yes, Ask and Always block too (the owner, 2026-12-25). */
+  "tools:": (e: Pick<SettingsEntry, "value">, v: SettingValue) => e.value !== v,
   /** An app allowed for good, and the person's browser connected (`opensky:connect`): each is the person's own yes. */
   "opensky:": (e: Pick<SettingsEntry, "value">, v: SettingValue) => (v === "always" || v === true) && e.value !== v,
   secret: (_e: Pick<SettingsEntry, "value">, v: SettingValue) => v === null,
-  "tool.setPermission": (p: Params) => p.permission === "allow",
+  "tool.setPermission": "ask",
   "reads.remove": "ask",
   "secret.remove": "ask",
   "device.pair.begin": "owner",

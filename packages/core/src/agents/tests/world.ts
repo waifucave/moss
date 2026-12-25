@@ -103,6 +103,8 @@ export interface WorldOptions {
   suggest?: AgentManagerOptions["suggest"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
   hooks?: AgentManagerOptions["hooks"];
+  /** What the pages of a session's tools told its agent (`AgentManagerOptions.pageContext`). */
+  pageContext?: AgentManagerOptions["pageContext"];
   quirks?: AgentQuirks;
   /** The bridge's `Glossary` (the daemon's `lateAgentPlugins` one), for a world that tests loads. */
   glossary?: ConstructorParameters<typeof AgentManager>[0]["glossary"];
@@ -278,6 +280,7 @@ export class World {
       ...(o.memoryFolder ? { memoryFolder: (root: string) => o.memoryFolder!(this.mossHome, root) } : {}),
       ...(o.bundledPlugin ? { bundledPlugin: o.bundledPlugin } : {}),
       ...(o.noApprovals ? {} : { pluginTools: o.pluginTools ?? ALLOWS_SENDS }),
+      ...(o.pageContext ? { pageContext: o.pageContext } : {}),
       ...(o.watchTools ? { watchTools: o.watchTools } : {}),
       ...(o.oks ? { oks: o.oks } : {}),
       ...(o.pluginParts ? { pluginParts: o.pluginParts } : {}),

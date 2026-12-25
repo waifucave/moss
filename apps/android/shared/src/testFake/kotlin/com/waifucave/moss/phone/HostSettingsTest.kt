@@ -161,6 +161,29 @@ class HostSettingsTest {
         assertTrue(web().tools[1].rules.isEmpty())
     }
 
+    @Test fun aConnectorsToolsStandInTheEnginesTwoGroupsAndAGroupIsSetAtOnce() = runTest {
+        val (client, model) = made()
+        val host = model.host
+        host.loadTools()
+        fun notes() = host.tools!!.first { it.server == "notes" }
+        assertEquals(listOf("Read only" to 11, "Can change things" to 14), notes().parts.map { it.title to it.tools.size })
+        assertEquals("a connector that isn't connected yet has no tools to show", listOf("moss/slack"), host.waitingTools.map { it.plugin })
+        // One that marks none of its tools: one group, all at Ask, and a line that says why.
+        val billing = host.tools!!.first { it.server == "billing" }
+        assertEquals(listOf("Can change things" to ToolPermission.ask), billing.parts.map { it.title to it.permission })
+        assertEquals("Billing doesn't say which of its tools only read, so all of them start at Ask.", billing.unmarkedLine)
+        assertNull(notes().unmarkedLine)
+        host.setTools("notes", notes().parts[1], ToolPermission.deny)
+        assertEquals(ToolPermission.deny, notes().parts[1].permission)
+        assertNull("the other group stays as it was", notes().parts[0].permission)
+        assertTrue(client.hostCalls.last { it.first == "tool.setPermission" }.second.contains("\"tools\":[\"create_page\","))
+        // What a card kept for the coding sessions is on its tool's row, and is taken back there.
+        val kept = notes().tools.first { it.name == "add_row" }.rules.single()
+        assertEquals("Coding sessions", host.botName(kept.bot))
+        host.takeBack("notes", "add_row", kept.bot)
+        assertTrue(notes().tools.first { it.name == "add_row" }.rules.isEmpty())
+    }
+
     @Test fun privateFilesAreAddedAndRemoved() = runTest {
         val host = made().second.host
         assertEquals(listOf("~/Private", "~/Documents/taxes.pdf"), host.rules.map { it.place })
@@ -222,6 +245,16 @@ class HostSettingsTest {
         // An environment from before the group doesn't say which row is this phone's.
         val before = listOf(main, here, other, phone.copy(isCaller = false))
         assertEquals(listOf(listOf(HostDevice.Offer.Remove), listOf(HostDevice.Offer.MakeMain), listOf(HostDevice.Offer.MakeMain, HostDevice.Offer.Remove), listOf(HostDevice.Offer.Remove)), before.map { it.offers(before) })
+    }
+
+    @Test fun aDeviceTheEnvironmentNeverConfirmedIsSaidApartAndCanOnlyBeRemoved() {
+        val row = """{"id":"laptop0000000002","name":"Laptop","kind":"desktop","runsCore":true,"isThis":true,"isMain":true,"online":true}"""
+        val odd = """{"id":"other00000000009","name":"Unknown","kind":"desktop","runsCore":false,"isThis":false,"isMain":false,"online":false}"""
+        val devices = HostCalls.devices.answer("""{"devices":[$row],"unconfirmed":[$odd]}""") { it }
+        assertEquals(listOf(false, true), devices.map { it.isUnconfirmed })
+        assertEquals(listOf(HostDevice.Offer.Remove), devices[1].offers(devices))
+        assertEquals("Environment · Not confirmed, so it isn't let in", com.waifucave.moss.phone.ui.deviceLine(devices[1], 0))
+        assertEquals(1, HostCalls.devices.answer("""{"devices":[$row]}""") { it }.size)
     }
 
     @Test fun thisPhoneLeavesOnItsOwnRowOnceTheCardIsAnswered() = runTest {
@@ -290,6 +323,17 @@ class HostSettingsTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Always allow").assertIsDisplayed()
+    }
+
+    @Test fun aConnectorsToolIsSetInItsRowAndAGroupWithOnePress() {
+        val client = show(PhoneApp.code)
+        press("settings-tab-plugins", "settings-plugin-mcp-notes")
+        compose.onNodeWithTag("settings-tools-read-only").performScrollTo()
+        compose.onAllNodesWithText("Mixed")[0].performClick()
+        // (Two tools of it are blocked already: the menu's own item is the last.)
+        compose.onAllNodesWithText("Always block").onLast().performClick()
+        compose.waitForIdle()
+        assertTrue(client.hostCalls.last { it.first == "tool.setPermission" }.second.contains("\"tools\":[\"search\","))
     }
 
     @Test fun aPrivatePlaceAndADevicesNameAreTyped() {

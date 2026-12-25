@@ -2,12 +2,19 @@
 // an MCP server (pasted by URL, so wrapped in a plugin as every added server is) has a tool that names a `ui://` page. The
 // window's code session on MOSS's own agent calls it through the plugin bridge; the result carries the page, the window draws it in an isolated view of its own (`moss-app://`), and
 // the page, which does what a hostile one would, says what it could reach. Its own calls go through the session's approvals.
-import { MCP_APP_MARK, REPORT, mcpAppFixture, type McpAppFixture } from "./mcp-app-fixture";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveEndpoint } from "../../packages/core/src/platform/transport";
+import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
+import { hello } from "./client";
+import { composerDoc } from "./ui-steps";
+import { ISSUE_FORM, ISSUE_WRITTEN, MCP_APP_MARK, REPORT, mcpAppFixture, type McpAppFixture } from "./mcp-app-fixture";
 import { callTurn, fail, sleep, toSessionTab, until, waitToolListed, type ExampleCtx } from "./example-steps";
 
 export const MCP_APPS_VIEW_STEP = "MCP Apps · a tool whose server names a ui:// page: the result carries it, the window draws it in an isolated view of its own (moss-app://), and the page, trying its parent, a navigation away and the network, reaches none of them";
 export const MCP_APPS_CALL_STEP = "MCP Apps · the page's own tool calls: its call raises the session's approval card and runs only after OK, a refused one tells the page and never runs, another server's tool is refused before any card; a forged call id and a page over the size cap are refused";
-export const MCP_APPS_STEPS: readonly string[] = [MCP_APPS_VIEW_STEP, MCP_APPS_CALL_STEP];
+export const MCP_APPS_ASKER_STEP = "MCP Apps · a server that offers a form where a page can be shown: asked for in MOSS, the person's other app, the issue is written; asked for in MOSS Code's window, the form comes, knows the theme, and nothing is written";
+export const MCP_APPS_STEPS: readonly string[] = [MCP_APPS_VIEW_STEP, MCP_APPS_ASKER_STEP, MCP_APPS_CALL_STEP];
 
 type Ev = Record<string, unknown> & { type?: string };
 interface Card { id: string; kind: string; session?: string; pluginId?: string }
@@ -99,6 +106,50 @@ export async function mcpAppsViewStep(ctx: ExampleCtx, session: string): Promise
     await cleanUp(ctx, added, [app, other]);
     throw err;
   }
+}
+
+/** Sends `text` from the message field of the session's tab in the window, as a person does, and approves the card its tool `word` raises. */
+export async function sendInWindow(ctx: Pick<ExampleCtx, "cdp" | "rpc" | "approveCard">, session: string, text: string, word: string, done: () => boolean, press?: (doc: { session: string }, selector: string) => Promise<void>): Promise<void> {
+  const box = await until("the session's message field", 30_000, () => composerDoc(ctx.cdp));
+  await ctx.cdp.evaluate(box.session, "document.querySelector('.cl-composer textarea').focus()");
+  await ctx.cdp.send("Input.insertText", { text }, box.session);
+  await sleep(300);
+  const send = await until("the send button", 10_000, () => ctx.cdp.centerOf(box.session, "button.cl-composer__send").catch(() => undefined));
+  await (press === undefined ? ctx.cdp.click(box.session, send.x, send.y) : press(box, "button.cl-composer__send"));
+  await answered(ctx, session, word, done);
+}
+
+/** Waits for `word`'s answer, with every card the session raises meanwhile approved. */
+async function answered(ctx: Pick<ExampleCtx, "rpc" | "approveCard">, session: string, word: string, done: () => boolean): Promise<void> {
+  await until(`${word}'s answer`, 90_000, async () => {
+    if (done()) return true;
+    for (const k of (await ctx.rpc.request<{ cards: Card[] }>("card.list", {})).cards) {
+      if (k.session !== session || k.kind === "plugin-ok") continue;
+      await ctx.approveCard(k.id).catch(() => undefined);
+    }
+    return undefined;
+  });
+}
+
+export async function mcpAppsAskerStep(ctx: ExampleCtx, session: string): Promise<string> {
+  const { app } = run ?? fail("the first MCP Apps row didn't leave its page up");
+  let from = ctx.requests().length;
+  const answer = () => ctx.requests().slice(from).map((r) => r.toolResult?.text ?? "").find((t) => t.includes("acc-issue-"));
+  // (The run's own client says hello as MOSS Code's window does, so this one is MOSS's, the person's other app.)
+  const moss = (await hello(resolveEndpoint(join(ctx.home, "run")).path, "app", readFileSync(join(ctx.home, "run", "app.token"), "utf8").trim(), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { surface: "moss" })).client;
+  try {
+    await moss.request("session.send", { id: session, message: { text: "ACCEPTANCE-CALL Issue {}", clientMessageId: crypto.randomUUID() } }, 30_000);
+    await answered(ctx, session, "Issue", () => answer() !== undefined);
+  } finally { moss.close(); }
+  if (!answer()!.includes(ISSUE_WRITTEN) || app.issues() !== 1) fail(`asked for in MOSS, Issue answered "${answer()!.slice(0, 120)}" and was written ${app.issues()} time(s)`);
+  await until("the turn over", 60_000, async () => ((await ctx.rpc.request<{ sessions: { id: string; status?: string }[] }>("session.list", {})).sessions.find((s) => s.id === session)?.status === "idle" ? true : undefined));
+  await toSessionTab(ctx, session);
+  from = ctx.requests().length;
+  await sendInWindow(ctx, session, "ACCEPTANCE-CALL Issue {}", "Issue", () => answer() !== undefined);
+  if (!answer()!.includes(ISSUE_FORM) || app.issues() !== 1) fail(`asked for in the window, Issue answered "${answer()!.slice(0, 120)}" and was written ${app.issues()} time(s)`);
+  const place = await until("the form's own word of its place", 60_000, async () => /ACC-APP-REPORT issue place [^\n]*/.exec(said(ctx))?.[0], async () => said(ctx).slice(-300));
+  if (!/"theme":"(light|dark)","mode":"inline"/.test(place)) fail(`the form was told: ${place}`);
+  return `sent in MOSS: "${ISSUE_WRITTEN}", written once; sent in the window: the form, nothing more written; ${place.replace(`${REPORT} `, "")}`;
 }
 
 export async function mcpAppsCallStep(ctx: ExampleCtx, session: string): Promise<string> {

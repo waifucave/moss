@@ -101,7 +101,7 @@ export interface McpResult {
 }
 
 /** Calls a tool of a server running on this computer (lanes B and D's MCP host). */
-export type McpCaller = (call: { server: string; tool: string; input: Record<string, unknown>; as: Caller; session: string; signal?: AbortSignal; sessionLevel?: Level }) => Promise<McpResult>;
+export type McpCaller = (call: { server: string; tool: string; input: Record<string, unknown>; as: Caller; session: string; signal?: AbortSignal; sessionLevel?: Level; /** Who asks can be shown a tool's page (`mcp-apps/window-words.ts`). */ pages?: boolean }) => Promise<McpResult>;
 
 /** Each server's tools with the fields this placement gives them, and the names it used. */
 export function placementFields(server: McpServerPlacement, tools: readonly McpToolDef[]): { tools: McpToolDef[]; fields: McpFields } {
@@ -479,6 +479,8 @@ export interface McpCallContext {
   /** The result's pictures stay in it as pictures, beside the saved-file line (`saveFiles`' `inlineImages`), here and from another
    *  computer (`tool.run`'s `images: "inline"`): what a session's call asks, so the model sees a screenshot. */
   inlineImages?: boolean;
+  /** Who asks can be shown a tool's page, now (`mcp-apps/window-words.ts`): the server is told, here and on another computer (`tool.run`'s `pages`). */
+  pages?: boolean;
   /** A local server's call runs on this computer, by name, and nowhere else (the session's own choice, never a field of the
    *  call): an attached session's home plugin runs at home, a tool that follows the attachment runs where the session is
    *  attached, and `run_tool` runs its tool on the environment it names. The `computer` field, if the listing gave one, is
@@ -538,7 +540,7 @@ export class McpRouter {
     if (!c.online) throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
     if (c.name === self) {
       const sessionLevel = ctx.sessionLevel;
-      const result = await this.#o.call({ server, tool, input, as: ctx.as, session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}), ...(sessionLevel === undefined ? {} : { sessionLevel }) });
+      const result = await this.#o.call({ server, tool, input, as: ctx.as, session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}), ...(sessionLevel === undefined ? {} : { sessionLevel }), ...(ctx.pages === true ? { pages: true } : {}) });
       return { result: await saveFiles(this.#o.holder, result, () => saveTo ?? this.#o.scratch(ctx.session), ctx.callId, ctx.as, ctx.here, saveTo === undefined, undefined, { inlineImages: ctx.inlineImages === true }), computer: c.name };
     }
     // Another computer: `tool.run`, at this computer's level for it; it saves the files on its own disk.
@@ -554,6 +556,8 @@ export class McpRouter {
         session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...fenceParam(this.#o.fence),
         // The pictures back as pictures (an older holder ignores it and answers saved-file lines, as before).
         ...(ctx.inlineImages === true ? { images: "inline" } : {}),
+        // (An older one doesn't know the word: its server does the work itself, as before.)
+        ...(ctx.pages === true ? { pages: true } : {}),
         ...((answer ?? ctx.answer) ? { answer: answer ?? ctx.answer } : {}),
       }, { priority: "control" }));
       return { result: boundedImages(withoutFileLinks(r.output)), computer: c.name };
@@ -564,7 +568,7 @@ export class McpRouter {
 
   /** The holder's side of another computer's MCP call (`tool.run` with an `mcp__` tool, already judged): runs it on
    *  this computer's host and saves its files here, in `saveTo` or the session's scratch folder. */
-  async serveHere(p: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal; images?: "inline" }): Promise<{ output: McpResult; isError: boolean }> {
+  async serveHere(p: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal; images?: "inline"; pages?: true }): Promise<{ output: McpResult; isError: boolean }> {
     const name = parseMcpToolName(p.tool);
     if (!name) throw new ContractError("not_installed", `${p.tool} isn't an MCP tool`);
     const placement = this.#o.placement(name.server, name.tool);
@@ -576,7 +580,7 @@ export class McpRouter {
     const saveTo = field !== undefined && typeof input[field] === "string" ? input[field] : undefined;
     if (field !== undefined) delete input[field];
     if (saveTo && this.#o.tree.resolve(saveTo).computer !== self) throw new ContractError("invalid", `${saveTo} isn't on ${self}`);
-    const result = await this.#o.call({ server: name.server, tool: name.tool, input, as: p.as, session: p.session, signal: p.signal });
+    const result = await this.#o.call({ server: name.server, tool: name.tool, input, as: p.as, session: p.session, signal: p.signal, ...(p.pages === true ? { pages: true } : {}) });
     // With no `saveTo`: the peer's own folder here, from its device (the session id in its frame is the PEER's claim and never
     // names a local session's folder), written by the engine and by no one else.
     let own: ReturnType<NonNullable<McpRouterOptions["peerFiles"]>> | undefined;

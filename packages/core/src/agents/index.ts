@@ -171,6 +171,8 @@ export interface AgentsOptions {
   turnStarted?: AgentManagerOptions["turnStarted"];
   /** The device line due before a user's message (the manager's `deviceLine`). */
   deviceLine?: AgentManagerOptions["deviceLine"];
+  /** What a session's pages told its agent (the manager's `pageContext`). */
+  pageContext?: AgentManagerOptions["pageContext"];
   /** An agent's own notice to the person (the manager's `tellPerson`). */
   tellPerson?: AgentManagerOptions["tellPerson"];
   /** The terminal tabs beside a session (the manager's `terminals`). */
@@ -288,6 +290,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     childRunsLater: (c, path) => botChildRunsLater(c.fence, { ...botChildHomes, root: c.rootPath, level: c.level }, path),
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
+    ...(o.pageContext ? { pageContext: o.pageContext } : {}),
     ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
     ...(o.sessionCalls ? { sessionCalls: o.sessionCalls } : {}),
     ...(o.sessionStart ? { sessionStart: o.sessionStart } : {}),

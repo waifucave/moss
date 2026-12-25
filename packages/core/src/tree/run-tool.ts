@@ -18,6 +18,7 @@
 //
 // Everything here reads memory only.
 import type { BotMcpServer, CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
+import type { ToolUi } from "../computers/mcp";
 import type { TreeDirectory } from "./tree";
 import type { PhoneEnvironment } from "./route";
 import { environmentsOf, matchEnvironment } from "./computer-tools";
@@ -67,6 +68,8 @@ export interface OtherTool {
    *  carried it from that listing). It decides only whether a `run_tool` call of this tool may run beside a
    *  round's other calls (`runToolConcurrent` below): never what the tool may do there, where its own rules judge it. */
   readOnlyHint?: boolean;
+  /** The page the tool names (MCP Apps). */
+  ui?: ToolUi;
 }
 
 /** The tools of other computers' servers (`PluginMcp.remoteOnly`), one entry a tool. */
@@ -80,6 +83,7 @@ export function otherToolsOf(servers: readonly BotMcpServer[]): OtherTool[] {
         computers: s.computers ?? [],
         ...(macPart(s.plugin) === undefined ? {} : { app: true as const }), ...(s.home === true ? { home: true as const } : {}),
         ...(t.annotations?.readOnlyHint === undefined ? {} : { readOnlyHint: t.annotations.readOnlyHint }),
+        ...(t.ui === undefined ? {} : { ui: t.ui }),
       });
     }
   }
