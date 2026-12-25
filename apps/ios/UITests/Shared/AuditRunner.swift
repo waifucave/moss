@@ -592,7 +592,9 @@ enum AuditRunner {
                 try stand(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
             }
+            for e in descendants(try app.snapshot()) where e.elementType == .staticText && !e.label.isEmpty { print("IW PLACE before \(name) \(firstLine(e.label).prefix(30)) \(e.frame.minY)") }
             _ = try contrasts(sizes, evidence: false)
+            for e in descendants(try app.snapshot()) where e.elementType == .staticText && !e.label.isEmpty { print("IW PLACE after \(name) \(firstLine(e.label).prefix(30)) \(e.frame.minY)") }
             // Ending the app can be slow on a loaded runner (the simulator then reports "Failed to terminate"): that one call,
             // and nothing else, sits in a non-strict expected failure. Then wait, bounded, for the process to be gone.
             let terminateOptions = XCTExpectedFailure.Options()
