@@ -314,7 +314,7 @@ describe("the session holds the mode floor", () => {
   });
 
   test("an agent that can't leave a refused mode isn't started", async () => {
-    const w = make({ level: "automatic", modes: ["bypassPermissions"], script: [[{ say: "never" }]] });
+    const w = make({ level: "ask", modes: ["bypassPermissions"], script: [[{ say: "never" }]] });
     await w.delegate();
     const n = await waitFor(() => notification(w), "the notification");
     expect(n.stopReason).toBe("error");

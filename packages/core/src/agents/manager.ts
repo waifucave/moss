@@ -2671,7 +2671,8 @@ export class AgentManager {
       });
     }
     const s = session as { openCalls?: () => { id: string; kind: string; startedAtWall: number }[]; waitingOnUser?: () => boolean };
-    e.unwatch = this.#o.watchdog.watch({
+    // (Not one whose session closed while it started: nothing would end the watch.)
+    if (!e.gone.signal.aborted) e.unwatch = this.#o.watchdog.watch({
       pid: pid ?? 0,
       lastProgressAt: () => Math.max(session.lastProgressAt(), e.resumedAt ?? 0),
       busy: () => e.driver.busy(),

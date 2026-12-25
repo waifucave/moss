@@ -74,11 +74,10 @@ describe("a phone's file to a coding session", () => {
   });
 
   test("the first version's place could not be read by any agent: a file in outputs/<session>/received/ is the MOSS home's, so a read of it asks", async () => {
-    const s = await setup();
+    const s = await setup({ level: "ask" });
     const old = join(s.w.mossHome, "outputs", s.sessionId, "received", "phone-x");
     mkdirSync(old, { recursive: true });
     writeFileSync(join(old, "notes.txt"), "the phone's note");
-    s.w.level = "ask";
     await s.send("m2", "read [File #1]", [{ n: 1, path: join(old, "notes.txt") }]);
     const card = await waitFor(() => s.w.approvals.cards()[0], "the card");
     expect((card.fields["paths"] as { items: string[] }).items).toContain(join(old, "notes.txt"));
