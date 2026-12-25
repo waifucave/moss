@@ -27,7 +27,7 @@
     "./start/mark": "./src/ui/start/mark.ts",
     "./faces-kit": "./src/ui/faces/living-bots.js",
     "./ui/help-mark": "./src/ui/HelpMark.tsx",
-    "./ui/guide-steps": "./src/ui/GuideSteps.tsx",
+    "./guide-steps": "./src/ui/GuideSteps.tsx",
     "./ui/icon-art": "./src/ui/icons/art.ts",
     "./ui/icon-element": "./src/ui/icons/element.ts",
     "./ui/testing": "./src/ui/testing.tsx",

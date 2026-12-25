@@ -1,7 +1,7 @@
 // Settings' one way to the engine for what the pages draw from the settings list and its neighbours: the same calls in both apps,
 // over each app's own gate (MOSS Code: apps/desktop/src/main/ui/tree-calls.ts; MOSS: apps/moss/src/main/settings-calls.ts), which
 // takes a change only right after the person's press. Nothing is kept here: a change goes to the engine and the list is read again.
-import { guideSteps, type GuideStep } from "@waifucave/moss-plugin-sdk/ui/guide-steps";
+import { guideSteps, type GuideStep } from "@waifucave/moss-plugin-sdk/guide-steps";
 import { S } from "./strings";
 import type { PluginState, SettingsPlugin } from "./types";
 

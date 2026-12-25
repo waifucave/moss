@@ -1,7 +1,7 @@
 // A service the person sets up once, by hand (Google, GitHub, Slack), on its plugin's page in Settings, in MOSS and MOSS Code alike: Turn on, the steps its
 // manifest names, its fields and its sign-ins, in the places the steps speak of. The steps are the plugin SDK's list, the same as on MOSS Code's Plugins page.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { GUIDE_WORDS, GuideSteps } from "@waifucave/moss-plugin-sdk/ui/guide-steps";
+import { GUIDE_WORDS, GuideSteps } from "@waifucave/moss-plugin-sdk/guide-steps";
 import type { SetUpDoor, SetUpPlugin } from "./door";
 import { Row, Subhead } from "./rows";
 import { S } from "./strings";

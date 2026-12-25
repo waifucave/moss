@@ -2,7 +2,7 @@
 // search and by what a plugin brings. And one plugin opened: what it is, where it came from, what its OK lets it do, the tools it gives, its
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
 // signing out ask on a sealed card the core raises; the page says so.
-import { GUIDE_WORDS, GuideSteps } from "@waifucave/moss-plugin-sdk/ui/guide-steps";
+import { GUIDE_WORDS, GuideSteps } from "@waifucave/moss-plugin-sdk/guide-steps";
 import { useEffect, useState, type ReactNode } from "react";
 import { HelpMark, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import { PageButton, PageHead, PageIconButton, PageRow, PageSearch } from "@waifucave/moss-plugin-sdk/page";

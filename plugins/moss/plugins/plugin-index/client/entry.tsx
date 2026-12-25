@@ -10,7 +10,7 @@ import { plain } from "./local";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Add } from "./Add";
 import { WithMenu } from "./controls";
-import { guideSteps } from "@waifucave/moss-plugin-sdk/ui/guide-steps";
+import { guideSteps } from "@waifucave/moss-plugin-sdk/guide-steps";
 import { IconBack, IconMore } from "./icons";
 import { Page, PageIconButton } from "@waifucave/moss-plugin-sdk/page";
 import { AddMenu, Detail, Installed } from "./Installed";
