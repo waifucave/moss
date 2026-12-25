@@ -137,12 +137,17 @@ const TOOL_INPUT_BASE64_MAX = Math.ceil(TOOL_INPUT_MAX_BYTES / 3) * 4;
 /** What a peer's tree call carries (review N2), as `tool.run` does: the calling session, the calling computer's level
  *  for it, and a signed answer bound to this call where the stricter level asks. A layer's call leaves them out; a
  *  receiver refuses a peer's write, remove or move that leaves out `level` (`invalid`). */
+/** Who asked for the act a call belongs to, and in whose words: one short sentence for the receiver's reviewer, as the calling computer tells its own. Only read by
+ *  that reviewer: never on a card, in a signed answer, in a log or kept. A MOSS from before it leaves it out and judges without it. */
+export const ASKED_MAX = 4_000;
+const Asked = utf16(ASKED_MAX, 1).optional();
 const ViaPeer = {
   session: SessionId.optional(),
   level: Level.optional(),
   answer: SignedCardAnswer.optional(),
   /** The sending main's fencing token; a receiver refuses a stale one (`isStaleFence`). */
   fence: FencingToken.optional(),
+  asked: Asked,
   /** Tree 1.2, a mount's change: the write grant it rides (`tree.grant`); judged by the grant, never by a card. */
   grant: utf16(64, 1).optional(),
 };
@@ -419,7 +424,7 @@ export const COMPUTERS_METHODS = {
     name: "tool.run", owner: "J", roles: ["peer"],
     params: z.object({
       session: SessionId, callId: utf16(128, 1), epoch: z.number().int().nonnegative(),
-      tool: utf16(256, 1), input: z.unknown(),
+      tool: utf16(256, 1), input: z.unknown(), asked: Asked,
       /** The calling computer's level for the call (the stricter of the computers it touches, §9.1). The receiver runs
        *  it at the stricter of this and its own level. At "ask for risky actions" the receiver's own reviewer judges
        *  it first (ruling R1); what the level would still ask about needs `answer`, a signed answer bound to this
@@ -462,7 +467,7 @@ export const COMPUTERS_METHODS = {
   // checks it against its own rebuilt card, and a holder whose own rule is stricter (read-only) still refuses.
   treeJudge: defineMethod({
     name: "tree.judge", owner: "J", roles: ["peer"],
-    params: z.object({ from: TreePath, to: TreePath, move: z.boolean(), role: z.enum(["source", "destination"]), session: SessionId.optional(), level: Level, fence: FencingToken.optional() }),
+    params: z.object({ from: TreePath, to: TreePath, move: z.boolean(), role: z.enum(["source", "destination"]), session: SessionId.optional(), level: Level, fence: FencingToken.optional(), asked: Asked }),
     result: Ok,
     doc: "Whether this holder would take its part of a move or copy at this level; refused with `NeedsAnswer` when the user's answer would lift it.",
   }),

@@ -41,7 +41,7 @@ import { ContractError, isContractError, type Unsubscribe } from "../contracts/c
 import type { LinkTransport } from "../contracts/link-transport";
 import { isTreePath } from "../tree/tools";
 import { askContextOf, judgePeer, withAnswer, type AnswerAsker, type Answers, type AskContext } from "../tree/judge";
-import { offlineAs } from "../tree/remote";
+import { askedParam, type AskedOf, offlineAs } from "../tree/remote";
 import type { LocalHolder } from "../tree/holder";
 import type { CoreTree, TreeDirectory } from "../tree/tree";
 
@@ -458,6 +458,8 @@ export interface McpRouterOptions {
   peerFiles?: (device: string) => { folder: string; write(name: string, file: { base64: boolean; data: string; from?: string }): void | Promise<void> };
   /** Shows the user another computer's card where its level needs their answer (R1). */
   /** This computer's fencing token, on every call it asks of another (`fencing.ts`). */
+  /** As the folder tree's tools'. */
+  asked?: AskedOf;
   fence?: ActFence;
   ask?: AnswerAsker;
 }
@@ -553,7 +555,7 @@ export class McpRouter {
     try {
       const link = await this.#o.transport.connect(device);
       const r = await withAnswer(ctx.answer ? undefined : this.#o.ask, askContextOf(ctx), (answer) => link.request<{ output: McpResult; isError: boolean }>("tool.run", {
-        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...fenceParam(this.#o.fence),
+        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...askedParam(this.#o.asked, ctx.as), ...fenceParam(this.#o.fence),
         // The pictures back as pictures (an older holder ignores it and answers saved-file lines, as before).
         ...(ctx.inlineImages === true ? { images: "inline" } : {}),
         // (An older one doesn't know the word: its server does the work itself, as before.)

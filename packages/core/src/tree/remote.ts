@@ -5,7 +5,7 @@
 //
 // A computer that is off answers `computer_offline` at once: the link fails a request fast when no path reaches the
 // peer, and a request in flight when the link drops fails the same way, never after a hang.
-import type { FileStat, TreeWalkEntry } from "@waifucave/moss-protocol";
+import { ASKED_MAX, type Caller, type FileStat, type TreeWalkEntry } from "@waifucave/moss-protocol";
 import { fenceParam, type ActFence } from "./fencing";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkPriority, LinkTransport } from "../contracts/link-transport";
@@ -34,6 +34,16 @@ export function viaPeer(call: HolderCall): { session?: string; level?: HolderCal
     ...(call.answer === undefined ? {} : { answer: call.answer }),
     ...(call.grant === undefined ? {} : { grant: call.grant }),
   };
+}
+
+/** What a session's running turn was asked, for a reviewer (`whatWasAsked`). */
+export type AskedOf = (session: string) => string | undefined;
+
+/** `asked` as a call to another environment carries it, for a session's own. */
+export function askedParam(asked: AskedOf | undefined, as: Caller): { asked?: string } {
+  let words: string | undefined;
+  try { words = as.kind === "session" ? asked?.(as.sessionId) : undefined; } catch { /* the call goes without it */ }
+  return words === undefined || words === "" ? {} : { asked: words.slice(0, ASKED_MAX).toWellFormed() };
 }
 
 /** A link failure as the tree's: a peer that can't be reached is a computer that is offline. A call too large for one
@@ -82,8 +92,10 @@ export class RemoteHolder implements Holder {
   /** `computer` names the holder in errors (it may be renamed while this object lives). `ask` shows the user the
    *  holder's card when its level needs their answer (R1). */
   readonly #fence: ActFence | undefined;
-  constructor(opts: { transport: LinkTransport; device: string; computer: () => string; ask?: AnswerAsker; fence?: ActFence }) {
+  readonly #asked: AskedOf | undefined;
+  constructor(opts: { transport: LinkTransport; device: string; computer: () => string; ask?: AnswerAsker; fence?: ActFence; asked?: AskedOf }) {
     this.#fence = opts.fence;
+    this.#asked = opts.asked;
     this.#transport = opts.transport;
     this.#device = opts.device;
     this.#computer = opts.computer;
@@ -178,7 +190,8 @@ export class RemoteHolder implements Holder {
       try {
         const link = await this.#transport.connect(this.#device);
         // This computer's fencing token goes with every call (`fencing.ts`).
-        const sent = { ...params, ...fenceParam(this.#fence) };
+        // And what was asked, with a call the reviewer there may read: the ones the person could be asked about.
+        const sent = { ...params, ...(ask === undefined ? {} : askedParam(this.#asked, ask.as)), ...fenceParam(this.#fence) };
         return await link.request<R>(method, answer ? { ...sent, answer } : sent, { priority });
       } catch (e) {
         throw offlineAs(this.#computer(), e);

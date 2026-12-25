@@ -123,6 +123,8 @@ export interface ClusterOptions {
   deviceIds?: Record<string, string>;
   /** The calling computer's side of R1: shows the user another computer's card and signs their answer. */
   askUser?: (name: string) => AnswerAsker | undefined;
+  /** What its sessions' turns were asked (`ComputerNodeOptions.asked`). */
+  asked?: (session: string) => string | undefined;
   /** The one door from here to another (`KeptThere.carry`). */
   carry?: ComputerPeersOptions["carry"];
   reviewer?: (name: string) => PeerReviewer | undefined;
@@ -197,7 +199,7 @@ export class Cluster {
       bots: () => bots,
       devices,
       ...(answers ? { answers } : {}),
-      ...(askUser ? { askUser } : {}), ...(opts.carry ? { carry: opts.carry } : {}),
+      ...(askUser ? { askUser } : {}), ...(opts.asked ? { asked: opts.asked } : {}), ...(opts.carry ? { carry: opts.carry } : {}),
       ...(reviewer ? { reviewer } : {}),
       ...(terminals ? { terminals } : {}),
       ...(mcp ? { mcp } : {}),
