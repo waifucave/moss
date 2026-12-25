@@ -10,7 +10,9 @@ enum HostSettingsChecks {
         let search = app.searchFields.firstMatch
         func free() -> Bool { row.exists && row.isHittable && (!search.exists || search.frame.minY < 200 || row.frame.maxY < search.frame.minY - 12) }
         while !free() && tries < 6 { app.swipeUp(); tries += 1 }
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(id) is listed")
+        // A list that came only while it was being looked through has the row above by now.
+        while !free() && tries < 14 { app.swipeDown(); tries += 1 }
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(id) is listed, on screen: \(app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label).joined(separator: " | "))")
         row.tap()
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10), "\(title) is open")
     }
