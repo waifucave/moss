@@ -209,6 +209,7 @@ export interface CoreAnswers {
   "plugin.auth.list": {
     auth: {
       index: number;
+      name?: string;
       method: "api-key" | "oauth-pkce" | "custom" | "core";
       secret?: string;
       state: "signed-out" | "signed-in" | "expired" | "refreshing" | "failed";

@@ -166,7 +166,7 @@ export function App() {
     const show = (w: ShowWhat) => {
       setBotPanel(undefined);
       if ("page" in w && w.page === "new-bot") { setSettings(undefined); setNewAsked((n) => n + 1); }
-      else if ("page" in w) setSettings(w.section ? { section: w.section } : {});
+      else if ("page" in w) setSettings({ ...(w.section !== undefined ? { section: w.section } : {}), ...(w.item !== undefined ? { item: w.item } : {}) });
       else {
         setSettings(undefined);
         setPage({ bot: w.bot });

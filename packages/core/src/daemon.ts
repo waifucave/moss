@@ -421,10 +421,11 @@ import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-hos
 import { HttpMcpOpener } from "./computers/http-mcp";
 import { RESOURCES_DESCRIPTION, RESOURCES_NAME, RESOURCES_SCHEMA, runResources, withResources } from "./runtime-sdk/turn-loop/mcp-resources";
 import { PartConnects } from "./plugin-host/part-connect";
+import { SetUpCards } from "./plugin-host/set-up-cards";
 import { partPicture, pictureNow } from "./plugin-host/part-pictures";
 import { CONNECTOR_PICTURES } from "./registry/connector-pictures";
 import { CONNECTOR_ROW } from "./registry/ok-words";
-import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA, Suggestions, type SuggestDeps } from "./registry/suggest";
+import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA, Suggestions, lastSaid, type SuggestDeps } from "./registry/suggest";
 import { underWish } from "./approvals/wanted-by";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
 import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
@@ -5699,6 +5700,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       suggestions?.partEnded(id, end);
       if (end === "not-allowed" && card !== undefined) void mossServer?.coreEvent({ type: "plugin_card_note", card, change: "connector-sign-in", note: "macOS doesn't allow it yet. Connect it again, or switch it on for MOSS Connect in System Settings › Privacy & Security." });
     });
+    const setUpCards = new SetUpCards({
+      registry: opened.registry, broker: pluginsBroker,
+      computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this computer"),
+    });
+    setUpCards.onEnd((id, { yes, here, session }) => {
+      suggestions?.setUpAnswered(id, yes);
+      // The steps are on the plugin's own page in Settings, of the program the conversation is in.
+      if (yes && here) void mossServer?.openPlace(session === undefined ? "moss" : programOf(session), { kind: "settings", section: "plugins", item: `plugin:${id}.` }).catch((err: unknown) => console.error(`[plugins] the steps of ${id} didn't open: ${err instanceof Error ? err.message : String(err)}`));
+    });
     const wisher = (session: string): string => {
       const v = daemonParts?.bots?.host.get(session);
       const name = v?.bot !== undefined ? daemonParts?.bots?.bots.records?.get(v.bot)?.name : v?.title;
@@ -5711,6 +5721,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const ownSuggested = join(mossHome, "run", "own-suggestion");
     suggestions = new Suggestions({
       connectPart: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => partConnects!.card(plugin)); },
+      setUp: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => setUpCards.card(plugin)); },
+      said: (session) => lastSaid(suggestHost()?.history(session) ?? []),
       turn: (session) => { const h = suggestHost(), origin = h?.turnOrigin(session); return { side: h?.get(session)?.kind === "side-thread", own: origin !== undefined && origin !== "user" }; },
       lastOwn: {
         get: () => { try { return Number(readFileSync(ownSuggested, "utf8")) || undefined; } catch { return undefined; } },

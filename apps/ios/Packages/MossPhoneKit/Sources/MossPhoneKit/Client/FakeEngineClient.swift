@@ -64,6 +64,7 @@ public actor FakeEngineClient: EngineClient {
         case connect
         case connectHistory
         case connectService
+        case connectSetUp
         case connectAll
         /// Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing.
         case browserAsks, browserRefused, browserPermissions
@@ -400,8 +401,8 @@ public actor FakeEngineClient: EngineClient {
         case .startAgentModel:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentModelCard]
-        case .connect, .connectHistory, .connectService, .connectAll:
-            cardList = scenario == .connectAll ? SampleData.connectCards : [SampleData.connectCards[scenario == .connect ? 0 : scenario == .connectHistory ? 1 : 2]]
+        case .connect, .connectHistory, .connectService, .connectSetUp, .connectAll:
+            cardList = scenario == .connectAll ? SampleData.connectCards : [SampleData.connectCards[scenario == .connect ? 0 : scenario == .connectHistory ? 1 : scenario == .connectService ? 2 : 3]]
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards

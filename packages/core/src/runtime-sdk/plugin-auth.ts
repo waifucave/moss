@@ -92,6 +92,9 @@ function errorClass(err: unknown): string {
   return /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) ? name : "Error";
 }
 
+/** A server's name in words: `google-calendar` is "Google Calendar". */
+const serverWords = (server: string): string => server.replace(/[-_]+/g, " ").trim().replace(/(^| )\p{Ll}/gu, (c) => c.toUpperCase()).slice(0, 80) || server.slice(0, 80);
+
 /** A plugin's sign-ins, numbered: each `models` entry's `auth`, then the manifest's own, then each cloud computer
  *  provider's (`computerProviders`, spec §9.2; last so the numbers of the others stay) (32 at most). */
 export function authEntriesOf(record: Pick<PluginRecord, "manifest">): NumberedEntry[] {
@@ -284,7 +287,7 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
   const connectorAt = (id: string, index: number): string | undefined => deps.connectors?.servers(id)[index - authEntriesOf(record(id)).length];
   const connectorView = async (id: string, index: number, server: string): Promise<PluginAuthView | undefined> => {
     const v = index > 31 ? undefined : await deps.connectors?.signIns.view(id, server);
-    return v === undefined ? undefined : { index, method: "oauth-pkce", ...v };
+    return v === undefined ? undefined : { index, method: "oauth-pkce", ...((deps.connectors?.servers(id).length ?? 0) > 1 ? { name: serverWords(server) } : {}), ...v };
   };
   const announce = async (id: string, index: number): Promise<void> => {
     if (deps.changed === undefined) return;

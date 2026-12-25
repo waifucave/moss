@@ -588,6 +588,18 @@ describe("the Plugins page: what is installed", () => {
     expect(pane()).toBeNull();
   });
 
+  test("a plugin that signs in to several services names each one's row; one with a single service needs no name", () => {
+    const rows = (auth: object[]) => {
+      const r = render(<Detail plugin={toDetail(installedDetail("tarot-panel") as never, { auth } as never)} onBack={() => undefined} onSwitch={() => undefined} onRestart={() => undefined} onRemove={() => undefined} onKey={() => undefined} onSignIn={() => undefined} onSignOut={() => undefined} />);
+      const said = [...r.container.querySelectorAll("[data-sign-in]")].map((x) => x.textContent);
+      r.unmount();
+      return said;
+    };
+    const at = (index: number, name?: string, state = "signed-out") => ({ index, method: "oauth-pkce", state, ...(name === undefined ? {} : { name }) });
+    expect(rows([at(0, "Gmail"), at(1, "Google Calendar", "signed-in")])).toEqual(["GmailSigned outSign in", "Google CalendarSigned inSign out…"]);
+    expect(rows([at(0)])).toEqual(["Signed outSign in"]);
+  });
+
   test("the detail says OK'd on <environment> for an OK carried from another environment, and nothing for one given here", () => {
     const d = installedDetail("tarot-panel") as never;
     const pane = (okFrom?: string) => {

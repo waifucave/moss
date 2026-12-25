@@ -18,6 +18,7 @@ import { KeyField, SettingsModal } from "../../../../../plugins/moss/plugins/set
 import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall } from "../../../../../plugins/moss/plugins/settings/client/door";
 import { OwnRow, ownEntry, ownEnvironment } from "../../../../../plugins/moss/plugins/settings/client/list";
 import { WhoListens, whyNot, type Listener } from "../../../../../plugins/moss/plugins/voice/client/section";
+import { S } from "../../../../../plugins/moss/plugins/settings/client/strings";
 import { isOn } from "../../../../../plugins/moss/plugins/settings/client/places";
 import { Row, Toggle } from "../../../../../plugins/moss/plugins/settings/client/rows";
 import type { ExtraSection, KeyRow, OneAtATimeView, RelayChoice, SettingsValues, ToolsView } from "../../../../../plugins/moss/plugins/settings/client/types";
@@ -475,7 +476,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
     const b = bridge();
     return b.settingsCall === undefined ? undefined : async (method, params) => {
       const r = await b.settingsCall!(method, params);
-      if (!r.ok) throw new Error("not taken");
+      if (!r.ok) throw new Error(r.why ?? "");
       return r.value;
     };
   }, []);
@@ -500,7 +501,12 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   }, [call, readTools]);
   useEffect(() => { void reload(); }, [reload, settingsRev, devicesRev]);
   useEffect(() => { void readTools().catch(() => undefined); }, [readTools, section]);
-  const door = useMemo(() => (call === undefined ? undefined : settingsDoor(call, { environments, changed: reload, secrets: true })), [call, environments, reload]);
+  const door = useMemo(() => (call === undefined ? undefined : settingsDoor(call, {
+    environments, changed: reload, secrets: true, openLink: (url) => void bridge().openLink(url),
+    // MOSS opens a sign-in's page itself, right after the press.
+    signIn: async (id, index) => { const r = await bridge().signIn(id, index); if ("ok" in r) throw new Error(r.why); return r.state === "signed-in" ? undefined : S.setUpFinish; },
+    signOut: async (id, index) => { if (!(await bridge().signOut(id, index))) throw new Error(""); return S.cardNote; },
+  })), [call, environments, reload]);
   const nameOf = (id: string): string => bots.find((b) => b.id === id)?.name ?? id;
   const tools = raw && { plugins: raw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: nameOf(r.bot) })) })) })) };
   return { call, door, plugins, tools, oneAtATime: points, reload };

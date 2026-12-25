@@ -67,6 +67,17 @@ export function connectCard(o: { row: string; name: string; does: string; before
   };
 }
 
+/** The small card for a service the person sets up by hand, once: its yes opens the steps on this computer and turns nothing on. The line in view
+ *  says where they are, since on a phone nothing opens. */
+export function setUpCard(o: { row: string; name: string; about: string; asks: string; computer: string }, wish: Wish | undefined): MossApprovalRequest {
+  const card = connectCard({ row: o.row, name: o.name, does: `use ${o.name}`, before: `The steps are on ${o.computer}: MOSS, Settings, Plugins, ${o.name}.`, more: `${o.about} ${o.asks}` }, wish, o.computer);
+  const title = `Set up ${o.name}?`;
+  return {
+    ...card, options: verbs("Set up", "Not now"), access: { ...card.access!, title },
+    words: { ...card.words!, title }, fields: { ...card.fields, title: { type: "text", text: title } },
+  };
+}
+
 export interface OkText {
   /** The plugin's name. */
   title: string;

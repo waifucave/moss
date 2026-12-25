@@ -37,8 +37,6 @@ export const S = {
   popularSetUp: "Set up once",
   setUp: "Set up",
   setUpName: (name: string) => `Set up ${name}`,
-  guide: "Before it works",
-  guideOpen: "Open the page",
   connect: "Connect",
   connectName: (name: string) => `Connect ${name}`,
   showAllPopular: "Show all popular plugins",

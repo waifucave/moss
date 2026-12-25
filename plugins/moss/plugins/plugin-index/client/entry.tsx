@@ -10,6 +10,7 @@ import { plain } from "./local";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Add } from "./Add";
 import { WithMenu } from "./controls";
+import { guideSteps } from "@waifucave/moss-plugin-sdk/guide-steps";
 import { IconBack, IconMore } from "./icons";
 import { Page, PageIconButton } from "@waifucave/moss-plugin-sdk/page";
 import { AddMenu, Detail, Installed } from "./Installed";
@@ -208,12 +209,12 @@ export function commandKeys(d: PluginDetail, listed: readonly { name: string; pl
 /** One plugin opened, from `plugin.get`, its settings, its sign-ins and its log. */
 export function toDetail(
   d: PluginDetail,
-  more: { childTools?: string[]; parts?: { name: string; labels: string[] }[]; settings?: SettingRow[]; auth?: { index: number; method: string; state: string; account?: string }[]; local?: { running: boolean; models: number }; log?: string[]; muted?: boolean; grants?: GrantRow[]; commands?: { name: string; pluginId: string; keyState?: { state: string; what?: string; with?: string[] } }[] },
+  more: { childTools?: string[]; parts?: { name: string; labels: string[] }[]; settings?: SettingRow[]; auth?: { index: number; method: string; state: string; name?: string; account?: string }[]; local?: { running: boolean; models: number }; log?: string[]; muted?: boolean; grants?: GrantRow[]; commands?: { name: string; pluginId: string; keyState?: { state: string; what?: string; with?: string[] } }[] },
   lang = "en",
   icons: Readonly<Record<string, string>> = {},
 ): PluginDetailView {
   const [base] = toInstalled([{ ...d, parent: undefined } as PluginSummary], lang, icons);
-  const m = d.manifest as { description?: unknown; guide?: { text: unknown; url?: string }[]; contributes?: { mcpServers?: Record<string, { tools?: Record<string, unknown> }>; agents?: unknown[] } };
+  const m = d.manifest as { description?: unknown; guide?: unknown; contributes?: { mcpServers?: Record<string, { tools?: Record<string, unknown> }>; agents?: unknown[] } };
   // Its agent definitions (the manifest's `agents`: an entry with its name, or a file by its path), as its OK says.
   const agents = (m.contributes?.agents ?? []).flatMap((a) => {
     if (typeof a === "string") return [a.replace(/^.*\//, "").replace(/\.md$/, "").slice(0, 80)];
@@ -241,10 +242,11 @@ export function toDetail(
     ...(more.parts !== undefined && more.parts.length > 0 ? { parts: more.parts } : {}),
     tools: [...servers.flatMap(([, s]) => Object.keys(s.tools ?? {})), ...(more.childTools ?? [])],
     servers: servers.filter(([, s]) => Object.keys(s.tools ?? {}).length === 0).map(([name]) => name),
-    ...(m.guide === undefined ? {} : { guide: m.guide.map((g) => ({ text: plain(g.text as never, lang), ...(g.url === undefined ? {} : { url: g.url }) })) }),
+    ...(m.guide === undefined ? {} : { guide: guideSteps(m.guide, (t) => plain(t as never, lang) ?? "") }),
     settings: (more.settings ?? []).filter((s) => s.hidden !== true).map((s) => toDetailSetting(s, lang)),
     signIns: (more.auth ?? []).filter((a) => a.method !== "core").map((a) => ({
       index: a.index,
+      ...(a.name !== undefined ? { name: a.name } : {}),
       method: a.method as "api-key" | "oauth-pkce" | "custom",
       signedIn: a.state === "signed-in",
       state: a.state,

@@ -416,6 +416,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       environments: environments ?? [],
       changed: () => new Promise<void>((done) => { listRead.current.push(done); setAttachRev((n) => n + 1); }),
       openKey: (id, key) => call("ui.secret", { id, key }),
+      openLink: (url) => void openLink(url),
     });
   }, [core, environments]);
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
