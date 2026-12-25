@@ -42,11 +42,17 @@ const FOUND: Record<string, [hours: number, text: string, files: [name: string, 
   juniper: [
     [122, "Three with a view of the water.", [["Harbour house.jpg", "harbour"], ["Dune cabin.jpg", "dunes"], ["Lighthouse room.jpg", "lighthouse"]]],
     [98, "The [dune cabin](https://example.com/stays/dune-cabin) is free that weekend, and the train leaves at 9:12, see the [coast timetable](https://example.org/timetable/coast)", []],
+    [4, "The cabin's owner sent this one this morning.", [["View from the porch.jpg", "porch"]]],
+    [150, "The ferry, and the walk from the harbour.", [["Ferry.jpg", "ferry"], ["Coast walk.gpx"], ["Ferry times.pdf", undefined, "ticket"]]],
     [47, "Your tickets for the coast.", [["Train tickets.pdf", undefined, "ticket"]]],
   ],
-  wren: [[76, "The numbers for December.", [["Weekly numbers.xlsx", undefined, "receipts"]]], [28, "The broken links, with what I put in their place.", [["Broken links.md", undefined, "scan"]]]],
-  fig: [[190, "The parts to buy for the shelves.", [["Parts to buy.csv", undefined, "receipts"]]]],
-  tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]]],
+  wren: [[76, "The numbers for December.", [["Weekly numbers.xlsx", undefined, "receipts"]]], [28, "The broken links, with what I put in their place.", [["Broken links.md", undefined, "scan"]]],
+    [320, "Everything from the old site, in case we need it.", [["Old site.zip"]]], [410, "The colours of the new one.", [["Theme colours.json"]]]],
+  fig: [[190, "The parts to buy for the shelves.", [["Parts to buy.csv", undefined, "receipts"]]], [260, "How the shelves go together, in slides.", [["Shelf steps.key"]]], [262, "A shelf bracket for the printer.", [["Bracket.stl"]]]],
+  ember: [[60, "The dentist's form, filled in as far as I could.", [["Dentist form.pdf", undefined, "scan"]]], [230, "The birthdays of this year, for your calendar.", [["Birthdays.ics"]]], [300, "Your talk from Tuesday, written down.", [["Tuesday talk.m4a"], ["Tuesday talk.docx", undefined, "scan"]]]],
+  pip: [[90, "The guest list, with who can come.", [["Guest list.xlsx", undefined, "receipts"]]], [170, "Two invitations to choose from.", [["Garden invitation.png", "garden"], ["Evening invitation.png", "stars"]]]],
+  tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]],
+    [20, "The first page of the album.", [["Album page.png", "album"]]], [180, "Dinners for the week, and what to buy for them.", [["Week of dinners.md", undefined, "scan"], ["Shopping list.txt", undefined, "scan"]]], [340, "The market on Saturday, as a short film.", [["Market.jpg", "market"], ["Market walk.mp4"]]]],
 };
 /** A file with a long name in every bot's folder. */
 const LONG = "Everything we still have to buy before the weekend on the coast.md";

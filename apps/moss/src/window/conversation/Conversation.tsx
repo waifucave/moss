@@ -30,7 +30,7 @@ import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/cl
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { KeyCap, ReturnSign } from "../ReturnSign";
-import { documentIcon } from "../../../../../plugins/moss/plugins/shell/client/icons";
+import { fileSign } from "../fileSign";
 import { dragOf, FILE, FilesOf } from "../drags";
 import { FilePreview } from "../SideStrip";
 import { bubbleFill } from "./bubble";
@@ -702,7 +702,7 @@ function SentFiles({ files }: { files: readonly Attachment[] }) {
     <div className="sent-files">
       {files.map((f, i) => {
         const picture = f.kind === "image" && f.preview !== undefined;
-        const inside = picture ? <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} /> : <span className="reply-files__img file-tile" aria-hidden="true">{documentIcon(f.name, 40)}</span>;
+        const inside = picture ? <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} /> : <span className="reply-files__img file-tile" aria-hidden="true">{fileSign(f.name, 40)}</span>;
         return f.preview !== undefined && open !== undefined
           ? <button key={`${f.name}-${i}`} type="button" className="reply-files__picture" data-attachment={f.kind} title={f.name} aria-label={`Open ${f.name}`} {...drag(f)} onClick={() => open(f)}>{inside}</button>
           : <div key={`${f.name}-${i}`} className="reply-files__picture" data-attachment={f.kind} title={f.name} role="img" aria-label={f.name} {...drag(f)}>{inside}</div>;
@@ -717,7 +717,7 @@ function Staged({ item, onRemove }: { item: Attached; onRemove: () => void }) {
   return (
     <span className="staged__item" role="listitem" data-kind={picture ? "picture" : "file"} title={item.name} {...(item.kind === "file" ? { "data-attached-file": "" } : {})}>
       <button type="button" className="staged__open" aria-label={`Show ${item.name}`} disabled={open === undefined} onClick={() => open?.({ name: item.name, kind: item.kind, ...(item.preview !== undefined ? { preview: item.preview } : {}) })}>
-        {picture ? <img src={item.preview} alt="" draggable={false} /> : <span className="file-tile" aria-hidden="true">{documentIcon(item.name, 26)}</span>}
+        {picture ? <img src={item.preview} alt="" draggable={false} /> : <span className="file-tile" aria-hidden="true">{fileSign(item.name, 26)}</span>}
       </button>
       <button type="button" className="staged__remove" aria-label={`Remove ${item.name}`} title="Remove" onClick={onRemove}><MossIcon name="close" size={14} /></button>
     </span>

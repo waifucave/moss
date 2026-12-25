@@ -379,11 +379,11 @@ public actor FakeEngineClient: EngineClient {
         case .everything:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             sessionList += SampleData.botAgents
-            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig"] {
+            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig", "pip"] {
                 conversations["s_" + bot] = (SampleData.found(for: bot) + SampleData.more(for: bot) + (conversations["s_" + bot] ?? SampleData.conversation(for: bot))).sorted { $0.at < $1.at }
             }
             replyFileBytes = SampleData.foundBytes
-            for bot in ["juniper", "tansy", "wren", "ember", "fig"] {
+            for bot in ["juniper", "tansy", "wren", "ember", "fig", "pip"] {
                 for message in SampleData.more(for: bot) { for file in message.files { replyFileBytes["\(message.id)#\(file.n)"] = file.preview.flatMap { Data(base64Encoded: $0) } ?? Data(message.text.utf8) } }
             }
         case .cardKinds:

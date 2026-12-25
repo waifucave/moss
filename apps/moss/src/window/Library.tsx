@@ -2,7 +2,7 @@
 // ones as blocks under it; over them tabs for the kinds of file, at the foot the search.
 import { useEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { documentIcon } from "../../../../plugins/moss/plugins/shell/client/icons";
+import { fileSign } from "./fileSign";
 import { bridge, shortTime } from "./bridge";
 import { dragOf } from "./drags";
 import { shortName } from "./fileName";
@@ -19,7 +19,7 @@ const kindOf = (f: Attachment): Kind => {
 interface Item { key: string; bot: BotRow; file: Attachment; at: number }
 function Preview({ file, size }: { file: Attachment; size: number }) {
   return <span className="library__preview" data-kind={file.kind}>{file.preview !== undefined && file.kind === "image" ? <img src={file.preview} alt="" draggable={false} />
-    : <span style={{ width: size, height: size }}>{documentIcon(file.name)}</span>}</span>;
+    : <span style={{ width: size, height: size }}>{fileSign(file.name)}</span>}</span>;
 }
 
 export function Library({ bots, onFile }: { bots: readonly BotRow[]; onFile: (bot: string, file: Attachment) => void }) {
