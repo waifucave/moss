@@ -328,6 +328,12 @@
   line-height: var(--moss-font-line-body);
 }
 
+.cl-conv-approval__note-lost {
+  margin: 4px 0 0;
+  color: var(--moss-color-danger);
+  font-size: var(--moss-font-size-control);
+}
+
 /* The viewport and notice already carry the axis shift. Use the actual
    input bounds, for the waiting cards too: they stand on the text's line
    and their ground covers the text's whole width. */
@@ -564,6 +570,16 @@
   cursor: pointer;
 }
 
+.cl-conv-reply__picture .cl-conv-reply__gone {
+  display: block;
+  padding-top: 4px;
+  text-align: start;
+}
+
+.cl-conv-reply__chip .cl-conv-icon:last-child {
+  color: var(--moss-color-text-muted);
+}
+
 .cl-conv-reply__chip[data-gone] {
   color: var(--moss-color-text-muted);
   cursor: default;
@@ -772,6 +788,17 @@
   font-size: var(--moss-font-size-code);
 }
 
+/* A file or folder named by its path: it opens at a press. Code keeps its look and gets a link's line under the pointer. */
+.cl-conv-md__link[data-file],
+.cl-conv-md__path {
+  cursor: pointer;
+}
+
+.cl-conv-md__path:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .cl-conv-md pre code {
   padding: 0;
   border-radius: 0;
@@ -818,7 +845,11 @@
   list-style: disc;
 }
 
+/* As wide as its longest line, at most as wide as the words around it: a longer line scrolls inside. */
 .cl-conv-code {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
   margin: 0 0 10px;
   overflow: hidden;
   border: 1px solid var(--moss-color-hairline-raised);
@@ -830,6 +861,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   padding: 3px 6px 3px 12px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);

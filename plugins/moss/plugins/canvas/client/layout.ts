@@ -106,7 +106,7 @@ export function place(prev: Layout, blocks: readonly LayoutBlock[], moved: Reado
   const pending = [...fresh].sort((x, y) => x.startedAt - y.startedAt || x.id.localeCompare(y.id));
   while (pending.length > 0) {
     const i = pending.findIndex((b) => b.parent === undefined || !ids.has(b.parent) || slots[b.parent] !== undefined);
-    // A cycle (a parent waiting on its own child) can't come from the engine; break it by placing the oldest as a root.
+    // A cycle (two environments that each put one session under the other, for a moment) is broken by placing the oldest as a root.
     const b = pending.splice(i < 0 ? 0 : i, 1)[0]!;
     const parentSlot = b.parent !== undefined && i >= 0 ? slots[b.parent] : undefined;
     if (parentSlot !== undefined) {

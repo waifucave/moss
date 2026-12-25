@@ -268,6 +268,10 @@ export const SETTINGS_LIST_METHODS = {
       value: SettingValue,
       /** The person confirmed a choice marked `confirm` on the device where they pressed. */
       confirmed: z.boolean().optional(),
+      /** MOSS's own settings tools make it, with what the person said on their card: a level that was changed meanwhile is not raised. */
+      byBot: z.literal(true).optional(),
+      /** The value was typed as a secret: it goes into a secret's field and nowhere else. */
+      secretOnly: z.literal(true).optional(),
     }),
     result: z.object({ applied: z.literal(true), entry: SettingsEntry }),
     doc: "Changes one setting on the environment that owns it, through the handler that owns the value. Refused at once when that environment is off or its MOSS is older, for an entry this caller may not change, and for a choice marked `confirm` without `confirmed: true` (but from the terminal on that environment).",

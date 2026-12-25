@@ -29,8 +29,12 @@ import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import type { NextLevel } from "../card-extras";
 
 /** The one-time yes says so where it stands beside its menu or as the only yes on show: "Allow once". */
-const onceOf = (label: string, look: SealedLook | undefined, option: { kind: string; remember?: string }): string =>
-  label === "Approve" && option.kind === "approve" && option.remember === undefined && (look === "compact" || look === "split" || look === "key") ? "Allow once" : label;
+const onceOf = (label: string, look: SealedLook | undefined, option: { id?: string; kind: string; remember?: string }): string =>
+  (label === "Approve" || (label === "Allow" && option.id === "approve")) && option.kind === "approve" && option.remember === undefined && (look === "compact" || look === "split" || look === "key") ? "Allow once" : label;
+
+/** The cards with a plugin's files to read: a new plugin's OK and an update's. A connector's OK names no plugin: it is an address, with no files. */
+const reviewable = (card: Pick<SealedCard, "kind" | "pluginId" | "change">): boolean =>
+  (card.kind === "plugin-ok" && card.pluginId !== undefined) || (card.kind === "change" && card.change === "plugin-update");
 
 const isLook = (look: string | undefined): look is SealedLook => (SEALED_LOOKS as readonly (string | undefined)[]).includes(look);
 import { homedir } from "node:os";
@@ -84,6 +88,9 @@ const frameKey = (f: Pick<FrameRef, "processId" | "routingId">) => `${f.processI
 /** The window's own spots that offer `when.bot` (and a bot's own plugin's panel for its tab): the `moss` shell says which bot's tab shows (`forBot`). */
 const BOT_FROM_SHELL = new Set(["sidebar", "bar", "bot.side", "panel"]);
 
+/** How long a window keeps showing the old document while the new one draws. */
+export const DRAWN_WITHIN_MS = 5_000;
+
 interface Mount {
   id: string;
   kind: "root" | "frame" | "inline" | "web";
@@ -114,6 +121,8 @@ interface Mount {
   held?: true;
   /** A part of a layer installed after it was served waits to be placed: the document is kept meanwhile (`keepsDocument`). */
   layersWait?: true;
+  /** A window's document loading again, whose root keeps the old one on the screen until this one has drawn (`awaitDrawn`): the wait's own mark. */
+  drawing?: object;
   /** Its hold is one whose work comes back by itself (`useHoldAwake(held, { survivesQuit: true })`): it keeps the frame awake
    *  but is nothing to ask about before a quit, a restart or a close. */
   heldSurvivesQuit?: true;
@@ -345,7 +354,19 @@ export class UiRuntime {
     const narrow = width < NARROW_BELOW;
     if (narrow === w.narrow) return;
     w.narrow = narrow;
-    for (const m of this.mounts.values()) if (m.windowId === windowId && m.frame !== undefined) this.post(m.id, { type: "window", narrow });
+    this.tellWindow(windowId, narrow);
+  }
+
+  private opaque = false;
+  /** The app draws without graphics now, or with them again (`MountContext.opaque`): told to every frame. */
+  setOpaque(opaque: boolean): void {
+    if (opaque === this.opaque) return;
+    this.opaque = opaque;
+    for (const [id, w] of this.windows) this.tellWindow(id, w.narrow);
+  }
+
+  private tellWindow(windowId: number, narrow: boolean): void {
+    for (const m of this.mounts.values()) if (m.windowId === windowId && m.frame !== undefined) this.post(m.id, { type: "window", narrow, ...(this.opaque ? { opaque: true } : {}) });
   }
 
   setFrameMetrics(windowId: number, frame: FrameMetrics): void {
@@ -700,7 +721,9 @@ export class UiRuntime {
     if (parentDoc === undefined) return;
     this.log(`layers: ${m.id} loads again (${why})`);
     this.opts.windowChanged?.(m.windowId, false, m.frame);
+    if (parentDoc.kind === "root") this.post(m.id, { type: "leaving" });
     this.post(parentDoc.id, { type: "child-reload", child: m.id, url: this.frameUrl(m), ...this.frameFlags(m) });
+    this.awaitDrawn(m, parentDoc);
   }
 
   private retryAfterGuard(m: Mount, ms: number, why: string): void {
@@ -737,6 +760,7 @@ export class UiRuntime {
     const parent = this.mounts.get(doc.parent);
     const parentDoc = parent === undefined ? undefined : this.docOf(parent);
     if (parentDoc === undefined) return;
+    if (parentDoc.kind === "root") this.post(doc.id, { type: "leaving" });
     const url = this.reissue(doc);
     // The address is on its way: a load of the one it replaced that lands in the next second (the old document, still loading) must not
     // send it a second time, or the parent loads the same spent address twice and the second document can't bind (a window that "stopped
@@ -746,6 +770,33 @@ export class UiRuntime {
     this.opts.windowChanged?.(doc.windowId, false, doc.frame);
     // The frame's flags go with it: a parent that builds the frame again (the core root) gives the new one the same `allow`.
     this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc) });
+    this.awaitDrawn(doc, parentDoc);
+  }
+
+  /** A window's root keeps the old document on the screen until the new one says it has drawn (`reportDrawn`), or until DRAWN_WITHIN_MS is over: then
+   *  the new one takes the place as it is, and the log says so. Loaded again before it had drawn (two plugins one after the other), the first wait goes
+   *  on: the window changes once, and no later than the first load would have had it. */
+  private awaitDrawn(m: Mount, parentDoc: Mount): void {
+    if (parentDoc.kind !== "root" || m.drawing !== undefined) return;
+    const wait = {};
+    m.drawing = wait;
+    const over = () => {
+      if (this.mounts.get(m.id) !== m || m.drawing !== wait) return;
+      delete m.drawing;
+      this.log(`layers: ${m.id} loaded again, but hasn't drawn all it shows after ${DRAWN_WITHIN_MS / 1_000} s: it takes the window all the same`);
+      this.post(parentDoc.id, { type: "child-drawn", child: m.id, late: true });
+    };
+    if (this.opts.later !== undefined) this.opts.later(over, DRAWN_WITHIN_MS);
+    else { const t = setTimeout(over, DRAWN_WITHIN_MS); t.unref?.(); }
+  }
+
+  /** A frame's document has drawn all it shows first. Told on only while its window's root waits for it. */
+  reportDrawn(frame: FrameRef): void {
+    const m = this.requireDoc(frame);
+    if (m.drawing === undefined || m.parent === undefined) return;
+    delete m.drawing;
+    const parentDoc = this.docOf(this.mounts.get(m.parent)!);
+    if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-drawn", child: m.id });
   }
 
   /** A document asks what it is: the root of its window, or the frame its token was issued for. */
@@ -797,6 +848,7 @@ export class UiRuntime {
       material: w?.material ?? "none",
       safeMode: this.safeModeValue,
       window: { narrow: w?.narrow ?? false },
+      ...(this.opaque ? { opaque: true } : {}),
       bots,
     };
   }
@@ -990,10 +1042,11 @@ export class UiRuntime {
         this.drop(id);
       }
     }
-    if (doc.allowedLayers !== undefined && items.some((i) => i.kind === "frame" && i.layer !== doc.layer && !doc.allowedLayers!.includes(i.layer))) this.refreshDocument(doc);
+    const loadsAnew = doc.allowedLayers !== undefined && items.some((i) => i.kind === "frame" && i.layer !== doc.layer && !doc.allowedLayers!.includes(i.layer));
+    if (loadsAnew) this.refreshDocument(doc);
     // A part placed or restyled inline changes the document's sheets.
     this.restyle(doc);
-    return { spot, ...(cellKey !== undefined ? { key: cellKey } : {}), shape: cell.shape, items, hidden: cell.hidden, conflict: cell.conflict };
+    return { spot, ...(cellKey !== undefined ? { key: cellKey } : {}), shape: cell.shape, items, hidden: cell.hidden, conflict: cell.conflict, ...(loadsAnew ? { loadsAnew: true as const } : {}) };
   }
 
   private capLoggedAt = new Map<string, number>();
@@ -1561,7 +1614,7 @@ export class UiRuntime {
     const card = this.sealed?.get(cardId);
     if (card === undefined) return false;
     if (!this.#mayPlace(part.plugin, card)) throw new LayerError("opening a card's page takes a card of this plugin's own tools, or the approvals.all capability");
-    if (card.kind !== "plugin-ok" && !(card.kind === "change" && card.change === "plugin-update")) return false;
+    if (!reviewable(card)) return false;
     return (await this.onCardPage?.(cardId)) ?? false;
   }
 
@@ -1767,7 +1820,7 @@ export class UiRuntime {
     if (element === "own") {
       const summary = this.summaryOf(card);
       const always = this.alwaysOf(card);
-      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
+      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
     }
     return undefined;
   }

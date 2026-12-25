@@ -82,6 +82,7 @@ export type SessionView = {
   archivedWhy?: string;
   pinned?: boolean;
   label?: string;
+  under?: string | null;
   transcript?: "short" | "all";
   pins?: number;
   unread?: true;
@@ -118,6 +119,18 @@ export type SessionView = {
   }[];
   icon?: string;
   sideOf?: string;
+  shows?: {
+    n: number;
+    what: string;
+    path?: string;
+    url?: string;
+    tab?: string;
+  };
+  terminals?: {
+    id: string;
+    title: string;
+    running: boolean;
+  }[];
   branchOf?: string;
 };
 
@@ -188,6 +201,7 @@ export type DeviceView = {
   }[];
   isThis: boolean;
   isMain: boolean;
+  isCaller?: true;
   addedAt: number;
   lastSeenAt?: number;
   answers?: {
@@ -293,6 +307,12 @@ export type PluginDetail = {
     npm?: {
       name: string;
       version: string;
+    };
+    wanted?: {
+      by: string;
+      why?: string;
+      about?: string[];
+      asked?: true;
     };
   };
   capabilities: string[];

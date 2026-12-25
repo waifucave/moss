@@ -73,11 +73,24 @@ final class CoreLinkImpl: CoreLink, @unchecked Sendable {
         return try await mapped { try await core.joinPhonePairing(computerId: id, app: app == .moss ? .moss : .code, shared: storage).link }
     }
     var deviceName: String { core.identity().name }
+    var deviceID: String { core.identity().deviceId }
+    func samePhone(computerId: String, first: String) throws -> LinkSamePhone {
+        do { let s = try core.samePhone(computerId: computerId, first: first); return LinkSamePhone(publicKey: s.publicKey, sig: s.sig) } catch { throw linkError(error) }
+    }
+    func replacedBy(computerId: String, new: String) throws -> LinkSamePhone {
+        do { let s = try core.replacedBy(computerId: computerId, new: new); return LinkSamePhone(publicKey: s.publicKey, sig: s.sig) } catch { throw linkError(error) }
+    }
+    func keepReplaced(computerId: String, _ said: LinkSamePhone) throws {
+        do { try core.keepReplaced(computerId: computerId, said: SamePhone(publicKey: said.publicKey, sig: said.sig)) } catch { throw linkError(error) }
+    }
     func pairedComputers() throws -> [LinkComputer] {
         do { return try core.pairedComputers().map(\.link) } catch { throw linkError(error) }
     }
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink {
         try await mapped { PairingImpl(try await core.beginPairing(qr: qr, app: app == .moss ? .moss : .code)) }
+    }
+    func pairAgain(qr: String, app: LinkApp) async throws -> PairingLink {
+        try await mapped { PairingImpl(try await core.pairAgain(qr: qr, app: app == .moss ? .moss : .code)) }
     }
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink {
         try await mapped { ConnectionImpl(try await core.connect(computerId: computerId, options: ConnectOptions(clientName: clientName, areas: areas, callTimeoutMs: 30_000))) }
@@ -144,7 +157,8 @@ enum Records {
                                        waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children), app: $0.app) }, archived: r.archived, pinned: r.pinned,
                                        icon: r.icon, level: r.level,
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
-                                       failure: r.failure, sideOf: r.sideOf, seen: r.seen, chat: r.chat)
+                                       failure: r.failure, sideOf: r.sideOf, placed: r.placed ? true : nil, under: r.under, seen: r.seen, chat: r.chat,
+                                       version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) })
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
@@ -155,10 +169,10 @@ enum Records {
             text.isEmpty ? .other : .message(ChatMessage(id: i.id, role: role, text: text, at: i.at))
         }
         switch i.kind {
-        case .user(let text, _, let answers, let disposition):
-            guard !text.isEmpty else { return .other }
+        case .user(let text, _, let answers, let disposition, let files):
+            guard !text.isEmpty || !files.isEmpty else { return .other }
             // A message that arrived `queued` waits for the next turn; later events change that (the client's `DeliveryTracker`).
-            return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers, delivery: disposition == .queued ? .queued : nil))
+            return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers, delivery: disposition == .queued ? .queued : nil, files: files.map(replyFile)))
         case .assistant(let text, let files):
             let mapped = files.map(replyFile)
             if text.isEmpty && mapped.isEmpty { return .other }
@@ -224,7 +238,7 @@ enum Records {
     }
     /// One file a reply showed, as the phone draws it: no path ever crosses.
     static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
-        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview)
+        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file)
     }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
@@ -416,13 +430,35 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String {
         try await mapped { try await c.stageImage(session: session, mediaType: mediaType, data: data) }
     }
-    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data {
-        try await mapped { try await c.replyFile(session: session, seq: seq, n: n) }
+    func filePiece(_ at: FileAt, offset: Int64) async throws -> MossPhoneKit.FilePiece {
+        try await mapped {
+            let from = UInt64(clamping: offset), p: MossPhoneCore.FilePiece
+            switch at {
+            case .reply(let session, let seq, let n): p = try await c.replyFilePiece(session: session, seq: UInt64(clamping: seq), n: UInt32(clamping: n), offset: from)
+            case .attached(let session, let seq, let file): p = try await c.attachedFilePiece(session: session, seq: UInt64(clamping: seq), file: file, offset: from)
+            case .library(let id): p = try await c.libraryPiece(id: id, offset: from)
+            }
+            return MossPhoneKit.FilePiece(size: Int64(clamping: p.size), bytes: p.bytes, next: p.next.map { Int64(clamping: $0) })
+        }
+    }
+    func library(_ query: String, cursor: String?) async throws -> MossPhoneKit.LibraryPage {
+        try await mapped {
+            let page = try await c.libraryList(query: query, cursor: cursor)
+            return MossPhoneKit.LibraryPage(items: page.items.map { i in
+                MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, attached: i.attached, own: i.own, kept: i.kept)
+            }, next: page.next, asking: page.asking)
+        }
+    }
+    func librarySpace() async throws -> MossPhoneKit.LibrarySpace {
+        try await mapped { let s = try await c.librarySpace(); return MossPhoneKit.LibrarySpace(on: s.on, bytes: Int64(clamping: s.bytes), waiting: Int(clamping: s.waiting)) }
+    }
+    func removeFromLibrary(_ files: [String]) async throws { try await mapped { try await c.libraryRemove(files: files) } }
+    func libraryFiles(_ ids: [String]) async throws -> [MossPhoneKit.KeptFile] {
+        try await mapped { try await c.libraryFiles(ids: ids).map { MossPhoneKit.KeptFile(id: $0.id, state: .init(rawValue: $0.state) ?? .none, on: $0.on, size: $0.size.map { Int64(clamping: $0) }) } }
     }
 
     private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
     private struct ActivityList: Decodable { let activity: [PhoneActivity] }
-    private struct RoutineList: Decodable { let routines: [PhoneRoutine] }
 
     // These two read-only methods use the core's existing remote call transport.
     func activities(kind: String) async throws -> [PhoneActivity] {
@@ -434,10 +470,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         return try JSONDecoder().decode(ActivityList.self, from: Data(json.utf8)).activity
     }
 
-    func routines(bot: String) async throws -> [PhoneRoutine] {
+    func routines(bot: String) async throws -> RoutineListing {
         let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
         let json = try await mapped { try await c.call(method: "routine.list", paramsJson: params) }
-        return try JSONDecoder().decode(RoutineList.self, from: Data(json.utf8)).routines.filter { $0.bot == bot }
+        return try JSONDecoder().decode(RoutineListing.self, from: Data(json.utf8))
     }
 
     func bots() async throws -> [MossPhoneKit.Bot] { try await mapped { try await c.bots().map(Records.bot) } }
@@ -489,6 +525,13 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         let json = try await mapped { try await c.call(method: "session.links", paramsJson: "{}") }
         return try JSONDecoder().decode(Links.self, from: Data(json.utf8)).pairs
     }
+    func readEnvironments() async throws -> LinkGroup {
+        try await mapped { let g = try await c.readEnvironments(); return LinkGroup(environments: g.environments.map(\.link), selfOut: g.selfOut) }
+    }
+    func saySamePhone(_ other: LinkSamePhone) async throws -> Bool {
+        try await mapped { try await c.saySamePhone(other: SamePhone(publicKey: other.publicKey, sig: other.sig)) }
+    }
+    func sayReplaced() async throws { try await mapped { try await c.sayReplaced() } }
     func environmentStates() async throws -> [CodeEnvironment] {
         let json = try await mapped { try await c.call(method: "computer.list", paramsJson: "{}") }
         return try JSONDecoder().decode(Computers.self, from: Data(json.utf8)).computers
@@ -551,8 +594,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func skipQuestion(session: String, callId: String) async throws {
         try await mapped { try await c.skipQuestion(session: session, callId: callId) }
     }
-    func backends() async throws -> [MossPhoneKit.AgentBackend] {
-        try await mapped { try await c.backends().filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }) } }
+    func backends(computer: String?) async throws -> [MossPhoneKit.AgentBackend] {
+        try await mapped { try await c.backends(computer: computer).filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }) } }
     }
     func startOptions(backend: String, computer: String?) async throws -> MossPhoneKit.BackendOptions {
         try await mapped {
@@ -570,11 +613,13 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func startSession(_ r: MossPhoneKit.StartRequest) async throws -> String {
-        try await mapped {
+        let made = try await mapped {
             let start = MossPhoneCore.StartRequest(backend: r.backend, computer: r.computer, root: r.root, model: r.model, effort: r.effort, prompt: nil, chat: r.chat)
             if let name = r.projectName { return try await c.startProject(request: start, name: name) }
             return try await c.startSession(request: start)
         }
+        if let words = made.note { throw StartedElsewhere(session: made.session, words: words) }
+        return made.session
     }
     func finishProject(session: String) async throws {
         try await mapped { try await c.finishProject(session: session) }
@@ -594,19 +639,19 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func sendPhoneMessage(_ json: String) throws { do { try c.sendPhoneMessage(json: json) } catch { throw linkError(error) } }
-    func watchable() async throws -> [MossPhoneKit.ViewableTab] { try await mapped { try await c.watchable().map(Records.tab) } }
-    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
-        try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
+    func watchable(on: String?) async throws -> [MossPhoneKit.ViewableTab] { try await mapped { try await c.watchable(on: on).map(Records.tab) } }
+    func watchTab(id: String, maxKbps: Int?, on: String?) async throws -> TabWatching {
+        try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, on: on)) }
     }
-    func screenDisplays() async throws -> ComputerDisplays {
+    func screenDisplays(on: String?) async throws -> ComputerDisplays {
         try await mapped {
-            let r = try await c.screenDisplays()
+            let r = try await c.screenDisplays(on: on)
             let os = r.os.flatMap(ComputerOs.init(rawValue:))
             return ComputerDisplays(displays: r.displays.map { Records.display($0, os: os) }, reason: r.computersReason)
         }
     }
-    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching {
-        try await mapped { ScreenWatchImpl(try await c.watchScreen(display: display, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
+    func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching {
+        try await mapped { ScreenWatchImpl(try await c.watchScreen(display: display, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, on: on)) }
     }
 
     func state() -> MossEngineClient.LinkState {

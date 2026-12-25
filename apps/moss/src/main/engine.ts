@@ -23,7 +23,7 @@ import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
-import { asName } from "../shared/view";
+import { asName, type OpenedReplyFile } from "../shared/view";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type {
   Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
@@ -1525,7 +1525,7 @@ export class MossEngine {
   async settings(): Promise<SettingsView> {
     const [account, devices, computers, plugins] = await Promise.all([
       this.read<{ signedIn: boolean; user?: { name?: string; email?: string } }>("account", "account.status"),
-      this.read<{ devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; isThis?: boolean; isMain?: boolean; online?: boolean; lastSeenAt?: number }[] }>("devices", "device.list"),
+      this.read<{ devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; isThis?: boolean; isMain?: boolean; online?: boolean; lastSeenAt?: number; addedAt?: number }[]; removedHere?: { id: string; name: string; kind: string }[] }>("devices", "device.list"),
       this.read<{ computers: { name: string; level: string; self?: boolean; link?: string; state?: string; hasDisplay?: boolean }[] }>("devices", "computer.list"),
       this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list"),
     ]);
@@ -1547,7 +1547,8 @@ export class MossEngine {
       signIns,
       computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true || c.link === "self" ? { self: true as const } : {}),
         ...(c.state !== undefined && c.state !== "online" ? { screenUnavailable: "Offline" as const } : c.hasDisplay === false ? { screenUnavailable: "No display" as const } : {}) })),
-      devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis === true ? { here: true } : {}), ...(d.isMain === true ? { main: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
+      ...((devices?.removedHere?.length ?? 0) > 0 ? { removedHere: devices!.removedHere!.map((d) => ({ id: d.id, name: d.name, kind: d.kind })) } : {}),
+      devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis === true ? { here: true } : {}), ...(d.isMain === true ? { main: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}), ...(typeof d.addedAt === "number" ? { since: d.addedAt } : {}) })),
     };
   }
 
@@ -1943,13 +1944,14 @@ export class MossEngine {
   }
 
   /** A file a reply listed (`session.replyFileOpen`): open it here, show it in its folder, or ask (`stat`) whether it is still there. */
-  async openReplyFile(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<{ ok: boolean; exists?: boolean; size?: number }> {
+  async openReplyFile(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<OpenedReplyFile> {
     const client = this.client;
     const session = this.records.get(bot)?.mainSession;
     if (client === undefined || session === undefined) return { ok: false };
     try {
-      const r = await client.request<{ exists?: boolean; size?: number }>("session.replyFileOpen", { id: session, seq, n, action }, 15_000);
-      return { ok: true, ...(r.exists === undefined ? {} : { exists: r.exists }), ...(r.size === undefined ? {} : { size: r.size }) };
+      // One that lies on another environment is got from there first.
+      const r = await client.request<Omit<OpenedReplyFile, "ok">>("session.replyFileOpen", { id: session, seq, n, action }, action === "stat" ? 15_000 : 30 * 60_000);
+      return { ok: action === "stat" || r.why === undefined, ...(r.exists === undefined ? {} : { exists: r.exists }), ...(r.size === undefined ? {} : { size: r.size }), ...(r.on === undefined ? {} : { on: r.on }), ...(r.state === undefined ? {} : { state: r.state }), ...(r.why === undefined ? {} : { why: r.why }) };
     } catch {
       return { ok: false };
     }

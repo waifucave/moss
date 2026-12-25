@@ -78,7 +78,7 @@ private struct StartCardFace<Actions: View>: View {
         .presentationDragIndicator(.hidden)
         .modifier(SolidGround(on: typeSize.isAccessibilitySize))
         .presentationBackgroundInteraction(.enabled)
-        .accessibilityIdentifier("start-card")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("start-card")
         .onAppear { heard = true }
         .onChange(of: title) { AccessibilityNotification.Announcement(title).post() }
     }

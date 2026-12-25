@@ -56,6 +56,16 @@ export function surfaceDrawsOffscreen(input: { headless: boolean; measuring: boo
 }
 
 /** The main window: hidden until its page is ready, never shown in a headless run. */
+/** A window's own ground and the colour its buttons are drawn in, by the look it is shown in. */
+export const windowColours = (dark: boolean): { solid: string; symbol: string } => (dark ? { solid: "#262626", symbol: "#F2F2F2" } : { solid: "#ECECEC", symbol: "#1F1F1F" });
+
+/** The window's own buttons, where the system draws them over the page (Windows, Linux with a frame of ours): given when the window is made, and
+ *  again when the look changes, because the system keeps the colours it was told. Undefined where there are none to colour. */
+export function windowButtons(at: { platform: NodeJS.Platform; acrylic: boolean; wayland?: boolean; solid: string; symbol: string }): { color: string; symbolColor: string; height: number } | undefined {
+  if (at.platform === "darwin" || (at.platform === "linux" && at.wayland === true)) return undefined;
+  return { color: at.platform === "win32" && at.acrylic ? "#00000000" : at.solid, symbolColor: at.symbol, height: TITLE_BAR_HEIGHT };
+}
+
 export function mainWindowPlan(input: {
   platform: NodeJS.Platform;
   /** Windows 11 22H2 or later, where acrylic exists. */
@@ -89,14 +99,14 @@ export function mainWindowPlan(input: {
       },
     };
   }
-  const overlay = { color: "#00000000", symbolColor: input.symbol, height: TITLE_BAR_HEIGHT };
+  const titleBarOverlay = windowButtons(input);
   if (input.platform === "win32") {
     return {
       material: input.acrylic ? "acrylic" : "none",
       options: {
         ...base,
         titleBarStyle: "hidden",
-        titleBarOverlay: input.acrylic ? overlay : { ...overlay, color: input.solid },
+        titleBarOverlay,
         ...(input.acrylic ? windowBackdrops.acrylic : { backgroundColor: input.solid }),
       },
     };
@@ -109,7 +119,7 @@ export function mainWindowPlan(input: {
   }
   return {
     material: "none",
-    options: { ...base, titleBarStyle: "hidden", titleBarOverlay: { ...overlay, color: input.solid }, backgroundColor: input.solid },
+    options: { ...base, titleBarStyle: "hidden", titleBarOverlay, backgroundColor: input.solid },
   };
 }
 

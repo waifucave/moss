@@ -65,7 +65,7 @@
   border-radius: 8px;
 }
 
-.cl-move__thing:hover {
+.cl-move__thing:not(.cl-move__thing--stays):hover {
   background: var(--moss-color-hover);
 }
 

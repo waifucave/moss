@@ -237,7 +237,7 @@ export async function readStill(page, id) {
 export const pillBoxes = (page, id) =>
   page.evaluate((id) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
-    return [...(story?.querySelectorAll(".cl-tab:not(.cl-tab-float)") ?? [])].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(","); });
+    return [...(story?.querySelectorAll(".cl-tab:not(.cl-tab-float), .cl-tab:not(.cl-tab-float) .cl-tab__title") ?? [])].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(","); });
   }, id);
 
 /** The story's `data-act`, if any. */
@@ -249,6 +249,32 @@ export const actOf = (page, id) =>
   }, id);
 
 const box = (page, id, target) => page.locator(`[data-story="${id}"] ${target}`).first().boundingBox();
+
+/** What the pointer's rest on each kind of thing brings. The picture waits for that, not for a time: the app's own short delays (a tab's copy, the menu
+ *  of +) ran later than any fixed wait on a busy runner, and the check then found nothing where the picture taken right after it showed the copy
+ *  (12-24, whole-tab-1024). */
+export const BRINGS = [
+  [/cl-tab__close$/, (target) => target],
+  [/cl-tab__main$/, () => "[data-pill-float]"],
+  [/cl-panel-tabs__new$/, () => "[data-new-tab-menu]"],
+  [/-resizer$/, (target) => `${target} .cl-divider__knob`],
+  [/__actions(:has\([^)]*\))?$/, (target) => `${target}:hover`],
+  [/cl-turns__tick(:nth-child\(\d+\))?$/, () => ".cl-turns__card"],
+];
+
+/** Waits until nothing in the story moves any more on its own (its transitions and entrances; what runs for ever is held still already). */
+const landed = (page, id) =>
+  page.evaluate(async (id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    await frames();
+    for (;;) {
+      const moving = story.getAnimations({ subtree: true }).filter((a) => a.timeline === document.timeline && a.playState === "running" && a.effect?.getTiming().iterations !== Infinity);
+      if (moving.length === 0) return;
+      await Promise.allSettled(moving.map((a) => a.finished));
+      await frames();
+    }
+  }, id);
 
 /** Does what the story asks before its picture; returns where the pointer is and a release to call after the shot. */
 export async function perform(page, id, act) {
@@ -272,8 +298,13 @@ export async function perform(page, id, act) {
   const y = b.y + b.height * (act.y ?? 0.5);
   await page.mouse.move(x, y, { steps: 4 });
   if (act.kind === "hover") {
-    // Past the copy's and the menu's short delays.
-    await page.waitForTimeout(700);
+    const brings = BRINGS.find(([of]) => of.test(act.target))?.[1](act.target);
+    if (brings === undefined) throw new Error(`it isn't said what the pointer on ${act.target} brings (BRINGS)`);
+    await page.locator(`[data-story="${id}"] ${brings}`).first().waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
+      await page.mouse.move(0, 0);
+      throw new Error(`nothing came of it in 10 s: ${brings}`);
+    });
+    await landed(page, id);
     return { x, y, release: async () => { await page.mouse.move(0, 0); } };
   }
   if (act.kind === "mark") {
@@ -288,7 +319,7 @@ export async function perform(page, id, act) {
     await press(act.target);
     await page.waitForTimeout(300);
     // As it was before, for the other theme's picture on this page: the same press again closes a menu, `closes` names another way.
-    return { x, y, release: () => press(act.closes ?? act.target) };
+    return { x, y, release: () => (act.closes === "Escape" ? page.keyboard.press("Escape") : press(act.closes ?? act.target)) };
   }
   await page.mouse.down();
   const dx = act.dx ?? 0;
@@ -296,6 +327,62 @@ export async function perform(page, id, act) {
   await page.waitForTimeout(150);
   return { x: x + dx, y, release: async () => { await page.mouse.up(); await page.mouse.move(0, 0); } };
 }
+
+/** "Add note" on a card: the note has the cursor as it is first drawn, and doesn't move in the half second after (the answers make room under it). */
+export const checkNoteStays = (page, id, target) =>
+  page.evaluate(async ([id, target]) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const button = story?.querySelector(target);
+    if (!button) return [`${target} is not drawn`];
+    button.click();
+    const seen = [], out = [], until = performance.now() + 500;
+    while (performance.now() < until) {
+      await new Promise((go) => requestAnimationFrame(go));
+      const note = story.querySelector(".cl-conv-approval__note");
+      if (!note) { out.push("a frame without the note after the press"); break; }
+      if (document.activeElement !== note) { out.push("the cursor is not in the note"); break; }
+      const r = note.getBoundingClientRect();
+      seen.push([r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(","));
+    }
+    if (new Set(seen).size > 1) out.push(`the note moved after it was drawn (${[...new Set(seen)].join(" -> ")})`);
+    return out;
+  }, [id, target]);
+
+/** A tab's cross, before the pointer comes: at rest the tab in front alone shows one in its row, and the keyboard's focus on another tab brings
+ *  that tab's. Leaves the keyboard's focus nowhere. */
+export async function checkCrossAtRest(page, id, target) {
+  await page.mouse.move(0, 0);
+  const out = await page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    return [...story.querySelectorAll(".cl-tab:not(.cl-tab-float)")]
+      .filter((t) => !t.matches("[data-selected], [data-active]") && [...t.querySelectorAll(".cl-tab__close")].some((e) => getComputedStyle(e).visibility !== "hidden"))
+      .map((t) => `"${t.textContent}" shows its cross at rest and is not the tab in front`);
+  }, id);
+  const cross = page.locator(`[data-story="${id}"] ${target}`).first();
+  await page.keyboard.press("Shift");
+  const byKeys = await cross.evaluate((e) => { const main = e.closest(".cl-tab").querySelector(".cl-tab__main"); main.focus({ preventScroll: true }); const seen = getComputedStyle(e).visibility !== "hidden"; main.blur(); return seen; });
+  if (!byKeys) out.push("the keyboard's focus on the tab does not bring its cross");
+  return out;
+}
+
+/** Longer than a tab's copy takes to come (`TAB_FLOAT_DELAY_MS`). */
+export const COPY_WOULD_HAVE_COME_MS = 400;
+
+/** With the pointer on a tab's cross: it is drawn, and it is what a press there meets (no name and no copy over it). */
+export const checkCross = (page, id, target, at) =>
+  page.evaluate(async ([id, target, x, y, late]) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const cross = story?.querySelector(target);
+    const out = [];
+    // That no copy comes can't be waited for. The page's own timers go off in their order, however late: one asked for now, and longer, goes off after
+    // the one the pointer would have started on its way here.
+    await new Promise((ok) => setTimeout(ok, late));
+    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    if (!cross || getComputedStyle(cross).visibility === "hidden") out.push("the pointer on the tab does not bring its cross");
+    else if (!cross.contains(document.elementFromPoint(x, y))) out.push("something lies over the cross under the pointer");
+    if (story?.querySelector("[data-pill-float]")) out.push("a copy of the tab floats while the pointer is on its cross");
+    return out;
+  }, [id, target, at.x, at.y, COPY_WOULD_HAVE_COME_MS]);
 
 /** After a divider's hover or drag: the circle at the pointer's height, the line highlighted from the window's top to its bottom. */
 export async function checkHandle(page, id, target, at) {

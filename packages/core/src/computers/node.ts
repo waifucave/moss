@@ -36,7 +36,7 @@ import { McpRouter, mirror, placementFields, serveMirror, type McpCaller, type M
 import { botServer, kindServed, RemoteMcpListings, servedKinds, serveMcpList, type KnownMcpPlugin, type McpListing, type McpScope } from "./mcp-listing";
 import { FileMcpTicks, mcpTicksPath, type McpTicks } from "./mcp-ticks";
 import type { BotMcpServer } from "../runtime-sdk/turn-loop/servers";
-import { ComputerPeers } from "./peers";
+import { ComputerPeers, type ComputerPeersOptions } from "./peers";
 import { type ComputerKind, installedAppsKind } from "./environment-kind";
 import { CoreComputerRegistry, type SelfStateStore } from "./registry";
 import { FileAnswerLedger, FileSelfStateStore, selfStatePath, usedCardsPath } from "./store";
@@ -78,6 +78,8 @@ export interface ComputerNodeOptions {
   cardRecord?: (id: string) => CardRecord | undefined;
   /** The calling computer's side of R1: shows the user another computer's card and gives back their signed answer
    *  (lanes B and C's broker). Without it, a call another computer's level asks about is refused. */
+  /** `KeptThere.carry`, once the sessions are up. */
+  carry?: ComputerPeersOptions["carry"];
   askUser?: AnswerAsker;
   /** This computer's reviewer for another computer's calls at `ask-risky` (R1; lane C's). */
   reviewer?: PeerReviewer;
@@ -273,7 +275,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     mcpServers: tickedHere,
     registry, transport: o.transport, roots: () => ({ home: o.home, botsRoot, os, bots: bots() }), devices: o.devices,
     ...(o.botPlacement ? { placement: o.botPlacement } : {}), ...(o.log ? { log: o.log } : {}),
-    ...(o.answers ? { render: o.answers.render } : {}), ...(o.askUser ? { ask: o.askUser } : {}),
+    ...(o.answers ? { render: o.answers.render } : {}), ...(o.askUser ? { ask: o.askUser } : {}), ...(o.carry ? { carry: o.carry } : {}),
   });
   // A computer's old name still finds it here, so a computer paired or renamed onto one is suffixed rather than refused.
   o.devices.setOldNames?.(() => registry.list().flatMap((c) => c.aliases.map((name) => ({ device: c.device, name }))));

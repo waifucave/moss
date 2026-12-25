@@ -508,8 +508,10 @@ export function winExecArgv(o: {
   env: Readonly<Record<string, string>>; shell: readonly string[]; heldBy: number;
   /** A pool account's session says its loopback mode (its filters carry the loopback PERMIT); the escape account's does not. */
   allowLoopback?: boolean;
+  /** The command's input is kept open for it (`FencedRun.stdinPort`). */
+  forwardStdin?: boolean;
 }): { argv: string[] } | { refused: string } {
-  const base = [...execArgs({ launcher: o.launcher, shell: o.shell, denyRead: o.denyRead, denyWrite: o.denyWrite, env: o.env, writeRoots: o.plan.writeRoots, user: o.user, heldBy: o.heldBy, allowLoopback: o.allowLoopback === true })];
+  const base = [...execArgs({ launcher: o.launcher, shell: o.shell, denyRead: o.denyRead, denyWrite: o.denyWrite, env: o.env, writeRoots: o.plan.writeRoots, user: o.user, heldBy: o.heldBy, allowLoopback: o.allowLoopback === true, forwardStdin: o.forwardStdin === true })];
   // `--deny-read-except` sits with the other options, before `--`.
   const dash = base.indexOf("--");
   const except = o.plan.denyReadExcept.flatMap((p) => ["--deny-read-except", p]);
@@ -764,7 +766,7 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     // Looked up at each command (the setting and a Git installed meanwhile apply without a restart): the command's start waits for `lookAtShells`.
     lookAtShells: () => lookAtShellsHere(mossHome),
     get shells() { return windowsShells(process.env, thereAtLastLook, process.platform === "win32" ? gitBashSourcesFor(mossHome) : undefined); },
-    leases: () => (store ??= createWindowsLockStore(leasesDir, { poolState: o.ownerSid !== null && o.programData !== null })),
+    leases: () => (store ??= createWindowsLockStore(leasesDir, { poolState: o.ownerSid !== null && o.programData !== null, closeBeside: true })),
     leasesDir,
     sddlOf,
     groupSid: () => sidOfAccountName(DCOM_GROUP),
@@ -1644,7 +1646,22 @@ export function winFencedSpawner(o: {
   // Start with the process token’s account profile, falling back to USERPROFILE. The launcher can still correct it.
   let profileRoot: string | null = deps.profileDir ?? (process.platform === "win32" ? process.env.USERPROFILE ?? null : null);
   const insideProfile = (p: string): boolean => profileRoot === null || insideFolded(p, profileRoot);
-  const profileExcludes = (): string[] => blocking("win fence: profile excludes look", () => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]).filter((p) => (deps.pathExists ?? existsSync)(p)).filter(insideProfile).slice(0, 400));
+  const excludeCandidates = (): string[] => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]);
+  const profileExcludes = (): string[] => blocking("win fence: profile excludes look", () => excludeCandidates().filter((p) => (deps.pathExists ?? existsSync)(p)).filter(insideProfile).slice(0, 400));
+  /** The same for a running command's look, every few seconds: whether each is there is asked off the event loop, and whether a place that is there lies in
+   *  the profile is asked of Windows once per place (`foldedSpelling`: a long name, for which Windows can take seconds). */
+  const insideOnce = new Map<string, boolean>();
+  const profileExcludesLater = async (): Promise<string[]> => {
+    const all = excludeCandidates();
+    const there = await Promise.all(all.map((p) => (deps.pathExists !== undefined ? deps.pathExists(p) : statAsync(p).then(() => true, () => false))));
+    return all.filter((p, i) => {
+      if (!there[i]) return false;
+      const key = `${profileRoot ?? ""}\u0000${p}`;
+      let inside = insideOnce.get(key);
+      if (inside === undefined) insideOnce.set(key, (inside = insideProfile(p)));
+      return inside;
+    }).slice(0, 400);
+  };
   const runProfileGrant = async (ex: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
     const ask = (list: readonly string[]) => deps.exec([deps.launcher, "profile", "grant", "--quiet", "--json", ...list.filter(insideProfile).flatMap((p) => ["--exclude", p])], { timeoutMs: 1_800_000 });
     const r = await ask(ex);
@@ -2876,7 +2893,7 @@ export function winFencedSpawner(o: {
             try { const home = runHome; shellLine = shellScriptArgv(shell, exe, blocking("win fence: command script written", () => writeCommandScript(shell, r.command, home))); }
             catch (e) { return refuse(`the command is too long for Windows' command line and its script couldn't be written in ${runHome} (${e instanceof Error ? e.message : String(e)}); nothing ran`); }
           } else shellLine = shellArgv(shell, exe, r.command);
-          const built = blocking("win fence: launcher argv", () => winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellLine, heldBy: process.pid, allowLoopback: got.marker.ports === true }));
+          const built = blocking("win fence: launcher argv", () => winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellLine, heldBy: process.pid, allowLoopback: got.marker.ports === true, forwardStdin: r.stdinPort !== undefined }));
           if ("refused" in built) return refuse(built.refused);
           // The stamps are this process's, not the launcher's (`acl stamp --holder-pid`): the launcher takes the denies it stamped per exec
           // off when it ends, and a process the command left outside its job (a COM server, anything that outlived it) holds the command's
@@ -2960,10 +2977,12 @@ export function winFencedSpawner(o: {
                 // standing still). So the disk is waited for off the event loop; the look after it is the same as ever.
                 await during("win fence: the disk answers", () => (deps.diskAnswers ?? diskAnswers)([fence.home, fence.mossHome, r.cwd]));
                 if (done || watchOver) return;
+                const excluded = await during("win fence: profile excludes look", profileExcludesLater);
+                if (done || watchOver) return;
                 const granted = grantedExcludes.get(grantKey);
                 const step = blocking("win fence: running command's fence look", () => lateFenceStep({
                   freshReads: watchedReadDenies(plan.denyRead).filter((x) => !had.has(fold(x)) && !running!.lateStamped.has(fold(x))),
-                  excludesGrew: granted !== undefined && profileExcludes().some((x) => !granted.some((e) => fold(e) === fold(x))),
+                  excludesGrew: granted !== undefined && excluded.some((x) => !granted.some((e) => fold(e) === fold(x))),
                   sid: memberSid,
                 }));
                 if (step.kind === "end") return end();

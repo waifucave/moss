@@ -124,6 +124,12 @@ describe("a start", () => {
     expect(p.shown).toEqual(["agent_1", "agent_1", "agent_1"]);
   });
 
+  test("started where it can't be opened from yet: the page gets the sentence, and no tab of it is shown", async () => {
+    const note = "Laptop can't be reached now, and your session was started there. It is in your list when it is back.", p = page({ "agent.start": () => ({ session: "agent_1", note }) });
+    expect(await start(p, { prompt: "Go" })).toEqual({ session: "agent_1", note });
+    expect(p.shown).toEqual([]);
+  });
+
   test("a chat works in a folder of its own; its files go after it as any session's", async () => {
     const p = page({ "agent.start": () => ({ session: "agent_1" }) });
     expect(await p.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, prompt: "Hi" })).toEqual({ session: "agent_1" });

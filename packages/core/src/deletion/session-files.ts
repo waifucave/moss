@@ -25,13 +25,15 @@ import { removeOwnFolder } from "../fence/live-folder";
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BotId, SessionId } from "@waifucave/moss-protocol";
-import { sessionScratchDir } from "../bots/paths";
+import { botPaths, sessionScratchDir } from "../bots/paths";
 import { meanwhilePath } from "../local-model/meanwhile";
 import { forgetReading, readingPaths } from "../local-model/reading";
 import { transcriptPaths } from "../agents/transcript";
 import { agentRecordPath, beganSessions, readAgentRecord, removeAgentRecord, removeBegan } from "../agents/records";
 import { ContractError } from "../contracts/common";
+import { heldSteps, runHeldAsync, type HeldSteps } from "../platform/rename-retry";
 import { leftBehind, SAVED_ID } from "./agent-sessions";
+import { deletedHere } from "./tombstones";
 import { pointsDir } from "../sessions/work/points";
 import { sessionTmpDirPath } from "../agent/session-tmp";
 import { outdirPath } from "../sessions/outdir";
@@ -58,7 +60,10 @@ export class LeftBehind extends ContractError {
 export interface SessionFileDeps {
   home: string;
   /** Deletes a saved session of the runtime's whole (`removeSavedSession`); throws when any of it is still there. */
-  deleteRuntimeTranscript?(backendSessionId: string): Promise<unknown>;
+  deleteRuntimeTranscript?(backendSessionId: string, held?: HeldSteps): Promise<unknown>;
+  /** How long a file that Windows still holds is waited for: the agent that ran in a chat's folder is told to stop just before, and the
+   *  folder can't go until its program has ended. By default a few seconds for the whole deletion. */
+  held?: HeldSteps;
   /** The runtime state's rows for the session (`runtime.onSessionDeleted`). */
   onRuntimeRows?(sessionId: string): void;
   log?(line: string): void;
@@ -127,6 +132,9 @@ export function sessionSidePaths(home: string, s: DeletedSession): string[] {
   if (/^[A-Za-z0-9_-]{1,96}$/.test(s.id)) tryAdd(() => join(receivedRootOf(home), s.id));
   if (s.bot === undefined) tryAdd(() => chatFolderOf(home, s.id));
   if (s.bot === undefined) tryAdd(() => sessionScratchDir(home, { id: s.id }));
+  // A deleted bot's scratch folder, where its commands and its agents ran (its id is never given again, so it can be no other bot's).
+  const bot = s.bot;
+  if (bot !== undefined) tryAdd(() => { if (!deletedHere(home).bots.includes(bot)) throw new Error("the bot stays"); return botPaths(home, bot).scratch; });
   return paths;
 }
 
@@ -137,6 +145,7 @@ const stillThere = (path: string): boolean => { try { lstatSync(path); return tr
 export async function removeSessionFiles(deps: SessionFileDeps, sessions: DeletedSession[]): Promise<void> {
   const left: string[] = [];
   const journaled = readJournal(deps.home);
+  const held = deps.held ?? heldSteps();
   for (const s of sessions) {
     forgetReading(s.id);
     // The runtime's own saved sessions: those read before its record went, those written down since, and a bot's, which its state names.
@@ -153,11 +162,11 @@ export async function removeSessionFiles(deps: SessionFileDeps, sessions: Delete
     let whole = true;
     const failed = (what: string, err?: unknown) => {
       whole = false;
-      deps.log?.(`[sessions] ${s.id}: ${what} wasn't removed${err === undefined ? "" : ` (${err instanceof Error ? err.name : "error"})`}; tried again at the next start`);
+      deps.log?.(`[sessions] ${s.id}: ${what} wasn't removed${err === undefined ? "" : ` (${(err as NodeJS.ErrnoException).code ?? (err instanceof Error ? err.name : "error")})`}; tried again at the next start`);
     };
     for (const id of saved) {
       if (!SAVED_ID.test(id)) continue;
-      try { await deps.deleteRuntimeTranscript?.(id); } catch (err) { failed("a saved session of its agent", err); }
+      try { await deps.deleteRuntimeTranscript?.(id, held); } catch (err) { failed("a saved session of its agent", err); }
     }
     // What names the saved sessions goes only once they are gone.
     const names = new Set([state, ...["json", "began"].map((e) => join(deps.home, "run", "agents", `${s.id}.${e}`))]);
@@ -166,8 +175,10 @@ export async function removeSessionFiles(deps: SessionFileDeps, sessions: Delete
       let kept = false;
       try {
         // A scratch folder may hold another computer's files, mounted: that is never entered, and stays (fence/live-folder.ts).
-        removeOwnFolder(p, (line) => { kept = p.startsWith(join(deps.home, "scratch")); console.error(`deletion: ${line}`); });
-        if (!kept && stillThere(p)) failed("a file beside it");
+        await runHeldAsync(held(p, () => {
+          const code = removeOwnFolder(p, (line) => { kept = p.startsWith(join(deps.home, "scratch")); console.error(`deletion: ${line}`); });
+          if (!kept && stillThere(p)) throw Object.assign(new Error("still there"), { code });
+        }));
       } catch (err) {
         failed("a file beside it", err);
       }
@@ -193,7 +204,8 @@ export async function finishSessionDeletions(deps: SessionFileDeps): Promise<num
   if (!existsSync(journalPath(deps.home))) return 0;
   const left = readJournal(deps.home);
   try {
-    await removeSessionFiles(deps, left);
+    // (Nothing of these runs any more, and the start doesn't wait.)
+    await removeSessionFiles({ ...deps, held: heldSteps({ budgetMs: 0 }) }, left);
   } catch {
     // Left in the journal for the next start.
   }
@@ -207,7 +219,7 @@ export async function clearLeftBehind(deps: SessionFileDeps): Promise<number> {
     const { saved, records } = await leftBehind(deps.home);
     let whole = true;
     for (const id of saved) {
-      try { await deps.deleteRuntimeTranscript?.(id); gone++; } catch { whole = false; /* tried again at the next start */ }
+      try { await deps.deleteRuntimeTranscript?.(id, heldSteps({ budgetMs: 0 })); gone++; } catch { whole = false; /* tried again at the next start */ }
     }
     if (whole) for (const id of records) { removeAgentRecord(deps.home, id); removeBegan(deps.home, id); }
   } catch (err) {

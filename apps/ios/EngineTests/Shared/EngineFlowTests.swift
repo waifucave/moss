@@ -2,6 +2,7 @@ import Foundation
 import MossEngineClient
 import MossEngineCore
 import MossPhoneKit
+import OSLog
 import Security
 import SwiftUI
 import UIKit
@@ -57,6 +58,27 @@ class EngineFlowTests: XCTestCase {
         throw Harness.Failure(description: "timed out: \(what)")
     }
 
+    /// Waits for the link, and says how long it took and how it stood meanwhile. One that isn't up in time says so with the link's own lines: a slow
+    /// one is still at a step then, a dead one stands where it was.
+    private func linkUp(_ what: String, _ client: any EngineClient, seconds: Double = 30) async throws {
+        let begun = Date()
+        var stood: [String] = [], last: LinkReach?
+        func after() -> String { String(format: "%.1f s", Date().timeIntervalSince(begun)) }
+        while Date().timeIntervalSince(begun) < seconds {
+            if await client.connectionState() == .connected { print("IW \(what): after \(after()) (\(stood.joined(separator: ", ")))"); return }
+            let now = await client.linkReach()
+            if now != last { stood.append("\(now) at \(after())"); last = now }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let words = "\(what): not after \(after()) (\(stood.joined(separator: ", ")))"
+        if let store = try? OSLogStore(scope: .currentProcessIdentifier),
+           let lines = try? store.getEntries(at: store.position(date: begun.addingTimeInterval(-5)), matching: NSPredicate(format: "category == %@", "link")) {
+            for case let line as OSLogEntryLog in lines.prefix(80) { print("IW link \(String(format: "%+.1f s", line.date.timeIntervalSince(begun))): \(line.composedMessage)") }
+        }
+        XCTFail(words)
+        throw Harness.Failure(description: words)
+    }
+
     /// Draw only the isolated harness conversation. Never capture the pairing or keychain screens.
     @MainActor
     private func receiptPicture(_ name: String, conversation: ConversationModel, cards: CardsModel) async throws {
@@ -81,6 +103,83 @@ class EngineFlowTests: XCTestCase {
             print("IW receipt data \(encoded.dropFirst(offset).prefix(220))")
         }
         print("IW receipt end \(name)")
+    }
+
+    /// A chat on the real engine: a folder given and taken back, a message written anew beside what was said, and the chat moved to another
+    /// environment, where it goes on.
+    @MainActor
+    private func chatGoesFurther(_ id: String, client: any EngineClient, harness: Harness) async throws {
+        func row(_ id: String) async -> SessionRow? { try? await client.sessions().first { $0.id == id } }
+        func said(_ id: String) async -> [ChatMessage] { ((try? await client.history(session: id, before: nil, limit: 60))?.messages ?? []).filter { $0.role == .user || $0.role == .agent } }
+        func say(_ text: String, in id: String) async throws {
+            let answers = await said(id).filter { $0.role == .agent }.count
+            try await client.send(session: id, text: text, clientMessageId: UUID().uuidString, images: [], files: [])
+            try await eventually("an answer to \(text)", seconds: 60) {
+                let there = await said(id).filter { $0.role == .agent }.count, now = await row(id)
+                return there > answers && now?.status == .idle
+            }
+        }
+        try await say("First question", in: id)
+
+        let folder = "home/Studio/project1"
+        _ = try await client.act(session: id, .folder(folder, on: true))
+        var box = try await client.messageBox(session: id)
+        XCTAssertEqual(box.folders, [folder])
+        _ = try await client.act(session: id, .folder(folder, on: false))
+        box = try await client.messageBox(session: id)
+        XCTAssertEqual(box.folders, [])
+        do { _ = try await client.act(session: id, .folder("home/Studio/nowhere", on: true)); XCTFail("there is no such folder") } catch is EnvironmentRefused {}
+        print("IW folders: given, taken back, and one that isn't there refused")
+
+        try await say("Second question", in: id)
+        let conversation = await said(id)
+        let second = try XCTUnwrap(conversation.last { $0.role == .user })
+        XCTAssertEqual(second.text, "Second question")
+        let at = try XCTUnwrap(EarlierShown.seq(ofMessage: second.id))
+        let made = try await client.act(session: id, .anew(at))
+        let version = try XCTUnwrap(made)
+        try await eventually("the version in the list") { await row(version)?.version?.from == id }
+        let versionRow = await row(version)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(versionRow?.version?.at), at, "what both have ends before the message")
+        XCTAssertEqual(versionRow?.chat, true)
+        let before = await said(version).map(\.text)
+        XCTAssertEqual(before.first, "First question")
+        XCTAssertFalse(before.contains("Second question"), "it has the conversation up to that message")
+        try await say("Second question, said better", in: version)
+        let first = await said(id).map(\.text)
+        XCTAssertTrue(first.contains("Second question") && !first.contains("Second question, said better"), "the chat it was written anew from stays as it was")
+        print("IW anew: a version up to the message, answered; the first one stays")
+
+        _ = try await harness.run("laptop")
+        try await eventually("Laptop among the environments", seconds: 60) { (try? await client.environmentStates())?.contains { $0.name == "Laptop" && $0.state == "online" } == true }
+        try await eventually("Laptop's agents", seconds: 60) { (try? await client.backends(on: "Laptop"))?.contains { $0.id == "moss-code" } == true }
+        let there = try await client.startSession(StartRequest(backend: "moss-code", computer: "Laptop", root: "", chat: true))
+        try await eventually("a chat begun on Laptop", seconds: 60) { await row(there)?.computer == "Laptop" }
+
+        // A page of that chat's, on Laptop: watched here through Studio, which this phone is connected to; Studio's own list doesn't have it.
+        let far = (try await harness.run("onLaptop", ["run": "openTab", "session": there]) as! [String: Any])["id"] as! String
+        try await eventually("Laptop's page in its list") { (try? await client.watchableTabs(on: "Laptop"))?.contains { $0.id == far } == true }
+        let own = try await client.watchableTabs(on: nil)
+        XCTAssertFalse(own.contains { $0.id == far })
+        let watch = try await client.watchTab(id: far, on: "Laptop")
+        _ = try await harness.run("onLaptop", ["run": "feedTab", "tab": far, "from": 1, "count": 2])
+        var seen: [Int64] = []
+        while seen.count < 2, let piece = await watch.nextPiece() { if case .frame(_, let ts, _) = piece { seen.append(ts); watch.ack(timestamp: ts) } }
+        XCTAssertEqual(seen, [1000, 2000])
+        watch.stop()
+        try await eventually("Laptop told its app to stop the encoder") { ((try? await harness.run("onLaptop", ["run": "tabStreams", "tab": far])) as? [String])?.last == "off" }
+        do { _ = try await client.computerDisplays(on: "Nowhere"); XCTFail("there is no such environment") } catch is ScreenRefused {}
+        print("IW another environment: its page watched through the one this phone is connected to")
+
+        _ = try await client.move(session: version, .begin(to: "Laptop", asks: false))
+        try await eventually("ready to move", seconds: 90) { (try? await client.moveStand(session: version))?.state == .ready }
+        _ = try await client.move(session: version, .go(take: []))
+        try await eventually("moved", seconds: 120) { (try? await client.moveStand(session: version))?.state == .done }
+        try await eventually("the chat on Laptop", seconds: 60) { await row(version)?.computer == "Laptop" }
+        let moved = await said(version).map(\.text)
+        XCTAssertTrue(moved.contains("First question") && moved.contains("Second question, said better"), "\(moved)")
+        try await say("And on Laptop", in: version)
+        print("IW move: the chat went to Laptop with what was said, and goes on there")
     }
 
     @MainActor
@@ -114,7 +213,7 @@ class EngineFlowTests: XCTestCase {
         let computer = try await confirmed
         XCTAssertEqual(computer.name, "Studio")
         XCTAssertGreaterThan(try items.count(), 0, "the core's keys are in the Keychain")
-        try await eventually("the link up") { await client.connectionState() == .connected }
+        try await linkUp("the link up", client)
 
         // Separate private Keychain services model the two app sandboxes. Only the enrollment service is shared.
         let other: MossPhoneKit.PhoneApp = app == .moss ? .code : .moss
@@ -335,6 +434,7 @@ class EngineFlowTests: XCTestCase {
             let chatID = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: "", chat: true))
             let withChat = try await client.sessions()
             XCTAssertEqual(withChat.first { $0.id == chatID }?.chat, true)
+            try await chatGoesFurther(chatID, client: client, harness: harness)
             let agents = try await client.backends()
             XCTAssertTrue(agents.contains { $0.id == "fake-agent" && $0.canOrchestrate })
             let projectID = try await client.startSession(StartRequest(backend: "fake-agent", computer: environment,
@@ -398,7 +498,32 @@ class EngineFlowTests: XCTestCase {
             conversation.draft = "With a file"
             let withFile = await conversation.send()
             XCTAssertTrue(withFile, conversation.errorText ?? "")
-            try await eventually("the message with its file") { conversation.messages.contains { $0.role == .user && $0.text.hasPrefix("With a file") } }
+            try await eventually("the message with its file") { conversation.messages.contains { $0.role == .user && $0.text.hasPrefix("With a file") && $0.files.first?.file != nil } }
+            // Its card gets it back from the library, once.
+            let sent = try XCTUnwrap(conversation.messages.last { $0.role == .user && !$0.files.isEmpty }), card = sent.files[0]
+            XCTAssertEqual([sent.wordsAlone, card.name], ["With a file", "notes.txt"])
+            let id = try XCTUnwrap(card.file)
+            try await eventually("the library has it") { (try? await client.keptFiles([id]))?.first?.state == .ready }
+            let kept = try await client.keptFiles([id]).first
+            XCTAssertEqual(kept?.size, 12)
+            let got = await conversation.fetchReplyFile(card, in: sent)
+            XCTAssertEqual(got.flatMap { try? Data(contentsOf: $0) }, Data("hello, file\n".utf8), conversation.keptFiles.refused.values.first ?? "")
+            let again = await conversation.fetchReplyFile(card, in: sent)
+            XCTAssertEqual(again, got)
+            print("IW a sent file came back from the library: it lies on \(kept?.on ?? "no named one")")
+            // Every file of the person's in one list: found by its name, opened from there, deleted once for every device.
+            var found: MossPhoneKit.LibraryItem?
+            try await eventually("the library lists it") { found = (try? await client.library("notes", cursor: nil))?.items.first { $0.kept.contains(id) }; return found != nil }
+            let listed = try XCTUnwrap(found)
+            XCTAssertEqual([listed.name, listed.on], ["notes.txt", "Studio"])
+            let space = try await client.librarySpace()
+            XCTAssertGreaterThan(space.bytes, 0)
+            let piece = try await client.filePiece(.library(id: listed.id), offset: 7)
+            XCTAssertEqual(piece, FilePiece(size: 12, bytes: Data("file\n".utf8), next: nil))
+            try await client.removeFromLibrary(listed.kept)
+            let gone = try await client.keptFiles([id]).first
+            XCTAssertEqual(gone?.state, .deleted)
+            print("IW library: listed by name, a piece of it read, deleted")
         } else {
             do { _ = try await client.stageFile(session: "none", name: "x", data: Data([1])); XCTFail("a file where none is offered") } catch is NotAvailableYet {}
         }
@@ -481,7 +606,7 @@ class EngineFlowTests: XCTestCase {
         // The engine restarts on the same home: the phone dials back, and the conversation keeps working.
         let before = conversation.messages.count
         _ = try await harness.run("restart")
-        try await eventually("the link up again", seconds: 90) { await client.connectionState() == .connected }
+        try await linkUp("the link up again", client, seconds: 90)
         conversation.draft = "After the restart"
         var again = false
         try await eventually("a send after the restart", seconds: 60) {
@@ -506,7 +631,7 @@ class EngineFlowTests: XCTestCase {
         async let c2 = client.confirmPairing(p2)
         _ = try await harness.run("confirm", ["pairingId": again2["pairingId"] as! String, "words": w2 ?? []])
         _ = try await c2
-        try await eventually("the link up for the new device") { await client.connectionState() == .connected }
+        try await linkUp("the link up for the new device", client)
         let newPhones = Set(try await harness.run("phones") as? [String] ?? []).subtracting(phonesBefore)
         XCTAssertEqual(newPhones.count, 1, "the second pairing is a new device")
         _ = try await harness.run("revoke", ["device": newPhones.first ?? ""])

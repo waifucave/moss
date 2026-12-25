@@ -10,11 +10,12 @@
 //   script, from the build, on MOSS's plugin Bun. It is written again at each start, as an update can move either.
 // * How far the extension is with the stores (`EXTENSION_STAGE`) says what is shown: nothing yet; the switch in Settings alone, which says that
 //   the extension is being reviewed (the stores' reviewers try it there, in a release); or everything, the cards that offer it included.
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import { z } from "zod";
 import { writeOwnerOnly } from "../approvals/app-access";
+import type { UserRegistry } from "../platform/user-registry";
 
 /** How far the version that speaks to MOSS is: `review` in the release before it is handed in, `published` once the owner has published it. */
 export type ExtensionStage = "none" | "review" | "published";
@@ -72,10 +73,12 @@ export interface OwnBrowserOptions {
   localAppData?: string;
   program(): Promise<HostProgram | undefined>;
   store: { load(): OwnBrowserKept; save(kept: OwnBrowserKept): void };
-  /** Runs Windows' `reg`; its exit code. */
-  run(argv: string[]): Promise<number>;
+  /** Windows: the person's own registry keys, where each browser has one and looks for the program it starts. */
+  registry: UserRegistry;
   /** Starts the browser with a page, and leaves it to the person. */
   open(argv: string[]): void;
+  /** Starts OpenSky, which doesn't run until something needs it. */
+  wake?(): Promise<unknown>;
   /** The settings list changed. */
   changed?(): void;
   /** The browser is connected now, or no longer. */
@@ -146,9 +149,9 @@ export class OwnBrowser {
   }
 
   async #isHere(b: BrowserKind): Promise<boolean> {
-    if (this.#o.platform === "win32") return b.windows !== undefined && await this.#o.run(["reg", "query", `HKCU\\${b.windows.key}`]).catch(() => 1) === 0;
+    if (this.#o.platform === "win32") return b.windows !== undefined && this.#o.registry.has(b.windows.key);
     const folder = this.#folder(b);
-    return folder !== undefined && existsSync(folder);
+    return folder !== undefined && await stat(folder).then(() => true, () => false);
   }
   #folder(b: BrowserKind): string | undefined {
     if (this.#o.platform === "darwin") return b.mac === undefined ? undefined : posix.join(this.#o.home, "Library", "Application Support", b.mac.dir);
@@ -185,6 +188,7 @@ export class OwnBrowser {
       if (browser === undefined) throw new Error("There is no Chrome, Edge or Brave on this environment");
       await this.#place(here);
       this.#keep({ on: true, browser: browser.key, offered: true });
+      if (this.#sky === undefined) await this.#o.wake?.();
       await this.#open(true);
       if (!this.#now.connected) this.#openPage(browser);
       this.#o.changed?.();
@@ -223,6 +227,17 @@ export class OwnBrowser {
     if (before !== said.connected) { this.#o.connected?.(said.connected); this.#o.changed?.(); }
   }
 
+  /** OpenSky's program ended or was let go: it holds no door and no connection now. */
+  gone(): void {
+    const before = this.#now.connected;
+    this.#sky = undefined;
+    this.#now = { open: false, connected: false, extension: null, browser: null };
+    if (before) { this.#o.connected?.(false); this.#o.changed?.(); }
+  }
+
+  /** Whether the person has connected it: OpenSky then waits for their browser, called or not. */
+  get on(): boolean { return this.shown && this.#kept.on === true; }
+
   /** One at a time, in the order they were asked. */
   #one<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.#work.then(fn, fn);
@@ -248,7 +263,7 @@ export class OwnBrowser {
     if (this.#o.platform === "win32") {
       const file = win32.join(this.#o.mossHome, "bin", `${HOST_NAME}.json`);
       await write(file, manifestText(this.launcher));
-      for (const b of browsers) if (await this.#o.run(["reg", "add", `HKCU\\${b.windows!.key}\\NativeMessagingHosts\\${HOST_NAME}`, "/ve", "/d", file, "/f"]) !== 0) throw new Error(`${b.name} couldn't be told of it`);
+      for (const b of browsers) if (!this.#o.registry.set(`${b.windows!.key}\\NativeMessagingHosts\\${HOST_NAME}`, file)) throw new Error(`${b.name} couldn't be told of it`);
       return;
     }
     for (const b of browsers) await write(posix.join(this.#folder(b)!, "NativeMessagingHosts", `${HOST_NAME}.json`), manifestText(this.launcher));
@@ -257,7 +272,7 @@ export class OwnBrowser {
   /** Takes away what this engine put there; another program's file of that name stays. */
   async #unplace(): Promise<void> {
     if (this.#o.platform === "win32") {
-      for (const b of await this.here()) await this.#o.run(["reg", "delete", `HKCU\\${b.windows!.key}\\NativeMessagingHosts\\${HOST_NAME}`, "/f"]).catch(() => 1);
+      for (const b of await this.here()) this.#o.registry.remove(`${b.windows!.key}\\NativeMessagingHosts\\${HOST_NAME}`);
       await rm(win32.join(this.#o.mossHome, "bin", `${HOST_NAME}.json`), { force: true });
     } else {
       for (const b of await this.here()) {

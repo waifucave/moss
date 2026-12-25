@@ -400,6 +400,7 @@ fun CardView(
             }, style = MossType.footnote, color = c.secondary)
         }
         refusal?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { contentDescription = it }) }
+        if (note == null) CardAway(card)
         if (changed) Text("This card changed while it was shown. Read it again before you answer.", style = MossType.footnote, color = c.secondary)
         val broken = card.broken
         if (note == null && broken != null) {
@@ -423,9 +424,10 @@ fun CardView(
         } else {
             val options = if (broken == null) card.options else card.options.filter { it.kind == CardOption.Kind.deny }
             val always = card.alwaysLine()
+            // While the environment that takes the answer is away, every answer rests.
             // Deny waits only the moment a card new to the screen holds back; an approval also waits for every cut part
             // to be opened and the values to have been shown whole.
-            val ready: (CardOption) -> Boolean = { o -> armed && (o.kind == CardOption.Kind.deny || (unopened.isEmpty() && scrolledEnough && boxesOk)) }
+            val ready: (CardOption) -> Boolean = { o -> armed && card.away == null && (o.kind == CardOption.Kind.deny || (unopened.isEmpty() && scrolledEnough && boxesOk)) }
             val buttons: @Composable (CardOption, Modifier) -> Unit = { option, m ->
                 // An answer of a kind of its own looks and waits like an approval: only a refusal is quiet.
                 val approve = option.kind != CardOption.Kind.deny
@@ -590,7 +592,7 @@ fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, only: String? = nul
                     }
                     items(model.cards.filter { only == null || it.id == only }, key = { it.id }) { card -> // in arrival order: a new card comes in at the end
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            GroupHeading(who(card), Modifier.padding(start = 6.dp))
+                            (if (card.bot == null && card.session == null) model.place(card) else who(card))?.let { GroupHeading(it, Modifier.padding(start = 6.dp)) }
                             CardView(card, card.id in model.answering, model.note(card),
                                 onAnswer = { o -> scope.launch { model.answer(card, o) } },
                                 onSettle = { if (model.note(card) == CardNote.failed) model.clearFailure(card) else model.dismiss(card) },

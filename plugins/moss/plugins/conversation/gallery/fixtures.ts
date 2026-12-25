@@ -89,6 +89,12 @@ export const BASIC: ConversationItem[] = [
       "git log --oneline origin/main..origin/c0/rename",
       "```",
       "",
+      "Or with dates, only the parts it touches:",
+      "",
+      "```sh",
+      "git log --no-merges --date=short --format='%h %ad %an %s' origin/main..origin/c0/rename -- packages/core/src packages/plugin-sdk/src packages/protocol/src plugins/moss",
+      "```",
+      "",
       "The full list is on [GitHub](https://github.com/waifucave/moss/pulls).",
     ].join("\n"),
   ),
@@ -672,6 +678,18 @@ export function longConversation(count = 14): ConversationItem[] {
 
 /** A reply showing its files: a picture from its Markdown, then one `send_file` call's files — a card, a gone
  *  file (greyed, not found) and a too-large one. */
+/** Files on other environments: to be got, on one that is off, deleted by the person, and one that is here. */
+export const FILES_ELSEWHERE: ConversationItem[] = [{
+  kind: "files", id: "rf61", at: at(0, 16, 1), seq: 61, caption: "The plan and what it rests on",
+  files: [
+    { n: 1, name: "garden-plan.pdf", kind: "file", state: "ok", seq: 61 },
+    { n: 2, name: "soil-samples.xlsx", kind: "file", state: "ok", seq: 61 },
+    { n: 3, name: "first-draft.md", kind: "file", state: "ok", seq: 61 },
+    { n: 4, name: "beds.svg", kind: "file", state: "ok", seq: 61 },
+    { n: 5, name: "beds.png", kind: "picture", state: "ok", previewUrl: swatch("#9fce8a", "#3c6b46"), seq: 61 },
+  ],
+}];
+
 export const REPLY_FILES: ConversationItem[] = [
   bot(at(0, 15, 0), "Here's the island as it stands:", {
     seq: 51,

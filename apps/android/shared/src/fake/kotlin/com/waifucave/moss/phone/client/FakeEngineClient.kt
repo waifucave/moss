@@ -29,6 +29,10 @@ class FakeEngineClient(
         newReplies, newRepliesDone,
         /** Paired; two chats among the sessions, one still without a title. */
         chats,
+        /** The same, the first chat with two versions. */
+        chatVersions,
+        /** Paired; a session waits with a card. Its environment is away. It can be answered only there. */
+        heldCard, cardAway, answerThere,
         /** Paired; the coding session c1 works, and two messages wait for its turn's end. */
         messageBox,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
@@ -65,6 +69,8 @@ class FakeEngineClient(
         inventedCard,
         /** Paired; a change another bot wanted, and a plugin's OK card it wanted (no bot's, MOSS Code's). */
         wantedBy,
+        /** An agent proposed a connector from its session. */
+        proposal,
         /** Paired; Alpha wants to change another bot: its look and its instructions on one card. */
         editBot,
         /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
@@ -110,6 +116,10 @@ class FakeEngineClient(
         thinking,
         /** Paired with two separate hosts (Studio active, Workstation inactive): never merged. */
         multiHost,
+        /** Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library. */
+        keptFiles,
+        /** As `multiHost`, the two by one pairing with either: the person's devices are one group. */
+        joinedHosts,
         /** Paired with an older MOSS that does not offer `settings.list`. */
         olderSettings,
     }
@@ -215,11 +225,23 @@ class FakeEngineClient(
                 )
                 conversations["c3"] = mutableListOf(ChatMessage("review", MessageRole.agent, "Reviewed the new settings form.", clock() - 120_000))
             }
+            Scenario.heldCard, Scenario.cardAway, Scenario.answerThere -> {
+                cardList = if (scenario == Scenario.answerThere) mutableListOf() else mutableListOf(SampleHeldCard.card(away = scenario == Scenario.cardAway))
+                sessionList.clear()
+                sessionList.addAll(SampleHeldCard.sessions(there = scenario != Scenario.heldCard))
+                conversations["c1"] = SampleNewReplies.messages.toMutableList()
+            }
             Scenario.chats -> {
                 cardList = mutableListOf()
                 sessionList.clear()
                 sessionList.addAll(SampleChats.sessions)
                 conversations["chat1"] = SampleChats.messages.toMutableList()
+            }
+            Scenario.chatVersions -> {
+                cardList = mutableListOf()
+                sessionList.clear(); sessionList.addAll(SampleChats.versions)
+                conversations["chat1"] = SampleChats.more.toMutableList()
+                conversations["chat1b"] = SampleChats.anew.toMutableList()
             }
             Scenario.newReplies, Scenario.newRepliesDone -> {
                 val works = scenario == Scenario.newReplies
@@ -271,6 +293,7 @@ class FakeEngineClient(
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
             Scenario.startAgentModel -> cardList = mutableListOf(SampleData.startAgentModelCard)
             Scenario.inventedCard -> cardList = mutableListOf(SampleData.inventedCard)
+            Scenario.proposal -> cardList = SampleData.proposalCards.toMutableList()
             Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
             Scenario.editBot -> cardList = mutableListOf(SampleData.editBotCard)
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
@@ -327,7 +350,11 @@ class FakeEngineClient(
                 if (i >= 0) cardList[i] = cardList[i].copy(expiresAt = SampleData.now - 60_000)
                 answeredElsewhereIDs = setOf("card_55aa66bb")
             }
-            Scenario.multiHost, Scenario.olderSettings -> {}
+            Scenario.keptFiles -> {
+                cardList = mutableListOf()
+                conversations["s_alpha"] = KeptFileSamples.conversation.toMutableList()
+            }
+            Scenario.multiHost, Scenario.joinedHosts, Scenario.olderSettings -> {}
         }
         if (paired != null && scenario != Scenario.unreachable && scenario != Scenario.empty) paired = paired?.copy(lastSeen = SampleData.now - 20_000)
         paired?.let { p ->
@@ -347,7 +374,7 @@ class FakeEngineClient(
             )
             activeHostId = p.id
         }
-        if (scenario == Scenario.multiHost) {
+        if (scenario == Scenario.multiHost || scenario == Scenario.joinedHosts) {
             val secondConvs = mutableMapOf<String, MutableList<ChatMessage>>()
             for (b in SampleData.secondHostBots) {
                 secondConvs[b.mainSession] = mutableListOf(ChatMessage("${b.id}-1", MessageRole.bot, "Hello from ${b.name} on Workstation.", SampleData.ago(300)))
@@ -414,6 +441,7 @@ class FakeEngineClient(
                 deviceName = h.paired.deviceName,
                 lastSeen = h.paired.lastSeen,
                 isActive = h.paired.id == activeHostId,
+                joined = scenario == Scenario.joinedHosts,
             )
         }
     }
@@ -577,9 +605,11 @@ class FakeEngineClient(
 
     // Bots
 
-    override suspend fun routines(bot: String): List<PhoneRoutine> {
+    /** Environments that can't be asked for their routines now. */
+    var routinesAway = emptyList<String>()
+    override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
-        return hostState.routines.map { it.view(bot) }
+        return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.map { it.view(bot) }, routinesAway)
     }
 
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
@@ -802,8 +832,48 @@ class FakeEngineClient(
         return SessionFilePage(data = bytes, size = bytes.size.toLong(), modified = 1L)
     }
 
+    // Moving a session
+
+    private val moves = mutableMapOf<String, MoveStand>()
+    val moved = mutableListOf<MoveAct>()
+    /** The stand a test puts there itself. */
+    fun setMove(stand: MoveStand, session: String) { moves[session] = stand }
+    override suspend fun moveStand(session: String): MoveStand? {
+        maybeFail()
+        val was = moves[session] ?: return null
+        val now = when (was.state) {
+            MoveStand.State.packing -> SampleChats.moveReady(was.computer, sessionList.firstOrNull { it.id == session }?.chat == true)
+            MoveStand.State.moving -> MoveStand(MoveStand.State.done, was.computer).also {
+                val i = sessionList.indexOfFirst { it.id == session }
+                if (i >= 0) { sessionList[i] = sessionList[i].copy(computer = was.computer); emit(EngineEvent.SessionChanged(sessionList[i])) }
+            }
+            else -> was
+        }
+        moves[session] = now
+        return now
+    }
+    override suspend fun move(session: String, act: MoveAct): String? {
+        maybeFail()
+        startRefusal?.let { throw EnvironmentRefused(it) }
+        moved.add(act)
+        when (act) {
+            is MoveAct.Begin -> moves[session] = MoveStand(MoveStand.State.packing, act.to, asking = act.asks)
+            is MoveAct.Go -> moves[session] = MoveStand(MoveStand.State.moving, moves.getValue(session).computer, step = "copying", percent = 40)
+            MoveAct.Stop -> moves[session] = MoveStand(MoveStand.State.stopped, moves.getValue(session).computer)
+            MoveAct.Copy -> {
+                val made = sessionList.first { it.id == session }.copy(id = "copy${++nextSeq}", computer = SampleData.computerName)
+                sessionList.add(made)
+                conversations[made.id] = conversations[session].orEmpty().toMutableList()
+                emit(EngineEvent.SessionChanged(made))
+                return made.id
+            }
+        }
+        return null
+    }
+
     override suspend fun codeDirectory(): CodeDirectory {
         maybeFail()
+        if (scenario == Scenario.chatVersions) return CodeDirectory(listOf(CodeEnvironment("Laptop", "online"), CodeEnvironment(SampleData.computerName, "online"), CodeEnvironment("Workstation", "offline")), linksAvailable = true)
         val environments = sessionList.map { it.computer }.distinct().map { CodeEnvironment(it, if (it == SampleData.computerName) "online" else "offline") }
         if (scenario == Scenario.projects) return CodeDirectory(environments, linksAvailable = true)
         return CodeDirectory(environments, mapOf(
@@ -867,10 +937,12 @@ class FakeEngineClient(
     var boxSays: MessageBox? = SampleMessageBox.box
     val acts = mutableListOf<BoxAct>()
 
+    /** The folders each session was given. */
+    private val addedFolders = mutableMapOf<String, List<String>>()
     override suspend fun messageBox(session: String): MessageBox {
         val row = sessionList.firstOrNull { it.id == session }
         val box = boxSays ?: throw MessageBoxNotOffered()
-        return box.copy(sideChats = box.sideChats && row?.sideOf == null, waiting = waiting[session].orEmpty().toList())
+        return box.copy(sideChats = box.sideChats && row?.sideOf == null, waiting = waiting[session].orEmpty().toList(), folders = if (row?.sideOf == null) addedFolders[session].orEmpty() else null)
     }
     override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
         if (boxSays == null || statusLines[session] == null) return send(session, text, clientMessageId, images, files)
@@ -900,6 +972,11 @@ class FakeEngineClient(
             is BoxAct.TakeBack -> leaves(act.seq, Delivery.TakenBack).text
             is BoxAct.SendNow -> { leaves(act.seq, null); null }
             BoxAct.Compact -> null
+            is BoxAct.Folder -> {
+                startRefusal?.let { throw EnvironmentRefused(it) }
+                addedFolders[session] = addedFolders[session].orEmpty() - act.path + if (act.on) listOf(act.path) else emptyList()
+                null
+            }
             BoxAct.SideChat -> {
                 val row = sessionList.first { it.id == session }
                 val chat = row.copy(id = "side${++nextSeq}", title = null, status = SessionStatus.idle, startedAt = clock(), updatedAt = clock(), needsYou = null, level = "read-only", sideOf = session)
@@ -907,6 +984,17 @@ class FakeEngineClient(
                 conversations[chat.id] = mutableListOf()
                 emit(EngineEvent.SessionChanged(chat))
                 chat.id
+            }
+            is BoxAct.Anew -> {
+                val row = sessionList.first { it.id == session }
+                if (!row.chat || statusLines[session] != null) throw Failure("only in a chat at rest")
+                val made = row.copy(id = "version${++nextSeq}", title = null, startedAt = clock(), updatedAt = clock(), version = ChatVersion(row.chatRoot, session, act.seq))
+                conversations[made.id] = conversations[session].orEmpty().mapNotNull { m ->
+                    m.id.substringAfter('#', "").toLongOrNull()?.takeIf { it < act.seq }?.let { m.copy(id = "${made.id}#$it") }
+                }.toMutableList()
+                sessionList.add(made)
+                emit(EngineEvent.SessionChanged(made))
+                made.id
             }
         }
     }
@@ -964,13 +1052,52 @@ class FakeEngineClient(
         stagedFiles.add(path)
         return StagedFile(path, name, data.size.toLong())
     }
+    /** What the library says of the sample's files, by their ids; a test changes it. */
+    val keptStates = KeptFileSamples.files.associateBy { it.id }.toMutableMap()
+    override suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> =
+        ids.map { keptStates[it] ?: com.waifucave.moss.phone.model.KeptFile(it, com.waifucave.moss.phone.model.KeptFile.State.none) }
+
     /** Bytes a test stages for `replyFile`, keyed `"session#seq#n"`. */
     val replyFileBytes = mutableMapOf<String, ByteArray>()
     val replyFileRequests = mutableListOf<Triple<String, Long, Int>>()
-    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray {
+    val attachedRequests = mutableListOf<Triple<String, Long, String>>()
+    /** What a file of the library's list is; a test stages it. [pieceSize]: how much one answer brings; [saidSize]: every file says it is so large. */
+    val libraryBytes = mutableMapOf<String, ByteArray>()
+    var pieceSize = 512 * 1024
+    var saidSize: Long? = null
+    val pieces = mutableListOf<Pair<com.waifucave.moss.phone.model.FileAt, Long>>()
+    override suspend fun filePiece(at: com.waifucave.moss.phone.model.FileAt, offset: Long): com.waifucave.moss.phone.model.FilePiece {
         maybeFail()
-        replyFileRequests.add(Triple(session, seq, n))
-        return replyFileBytes["$session#$seq#$n"] ?: "file $n".toByteArray()
+        if (connectionState() != ConnectionState.Connected) throw java.io.IOException("no link")
+        pieces.add(at to offset)
+        val data = when (at) {
+            is com.waifucave.moss.phone.model.FileAt.Reply -> {
+                if (offset == 0L) replyFileRequests.add(Triple(at.session, at.seq, at.n))
+                replyFileBytes["${at.session}#${at.seq}#${at.n}"] ?: "file ${at.n}".toByteArray()
+            }
+            is com.waifucave.moss.phone.model.FileAt.Attached -> { if (offset == 0L) attachedRequests.add(Triple(at.session, at.seq, at.file)); "attached".toByteArray() }
+            is com.waifucave.moss.phone.model.FileAt.Library -> libraryBytes[at.id] ?: "library ${at.id}".toByteArray()
+        }
+        val from = minOf(offset.toInt(), data.size); val to = minOf(from + pieceSize, data.size)
+        return com.waifucave.moss.phone.model.FilePiece(saidSize ?: data.size.toLong(), data.copyOfRange(from, to), to.toLong().takeIf { to < data.size })
+    }
+    var libraryItems = KeptFileSamples.library
+    val removed = mutableListOf<List<String>>()
+    /** The next so many answers come before the list was made: nothing in them, and it is still looked for. */
+    var libraryLooks = 0
+    override suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
+        maybeFail()
+        if (libraryLooks > 0) { libraryLooks--; return com.waifucave.moss.phone.model.LibraryPage(emptyList(), null, asking = true) }
+        val words = query.lowercase().split(" ").filter { it.isNotEmpty() }
+        val all = libraryItems.filter { i -> words.all { it in i.name.lowercase() } }; val from = cursor?.toInt() ?: 0
+        return com.waifucave.moss.phone.model.LibraryPage(all.drop(from).take(60), (from + 60).takeIf { it < all.size }?.toString())
+    }
+    override suspend fun librarySpace(): com.waifucave.moss.phone.model.LibrarySpace { maybeFail(); return com.waifucave.moss.phone.model.LibrarySpace("Studio", 1_240_000_000, 2) }
+    override suspend fun removeFromLibrary(files: List<String>) {
+        maybeFail()
+        removed.add(files)
+        libraryItems = libraryItems.filterNot { it.kept.isNotEmpty() && files.containsAll(it.kept) }
+        for (f in files) keptStates[f] = com.waifucave.moss.phone.model.KeptFile(f, com.waifucave.moss.phone.model.KeptFile.State.deleted)
     }
     val botsCreated = mutableListOf<Pair<String, String?>>().also { list ->
         if (scenario == Scenario.botLimit) repeat(BOTS_PER_DAY) { list.add("Earlier $it" to null) }
@@ -1184,17 +1311,24 @@ class FakeEngineClient(
 
     // Starting a session
 
-    override suspend fun backends(): List<AgentBackend> { maybeFail(); return SampleData.backends }
-    override suspend fun startOptions(backend: String): BackendOptions { maybeFail(); return SampleData.options(backend) }
+    /** What was asked of which environment, and the words another one refuses a start in. */
+    val asked = mutableListOf<String?>()
+    var startRefusal: String? = null
+    /** Starts happen on an environment that can't be reached: what is said, and nothing in the list yet. */
+    var startAway: String? = null
+    override suspend fun backends(computer: String?): List<AgentBackend> { maybeFail(); asked.add(computer); return SampleData.backends }
+    override suspend fun startOptions(backend: String, computer: String?): BackendOptions { maybeFail(); return SampleData.options(backend) }
     private var recent = SampleData.recentStart
     override suspend fun recentStart(): RecentStart { maybeFail(); return recent }
     val started = mutableListOf<StartRequest>()
     override suspend fun startSession(request: StartRequest): String {
         maybeFail()
+        startRefusal?.let { throw EnvironmentRefused(it) }
         val root = if (request.chat) "home/chats/c${101 + started.size}-7f3a" else request.root.trim()
         if (if (request.chat) request.root.isNotEmpty() || request.backend != NewSessionModel.MOSS_CODE else root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
         started.add(request)
         val id = "c${100 + started.size}"
+        startAway?.let { throw StartedElsewhere(id, it) }
         val project = request.projectName?.let { CodingProject(id, it) }
         val row = SessionRow(id, computer = request.computer, title = if (request.chat) null else project?.name ?: "New session",
             status = if (project == null) SessionStatus.starting else SessionStatus.ready, startedAt = clock(), updatedAt = clock(),
@@ -1230,14 +1364,23 @@ class FakeEngineClient(
     var watchableCalls = 0
         private set
 
-    override suspend fun watchableTabs(): List<ViewableTab> {
+    /** The environments the calls about pages and screens named, in order; "" is the one this phone is connected to. One in [olderPlaces] can't be shown from here. */
+    val placesAsked = mutableListOf<String>()
+    var olderPlaces = emptySet<String>()
+    private fun reaches(on: String?) {
+        placesAsked.add(on.orEmpty())
+        if (on != null && on in olderPlaces) throw ScreenRefused("$on can't be shown from here. If it is one of your environments, update MOSS on it.")
+    }
+    override suspend fun watchableTabs(on: String?): List<ViewableTab> {
+        reaches(on)
         watchableCalls += 1
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         if (!offersWatching) throw Failure("no such door")
         if (connection is ConnectionState.Unreachable) throw Failure("unreachable")
         return if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
     }
-    override suspend fun watchTab(id: String): TabWatching {
+    override suspend fun watchTab(id: String, on: String?): TabWatching {
+        reaches(on)
         maybeFail()
         if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
         val w = FakeTabWatch(tabScript ?: SampleData.tabPieces(), relayedWatches)
@@ -1250,19 +1393,21 @@ class FakeEngineClient(
         private set
     /** What a tab or a screen asked for as pictures sends; null: the sample's own. */
     var pictureScript: List<TabPiece>? = null
-    override suspend fun watchTabPictures(id: String): TabWatching { pictureWatches += 1; tabScript = pictureScript; return watchTab(id) }
+    override suspend fun watchTabPictures(id: String, on: String?): TabWatching { pictureWatches += 1; tabScript = pictureScript; return watchTab(id, on) }
 
     // Watching the computer's screen (the scripts and the watches are in [screens])
 
     val screens = FakeScreens()
 
-    override suspend fun computerDisplays(): ComputerDisplays {
+    override suspend fun computerDisplays(on: String?): ComputerDisplays {
+        reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         return if (scenario == Scenario.screenShare) ComputerDisplays(screens.displays)
         else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
-    override suspend fun watchScreen(display: Long): ScreenWatching {
+    override suspend fun watchScreen(display: Long, on: String?): ScreenWatching {
+        reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
@@ -1271,7 +1416,7 @@ class FakeEngineClient(
     /** How often a screen was asked for as pictures alone. */
     var pictureScreens = 0
         private set
-    override suspend fun watchScreenPictures(display: Long): ScreenWatching { pictureScreens += 1; screens.script = pictureScript; return watchScreen(display) }
+    override suspend fun watchScreenPictures(display: Long, on: String?): ScreenWatching { pictureScreens += 1; screens.script = pictureScript; return watchScreen(display, on) }
 
     // Tab bar: icons, live sessions, the link dropping and coming back
 
@@ -1397,7 +1542,8 @@ class FakeEngineClient(
     override suspend fun unpair() {
         unpairCount += 1
         val id = activeHostId
-        if (id != null) removeHost(id) else paired = null
+        if (scenario == Scenario.joinedHosts) hostEntries.map { it.paired.id }.sortedBy { it == id }.forEach { removeHost(it) }
+        else if (id != null) removeHost(id) else paired = null
     }
 
     // Events

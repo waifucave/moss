@@ -19,7 +19,7 @@
 //    in it (another app home's `projects\<p>\<x>.provider-state.jsonl`, taken from the bot's own read denies; a dummy); a second command's start grants the folder; the
 //    FIRST command still can't read the held file, while it reads the folder's other file (the grant reached it).
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1. Lines start `[nf]`; it prints only whether the dummies were read.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -31,7 +31,7 @@ import { homeItemsNoticesWin, itemListVerdict, MOSS_HOME_ITEMS, mossHomesRegistr
 import { ownerOnlyProblemOfSddl, sddlOf, sidOfAccountName } from "../../src/platform/win-acl";
 import { updateSdkGlobalConfig, updateSdkSettings } from "../../src/sdk-files";
 import { recordPutAway } from "../../src/fence/quarantine-log";
-import { bootstrapMossDir } from "../../src/moss-dir";
+import { bootstrapMossDir, bootstrapMossDirLater } from "../../src/moss-dir";
 import { writePrivateFile } from "../../src/secrets/private-file";
 import { isFreshGeneration, poolStateDir, poolStateFiles } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
@@ -40,8 +40,11 @@ import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+import { partRows } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+/** This run's part of the rows (win-parts.ts says which). */
+const test = partRows("new-folders");
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-nf");
 const BOT = "nf";
@@ -273,8 +276,11 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     const up = join(scratch, `nf-up-${tag}`);
     rmSync(up, { force: true });
     const long = timed(`echo up > '${fwd(up)}'; sleep 20; echo long-done`);
+    // (A command that is over without its mark won't make one: in a session where every launch is refused, this waited its ten minutes out.)
+    let over = false;
+    void long.then(() => { over = true; }, () => { over = true; });
     const upBy = Date.now() + 600_000;
-    while (!existsSync(up) && Date.now() < upBy) await Bun.sleep(200);
+    while (!existsSync(up) && !over && Date.now() < upBy) await Bun.sleep(200);
     expect(existsSync(up)).toBe(true);
     const fenceB = new MossFence({ home, mossHome: b });
     const bashB = windowsShellTools({ spawner: fencedSpawner({ fence: fenceB }), caller: CALLER, kind: "bot", cwd: () => join(b, "scratch", BOT), userHome: home, temp: fenceB.temp, mossHome: b,
@@ -494,8 +500,10 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
   test("the file items made after a start: the SDK's settings and config copy written with their own list, the put-away record born with one, the runtime's own write put back", async () => {
     const b = homeB("b6");
     rmSync(b, { recursive: true, force: true });
-    bootstrapMossDir(b);
+    // The engine's own way: it goes on once the credential folders are locked, its main thread free meanwhile.
+    await bootstrapMossDirLater(b);
     const own = (p: string) => { const sddl = sddlOf(p); const sid = currentUserSid(); return sddl !== null && sid !== null && /D:P/.test(sddl) && ownerOnlyProblemOfSddl(sddl, sid) === null; };
+    expect(["run", "credentials", "runtimes", "plugin-data", "browser"].filter((d) => !own(join(b, d)))).toEqual([]);
     updateSdkSettings(b, (c) => ({ ...c, env: { PROBE_SECRET: "dummy76" } }));
     updateSdkGlobalConfig(b, (c) => ({ ...c, mcpServers: {} }));
     recordPutAway(b, { at: new Date().toISOString(), home, original: join(home, "x"), kept: join(b, "quarantine", "x"), kind: "quarantine", type: "file", mode: 0o600, bytes: 1 } as Parameters<typeof recordPutAway>[1]);
@@ -508,7 +516,7 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     cpSync(tmp, config);
     rmSync(tmp, { force: true });
     const beforeHook = own(config);
-    protectHomeFilesWin(b);
+    await protectHomeFilesWin(b);
     const afterHook = own(config);
     say("the file items made after a start", first.every((x) => x) ? "each born with its own list" : `NOT: settings ${first[0]}, config ${first[1]}, put-away record ${first[2]}`, `the runtime's own copy: ${beforeHook ? "own list already" : "its folder's list"}, after the host's hook: ${afterHook ? "its own list" : "STILL its folder's"}`);
     expect(first).toEqual([true, true, true]);

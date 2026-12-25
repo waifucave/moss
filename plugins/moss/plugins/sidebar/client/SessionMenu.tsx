@@ -1,7 +1,7 @@
 // A session's menu (the look reference of 2026-12-22): what can be done with it, each with the letter that does it while the menu is open.
 // It hangs from the row's three dots inside the sidebar's width. A row's own menu stands beside it, over the conversation; while a request waits
 // there it stands under it instead, so no menu ever lies over a request.
-import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { besideRow, ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { S } from "./strings";
@@ -39,10 +39,14 @@ export interface SessionMenuProps {
   onExport?: () => void;
   /** Whether its environment stays awake for it, and the switch of that. */
   awake?: { on: boolean; onSwitch(on: boolean): void };
+  /** The sessions it can stand under, asked for once the menu is open, the one it stands under now, and the pick of one (null: the top level). */
+  nest?: { places(): readonly { id: string; title: string; folder?: string }[]; under?: string; onPick(under: string | null): void };
   onCopyId?: () => void;
   onCopyBranch?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
+  /** Whether its environment isn't one of the person's any more: then it isn't deleted, it goes off the lists. */
+  isOut?: () => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -57,8 +61,16 @@ export function menuTop(row: { top: number; bottom: number }, h: number, win: { 
   return Math.max(BAR, Math.min(top, win.bottom - 8 - h) - win.top);
 }
 
-/** A menu's place: in the window's own box, hung from the opener's row (`beside`), within the row's width and flush with its end. */
-export function MenuPlace({ opener, beside, width, over = false, whole = false, children }: { opener: RefObject<HTMLButtonElement | null>; beside: string; width: number; /** Its rows' own menus stand beside it, past the sidebar. */ over?: boolean; /** It stands on `beside`'s own left edge, as wide as that. */ whole?: boolean; children: ReactNode }) {
+/** The most rows a list of sessions draws: a word more narrows it. */
+const LISTED = 100;
+export const sessionsFound = <T extends { title: string }>(all: readonly T[], words: string, also: (one: T) => string): T[] => {
+  const asked = words.toLowerCase().split(/\s+/).filter((w) => w !== "");
+  return all.filter((one) => { const own = `${one.title} ${also(one)}`.toLowerCase(); return asked.every((w) => own.includes(w)); }).slice(0, LISTED);
+};
+
+/** A menu's place: in the window's own box, hung from the opener's row (`beside`), within the row's width and flush with its end. `past`: a list of its
+ *  own width beside the sidebar, level with the row; `size` changes with what it holds. */
+export function MenuPlace({ opener, beside, width, over = false, whole = false, past = false, size, children }: { past?: boolean; size?: number; opener: RefObject<HTMLButtonElement | null>; beside: string; width: number; /** Its rows' own menus stand beside it, past the sidebar. */ over?: boolean; /** It stands on `beside`'s own left edge, as wide as that. */ whole?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | undefined>(undefined);
   const row = opener.current?.closest<HTMLElement>(beside);
@@ -69,10 +81,15 @@ export function MenuPlace({ opener, beside, width, over = false, whole = false, 
   useLayoutEffect(() => {
     if (row == null || box.current === null) return;
     const r = row.getBoundingClientRect(), of = host.getBoundingClientRect(), h = box.current.offsetHeight;
+    if (past) {
+      const edge = row.closest(".cl-sidebar")?.getBoundingClientRect().right ?? r.right;
+      setAt({ left: Math.max(8, Math.min(edge - of.left + 4, of.width - 8 - width)), top: Math.max(BAR, besideRow(r, h, of, "below") - of.top) });
+      return;
+    }
     setAt({ left: whole ? r.left - of.left : Math.max(8, r.right - of.left - Math.min(width, r.width)), top: menuTop(r, h, of) });
-  }, [row, host, width, whole]);
+  }, [row, host, width, whole, past, size]);
   return createPortal(
-    <div ref={box} className="cl-sidebar__menu" data-over={over || undefined} data-row={whole || undefined} style={at === undefined ? { ...room, visibility: "hidden" } : { ...room, left: at.left, top: at.top, width: whole ? row?.clientWidth : Math.min(width, row?.clientWidth ?? width) }}>{children}</div>,
+    <div ref={box} className="cl-sidebar__menu" data-over={over || undefined} data-row={whole || undefined} style={at === undefined ? { ...room, visibility: "hidden" } : { ...room, left: at.left, top: at.top, width: past ? width : whole ? row?.clientWidth : Math.min(width, row?.clientWidth ?? width) }}>{children}</div>,
     host,
   );
 }
@@ -81,6 +98,9 @@ export function SessionMenu(p: SessionMenuProps) {
   const [programs, setPrograms] = useState<readonly { id: string; name: string }[]>([]);
   const ask = useRef(p.programs);
   useEffect(() => { let live = true; void ask.current?.().then((found) => { if (live) setPrograms(found); }, () => undefined); return () => { live = false; }; }, []);
+  const [out, setOut] = useState(false);
+  const askOut = useRef(p.isOut);
+  useEffect(() => { let live = true; void askOut.current?.().then((is) => { if (live) setOut(is); }, () => undefined); return () => { live = false; }; }, []);
   const item = (id: string, label: string, on: (() => void) | undefined, hotkey?: string, more: Partial<MenuItem> = {}): MenuItem[] =>
     on === undefined ? [] : [{ id, label, action: true, onPick: on, ...(hotkey === undefined ? {} : { hotkey }), ...more }];
   const sub = (id: string, label: string, items: MenuItem[]): MenuItem[] => (items.length === 0 ? [] : [{ id, label, submenu: { label, sections: [{ items }] } }]);
@@ -89,12 +109,22 @@ export function SessionMenu(p: SessionMenuProps) {
   const transcript: MenuItem[] = p.onTranscript === undefined ? [] : [{ id: "transcript", label: S.transcript, value: S.transcriptViews[view], submenu: { label: S.transcript, intro: S.transcriptKey, sections: [{ items: (p.row.chat === true ? ["short", "all"] as const : ["short", "standard", "all"] as const).map((v) => ({ id: `transcript-${v}`, label: S.transcriptViews[v], checked: v === view, onPick: () => p.onTranscript!(v) })) }] } }];
   const copies = [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)];
   const stays: MenuItem[] = p.awake === undefined ? [] : [{ id: "awake", label: S.keepAwake, on: p.awake.on, onPick: () => p.awake!.onSwitch(!p.awake!.on) }];
-  const further = [{ items: copies }, { items: stays }].filter((s) => s.items.length > 0);
+  // Asked for with the menu, and as it was then: a session that is used meanwhile doesn't move the list.
+  const [places] = useState(() => p.nest?.places() ?? []);
+  const [words, setWords] = useState("");
+  const nests: MenuItem[] = p.nest === undefined ? [] : [
+    ...item("top", S.toTop, p.nest.under === undefined ? undefined : () => p.nest!.onPick(null)),
+    ...(places.length === 0 ? [] : [{ id: "under", label: S.nestUnder, submenu: {
+      label: S.nestUnder, find: { label: S.searchSessions, value: words, onChange: setWords },
+      sections: [{ items: sessionsFound(places, words, (x) => x.folder ?? "").map((x): MenuItem => ({ id: `under:${x.id}`, label: x.title, value: x.folder ?? S.noFolder, checked: x.id === p.nest!.under, onPick: () => p.nest!.onPick(x.id) })) }],
+    } }]),
+  ];
+  const further = [{ items: copies }, { items: nests }, { items: stays }].filter((s) => s.items.length > 0);
   const more: MenuItem[] = further.length === 0 ? [] : [{ id: "more", label: S.sessionMore, submenu: { label: S.sessionMore, sections: further } }];
   // Where it works, and which project it belongs to: a title over each only where there are both.
-  const places = p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to)));
+  const environments = p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to)));
   const into = p.onProject === undefined ? [] : (p.projects ?? []).flatMap((x) => item(`project:${x.id}`, x.name, () => p.onProject!(x.id)));
-  const moves = [...(places.length > 0 ? [{ ...(into.length > 0 ? { title: S.toEnvironment } : {}), items: places }] : []), ...(into.length > 0 ? [{ title: S.toProject, items: into }] : [])];
+  const moves = [...(environments.length > 0 ? [{ ...(into.length > 0 ? { title: S.toEnvironment } : {}), items: environments }] : []), ...(into.length > 0 ? [{ title: S.toProject, items: into }] : [])];
   const sections = [
     { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder), ...(p.onProgram === undefined ? [] : programs.flatMap((x) => item(`program:${x.id}`, x.name, () => p.onProgram!(x.id))))])] },
     { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("unread", S.markUnread, p.onUnread, "U"), ...item("rename", S.rename, p.onRename, "R"), ...(p.labels === undefined ? [] : sub("label", S.label, [
@@ -109,7 +139,7 @@ export function SessionMenu(p: SessionMenuProps) {
       ...item("level", S.permissions, p.onLevel, undefined, { opens: true, ...(p.row.level === undefined ? {} : { value: p.row.level }) }),
       ...more,
     ] },
-    { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
+    { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", out ? S.takeOffLists : S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);
   return (
     <MenuPlace opener={p.opener} beside="li" width={296} over={p.beside}>

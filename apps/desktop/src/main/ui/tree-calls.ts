@@ -225,6 +225,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "library.own": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
   "library.place": { ...read(SESSIONS_WORK), needsAll: ["files"], chat: NOT_A_SETTING.session },
   "library.open": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
+  // The space the kept files take, and how many are still being copied: the library page and the devices' settings show it.
+  "library.space": { ...read([SESSIONS_READ, "devices.read"]), chat: NOT_A_SETTING.session },
+  "library.remove": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
   "session.programs": read(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
@@ -243,6 +246,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The question a session's agent waits on, skipped by the person's own press (the engine's `session.answer` with `skipped`, which takes it from the
   // person alone). MOSS's own parts' only.
   "session.skipQuestion": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.talk },
+  "session.answerProposal": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -323,6 +327,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "device.pair.join": press(DEVICES_MANAGE),
   "device.pair.cancel": press(DEVICES_MANAGE),
   "device.revoke": press(DEVICES_MANAGE),
+  // This environment leaving, and a device it alone had removed coming back: each on the engine's own card, as a removal is.
+  "device.leave": press(DEVICES_MANAGE),
+  "device.addBack": press(DEVICES_MANAGE),
   // A device's name, by the person's own press: a name is no grant, so no card (protocol/src/devices.ts, `change: "core"`).
   "device.rename": press(DEVICES_MANAGE),
   // Making a computer the main one (lane XC 5c): the person's own press asks, and the engine decides on its own sealed
@@ -846,6 +853,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Side chats and branches are MOSS Code's own.");
     return besideCall(r, has);
   }
+  if (r.method === "session.answerProposal" && !part.startsWith(MOSS_TREE + "/")) throw r.refuse("Starting a proposed session is MOSS Code's own.");
   if (r.method === "session.skipQuestion") {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Skipping a question is MOSS Code's own.");
     const { id, callId } = obj(r.params);

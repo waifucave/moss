@@ -5,7 +5,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeFileWritesUnder, fileLanded, fileWritesSettled, FileWriteDropped, openFileWritesUnder, queuedText, queueFileWrite, RETRY_DELAYS_MS, type FileWriteIo } from "../src/file-writes";
+import { readJson } from "../src/sessions/atomic-file";
+import { closeFileWritesUnder, fileLanded, fileWritesSettled, FileWriteDropped, fsWriteIo, openFileWritesUnder, queuedText, queueFileWrite, RETRY_DELAYS_MS, type FileWriteIo } from "../src/file-writes";
 
 const dirs: string[] = [];
 const temp = () => { const d = mkdtempSync(join(tmpdir(), "moss-file-writes-")); dirs.push(d); return d; };
@@ -215,5 +216,52 @@ describe("after the engine on a home has stopped", () => {
     } finally {
       openFileWritesUnder(home);
     }
+  });
+});
+
+describe("queued file writes flushed to the drive", () => {
+  const steps = (fail?: "file") => {
+    const said: string[] = [], state = { fail };
+    const io: FileWriteIo = {
+      ...fsWriteIo,
+      writeFile: (f, text, mode) => { said.push(`write ${String(text)}`); return fsWriteIo.writeFile(f, text, mode); },
+      rename: (a, b) => { said.push("rename"); return fsWriteIo.rename(a, b); },
+      flush: async (p, kind) => { said.push(`flush ${kind}`); if (state.fail === kind) throw Object.assign(new Error("EIO: i/o error, fsync"), { code: "EIO" }); return fsWriteIo.flush!(p, kind); },
+    };
+    return { io, said, state };
+  };
+
+  test("the text is flushed before the rename and the folder after it, and the wait ends after both", async () => {
+    const file = join(temp(), "record.json"), { io, said } = steps();
+    await queueFileWrite(file, "one", { io, flush: true });
+    expect(said).toEqual(["write one", "flush file", "rename", "flush folder"]);
+    expect(readFileSync(file, "utf8")).toBe("one");
+    // Without `flush`, none.
+    said.length = 0;
+    await queueFileWrite(file, "two", { io });
+    expect(said).toEqual(["write two", "rename"]);
+  });
+
+  test("a flush that fails keeps the old file, and the caller hears it", async () => {
+    const file = join(temp(), "record.json"), { io, state } = steps();
+    await queueFileWrite(file, "one", { io, flush: true });
+    state.fail = "file";
+    const err = await queueFileWrite(file, "two", { io, flush: true, log: () => undefined }).then(() => undefined, (e: unknown) => e as NodeJS.ErrnoException);
+    expect(err?.code).toBe("EIO");
+    expect(readFileSync(file, "utf8")).toBe("one");
+    state.fail = undefined;
+    await fileLanded(file);
+    expect(readFileSync(file, "utf8")).toBe("two");
+  });
+
+  test("writes of one file land in order, and `readJson` right after one sees it, a removal too", async () => {
+    const file = join(temp(), "record.json");
+    const all = [1, 2, 3].map((n) => { const p = queueFileWrite(file, JSON.stringify({ n }), { flush: true }); expect(readJson(file)).toEqual({ n }); return p; });
+    await Promise.all(all);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ n: 3 });
+    const gone = queueFileWrite(file, undefined);
+    expect(readJson(file)).toBeUndefined();
+    await gone;
+    expect(existsSync(file)).toBe(false);
   });
 });

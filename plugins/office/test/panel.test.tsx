@@ -2,7 +2,7 @@
 // failed download → its reason and a retry), its header once the editor is up, and its saves: Save writes the open
 // file through the host half, a new document or an import-only format goes to Save as… in the native format, and a file
 // the editor hands over on its own (an export) is held for Save as…, never written over the open file.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type Channel, type DownloadStatus, type FilePickResult } from "@waifucave/moss-plugin-sdk";
 import { emitLayerMessage, fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -84,6 +84,7 @@ class FakeEditor implements EditorLike {
     if (this.copyFails !== undefined) throw new Error(this.copyFails);
     return { name, bytes: this.copyBytes ?? zip(Math.max(80, this.saveSize)) };
   }
+  renamed(name: string) { this.name = name; this.tell(); }
   saved(name: string) { this.savedNames.push(name); this.name = name; this.dirty = false; this.tell(); }
   hand(f: HeldFile) { for (const fn of [...this.#held]) fn(f); }
   onChange(fn: () => void) { this.#change.add(fn); return () => this.#change.delete(fn); }
@@ -360,14 +361,15 @@ describe("saves from the panel", () => {
     c.dispose();
   });
 
-  test("Save pressed outside the editor of a file of the person's own: saved where the page says, and told; not saved without a place", async () => {
-    const w = world(), editor = new FakeEditor(sheets), told: { dirty: boolean; saved?: number }[] = [];
+  test("Save pressed outside the editor of a file of the person's own: saved where the page says, and told; not saved without a place; under another name it goes on there", async () => {
+    const w = world(), editor = new FakeEditor(sheets), told: { dirty: boolean; saved?: number }[] = [], names: string[] = [];
+    const manifest = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ editor: sheets.id, version: sheets.version, boot: "moss-boot.js", glue: "editor.js", wasm: "editor.wasm" })) as unknown as typeof fetch);
     let at: string | undefined, press!: () => void;
     function Page() {
       const [save, setSave] = useState<number | undefined>(undefined);
       const [place, setPlace] = useState<{ ask: number; path?: string } | undefined>(undefined);
       press = () => setSave((n) => (n ?? 0) + 1);
-      return <OfficeEdit app={sheets} editor={editor} props={{ id: "new", extension: "xlsx", ...(save === undefined ? {} : { save }), ...(place === undefined ? {} : { place }), onPlace: (_id, ask) => setPlace({ ask, ...(at === undefined ? {} : { path: at }) }), onState: (_id, is) => told.push(is) }} />;
+      return <OfficeEdit app={sheets} editor={editor} props={{ id: "new", extension: "xlsx", ...(save === undefined ? {} : { save }), ...(place === undefined ? {} : { place }), onPlace: (_id, ask) => setPlace({ ask, ...(at === undefined ? {} : { path: at }) }), onState: (_id, is) => told.push(is), onRenamed: (_id, path) => names.push(path) }} />;
     }
     render(<TestLayer runtime={runtimeWith({ api: () => w.api })} pluginId="office"><Page /></TestLayer>);
     await act(async () => { await until("the channel", () => w.hostChannels.length === 1); });
@@ -379,12 +381,24 @@ describe("saves from the panel", () => {
     await act(async () => press());
     for (let i = 0; i < 20 && !told.some((x) => x.saved === 2); i++) await act(() => settle());
     expect([told.find((x) => x.saved === 2), w.writes.length]).toEqual([{ dirty: false, saved: 2 }, 1]);
+    // Another name, while a change isn't saved: it stays, the page is told, and the next save goes to the file under its new name.
+    await act(async () => { editor.dirty = true; editor.tell(); });
+    await act(async () => { fireEvent.click(document.querySelector("[data-quiet-file]")!); await settle(); });
+    await act(async () => { fireEvent.click(document.querySelector("[data-quiet-rename]")!); await settle(); });
+    const field = document.querySelector<HTMLInputElement>("input")!;
+    await act(async () => { fireEvent.change(field, { target: { value: "Costs" } }); fireEvent.keyDown(field, { key: "Enter" }); await settle(); });
+    for (let i = 0; i < 20 && names.length === 0; i++) await act(() => settle());
+    expect([names, told.at(-1), editor.dirty]).toEqual([["home/S/MOSS/Library/Costs.xlsx"], { dirty: true }, true]);
+    await act(async () => press());
+    for (let i = 0; i < 20 && !told.some((x) => x.saved === 3); i++) await act(() => settle());
+    expect([told.find((x) => x.saved === 3), w.writes.at(-1)!.to]).toEqual([{ dirty: false, saved: 3 }, { kind: "grant", token: "home/S/MOSS/Library/Costs.xlsx" }]);
+    manifest.mockRestore();
   });
 
   test("the menu of a file of the person's own saves it; another file is opened from the library, not here", () => {
-    render(<QuietBar app={sheets} appearance="light" view={{ fetched: "ready", size: 1, editor: "ready", dirty: true, aside: true }} act={{ open() {}, save() {}, saveAs() {}, history() {}, about() {} }} />);
+    render(<QuietBar app={sheets} appearance="light" view={{ fetched: "ready", size: 1, editor: "ready", dirty: true, aside: true, target: { kind: "path", path: "home/S/MOSS/Library/Budget.xlsx" } }} act={{ open() {}, save() {}, saveAs() {}, rename() {}, history() {}, steps: async () => [], undoSteps() {}, about() {} }} />);
     fireEvent.click(document.querySelector("[data-quiet-file]")!);
-    expect(screen.getAllByRole("menuitem").map((b) => b.querySelector("span")!.textContent)).toEqual(["Save", "Save as…", "Print…", "About this workbook", "About Sheets"]);
+    expect(screen.getAllByRole("menuitem").map((b) => b.querySelector("span")!.textContent)).toEqual(["Save", "Save as…", "Rename…", "Print…", "About this workbook", "About Sheets"]);
   });
 
   test("a new document: a bot's Save is refused with a path to give; the person's goes to Save as… in .xlsx", async () => {

@@ -22,8 +22,8 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { cpus, tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
@@ -92,7 +92,7 @@ function start(name: string, cmd: string, args: string[], env: Record<string, st
 const secrets = new Set<string>();
 const logOf = (name: string): string => { try { return readFileSync(join(logs, `${name}.log`), "utf8"); } catch { return ""; } };
 
-interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][] }
+interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][]; /** Its engine's process, which leads a group of its own: its link and what it runs are in it. */ proc: ChildProcess; /** Starts it again on the same home, once it ended. */ again(): Promise<void> }
 
 async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, settings: object): Promise<Engine> {
   const home = join(root, name, "home"), user = join(root, name, "user"), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
@@ -114,11 +114,14 @@ async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, set
     await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)} });
   `], { cwd: REPO, env, encoding: "utf8", timeout: 600_000 });
   if (built.status !== 0) throw new Error(`${name}'s bundled plugins didn't build: ${built.stderr.slice(-300)}`);
-  start(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
+  const run = (): ChildProcess => start(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
     ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_LINK_BIN: link, ...(RELAY ? { MOSS_ACCEPTANCE_LINK_RELAY: "1" } : {}), MOSS_ACCEPTANCE_COMPUTER_NAME: name, ...extra,
   });
   const token = (f: string) => { const t = readFileSync(join(home, "run", f), "utf8").trim(); if (t !== "") secrets.add(t); return t; };
-  await until(`${name}'s engine up`, 180_000, () => logOf(name).includes("[parts] the environment node, the browser and the agents are up") && existsSync(join(home, "run", HARNESS_TOKEN_FILE)));
+  const ups = (): number => logOf(name).split("[parts] the environment node, the browser and the agents are up").length - 1;
+  const up = async (before: number): Promise<void> => { await until(`${name}'s engine up`, 180_000, () => ups() > before && existsSync(join(home, "run", HARNESS_TOKEN_FILE))); };
+  const proc = run();
+  await up(0);
   const socket = join(home, "run", "core.sock");
   const app = (await hello(socket, "app", token("app.token"), "moss-joined", MOSS_PROTOCOL_VERSION)).client;
   const terminal = (await hello(socket, "cli", token(HARNESS_TOKEN_FILE), "moss-joined-terminal", MOSS_PROTOCOL_VERSION)).client;
@@ -129,7 +132,18 @@ async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, set
     if (ev["type"] === "pairing_changed" && ev["step"] === "words" && Array.isArray(ev["words"])) words.push(ev["words"] as string[]);
   });
   await terminal.request("events.subscribe", { areas: ["devices"] });
-  return { name, home, user, env, app, words };
+  const e: Engine = {
+    name, home, user, env, app, words, proc,
+    again: async () => {
+      const before = ups(), was = children.findIndex((c) => c.proc === e.proc);
+      if (was >= 0) children.splice(was, 1);
+      e.proc = run();
+      await up(before);
+      token(HARNESS_TOKEN_FILE);
+      e.app = (await hello(socket, "app", token("app.token"), "moss-joined", MOSS_PROTOCOL_VERSION)).client;
+    },
+  };
+  return e;
 }
 
 type Card = { id: string; hash: string; kind: string; change?: string; options: { id: string; kind: string }[] };
@@ -177,17 +191,21 @@ async function windowText(): Promise<string> {
 }
 
 /** In the panel's page: each picture drawn on the panel's canvas is read for the card's clock and block the moment it is drawn, and each press
- *  is noted when the page gets it. The canvas is the panel's own; the reading is beside it, on a small one. */
+ *  is noted when the page gets it. The canvas is the panel's own; the reading is beside it, on a small one. How long the window's decoder had each
+ *  picture is read too, from the moment the panel hands it over to the moment it is drawn: a rate alone doesn't say whether the runner was slow. */
 const watchCanvas = (points: number): string => `(() => {
   const P = CanvasRenderingContext2D.prototype, real = P.drawImage;
   const small = new OffscreenCanvas(42, 1).getContext("2d", { willReadFrequently: true });
   const smallDraw = OffscreenCanvasRenderingContext2D.prototype.drawImage;
-  const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {} };
+  const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {}, unread: false };
+  const D = window.VideoDecoder?.prototype, decode = D?.decode, handed = new Map();
+  if (D) D.decode = function (chunk) { handed.set(chunk.timestamp, performance.now()); return decode.call(this, chunk); };
   const crc8 = (v) => { let c = 0; for (let s = 24; s >= 0; s -= 8) { c ^= (v >>> s) & 255; for (let i = 0; i < 8; i++) c = (c & 128) ? ((c << 1) ^ 7) & 255 : (c << 1) & 255; } return c; };
   P.drawImage = function (img, ...a) {
     const r = real.call(this, img, ...a);
-    if (this.canvas.classList.contains("cl-screen__canvas")) {
-      const now = Date.now(), width = img.displayWidth ?? img.width, height = img.displayHeight ?? img.height, k = width / ${points};
+    if (this.canvas.classList.contains("cl-screen__canvas") && !w.unread) {
+      const now = Date.now(), given = handed.get(img.timestamp), decoder = given === undefined ? null : performance.now() - given, width = img.displayWidth ?? img.width, height = img.displayHeight ?? img.height, k = width / ${points};
+      for (const ts of handed.keys()) if (ts <= img.timestamp) handed.delete(ts);
       w.sizes[width + "x" + height] = (w.sizes[width + "x" + height] ?? 0) + 1;
       small.imageSmoothingEnabled = false;
       smallDraw.call(small, img, 0, 0, 800 * k, 40 * k, 0, 0, 40, 1);
@@ -196,7 +214,7 @@ const watchCanvas = (points: number): string => `(() => {
       let v = 0, c = 0;
       for (let i = 0; i < 40; i++) { const on = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2] > 381 ? 1 : 0; if (i < 32) v = ((v << 1) | on) >>> 0; else c = (c << 1) | on; }
       const good = crc8(v) === c, green = px[161] - px[160] > 60;
-      w.pictures.push({ at: now, age: good ? ((now % 4294967296) - v + 4294967296) % 4294967296 : null, stamp: good ? v : null, green });
+      w.pictures.push({ at: now, age: good ? ((now % 4294967296) - v + 4294967296) % 4294967296 : null, stamp: good ? v : null, green, decoder });
     }
     return r;
   };
@@ -204,33 +222,85 @@ const watchCanvas = (points: number): string => `(() => {
   return true;
 })()`;
 
-interface Seen { pictures: { at: number; age: number | null; stamp: number | null; green: boolean }[]; presses: number[]; sizes: Record<string, number> }
+interface Seen { pictures: { at: number; age: number | null; stamp: number | null; green: boolean; decoder: number | null }[]; presses: number[]; sizes: Record<string, number> }
 const take = async (session: string): Promise<Seen> => (await cdp.evaluate(session, `(() => { const w = window.__joined, out = { pictures: w.pictures, presses: w.presses, sizes: w.sizes }; w.pictures = []; w.presses = []; w.sizes = {}; return out; })()`)) as Seen;
 
-function pictureRows(name: string, seen: Seen, seconds: number): { fps: number; read: number } {
+function pictureRows(name: string, seen: Seen, seconds: number): { fps: number; read: number; decoder: string } {
   const stamps = new Set(seen.pictures.filter((p) => p.stamp !== null).map((p) => p.stamp));
   const fps = Math.round((stamps.size / seconds) * 10) / 10;
   row(`${name}_pictures_a_second`, fps);
   row(`${name}_picture_age_ms`, spread(seen.pictures.flatMap((p) => (p.age === null ? [] : [p.age]))));
+  const decoder = spread(seen.pictures.flatMap((p) => (p.decoder === null ? [] : [p.decoder])));
+  row(`${name}_decoder_ms_a_picture`, decoder);
+  row(`${name}_longest_without_a_picture_ms`, seen.pictures.slice(1).reduce((most, p, i) => Math.max(most, p.at - seen.pictures[i]!.at), 0));
   row(`${name}_sizes`, J(seen.sizes));
   row(`${name}_unreadable`, seen.pictures.filter((p) => p.stamp === null).length);
-  return { fps, read: stamps.size };
+  return { fps, read: stamps.size, decoder };
 }
+/** What each program on this Mac has used of the processor so far, in seconds, by its process. One that runs a script is named by the script's file and
+ *  nothing else of its words; one that an engine or the app started, with who started it. */
+function used(roots: Record<string, string>): Map<string, { name: string; seconds: number }> {
+  const all = spawnSync("ps", ["-axo", "pid=,ppid=,time=,command="], { encoding: "utf8" }).stdout.split("\n").flatMap((l) => { const m = /^\s*(\d+)\s+(\d+)\s+(?:(\d+):)?(\d+):([\d.]+)\s+(.*)$/.exec(l); return m === null ? [] : [m]; });
+  const parent = new Map(all.map((m) => [m[1]!, m[2]!]));
+  const under = (pid: string): string => { for (let at: string | undefined = parent.get(pid), n = 0; at !== undefined && n < 20; at = parent.get(at), n++) if (roots[at] !== undefined) return `${roots[at]}'s `; return ""; };
+  return new Map(all.map((m) => {
+    const program = /^\/.*\/([^/]+)\.app\/Contents\/MacOS\//.exec(m[6]!)?.[1] ?? basename(m[6]!.split(" ")[0]!), script = /\s(?:[^\s]*\/)?([\w.-]+\.(?:ts|js|mjs))(?=\s|$)/.exec(m[6]!)?.[1];
+    return [m[1]!, { name: roots[m[1]!] ?? `${under(m[1]!)}${program}${script === undefined ? "" : ` ${script}`}`, seconds: Number(m[3] ?? 0) * 3600 + Number(m[4]) * 60 + Number(m[5]) }];
+  }));
+}
+/** Who used it since `before`, the most first: a slow picture on a busy runner is told from one of ours. */
+const busiest = (before: ReturnType<typeof used>, roots: Record<string, string>): string => [...used(roots)]
+  .map(([pid, p]) => ({ name: p.name, seconds: p.seconds - (before.get(pid)?.seconds ?? 0) })).filter((p) => p.seconds >= 0.05)
+  .sort((x, y) => y.seconds - x.seconds).slice(0, 12).map((p) => `${p.name} ${p.seconds.toFixed(1)}`).join(", ");
 const numbersOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-numbers]")?.innerText.replace(/\\n+/g, " | ") ?? "(none)"`));
 
 const noticeText = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-notice]")?.innerText ?? "(no line)"`));
 const noticeOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-relay-notice]")?.innerText ?? "(no notice)"`));
 
 /** Counts what the panel hands to the speaker: the loudest sample, and how often the loud pieces cross zero (a tone's pitch). */
-const HEAR = `(() => { const w = window.__heard = { pieces: 0, peak: 0, seconds: 0, signs: 0, swings: 0, holes: 0, first: undefined }; let low = false, quiet = 0;
+const HEAR = `(() => { const w = window.__heard = { pieces: 0, peak: 0, seconds: 0, signs: 0, swings: 0, holes: 0, first: undefined, came: [], played: [], out: [], stood: [] }; let low = false, quiet = 0, context;
+  // Each packet as the panel gets it: when, the watched Mac's own stamp, and the player's clock then. Where a piece was lost shows in which of them has the hole.
+  const decode = AudioDecoder.prototype.decode, make = BaseAudioContext.prototype.createBuffer;
+  BaseAudioContext.prototype.createBuffer = function (...a) { context = this; return make.apply(this, a); };
+  // (The panel lets go of each piece the moment the decoder gave it, played or not. Its decoder is open by now.)
+  const now = () => performance.timeOrigin + performance.now(), close = AudioData.prototype.close;
+  AudioData.prototype.close = function () { w.out.push(now()); return close.call(this); };
+  let tick = now(); setInterval(() => { const t = now(); if (t - tick > 80) w.stood.push([t, t - tick]); tick = t; }, 20);
+  AudioDecoder.prototype.decode = function (chunk) { w.came.push([performance.timeOrigin + performance.now(), chunk.timestamp / 1000, context?.currentTime ?? null]); return decode.call(this, chunk); };
   AudioBufferSourceNode.prototype.start = function () { const d = this.buffer.getChannelData(0); let peak = 0, signs = 0, swings = 0;
     // A swing goes from well below nothing to well above it: what a coder leaves in the silence at the tone's two ends changes its sign too, and is no swing.
     for (let i = 0; i < d.length; i++) { peak = Math.max(peak, Math.abs(d[i])); if (i > 0 && d[i - 1] < 0 && d[i] >= 0) signs++; if (d[i] < -0.05) low = true; else if (low && d[i] > 0.05) { low = false; swings++; } }
-    w.pieces++; w.peak = Math.max(w.peak, peak);
+    w.pieces++; w.played.push(performance.timeOrigin + performance.now()); w.peak = Math.max(w.peak, peak);
     if (peak > 0.05) { w.first ??= performance.timeOrigin + performance.now(); w.seconds += this.buffer.duration; w.signs += signs; w.swings += swings; w.holes += quiet; quiet = 0; } else if (w.first !== undefined) quiet++; }; })()`;
 
+/** The plugins each engine started since `from`: a new home asks every plugin once what it has, and that work stands beside what is watched. */
+const startedSince = (engines: Engine[], from: number): string => engines.map((e) => {
+  const lines = ["daemon.log.1", "daemon.log"].flatMap((f) => { try { return readFileSync(join(e.home, "logs", f), "utf8").split("\n"); } catch { return []; } });
+  const at = lines.flatMap((l) => { const m = /^(\S+) .*\[plugin-host\] (\S+) is running$/.exec(l), t = m === null ? NaN : Date.parse(m[1]!) - from; return t >= 0 ? [`${m![2]!} ${(t / 1000).toFixed(1)}`] : []; });
+  return `${e.name}: ${at.join(", ") || "none"}`;
+}).join(" | ");
+
+/** Where sound was lost: on the watched Mac (a hole in the packets' own stamps), on the way (a stretch with none, and how many came at once after it), or
+ *  here (came and not played, or a player's clock that stood). Times from when the tone was started. */
+function soundWay({ came, played, out, stood }: { came: [number, number, number | null][]; played: number[]; out: number[]; stood: [number, number][] }, at: number): void {
+  const steps = came.slice(1).map((c, i) => ({ at: Math.round(c[0] - at), way: c[0] - came[i]![0], stamp: c[1] - came[i]![1], clock: c[2] === null || came[i]![2] === null ? undefined : (c[2] - came[i]![2]!) * 1000 }));
+  const said = (xs: typeof steps, ms: (s: (typeof steps)[number]) => number) => xs.map((s) => `${Math.round(ms(s))} ms at ${s.at}`).join(", ") || "none";
+  row("sound_holes_in_the_capture", said(steps.filter((s) => s.stamp > 45), (s) => s.stamp));
+  row("sound_waits_on_the_way", said(steps.filter((s) => s.way > 100), (s) => s.way));
+  row("sound_player_clock_stood", said(steps.filter((s) => s.clock !== undefined && s.way - s.clock > 60), (s) => s.way - s.clock!));
+  row("sound_page_stood", stood.map(([t, ms]) => `${Math.round(ms)} ms at ${Math.round(t - at)}`).join(", ") || "none");
+  const half = (ts: number[]) => { const n = new Map<number, number>(); for (const t of ts) { const k = Math.floor((t - at) / 500); n.set(k, (n.get(k) ?? 0) + 1); } return [...n].sort((a, b) => a[0] - b[0]).filter(([k]) => k >= 0).map(([k, c]) => `${k / 2}s:${c}`).join(" "); };
+  row("sound_packets_came", half(came.map((c) => c[0])));
+  row("sound_packets_decoded", half(out));
+  row("sound_packets_played", half(played));
+  // The player's clock: seconds of its own in each second of ours. Below 1 it has no time to play what comes.
+  const ticks = came.filter((c) => c[2] !== null), rate = new Map<number, [number, number, number, number]>();
+  for (const c of ticks) { const k = Math.floor((c[0] - at) / 500), r = rate.get(k); if (r === undefined) rate.set(k, [c[0], c[2]!, c[0], c[2]!]); else { r[2] = c[0]; r[3] = c[2]!; } }
+  row("sound_player_clock_speed", [...rate].filter(([k, r]) => k >= 0 && r[2] - r[0] > 100).map(([k, r]) => `${k / 2}s:${(((r[3] - r[1]) * 1000) / (r[2] - r[0])).toFixed(2)}`).join(" "));
+}
+
 /** A tone on the watched Mac, and what of it the panel gets. A runner without an output has none to capture, which is said and not judged. */
-async function sound(page: string): Promise<void> {
+async function sound(page: string, engines: Engine[]): Promise<void> {
   const file = join(root, "tone.wav"), rate = 48_000, seconds = 4, samples = new Int16Array(rate * seconds);
   for (let i = 0; i < samples.length; i++) samples[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 12_000);
   const head = Buffer.alloc(44);
@@ -238,11 +308,18 @@ async function sound(page: string): Promise<void> {
   head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(samples.byteLength, 40);
   writeFileSync(file, Buffer.concat([head, Buffer.from(samples.buffer)]));
   row("sound_button", String(await cdp.evaluate(page, `document.querySelector("[data-screen-sound]")?.getAttribute("data-screen-sound") ?? "none"`)));
-  const at = Date.now();
+  // The pictures drawn meanwhile are not read (nobody looks at those readings, see the caller): reading them back held the panel's page for a tenth to a
+  // fifth of a second at a time, and the sound's decoder with it. In one run 192 of 251 pieces were played with it and 248 without.
+  await cdp.evaluate(page, "window.__joined.unread = true");
+  const roots = { [String(process.pid)]: "this script", ...Object.fromEntries(children.map((c) => [String(c.proc.pid), c.name])) }, before = used(roots), at = Date.now();
   const played = spawnSync("/usr/bin/afplay", [file], { encoding: "utf8", timeout: 15_000 });
   await sleep(1_000);
-  const heard = (await cdp.evaluate(page, "window.__heard")) as { pieces: number; peak: number; seconds: number; signs: number; swings: number; holes: number; first?: number };
-  row("sound", J({ ...heard, first: heard.first === undefined ? "never" : `${Math.round(heard.first - at)} ms after the player was started` }));
+  await cdp.evaluate(page, "window.__joined.unread = false");
+  const heard = (await cdp.evaluate(page, "window.__heard")) as { pieces: number; peak: number; seconds: number; signs: number; swings: number; holes: number; first?: number; came: [number, number, number | null][]; played: number[]; out: number[]; stood: [number, number][] };
+  soundWay(heard, at);
+  row("sound_plugins_started", startedSince(engines, at));
+  row("sound_processor_seconds", `${busiest(before, roots)} (${cpus().length} cores)`);
+  row("sound", J({ ...heard, came: heard.came.length, played: heard.played.length, out: heard.out.length, stood: heard.stood.length, first: heard.first === undefined ? "never" : `${Math.round(heard.first - at)} ms after the player was started` }));
   if (played.status !== 0) { row("sound_not_judged", `this runner plays nothing: ${played.stderr.trim().slice(0, 200)}`); return; }
   const pitch = heard.seconds > 0 ? heard.swings / heard.seconds : 0;
   check("a_tone_there_is_heard_here", heard.seconds > 3 && Math.abs(pitch - 440) < 15, `${heard.seconds.toFixed(2)} s at ${pitch.toFixed(0)} Hz`);
@@ -343,6 +420,46 @@ async function botCardRows(both: Engine[]): Promise<void> {
     for (const l of logOf("moss").split("\n").slice(-15)) row("log_moss", l.slice(0, 300));
     throw e;
   } finally { window.close(); }
+}
+
+/** A start on Beta, pressed on Alpha, with Beta's engine ended in the middle of it and started again (`--sessions`): once with the worktree made and no
+ *  session yet, once with the session made and its answer lost. Each time it is one session, with its words once, in one worktree. */
+async function startRows(alpha: Engine, beta: Engine): Promise<void> {
+  await signIn(beta);
+  const work = join(beta.user, "work", "boat"), trees = join(beta.user, "MOSS", "worktrees", "boat"), hold = join(root, "hold"), held = join(root, "held");
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(work, "oar.txt"), "one\n");
+  for (const a of [["init", "-q", "-b", "main"], ["add", "oar.txt"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first"]]) if (spawnSync("git", a, { cwd: work, env: { PATH: process.env.PATH ?? "", HOME: beta.user } }).status !== 0) throw new Error(`git ${a[0]} failed in the boat's folder`);
+  // The repository's own hook, which git runs when a worktree is whole: while `hold` is there the start stands still at that point.
+  writeFileSync(join(work, ".git", "hooks", "post-checkout"), `#!/bin/sh\n[ -f '${hold}' ] || exit 0\ntouch '${held}'\nwhile [ -f '${hold}' ]; do sleep 0.1; done\n`, { mode: 0o755 });
+  const boats = async (): Promise<{ id: string; root?: string }[]> => (await beta.app.request<{ sessions: { id: string; kind: string; root?: string }[] }>("session.list", {})).sessions.filter((s) => s.root?.includes("/MOSS/worktrees/boat/") === true);
+  const said = async (id: string, words: string): Promise<number> => (await beta.app.request<{ events: { type: string; text?: string }[] }>("session.history", { id, limit: 100 })).events.filter((x) => x.type === "user_message" && x.text === words).length;
+  for (const [at, words] of [["with_only_its_worktree_made", "ACCEPTANCE-TAG-HALFWAY"], ["with_its_answer_lost", "ACCEPTANCE-TAG-UNHEARD"]] as const) {
+    const before = new Set((await boats()).map((s) => s.id)), had = existsSync(trees) ? readdirSync(trees).length : 0;
+    rmSync(held, { force: true });
+    writeFileSync(hold, "");
+    const going = alpha.app.request<{ session: string; note?: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/work/boat", worktree: {}, model: "anthropic/claude-opus-5-5", prompt: words }, 5 * 60_000).then((r) => r, (e: unknown) => (e instanceof Error ? e.message : String(e)));
+    await until("the worktree made on Beta", 60_000, () => existsSync(held));
+    if (at === "with_its_answer_lost") {
+      // Its link stands still, so what Beta says from now on is never heard; then the start goes on there.
+      const link = spawnSync("ps", ["-axo", "pid=,pgid=,command="], { encoding: "utf8" }).stdout.split("\n").map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m) => m !== null && Number(m[2]) === beta.proc.pid && m[3]!.includes("moss-link")).map((m) => Number(m![1]));
+      if (link.length === 0) throw new Error("Beta's link program wasn't found");
+      for (const pid of link) process.kill(pid, "SIGSTOP");
+      rmSync(hold);
+      await until("the session made on Beta", 60_000, async () => { const made = (await boats()).find((s) => !before.has(s.id)); return made !== undefined && await said(made.id, words) === 1; });
+    }
+    const ended = new Promise<void>((done) => beta.proc.once("exit", () => done()));
+    process.kill(-beta.proc.pid!, "SIGKILL");
+    await ended;
+    rmSync(hold, { force: true });
+    await beta.again();
+    const got = await going, made = (await boats()).filter((s) => !before.has(s.id));
+    const one = typeof got === "object" && made.length === 1 && made[0]!.id === got.session;
+    check(`a_start_whose_engine_ended_${at}_is_one_session`, one, J({ got, made }).slice(0, 400));
+    check(`and_${at}_there_is_one_worktree`, readdirSync(trees).length === had + 1, `${readdirSync(trees).length - had} new`);
+    check(`and_${at}_its_words_are_said_once`, one && await until("the words", 30_000, async () => await said(made[0]!.id, words) === 1).then(() => true, () => false));
+  }
+  await until("Beta online on Alpha again", 60_000, async () => (await alpha.app.request<{ computer: { state?: string } }>("computer.get", { name: "Beta" })).computer.state === "online");
 }
 
 /** Beta's sessions and their cards in the window on Alpha (`--sessions`). */
@@ -523,7 +640,7 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     check("reachable_the_card_says_nothing_of_it", !(await says("can't be reached now. You can answer once it is back.")));
     await press("the wave", WAVE);
     await until("a talk open again", 30_000, async () => (await talks(alpha)).length === 1);
-    process.kill(-children.find((c) => c.name === "Beta")!.proc.pid!, "SIGTERM");
+    process.kill(-beta.proc.pid!, "SIGTERM");
     check("beta_away_the_talk_says_so_and_ends", await until("why it ended", 90_000, async () => (await line()).includes("Beta can't be reached any more, so the talk ended.") && (await talks(alpha)).length === 0).then(() => true, talkRed));
     check("beta_away_the_card_says_so", await until("the line on the card", 90_000, () => says("Beta can't be reached now. You can answer once it is back.")).then(() => true, () => false));
     check("and_it_stays", (await cardsOf(alpha)).some((c) => c.id === third));
@@ -628,6 +745,7 @@ async function main(): Promise<void> {
   if (PAGE || SESSIONS) { try { if (PAGE) return await pageRows(alpha, beta);
     // (Each says its own red: the second runs all the same.)
     await botCardRows([alpha, beta]).catch((e: unknown) => { failed++; row("bots_error", e instanceof Error ? e.message : String(e)); });
+    await startRows(alpha, beta);
     return await sessionRows(alpha, beta); } finally { fake.close(); } }
   const listed = await alpha.app.request<{ displays: { id: number; width: number; height: number; scale: number; main: boolean }[]; reason?: string; os?: string }>("screen.remote.displays", { computer: "Beta" });
   const display = listed.displays.find((d) => d.main) ?? listed.displays[0];
@@ -666,19 +784,23 @@ async function main(): Promise<void> {
     await until("the first picture", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
     await sleep(500);
     await take(page);
+    const roots = { [String(process.pid)]: "this script", ...Object.fromEntries(children.map((c) => [String(c.proc.pid), c.name])) }, before = used(roots);
+    const watchedFrom = Date.now();
     await sleep(6_000);
     const seen = await take(page), watchedSizes = seen.sizes;
     const watched = pictureRows("watch", seen, 6);
+    row("watch_processor_seconds_of_6", `${busiest(before, roots)} (${cpus().length} cores)`);
+    row("watch_plugins_started", startedSince([alpha, beta], watchedFrom));
     row("watch_panel_says", await numbersOf(page));
     if (RELAY) check("watch_is_the_smaller_video", Object.keys(watchedSizes).every((s) => Number(s.split("x")[0]) <= 1280) && /Through a relay/.test(await numbersOf(page)), await noticeOf(page));
-    check("watch_shows_video", watched.fps >= (RELAY ? 2 : 5), `${watched.fps} a second`);
+    check("watch_shows_video", watched.fps >= (RELAY ? 2 : 5), `${watched.fps} a second; the window's decoder had each picture for ${watched.decoder} ms`);
 
     // Take over: the same view, and the person's presses; the sound comes with it. What the panel would play is looked at and not played: the two
     // environments are one Mac here, and it would hear itself.
     await cdp.evaluate(page, HEAR);
     await press("Take over", "[data-screen-take]");
     await sleep(1_500);
-    await sound(page);
+    await sound(page, [alpha, beta]);
     await take(page);
     await sleep(15_000);
     const video = pictureRows("control", await take(page), 15);

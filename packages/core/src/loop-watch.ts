@@ -160,6 +160,37 @@ export function pathKind(arg: unknown): "live folder" | "home" | "MOSS home" | "
   return "other";
 }
 
+/** The names MOSS itself gives folders and files in its home. */
+const OWN_NAMES: ReadonlySet<string> = new Set(`agents app-icons.json approved audit.jsonl background backups bin bots browser builtin-skills.json bundled-plugins cache catalog.json
+  children cleaner.jsonl cloud.json computer-use computer-use.sock computer.json computers connector-icons connector-tasks.json core.lock core.sock cowork daemon deleted.json
+  devices diffs downloads earlier embedded-process-groups.json engine.json engine-records exclusions.json files grants.json history.jsonl home home.marker host host.json index.db
+  install.json instructions.md keys keys-left.json last-opened.json lease leases levels library link-port local-model login logs made-in-home.jsonl main.json mcp-servers.json
+  memory memory-keys.json memory-peers.json meta.json migration models moss-core moss.db moss.json moss.md notices.json notifications.json official-agent-spool opened-last.json
+  outbox outputs package.json panels peer-files peer-roots.json permissions plugin-builds plugin-data plugin-downloads plugin-host plugin-install plugin-secrets
+  plugin-settings-pending.json plugin-stores plugin-tmp plugins plugins-state points projects projects.json quarantine quirks registry.json addresses.json program-keys.json
+  role-health.json routines routines-audit.jsonl routines-there.json routines.db rules run runs runtime-state.db runtimes sandbox sandbox-grants.json sandbox-setup.log
+  saved-rules.json scratch screen sdk seen-changes.json session-models.json sessions sessions-runtime settings settings-lists.json settings.json shims skills socket-disks sockets
+  state.json stdio-mcp stores sync terminal-changes.json transcripts trust trust.json agent-oks.json ui.json update uploads usage usage.db used-answers.json used-cards.json
+  user-layers wakes.json recent-apps.json win-roots.json work workflows-runs worktrees worktrees-begun.json daemon.log daemon-beta.log daemon-dev.log`.split(/\s+/));
+const OWN_KINDS = /\.(?:meta\.json|ndjson|jsonl|json|sqlite|db|db-wal|db-shm|log|lock|sock|tmp|md|bak|old|new|exe|dll|node|m?js|ts)$/;
+/** Which of MOSS's own files a sync call was given, by its name in the home: a name MOSS gave is said, any other (a bot's, a session's, a file of the
+ *  person's) is a star with its kind. Nothing for a path outside the home. */
+export function mossFile(arg: unknown): string | undefined {
+  const m = pathKinds.mossHome;
+  if (m === undefined || pathKind(arg) !== "MOSS home") return undefined;
+  const raw = arg instanceof URL ? decodeURIComponent(arg.pathname) : arg instanceof Uint8Array ? Buffer.from(arg).toString("utf8") : arg;
+  if (typeof raw !== "string") return undefined;
+  const parts = foldPath(raw, pathKinds.os).slice(m.length + 1).split("/").filter((x) => x !== "");
+  if (parts.length === 0) return undefined;
+  const named = parts.map((x) => {
+    if (OWN_NAMES.has(x)) return x;
+    // Written beside itself first (`main.json.<number>.tmp`, `.main.json-…`): which one it is, is known all the same.
+    const of = /^\.?([a-z0-9_-]+\.(?:jsonl?|md|db|log))[.-]/.exec(x)?.[1];
+    return of !== undefined && OWN_NAMES.has(of) ? `${of}.*` : `*${OWN_KINDS.exec(x)?.[0] ?? ""}`;
+  });
+  return named.length > 6 ? `${named.slice(0, 5).join("/")}/…/${named.at(-1)}` : named.join("/");
+}
+
 export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   const now = o.now ?? (() => Date.now());
   const cpu = o.cpu ?? (() => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; });
@@ -261,15 +292,15 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     const sync = spans.filter((s) => !s.async && s.to > from && s.from < to).sort((a, b) => (b.to - b.from) - (a.to - a.from));
     if (sync.length > 0) return `its longest named step ${sync[0]!.name} ${seconds(sync[0]!.to - sync[0]!.from)}`;
     const call = syncIn(from, to);
-    if (call !== undefined && call !== "no sync call") return `no named step; ${call}`;
+    if (call !== undefined && !call.startsWith("no sync call")) return `no named step; ${call}`;
     // The modules that loaded in it come after the points (a count of imports says where, not for how long).
     const mods = modulesIn(from, to);
-    const tail = mods === undefined ? "" : `; ${mods}`;
+    const tail = `${call !== undefined && call !== "no sync call" ? `; ${call}` : ""}${mods === undefined ? "" : `; ${mods}`}`;
     const inIt = points.filter((p) => p.at > from && p.at <= to);
     const before = [...points].reverse().find((p) => p.at <= from);
     if (inIt.length > 0) return `no named step; points passed in it: ${inIt.slice(-3).map((p) => p.name).join(", ")}${tail}`;
     if (before !== undefined) return `no named step; the last point before it: ${before.name} (${seconds(from - before.at)} before it)${tail}`;
-    return mods === undefined ? "no named step, no point passed before it" : `no named step; ${mods}`;
+    return tail === "" ? "no named step, no point passed before it" : `no named step${tail}`;
   };
   const recordsLine = (when: string): string =>
     `[loop] the longest block ${when}: ${longestBlock.ms === 0 ? "none" : `${seconds(longestBlock.ms)} (${used(longestBlock.cpu)}), ${longestBlock.what}`}; the most a block had with no named step: ${seconds(mostUnnamed)}; the longest named step: ${longestStep.ms === 0 ? "none" : `${seconds(longestStep.ms)} (${longestStep.name})`}`;
@@ -286,14 +317,22 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     return !st.installed ? "off" : st.complete ? "all" : "some";
   };
   const syncCalls: { name: string; arg: unknown; from: number; to: number; where?: string }[] = [];
+  /** The sync calls since the last tick that were too short to be kept one by one, by name: many of them can hold the loop as one long one does. */
+  const short = new Map<string, { n: number; ms: number }>();
+  const shortOnes = (): string => {
+    const all = [...short].sort((a, b) => b[1].ms - a[1].ms);
+    const n = all.reduce((x, [, c]) => x + c.n, 0), ms = all.reduce((x, [, c]) => x + c.ms, 0);
+    return ms < NOTE_MS ? "" : ` of ${seconds(NOTE_MS)} or more; ${n} shorter ones took ${seconds(ms)}: ${all.slice(0, 3).map(([name, c]) => `${name} ×${c.n} ${seconds(c.ms)}`).join(", ")}`;
+  };
   /** The longest slow sync call that overlaps `from`..`to`, as the block line says it; undefined with the clock off. */
   const syncIn = (from: number, to: number): string | undefined => {
     const mode = syncMode();
     if (mode === "off") return undefined;
     const inIt = syncCalls.filter((c) => c.to > from && c.from < to).sort((a, b) => (b.to - b.from) - (a.to - a.from));
-    if (inIt.length === 0) return mode === "all" ? "no sync call" : undefined;
+    if (inIt.length === 0) return mode === "all" ? `no sync call${shortOnes()}` : undefined;
     const c = inIt[0]!;
-    return `a sync call was under way in it: ${c.name}${c.arg === undefined ? "" : ` ${pathKind(c.arg)}`} ${seconds(c.to - c.from)}${c.where === undefined ? "" : ` at ${c.where}`}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
+    const own = mossFile(c.arg);
+    return `a sync call was under way in it: ${c.name}${c.arg === undefined ? "" : ` ${pathKind(c.arg)}${own === undefined ? "" : ` (${own})`}`} ${seconds(c.to - c.from)}${c.where === undefined ? "" : ` at ${c.where}`}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
   };
   // The newest module resolutions, a ring: the package and the time of each.
   const modPkg: string[] = new Array<string>(MODULES_KEPT);
@@ -399,6 +438,9 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         const to = now();
         syncCalls.push({ name, arg, from: to - ms, to, ...(where === undefined ? {} : { where }) });
         if (syncCalls.length > KEEP) syncCalls.shift();
+      } else {
+        const c = short.get(name);
+        if (c === undefined) short.set(name, { n: 1, ms }); else { c.n++; c.ms += ms; }
       }
     },
     syncClockOn(complete: boolean): void {
@@ -464,6 +506,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         }
       }
       if (recordGrew || stepGrew) { recordsChanged = false; stepGrew = false; say(recordsLine("so far")); }
+      short.clear();
       lastAt = at;
       lastCpu = total;
       lastMain = mainNow;

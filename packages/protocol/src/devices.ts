@@ -16,7 +16,7 @@ import {
  *  session didn't start), and a file of the person's message for a session whose agent runs there. */
 export const AGENT_PLACE_CALLS = ["agent.backends", "agent.options", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "worktree.make", "worktree.drop", "file.put", "picture.put",
   "move.look", "move.pack", "move.read", "move.same", "move.plan", "move.begin", "move.write", "move.place", "move.keep", "move.drop", "move.session", "move.take", "move.settle", "session.act", "session.told", "session.begin", "session.file", "session.made", "session.delete",
-  "projects.begin",
+  "projects.begin", "agent.begin",
   "session.offer", "session.cards", "list.changed"] as const;
 export type AgentPlaceCall = (typeof AGENT_PLACE_CALLS)[number];
 
@@ -25,6 +25,7 @@ export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "sign-i
 export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
 import { SignedCardAnswer } from "./approvals";
 import { NOT_A_SETTING } from "./chat-reach";
+import { LIBRARY_LINK, LIBRARY_LINK_CALLS } from "./library";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, SpokenWords, UserMessageInput } from "./sessions";
 
@@ -146,6 +147,8 @@ export const DeviceView = z.object({
   keys: z.array(z.object({ program: z.enum(["moss", "code", "host"]), words: z.array(utf16(16, 1)).length(4) })).max(3).optional(),
   isThis: z.boolean(),
   isMain: z.boolean(),
+  /** The paired phone that asked (any of its apps and keys), so it knows its own row. */
+  isCaller: z.literal(true).optional(),
   addedAt: Timestamp,
   lastSeenAt: Timestamp.optional(),
   /** How its app's answer key is held, for a device that may answer cards; absent for one that can't. */
@@ -284,8 +287,56 @@ export const DEVICES_METHODS = {
   }),
   deviceList: defineMethod({
     name: "device.list", owner: "H", roles: ["app", "cli", "remote", "layer"], capability: "devices.read",
-    params: Empty, result: z.object({ devices: z.array(DeviceView) }),
-    doc: "Every paired device, phones and browsers included, with its link.",
+    params: Empty,
+    result: z.object({
+      devices: z.array(DeviceView),
+      /** Devices of the person's that this computer alone removed, before their devices were one group: the others have them, and
+       *  `device.addBack` brings one back here. Beside the list, so a client that doesn't know them shows none. */
+      removedHere: z.array(DeviceView).max(64).optional(),
+    }),
+    doc: "Every device of the person's, phones and browsers included, with its link: the same list on each of their environments (§8.1).",
+  }),
+  deviceEnvironments: defineMethod({
+    name: "device.environments", owner: "H", roles: ["remote"],
+    params: Empty,
+    result: z.object({
+      environments: z.array(z.object({
+        id: DeviceId, name: utf16(63, 1), os: DeviceOs.optional(), computer: ComputerName.optional(),
+        /** Its link key, base64: what a dial to it must prove. */
+        publicKey: utf16(256, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+        /** Where it was last reached: its relay, and `ip:port` addresses. Hints only. */
+        relay: utf16(2048, 1).optional(), addrs: z.array(utf16(64, 1)).max(8),
+        isThis: z.boolean(), isMain: z.boolean(), online: z.boolean(),
+      })).max(64),
+      /** The signed statements of who belongs, as this environment holds them (core's devices/belong.ts): a phone takes an environment
+       *  only on these, checked by itself, never on the list alone. */
+      statements: z.object({ ins: z.array(z.unknown()).max(1024), outs: z.array(z.unknown()).max(1024), same: z.array(z.unknown()).max(1024) }),
+    }),
+    doc: "The person's environments with what a paired phone needs to link with each of them: paired with one, it belongs to all, and each takes its link and checks its answers itself (§8.1).",
+  }),
+  deviceSamePhone: defineMethod({
+    name: "device.samePhone", owner: "H", roles: ["remote"], userOnly: true, change: "core",
+    chat: NOT_A_SETTING.programs,
+    params: z.object({ publicKey: Base64Key, sig: Base64Key }), result: Ok,
+    doc: "A paired phone says that another of its keys here is its own too (`sig`: that key's, over this environment and both ids): one device in every list, removed and left as one. It lets no key in and gives none anything.",
+  }),
+  deviceReplacesPhone: defineMethod({
+    name: "device.replacesPhone", owner: "H", roles: ["remote"], userOnly: true, change: "core",
+    chat: NOT_A_SETTING.programs,
+    params: z.object({ publicKey: Base64Key, sig: Base64Key }), result: Ok,
+    doc: "A phone paired anew says which key it had before (`sig`: that key's, over this environment and both ids): the old entry is removed for all of the person's devices, and the phone's other app goes on beside the new one. It lets no key in.",
+  }),
+  deviceLeave: defineMethod({
+    name: "device.leave", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
+    chat: { action: "device.leave" },
+    params: Empty, result: ChangeResult,
+    doc: "This device leaves the person's devices: it is alone at once, and the others drop it as they hear of it. From a phone, the phone leaves. The main environment hands that role on first (`main.set`).",
+  }),
+  deviceAddBack: defineMethod({
+    name: "device.addBack", owner: "H", roles: ["app", "cli"], userOnly: true, change: "sensitive",
+    chat: { action: "device.addBack" },
+    params: z.object({ id: DeviceId }), result: ChangeResult,
+    doc: "Adds back a device that only this environment had removed, while the person's others kept it (`removedHere` of `device.list`).",
   }),
   deviceRename: defineMethod({
     name: "device.rename", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "core",
@@ -297,7 +348,7 @@ export const DEVICES_METHODS = {
     name: "device.revoke", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "device.revoke" },
     params: z.object({ id: DeviceId }), result: ChangeResult,
-    doc: "Revokes a device: its links are cut at once, and the person is told which keys and sign-ins that computer held (§8.1).",
+    doc: "Removes a device from the person's devices, on every environment of theirs: its links are cut at once, one that is off hears it when it is back, and the person is told which keys and sign-ins that computer held (§8.1).",
   }),
   devicePairBegin: defineMethod({
     name: "device.pair.begin", owner: "H", roles: ["app", "cli"], userOnly: true,
@@ -375,8 +426,9 @@ export const DEVICES_METHODS = {
   mainSet: defineMethod({
     name: "main.set", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "main.set" },
-    params: z.object({ device: DeviceId }), result: ChangeResult,
-    doc: "Chooses the main computer; a new cloud computer becomes main only after the user confirms (§6.4).",
+    /** `step`: from the environment where the person was asked, to the chosen one: whether it can be (`applied` says so, and nothing is changed), then that they confirmed. */
+    params: z.object({ device: DeviceId, step: z.enum(["check", "confirmed"]).optional() }), result: ChangeResult,
+    doc: "Chooses the main computer, from any environment: one confirmation where the person asked, none on the chosen one. A new cloud computer becomes main only after the user confirms (§6.4).",
   }),
   mainHandOver: defineMethod({
     name: "main.handOver", owner: "H", roles: ["app", "cli"], userOnly: true,
@@ -471,7 +523,12 @@ export const DEVICES_METHODS = {
         /** The engine's own note, which starts no turn (the person took over the session's browser tab): never a plugin's or a
          *  hook's. An older receiver refuses it, and the session hears the notice that follows. */
         z.strictObject({ from: z.literal("note"), label: utf16(120, 1), text: utf16(1_000_000), by: z.strictObject({ kind: z.literal("core") }) }),
-        z.strictObject({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional() }),
+        /** `notify`: the bot writes the result up itself; `at`: when the run ended; `note`: a plain line about its model. An older receiver
+         *  refuses them, and the result is shown as it is instead (`#postRoutineResult`). */
+        z.strictObject({
+          from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional(),
+          notify: z.boolean().optional(), at: Timestamp.optional(), note: utf16(2_000).optional(),
+        }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
           from: z.literal("task-notification"), agent: utf16(128, 1), backend: utf16(128, 1),
@@ -509,6 +566,14 @@ export const DEVICES_METHODS = {
     params: z.object({ computer: ComputerName, call: z.enum(AGENT_PLACE_CALLS), params: z.record(z.string(), z.unknown()) }),
     result: z.object({ result: z.unknown() }),
     doc: "Answers a question about where a session could start, or makes its clone or worktree, for the person on another of their computers.",
+  }),
+  linkLibrary: defineMethod({
+    /** The files the library keeps, between the person's environments. Taken only from a paired computer running moss-core whose tree name
+     *  is `computer`. */
+    name: LIBRARY_LINK, owner: "H", roles: ["peer"],
+    params: z.object({ computer: ComputerName, call: z.enum(LIBRARY_LINK_CALLS), params: z.record(z.string(), z.unknown()) }),
+    result: z.object({ result: z.unknown() }),
+    doc: "Hands the library's kept files on to the main environment, and answers what another environment asks about one.",
   }),
   linkSessionWork: defineMethod({
     /** A coding session's folder is on the computer that runs it: the person's read or press on another of their computers

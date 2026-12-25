@@ -16,7 +16,8 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writ
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { CLIENT_BARE_IMPORTS, capabilityOkText } from "../../packages/plugin-sdk/src/index";
-import { fail, layerDocs, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
+import { fail, layerDocs, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { watchWindow } from "./window-watch";
 
 export const CONVERSATION_COPY_STEP = "a folder-installed copy of the conversation, under another id and behind its OK card (reads your conversations, sends as you), takes the bundled one's place in MOSS's tab: it draws her turn, shows Try again on a failed turn, a click the page makes itself sends nothing, and one real click sends the user's message again through the app's door by its user.send, never its id";
 
@@ -76,6 +77,7 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
   const said: string[] = [];
   let installed = false;
   let switchedOff = false;
+  let watch: Awaited<ReturnType<typeof watchWindow>> | undefined;
   const refusals = () => ctx.appLog().split("\n").filter((l) => l.includes(`tree: ${COPY_ID}:`) && l.includes("refused"));
   try {
     // The code session its turns run in (the newest), and the window put on THAT one: the sidebar's first row can be another session's
@@ -103,14 +105,60 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     const card = await until("the conversation copy's OK card", 30_000, async () => (await rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === COPY_ID));
     const text = JSON.stringify((await rpc.request<{ card: unknown }>("card.get", { id: card.id })).card);
     for (const line of COPY_OK_LINES) if (!text.includes(line)) fail(`the copy's OK card doesn't say "${line}": ${text.slice(0, 300)}`);
+    // From here on the person has half a sentence in the box and looks on. The window loads anew for the copy, and once more where the bundled one goes
+    // only after that: what they see stays as it is until the new window stands there with all of it. (The session's tab is up since the row began: asking for
+    // it again would answer the waiting card no.)
+    const HALF = "Half a sentence that isn't sent";
+    const box = await until("the session's message box", 30_000, async () => {
+      for (const d of await treeDocs(cdp)) { const c = await cdp.centerOf(d.session, ".cl-composer textarea").catch(() => undefined); if (c !== undefined) return { session: d.session, c }; }
+      return undefined;
+    });
+    await cdp.click(box.session, box.c.x, box.c.y);
+    await cdp.send("Input.insertText", { text: HALF }, box.session);
+    // Some of it selected, in the middle: it is selected again in each window that loads anew. A file is attached too.
+    const FROM = HALF.indexOf("sentence"), TO = FROM + "sentence".length;
+    await cdp.evaluate(box.session, `document.activeElement.setSelectionRange(${FROM}, ${TO})`);
+    await cdp.evaluate(box.session, `(() => { const files = new DataTransfer(); files.items.add(new File(["notes"], "acceptance-notes.txt", { type: "text/plain" })); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true })); return true; })()`);
+    const inBox = async (): Promise<{ value: string; at: [number, number]; focused: boolean; files: string[] } | undefined> => {
+      for (const d of await treeDocs(cdp)) {
+        const got = await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); return b === null ? '' : JSON.stringify({ value: b.value, at: [b.selectionStart, b.selectionEnd], focused: document.activeElement === b, files: [...document.querySelectorAll('.cl-composer__attachment')].map((e) => e.getAttribute('title')) }); })()").catch(() => "");
+        if (typeof got === "string" && got !== "") return JSON.parse(got) as { value: string; at: [number, number]; focused: boolean; files: string[] };
+      }
+      return undefined;
+    };
+    const FILES = "acceptance-notes.txt";
+    await until("the file attached to the message box", 10_000, async () => ((await inBox())?.files.join() === FILES ? true : undefined), async () => JSON.stringify(await inBox()));
+    await sleep(1_500);
+    watch = await watchWindow(cdp);
+    if (watch.first.box !== HALF) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);
     await ctx.pressCard("the conversation copy's OK card", (c) => c.id === card.id);
     await until("the conversation copy running", 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: COPY_ID }).catch(() => undefined))?.plugin.state === "running" ? true : undefined),
       async () => JSON.stringify(await rpc.request("plugin.get", { id: COPY_ID }).catch(() => null)).slice(0, 300));
     said.push("the copy installed behind an OK card that says it reads your conversations and sends as you, and runs after the press");
 
+    // Nobody has pressed the box since: the words, the selection in them, the focus and the file are there again. (Typing on through a load is the canvas unit's
+    // row: it needs a window that has the focus, and this one is hidden.)
+    const kept = async (when: string) => {
+      const wanted = JSON.stringify({ value: HALF, at: [FROM, TO], focused: true, files: [FILES] });
+      await until(`the words, their selection, the focus and the file in the box ${when}`, 30_000, async () => (JSON.stringify(await inBox()) === wanted ? true : undefined), async () => `${JSON.stringify(await inBox())}, not ${wanted}`);
+    };
+    await kept("after the window loaded anew for the copy");
+
     // 2. It takes the bundled one's place in the code session's tab (the bundled one switched off, as a user would in the Plugins page).
     await rpc.request("plugin.setEnabled", { id: BUNDLED, enabled: false }, 30_000);
     switchedOff = true;
+    await until("the copy in a window that loaded anew", 60_000, async () => ((await layerDocs(cdp, COPY_ID)).length > 0 ? true : undefined));
+    await sleep(3_000);
+    await kept("after the bundled one was switched off");
+    const watched = await watch.stop();
+    if (watched.changes.length > 0) fail(`while the window loaded anew the person saw it change (${watched.looks} looks at ${watched.documents} document(s); at first ${JSON.stringify(watch.first)}): ${watched.changes.join(" | ")}`);
+    if (watched.documents < 2) fail(`the window never loaded anew while it was watched (${watched.looks} looks)`);
+    said.push(`the window loaded anew under half a typed sentence, and in ${watched.looks} looks the person saw the same sidebar, bar, conversation and message box; the word selected in it was selected in each new window, and the file attached stayed`);
+    // The box is left empty for the rows after.
+    for (const d of await treeDocs(cdp)) {
+      if ((await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); document.querySelector('.cl-composer [aria-label=\"Remove acceptance-notes.txt\"]')?.click(); b?.focus(); b?.select(); return b !== null; })()").catch(() => false)) !== true) continue;
+      for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, d.session);
+    }
     await toSessionTab(ctx, session);
     const doc = await until("the conversation copy's document in the code session's tab", 60_000, async () => (await layerDocs(cdp, COPY_ID))[0],
       async () => (await cdp.documents()).map((d) => d.url.slice(0, 70)).join(" || "));
@@ -191,6 +239,7 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     said.push("the door refused the copy only the page's own click (no press of the user's), and nothing for want of a capability");
     return said.join("; ");
   } finally {
+    await watch?.stop();
     if (switchedOff) await rpc.request("plugin.setEnabled", { id: BUNDLED, enabled: true }, 30_000).catch(() => undefined);
     if (installed) {
       const rm = await rpc.request<{ card?: string }>("plugin.remove", { id: COPY_ID }).catch(() => undefined);

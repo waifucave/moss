@@ -88,7 +88,7 @@ object Typed {
         startedAt = r.startedAt, updatedAt = r.updatedAt, backend = r.backend, model = r.model, root = r.root, branch = r.branch,
         changes = r.changes?.toInt(), needsYou = r.needsYou?.let { NeedsYou(it.cards.toInt(), it.questions.toInt()) },
         waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt(), it.app) }, archived = r.archived, pinned = r.pinned,
-        sideOf = r.sideOf, seen = r.seen, chat = r.chat,
+        sideOf = r.sideOf, placed = r.placed, under = r.under, seen = r.seen, chat = r.chat, version = r.version?.let { ChatVersion(it.root, it.from, it.at, it.files) },
         level = r.level, // the core keeps only the five ids it knows; none (an older engine) means the session follows its computer's level
         icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
     )
@@ -110,6 +110,7 @@ object Typed {
                 device = k.device?.let(deviceName),
                 delivery = if (k.disposition is CDisposition.Queued) Delivery.Queued else null,
                 answersQuestion = k.answersQuestion,
+                files = k.files.map { replyFile(it) },
             )
             is ItemKind.Assistant -> {
                 val files = k.files.map { replyFile(it) }
@@ -158,7 +159,7 @@ object Typed {
     /** One file a reply showed, as the screens draw it: no path ever crosses. */
     fun replyFile(f: CReplyFile) = ChatReplyFile(
         n = f.n.toInt(), name = f.name, picture = f.picture, state = f.state,
-        size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview,
+        size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview, file = f.file,
     )
 
     /** A command's approval note as the screens' model: the outcome, the exit code, who stopped it and the command's first line. */

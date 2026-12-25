@@ -2,7 +2,7 @@
 // first address (about:blank), and `Target.targetInfoChanged` gives it its own address, as a surface window (the island)
 // gets once it loads. The 14e gate's row 42 found no island target without it.
 import { afterEach, expect, test } from "bun:test";
-import { Cdp, hostOf } from "./cdp";
+import { Cdp, FRAME_GONE, hostOf } from "./cdp";
 
 let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(() => { server?.stop(true); server = undefined; });
@@ -81,6 +81,18 @@ test("one page that never answers does not hold the listing of the others", asyn
   expect(lines.join("\n")).toContain("cdp: a page (moss-core://app) did not answer in 0 s");
   expect(lines.join("\n")).not.toContain("secret");
   cdp.close();
+});
+
+test("a window's document that loads again unseen isn't listed, nor what is framed in it, until it is the window", async () => {
+  // The window (W) holds the old document (O) and the new one on its way (N) with a plugin's frame in it (P).
+  const pages: Record<string, { u: string; t: string; n?: string[] }> = { W: { u: "moss-core://app/", t: "", n: ["moss-plugin://moss/?mount=2"] }, O: { u: "moss-plugin://moss/?mount=1", t: "old" }, N: { u: "moss-plugin://moss/?mount=2", t: "new" }, P: { u: "moss-plugin://x/?mount=3", t: "part" } };
+  const sent: ((data: string) => void)[] = [];
+  const answers = { data: (m: { id: number; method: string; sessionId?: string }) => (m.method === "Runtime.evaluate" ? { result: { value: JSON.stringify(pages[m.sessionId!]) } } : {}) };
+  const cdp = Cdp.over({ send: (data) => { const m = JSON.parse(data) as { id: number; method: string; sessionId?: string }; queueMicrotask(() => sent[0]!(JSON.stringify({ id: m.id, result: answers.data(m) }))); }, close: () => undefined, addEventListener: (_type, fn) => { sent.push((data) => fn({ data })); } });
+  for (const [id, parent] of [["W"], ["O", "W"], ["N", "W"], ["P", "N"]] as const) sent[0]!(JSON.stringify({ method: "Target.attachedToTarget", ...(parent !== undefined ? { sessionId: parent } : {}), params: { sessionId: id, targetInfo: { type: parent === undefined ? "page" : "iframe", url: "" } } }));
+  expect((await cdp.documents()).map((d) => d.session)).toEqual(["W", "O"]);
+  pages.W!.n = [];
+  expect((await cdp.documents()).map((d) => d.session)).toEqual(["W", "O", "N", "P"]);
 });
 
 test("the printed name of an address is its scheme and host: nothing after the host, whatever the shape", () => {
@@ -221,5 +233,40 @@ test("a window that never makes a frame still fails the capture, and the nudges 
   const after = win.captures();
   await Bun.sleep(200);
   expect(win.captures()).toBe(after);
+  cdp.close();
+});
+
+test("a command on its way to a document that goes ends at once, and so does one inside it; one to another document waits on", async () => {
+  let socket: { send(data: string): void } | undefined;
+  const asked: { id: number; sessionId?: string }[] = [];
+  server = Bun.serve({
+    port: 0,
+    fetch(req, srv) {
+      if (new URL(req.url).pathname === "/json/version") return Response.json({ webSocketDebuggerUrl: `ws://127.0.0.1:${srv.port}/devtools/browser` });
+      return srv.upgrade(req, { data: undefined }) ? undefined : new Response("no", { status: 404 });
+    },
+    websocket: {
+      open(ws) { socket = ws; },
+      // A look is never answered here, as Chrome leaves one whose frame goes; everything else is, at once.
+      message(ws, data) { const m = JSON.parse(String(data)) as { id: number; method: string; sessionId?: string }; if (m.method === "Runtime.evaluate") asked.push(m); else ws.send(JSON.stringify({ id: m.id, result: {} })); },
+    },
+  });
+  const cdp = await Cdp.connect(server.port!);
+  const send = (m: object) => socket!.send(JSON.stringify(m));
+  const attach = (id: string, parent?: string) => send({ method: "Target.attachedToTarget", ...(parent !== undefined ? { sessionId: parent } : {}), params: { sessionId: id, targetInfo: { targetId: `T-${id}`, type: "iframe", url: "moss-plugin://moss/" } } });
+  attach("page");
+  attach("shell", "page");
+  attach("part", "shell");
+  attach("next", "page");
+  await Bun.sleep(50);
+  const began = Date.now();
+  const ends = (["shell", "part"] as const).map((id) => cdp.evaluate(id, "1").then(() => "answered", (err: unknown) => String(err)));
+  const next = cdp.evaluate("next", "1");
+  await Bun.sleep(50);
+  send({ method: "Target.detachedFromTarget", sessionId: "page", params: { sessionId: "shell" } });
+  for (const end of await Promise.all(ends)) expect(end).toMatch(FRAME_GONE);
+  expect(Date.now() - began).toBeLessThan(2_000);
+  send({ id: asked.find((m) => m.sessionId === "next")!.id, result: { result: { value: "still there" } } });
+  expect(await next).toBe("still there");
   cdp.close();
 });

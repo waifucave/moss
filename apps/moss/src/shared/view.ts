@@ -383,7 +383,9 @@ export interface SettingsView {
   signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; /** The secret it fills, when the plugin has several sign-ins. */ secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true; screenUnavailable?: "Offline" | "No display" }[] | "waiting";
-  devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
+  devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number; since?: number }[] | "waiting";
+  /** Devices this environment alone had removed: the person's others have them, and one can be added back. */
+  removedHere?: { id: string; name: string; kind: string }[];
 }
 
 /** A choice as the one settings list describes it: its title, choices and help, and the one in force. */
@@ -480,6 +482,10 @@ export interface CodingSessionNow {
   /** The coding agent it runs on, as its mark is drawn. */
   agent?: AgentMarkProps["backend"];
 }
+
+/** What came of a file a reply listed. `on`: the other environment it lies on; `state`: that one is off, or the person deleted the file from
+ *  the library; `why`: a sentence for the person when it wasn't opened. */
+export interface OpenedReplyFile { ok: boolean; exists?: boolean; size?: number; on?: string; state?: "away" | "deleted"; why?: string }
 
 export interface MossBridge {
   menuDraft?(bot: string): Promise<string>;
@@ -635,7 +641,7 @@ export interface MossBridge {
   streetTiles?(z: number, x: number, y: number): Promise<Record<string, string>>;
   /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder
    *  (after the person's own press), or ask whether it is still there (`stat`). */
-  openReplyFile?(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<{ ok: boolean; exists?: boolean; size?: number }>;
+  openReplyFile?(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<OpenedReplyFile>;
   /** The person tried to act on a bot's screen (a click, a key, a scroll): it is watch only, and main says so. */
   pictureInput(kind: "pointer" | "key" | "wheel"): void;
   /** Taking a bot's browser tab over from the side panel (the owner's ruling of 2026-12-10). Absent: every picture is watch only. */

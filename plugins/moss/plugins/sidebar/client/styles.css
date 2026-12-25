@@ -33,8 +33,8 @@
 }
 
 /* The first row: the window's own controls draw over its start (`--cl-safe-left`, their reach: the traffic lights on macOS, nothing on
-   Windows and Linux), and the window is taken hold of by it wherever no button stands. At least 40 px between its buttons stay free at every
-   width of the sidebar (the reference has 76 at 320), and the bell has its place 98 px after the window's controls, 28 wide, which the app
+   Windows and Linux), and the window is taken hold of by it wherever no button stands. At least 32 px stay free between two of its buttons, the bell
+   aside (the reference has 76 at 320), and the bell has its place 90 px after the window's controls, 28 wide, 8 at least from the switch, which the app
    draws it in whatever the sidebar's width: under 290 the buttons go closer; under 262 the two arrows go (their keys stay) and the switch
    shows only the side to go to, right after the sidebar's button. */
 .cl-sidebar__top {
@@ -260,6 +260,8 @@
 
 /* Looking for sessions started outside MOSS: after the folders, quiet. */
 .cl-sidebar__find {
+  /* Brought into view it stands clear of the list's soft lower end. */
+  scroll-margin-bottom: 48px;
   color: var(--moss-color-text-muted);
 }
 
@@ -551,6 +553,8 @@
   display: grid;
   grid-template-rows: 0fr;
   min-width: 0;
+  /* Not seen, so it doesn't widen the name's place either: the arrow after the name would stand away from it. */
+  contain: inline-size;
 }
 
 .cl-sidebar__where > * {
@@ -730,6 +734,16 @@
   flex: none;
   width: max-content;
   min-width: 180px;
+}
+
+/* A list of sessions: where one is and when it was used stands whole, and a long title gives way. */
+.cl-sidebar__menu .cl-menu:has(> .cl-menu__find) .cl-menu__value {
+  flex: none;
+  max-width: 62%;
+}
+
+.cl-sidebar__menu .cl-menu:not([data-second]):has(> .cl-menu__find) .cl-menu__end {
+  display: none;
 }
 
 /* A name written anew takes the row's place. */
@@ -989,24 +1003,6 @@
   .cl-sidebar * {
     transition: none;
   }
-}
-
-.cl-sidebar__outside-label {
-  display: block;
-  padding: 6px 10px 3px;
-  color: var(--moss-color-text-secondary);
-  font-size: var(--moss-font-size-caption);
-}
-.cl-sidebar__row.cl-sidebar__outside {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  height: auto;
-  text-align: left;
-}
-.cl-sidebar__outside small {
-  color: var(--moss-color-text-secondary);
-  font-size: var(--moss-font-size-caption);
 }
 
 /* Why it was put away, when it wasn't the person's own press: one line under its name. */

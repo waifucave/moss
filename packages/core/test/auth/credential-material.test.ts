@@ -312,7 +312,11 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.139 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.139 → 0.0.140 (Linux: a project inside a folder too full to look through keeps its shell): checked 2026-12-24 with
     // `git diff v0.0.132 v0.0.140 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.140");
+    // 0.0.140 → 0.0.141 (Linux: a project stays writable when a protected file is missing in a folder above it): checked 2026-12-24 with
+    // `git diff v0.0.132 v0.0.141 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.141 → 0.0.142 (the host names the git the runtime runs for its own questions): checked 2026-12-24 with
+    // `git diff v0.0.132 v0.0.142 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.142");
   });
 
 

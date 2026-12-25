@@ -60,6 +60,40 @@ describe("the Routine tool and the engine on the bot side", () => {
     await b.shutdown();
   });
 
+  test("a routine made from inside a run at a lower level gets at most that level; one made from the bot's own conversation goes by its environment's", async () => {
+    const { b, clock, routine } = await side();
+    const made = async (tool: ReturnType<typeof routine>, name: string, more: Record<string, unknown> = {}) => {
+      const r = await tool.run({ name, instructions: "Look at the plants.", schedule: "0 9 * * *", ...more });
+      expect([name, r.isError]).toEqual([name, false]);
+      const v = b.side.routines!.list("alpha").find((x) => x.name === name)!;
+      return [v.level, v.state, /level: (\S+)/.exec(readFileSync(routineFilePath(b.home, "alpha", name.toLowerCase()), "utf8"))?.[1]];
+    };
+    // Studio is at ask for risky actions. From the conversation: as the environment has it, and a wider one waits for the person's yes.
+    expect(await made(routine(), "Plain")).toEqual(["ask-risky", "active", undefined]);
+    expect(await made(routine(), "Wider", { level: "automatic" })).toEqual(["ask-risky", "waiting-for-ok", "automatic"]);
+    expect(await made(routine(), "Careful", { level: "ask", schedule: "0 8 * * *" })).toEqual(["ask", "active", "ask"]);
+    clock.advance(60_000);
+    await flush();
+    // Inside the run of the careful one.
+    const run = b.host.list({ kind: "side-thread" }).find((t) => t.title === "Careful")!;
+    const inside = b.side.tools(run.id).find((t) => t.name === "Routine")!;
+    expect(await made(inside, "Child")).toEqual(["ask", "active", "ask"]);
+    expect(await made(inside, "Bolder", { level: "automatic" })).toEqual(["ask", "active", "ask"]);
+    expect(await made(inside, "Reader", { level: "read-only" })).toEqual(["read-only", "active", "read-only"]);
+    await b.shutdown();
+  });
+
+  test("a run at its environment's own level makes one that goes by the environment's, as the conversation does", async () => {
+    const { b, clock, routine } = await side();
+    await routine().run({ name: "Plain", instructions: "Look.", schedule: "0 8 * * *" });
+    clock.advance(60_000);
+    await flush();
+    const inside = b.side.tools(b.host.list({ kind: "side-thread" })[0]!.id).find((t) => t.name === "Routine")!;
+    expect((await inside.run({ name: "Child", instructions: "Look.", schedule: "0 9 * * *" })).isError).toBe(false);
+    expect(readFileSync(routineFilePath(b.home, "alpha", "child"), "utf8")).not.toContain("level:");
+    await b.shutdown();
+  });
+
   test("a routine's result says whether it failed: false when the run ended on its own; true on an error, a timeout or a refusal", async () => {
     const { b, clock, routine } = await side();
     for (const [i, name] of ["Ok", "Error", "Timeout", "Refusal"].entries()) {
@@ -138,6 +172,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     expect(plugin instanceof MethodError && plugin.code).toBe(MOSS_ERR.NOT_THE_USER);
     const { session } = (await methods[M.routineRunNow.name]!({ id: routines[0]!.id }, { caller: theUser })) as { session: string };
     expect(b.host.get(session)!.kind).toBe("side-thread");
+    await flush();
     b.drivers.for(session).end({ text: "Tidied." });
     await flush();
     const runs = (await methods[M.routineRuns.name]!({ id: routines[0]!.id }, { caller: theUser })) as { runs: { outcome: string }[] };

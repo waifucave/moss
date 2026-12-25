@@ -36,6 +36,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { DEFAULT_COMPACTION_THRESHOLD, query as sdkQuery, SDK_VERSION, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options } from "@waifucave/clover-agent-sdk";
+import { runtimeGit } from "../../platform/git-program";
 import { serveAcpAgent, toolKindOf, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
 import type { Clock } from "../../contracts/clock";
@@ -160,7 +161,7 @@ export interface MossCodeDeps {
     now(): LocalModelPresence | undefined;
     /** With no way to the model's provider now: whether the local model answers this message or it waits (`local-model/offline.ts`). */
     withoutInternet(model: string, o: { session: string; asks: boolean }): Promise<"local" | "wait" | undefined>;
-    /** The last messages of the session, for a runtime of the local model that just started. */
+    /** The last messages of the session, for the prompt of a runtime of the local model that starts. */
     earlier(sessionId: string): string | undefined;
     /** The whole conversation as MOSS keeps it, for the session's own model when it first answers one the local model began. */
     kept?(sessionId: string): string | undefined;
@@ -263,6 +264,13 @@ const NO_STOP_LOG_MS = 60_000;
 
 export { fileToolRefusal } from "../file-tool-fence";
 
+/** The command sandbox of the person's coding session, for its Bash (below) and for what else runs for it (`AgentManager.execSandboxOf`:
+ *  a terminal tab its agent opened): drawn here alone, so the two are the same. An empty allow list is the runtime's "anywhere": the root then. */
+export function codeSessionSandbox(fence: { allowWrite: readonly string[]; denyWrite: readonly string[]; denyRead: readonly string[] }, root: string, memory?: string): NonNullable<Options["sandbox"]> {
+  const drawn = botSandbox({ filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [root], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] } });
+  return memory === undefined ? drawn : withMemoryOpen(drawn, memory);
+}
+
 /** Why a shell call asking to run outside the sandbox may not run, or undefined: the coding agent's commands always
  *  run in the sandbox (`BOT_SANDBOX`: `allowUnsandboxedCommands: false`), so a flagged call of either shell tool is
  *  refused, whatever value the flag carries — never passed through unflagged. The flag on any other tool but a
@@ -357,7 +365,6 @@ export class MossCodeBackend implements AgentBackend {
     /** The transcript of the person's own model, which its next runtime resumes. */
     let ownId = spec.reattach?.agentSessionId;
     let full = false;
-    let fresh = on === "local";
     /** The session's own model has just begun one that the local model answered until now. */
     let begun = false;
     /** The default was refused and another may be by now: the next turn starts on what the default is then. */
@@ -389,7 +396,6 @@ export class MossCodeBackend implements AgentBackend {
       current = next;
       on = to;
       full = false;
-      fresh = to === "local";
       if (to === "own") {
         begun ||= ownId === undefined;
         ownId = next.agentSessionId;
@@ -458,9 +464,7 @@ export class MossCodeBackend implements AgentBackend {
         return end;
       }
       if (away) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: localModelNoteText(own.now()!.name) });
-      const earlier = fresh ? own.earlier(spec.sessionId) : undefined;
-      fresh = false;
-      const end = await current.prompt(earlier === undefined ? input : { ...input, text: `${earlier}\n${input.text}` });
+      const end = await current.prompt(input);
       full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS;
       // Only what was asked of the session's own model is told to it later: what was written to the local model itself stays here.
       if (away && end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });
@@ -783,6 +787,8 @@ export class MossCodeBackend implements AgentBackend {
         return answer === null ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content: answer.text, ...(answer.isError ? { isError: true } : {}) } } };
       }],
     }];
+    let earlier: string | undefined;
+    try { earlier = small ? deps.local?.earlier(spec.shellSession) : undefined; } catch { /* a session that has no conversation yet */ }
     // The local model's context is small: a long result reaches it cut (`local-model/profile.ts`).
     const fitted: HookCallbackMatcher[] = small ? [{ timeout: 600, hooks: [async (input) => {
       const text = fittedResult((input as { tool_response?: unknown }).tool_response);
@@ -810,6 +816,7 @@ export class MossCodeBackend implements AgentBackend {
     const script = !small && chat === undefined && spec.served !== true && deps.execTool?.(spec.bot) === true;
     const options: Options = {
       ...base,
+      ...runtimeGit(),
       ...(spec.folders?.length ? { additionalDirectories: [...spec.folders] } : {}),
       ...(spec.compactAt === undefined ? {} : { compactionThreshold: spec.compactAt }),
       tools: small ? SMALL_TOOLS.filter((t) => nativeTools.includes(t)) : [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL]), ...(script ? ["exec"] : [])],
@@ -817,7 +824,7 @@ export class MossCodeBackend implements AgentBackend {
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.
       ...(small ? {
         toolSearchEnabled: false, toolDescriptions: { ...SMALL_TOOL_WORDS }, autoMemory: { enabled: false },
-        systemPrompt: smallPrompt({ name: "MOSS", userHome: homedir(), cwd: spec.root, os: denyOs, coding: true }),
+        systemPrompt: smallPrompt({ name: "MOSS", userHome: homedir(), cwd: spec.root, os: denyOs, coding: true, ...(earlier === undefined ? {} : { earlier }) }),
       } : script
         ? { execTool: true, toolSearchEnabled: false }
         : { toolSearchEnabled: true, hostToolSearch: GLOSSARY.name }),
@@ -830,9 +837,7 @@ export class MossCodeBackend implements AgentBackend {
       // floor for bots and in-process agents, set last so nothing here overrides it; and the runtime's file tools held to
       // these write roots (`botSandbox`, agent SDK 0.0.77).
       // A bot's child: the bot's own builder (`botChildSandboxOf`), never wider than its bot.
-      sandbox: botSandbox(spec.bot !== undefined ? botChildSandboxOf(spec as unknown as AcpStartSpec, deps.botChild, []) : {
-        filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [spec.root], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] },
-      }),
+      sandbox: spec.bot !== undefined ? botSandbox(botChildSandboxOf(spec as unknown as AcpStartSpec, deps.botChild, [])) : codeSessionSandbox(fence, spec.root),
       // The sandbox holds Bash; the file tools get the same denials as deny rules (the fenced set and bots' memory).
       ...(denials.length === 0 && base.permissions === undefined ? {} : { permissions: { ...(base.permissions ?? {}), deny: denials } }),
     };

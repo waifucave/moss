@@ -283,7 +283,7 @@ if (import.meta.main) {
       writeFileSync(join(ROOT, TABLE_FILE), `${JSON.stringify({ about: "The longest each job ran in the measured runs, in minutes: scripts/ci/job-limits.test.ts holds every one under 70% of the job's timeout-minutes. Rebuilt by scripts/ci/job-limits.ts --write-table.", maxMinutes: table }, null, 2)}\n`);
       console.log(`\nwrote ${TABLE_FILE} (${Object.keys(table).length} jobs)`);
     } else console.log(`\nTo update the committed table of measured maxima: ${REGENERATE}`);
-    // --fail-on-flag (the twice-a-day run, nightly-lane-int.yml): a job that has drifted over 70% of its limit fails that job, so the
+    // --fail-on-flag (the all-day run, nightly-lane-int.yml): a job that has drifted over 70% of its limit fails that job, so the
     // committed table never goes stale unseen.
     const flagged = stats.filter((s) => s.flagged);
     if (args.includes("--fail-on-flag") && flagged.length > 0) {

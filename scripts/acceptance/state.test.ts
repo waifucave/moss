@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -166,6 +167,23 @@ describe("the upgrade's old half", () => {
     // the steps in the full run's order, each its own row
     const at = OLD_HALF_PLAN.map((p) => FULL_STEPS.findIndex((s) => s.startsWith(p.step)));
     expect(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!))).toBe(true);
+  });
+
+  test("the old half's product is the old checkout's, driven from this one: --tree names it, and nothing is put into it", () => {
+    const run = readFileSync(join(import.meta.dir, "run.ts"), "utf8");
+    // Only the machine's hold and the default are this checkout's own; every program, app and bundled plugin is REPO's.
+    expect(run.match(/\bHARNESS_REPO\b/g)!.length).toBe(3);
+    expect(run).toContain("await holdMachine(HARNESS_REPO, import.meta.path, argv);");
+    expect(run).toContain('join(REPO, "scripts", "acceptance", supervised ? "supervise.ts" : "daemon.ts")');
+    const pair = readFileSync(join(import.meta.dir, "upgrade.ts"), "utf8");
+    expect(pair).toContain('oldArgs.push("--tree", tree);');
+    expect(pair).not.toMatch(/\b(cpSync|copyFileSync|writeFileSync)\b/);
+    const at = (args: string[]) => {
+      const r = spawnSync(process.execPath, [join(import.meta.dir, "run.ts"), ...args], { encoding: "utf8", env: { ...process.env, MOSS_HEAVY_EXCLUSIVE: "test" } });
+      return [r.status, (r.stderr ?? "").trim().split("\n").at(-1)];
+    };
+    expect(at(["--tree", import.meta.dir])).toEqual([2, "acceptance: --tree goes with --keep-state, from source (the upgrade pair's old half)"]);
+    expect(at(["--keep-state", join(import.meta.dir, "none"), "--tree", import.meta.dir])).toEqual([2, `acceptance: --tree: ${import.meta.dir} has no scripts/acceptance/daemon.ts`]);
   });
 
   test("a state row of the old half that didn't make its state fails the pair by its name; a part the old build lacks doesn't", () => {

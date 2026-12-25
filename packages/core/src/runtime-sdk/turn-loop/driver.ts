@@ -40,6 +40,7 @@ import { open, stat as statAsync, unlink, type FileHandle } from "node:fs/promis
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import { runtimeGit } from "../../platform/git-program";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { ToolWords } from "@waifucave/clover-agent-sdk";
 import type { NetworkLease, SessionNetworkFacts } from "../../fence/session-network";
@@ -69,9 +70,11 @@ import { MEMORY_GONE } from "../../agents/heard";
 import { earlyReason, RuntimeNeverUp } from "../../projector/errors";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
-import { toolsLoadingNote } from "./plugin-mcp";
+import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
+import { SUGGEST_NAME } from "../../registry/suggest";
+import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
@@ -84,6 +87,7 @@ import { NAMESPACE_RE } from "@waifucave/moss-plugin-sdk";
 import { GLOSSARY_TOOL_NAME, glossaryTool, type GlossaryDeps } from "./glossary";
 import { GONE_BOT_TOOLS, GONE_BUILTINS, GONE_TWINS, goneToolsHook } from "./gone-tools";
 import { pluginLine, textInPrompt, textsWithLoad } from "./plugin-texts";
+import { GET_FILE_TOOL } from "../../sessions/get-file-tool";
 import { FileFormStream, filesInWords, takeFileForms } from "../../bots/file-forms";
 import { RUN_TOOL_NAME, isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
 import { partsServe } from "./only-backends";
@@ -107,12 +111,12 @@ import { blocking, count, during, point } from "../../loop-watch";
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
  *  `Glossary`), `NotebookEdit`, the task list, worktrees and plan mode (the coding agents'), `TaskOutput` (Read reads the output), or the web tools (the
- *  web plugin's). A tool a bot had before is answered with what to use instead (`gone-tools.ts`). */
+ *  web plugin's), or the two for MCP resources (`McpResources` finds what our servers have). A tool a bot had before is answered with what to use instead (`gone-tools.ts`). */
 export const BOT_BUILTIN_TOOLS: readonly string[] = [
   // On Windows the core serves Bash and PowerShell itself (`fence/win-shell-tools.ts`, the daemon's core tools): the
   // runtime has no Windows sandbox, so its own are left out here and the core's plain names take theirs.
   ...(process.platform === "win32" ? [] : ["Bash"]), "Read", "Write", "Edit", "Glob", "Grep", "AskUserQuestion",
-  "Monitor", "ListMcpResourcesTool", "ReadMcpResourceTool",
+  "Monitor",
 ];
 
 /** What the runtime was given of the plugins' servers: each server's name and each of its tools with how it loads. A tool turned
@@ -128,13 +132,11 @@ export const ON_DEMAND_BUILTINS: readonly { name: string; description: string }[
   { name: "Glob", description: "Find files by name pattern (\"**/*.ts\"), anywhere in the folder tree; the search runs in the environment that holds the files." },
   { name: "Grep", description: "Search file contents with a regular expression, anywhere in the folder tree; the search runs in the environment that holds the files." },
   { name: "Monitor", description: "Watch a command that keeps running (a log, a server, a build) and be told of each line it prints, as it happens." },
-  { name: "ListMcpResourcesTool", description: "List the resources MCP servers offer: files, records and other data to read, apart from their tools." },
-  { name: "ReadMcpResourceTool", description: "Read one resource of an MCP server, by its server and uri (ListMcpResourcesTool lists them)." },
 ];
 
 /** The core tools that start on-demand: what a bot doesn't need in an ordinary chat. Building a plugin, a picture of an app it built, making and changing
- *  bots, and running a tool only another environment has. The rest are loaded: talking to others, asking, settings, routines, environments. */
-export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", REQUEST_ACCESS_TOOL, RUN_TOOL_NAME]);
+ *  bots, proposing a connector, and running a tool only another environment has. The rest are loaded: talking to others, asking, settings, routines, environments. */
+export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", SUGGEST_NAME, RESOURCES_NAME, REQUEST_ACCESS_TOOL, RUN_TOOL_NAME, GET_FILE_TOOL]);
 
 /** The fields every hook and tool hook sees of a tool call. */
 interface ToolUseInput { tool_name?: string; tool_input?: unknown; tool_use_id?: string; tool_response?: unknown }
@@ -301,6 +303,7 @@ export function botFileFence(fence: Pick<Fence, "forCaller">, home: string, os?:
 /** A session on the model MOSS runs itself (`local-model/`): a short prompt and a few tools in place of the harness's. Its
  *  transcript is never kept on disk: each runtime it opens starts from the last few messages of the conversation. */
 export interface SmallSession {
+  /** Asked for at each runtime it opens: what the conversation said before is in it. */
   prompt(ctx: BotSessionContext): string;
   /** The runtime's own tools it has, and their words. */
   tools: readonly string[];
@@ -308,8 +311,6 @@ export interface SmallSession {
   coreTools: ReadonlySet<string>;
   /** What stands in its message for a picture the person attached: the `n`th of it, the file at `path`. */
   picture(n: number, path: string): string;
-  /** What the conversation said before, for a runtime that just opened. */
-  earlier(ctx: BotSessionContext): string | undefined;
   /** How full its context may get before the next turn starts it anew, in tokens. */
   renewAt: number;
   /** A tool's result cut to what it can take; undefined: it fits. */
@@ -365,8 +366,10 @@ export interface BotDriverDeps {
   kept?(ctx: BotSessionContext): string | undefined;
   /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
   replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
+  /** `get_file` for a session (`sessions/get-file-tool.ts`). */
+  getFile?(ctx: BotSessionContext, elsewhere: () => boolean): CoreToolDef | undefined;
   /** Records the files one `send_file` call showed, in that session's conversation. */
-  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean;
+  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean | Promise<boolean>;
   /** What the conversation saw, for the approvals (lane C's `SeenUrls`: a page whose address came from the user or a
    *  search hit runs without asking, a few a user's turn): each new turn's start (never a fold) with the origin the
    *  host gave it, each input as it arrived (folds too), and each tool's result as the tool returned it, before any
@@ -386,13 +389,13 @@ export interface BotDriverDeps {
   /** The plugins' MCP servers for this session (lanes B and D's host, J's placement), and lane J's router
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
   /** `settled`: waits (briefly) for the first listing of a server just installed or enabled, so the turn that starts
-   *  right after sees its tools (`PluginMcp.settled`). */
+   *  right after sees its tools (`PluginMcp.settled`). Answers the names of the plugins the turn goes on without an answer from. */
   mcp?: { servers(ctx: BotSessionContext, o?: { oneHome?: boolean }): readonly BotMcpServer[]; runner: McpRunner;
     /** The tools only other computers have (`PluginMcp.remoteOnly`), for an attached session's `Glossary` and `run_tool`. */
     remoteOnly?(ctx: BotSessionContext): readonly BotMcpServer[];
     /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
      *  `_meta` (`moss/level`). Left out: calls carry none. */
-    level?(ctx: BotSessionContext): Level | undefined; settled?(signal?: AbortSignal): Promise<void>;
+    level?(ctx: BotSessionContext): Level | undefined; settled?(signal: AbortSignal | undefined, ctx: BotSessionContext): Promise<readonly string[] | void>;
     /** The plugins whose tools aren't listed yet, after a short wait (`stillAfterWait`), for `Glossary`. */
     starting?(ctx: BotSessionContext): Promise<readonly { id: string; name: string }[]>;
     /** The tools turned off since a session loaded them (`LoadsForgotten`): the bot loads them again before it calls them. */
@@ -1038,12 +1041,11 @@ export class BotSessionDriver implements SessionDriver {
   readonly #door: TreeDoor | undefined;
   /** The device recorded as this session's attached computer that no computer here has: said once in the prompt. */
   #attachedLost: string | undefined;
-  /** The local model's driver: its runtime just opened (the next input is led by what was said before), or its context is nearly full. */
-  #smallFresh = false;
   /** What a runtime begun without a record of the conversation is given ahead of its next input; `told`: the person hears that its own is gone. */
   #keptOwed: { text: string; told: boolean } | undefined;
   /** This driver ran the conversation here before: its state was on the disk. */
   #ranBefore = false;
+  /** The local model's driver: its context is nearly full. */
   #smallFull = false;
 
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
@@ -1107,6 +1109,7 @@ export class BotSessionDriver implements SessionDriver {
       ...(ctx.attachedChanged === undefined ? {} : { attachedChanged: (device) => ctx.attachedChanged!(device) }),
       folder: ctx.paths.root,
       replyFiles: () => this.#d.replyFiles?.(ctx),
+      getFile: (elsewhere) => this.#d.getFile?.(ctx, elsewhere),
       recordReplyFiles: (entries, caption) => this.#d.recordReplyFiles?.(ctx.sessionId, entries, caption) ?? false,
       ...(ctx.visitedChanged === undefined ? {} : { visitedChanged: (visited) => ctx.visitedChanged!(visited) }),
     }, this.#router, deps.tree);
@@ -2272,7 +2275,7 @@ export class BotSessionDriver implements SessionDriver {
     const ctx = this.#ctx;
     const bot = ctx.current();
     const small = this.#d.small;
-    if (small !== undefined) { this.#state = { ...this.#readState(), backendSessionId: backendIdFor() }; this.#smallFresh = true; this.#smallFull = false; }
+    if (small !== undefined) { this.#state = { ...this.#readState(), backendSessionId: backendIdFor() }; this.#smallFull = false; }
     // The tasks the state says run were the last runtime's: they went with it (an engine that stopped or crashed, a reopen).
     this.#tasksCutOff();
     const state = this.#readState();
@@ -2456,6 +2459,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#commandSandbox = perCommand;
     const options: Options = {
       ...base,
+      ...runtimeGit(),
       // With its end hook, so each command's links end with its spawn (`sandboxForEnded`), not only with the runtime.
       ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor, ...(perCommand.ended === undefined ? {} : { sandboxForEnded: perCommand.ended }) }) } : {}),
       systemPrompt,
@@ -2638,14 +2642,15 @@ export class BotSessionDriver implements SessionDriver {
       if (form.files.length === 0) missed.push('a files block that names no file: write {"type":"files","items":["/full/path/report.pdf"]}');
       else missed.push(...(this.#door === undefined ? form.files.map((f) => `${f}: files can't be shown in this conversation.`) : await this.#door.showFiles(form.files, form.title)));
     }
-    if (missed.length > 0) this.#tellNotShown(t, missed);
+    const notKept = this.#door?.notKeptLines() ?? [];
+    if (missed.length > 0 || notKept.length > 0) this.#tellNotShown(t, missed, notKept);
   }
 
   /** The bot hears of the files that were not shown: after its next tool call while its runtime works, else in one more runtime turn (`#hostTurn`). */
-  #tellNotShown(t: RunningTurn, missed: readonly string[]): void {
+  #tellNotShown(t: RunningTurn, missed: readonly string[], notKept: readonly string[] = []): void {
     if (this.#fileNotesSaid >= MAX_FILE_NOTES) return;
     this.#fileNotesSaid += 1;
-    const text = formatTurnInput({ from: "note", label: "MOSS", text: `Not shown to the person: ${missed.join("; ")}\nCorrect it, or tell the person.`, by: { kind: "core" } }, this.#ctx.kind);
+    const text = formatTurnInput({ from: "note", label: "MOSS", text: [...(missed.length === 0 ? [] : [`Not shown to the person: ${missed.join("; ")}\nCorrect it, or tell the person.`]), ...notKept].join("\n"), by: { kind: "core" } }, this.#ctx.kind);
     if (this.#turn === t && !t.ended && !t.interrupted) this.#foldIn(t.book, { text });
     else this.#fileNotes.push(text);
   }
@@ -3062,7 +3067,7 @@ export class BotSessionDriver implements SessionDriver {
     const hs = this.#hookSession;
     let inc: Incarnation;
     // A server just installed or enabled is listed first (briefly), so the open below gives the runtime its tools.
-    await this.#d.mcp?.settled?.(ctl.signal).catch(() => {});
+    const silent = await this.#d.mcp?.settled?.(ctl.signal, this.#ctx).catch(() => undefined) ?? [];
     const loading = this.#d.mcp?.takeFirstTurnLeft?.() ?? [];
     try {
       inc = await this.#ensureOpen();
@@ -3091,7 +3096,7 @@ export class BotSessionDriver implements SessionDriver {
       this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text: this.#beside(folded, text), index }), () => book.closed);
     });
     try {
-      return await this.#hostTurn(ctl, inc, book, notes, this.#beside(input, await firstIn), loading);
+      return await this.#hostTurn(ctl, inc, book, notes, this.#beside(input, await firstIn), loading, silent);
     } finally {
       book.closed = true;
       offFold();
@@ -3099,7 +3104,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** A host turn once its input went through the hooks: its runtime turns, then its end. */
-  async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string, loading: readonly string[] = []): Promise<TurnEnd> {
+  async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string, loading: readonly string[] = [], silent: readonly string[] = []): Promise<TurnEnd> {
     const hs = this.#hookSession;
     // Interrupted while its input went through the hooks: nothing is pushed, and what a reopen carried waits for the next turn.
     if (ctl.signal.aborted) return { reason: "interrupted" };
@@ -3109,8 +3114,6 @@ export class BotSessionDriver implements SessionDriver {
     // Background tasks a runtime that went away took with it (`#tasksCutOff`): said once, cleared when this turn's input
     // is in the conversation (an input the runtime never took leaves them to be said at the next turn).
     const cut = this.#readState().cut ?? [];
-    const earlier = this.#d.small !== undefined && this.#smallFresh ? this.#d.small.earlier(this.#ctx) : undefined;
-    this.#smallFresh = false;
     const kept = this.#keptOwed;
     if (kept?.told === true) {
       kept.told = false;
@@ -3120,9 +3123,9 @@ export class BotSessionDriver implements SessionDriver {
       ...(cut.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Background tasks cut off", text: cutTasksNote(cut) }, this.#ctx.kind)]),
       ...(mcpNote === undefined ? [] : [mcpNote]),
       ...(loading.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Tools loading", text: toolsLoadingNote(loading) }, this.#ctx.kind)]),
+      ...(silent.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Tools not read again", text: toolsNotAnsweredNote(silent) }, this.#ctx.kind)]),
       ...notes.map((n) => formatTurnInput({ from: "note", label: n.label, text: n.text, by: { kind: "hook", pluginId: n.pluginId, hook: n.hook } }, this.#ctx.kind)),
       ...carried,
-      ...(earlier === undefined ? [] : [earlier]),
       ...(kept === undefined ? [] : [kept.text]),
     ];
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
@@ -3167,7 +3170,7 @@ export class BotSessionDriver implements SessionDriver {
     await this.#recordChain.catch(() => {});
     await this.#settleTurn(end);
     try { this.#d.shellGrants?.turnEnded(this.#ctx); } catch { /* the watch never fails a turn */ }
-    return end.text === undefined ? end : { ...end, text: filesInWords(await this.#hooks.messageOut(hs, end.text).catch(() => end.text!)) };
+    return end.text === undefined ? end : { ...end, text: filesInWords(await this.#hooks.messageOut(hs, end.text).catch(() => end.text!), (path) => this.#door?.keptAs(path)) };
   }
 
   /** A core tool whose result asks the turn to go on (`endTurn`) noted for `turn`, while a host turn runs. */

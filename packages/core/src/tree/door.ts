@@ -123,8 +123,10 @@ export interface DoorHost {
   folder?: string;
   /** This session's reply-file checks (`sessions/reply-files.ts`), for `send_file`; without it the tool is not offered. */
   replyFiles?(): ReplyFilesDeps | undefined;
+  /** `get_file` for this session (`sessions/get-file-tool.ts`); `elsewhere`: it is attached to another environment now. */
+  getFile?(elsewhere: () => boolean): CoreToolDef | undefined;
   /** Records the files one `send_file` call showed, at the call's place in this session's conversation. */
-  recordReplyFiles?(entries: readonly ReplyFile[], caption?: string): boolean;
+  recordReplyFiles?(entries: readonly ReplyFile[], caption?: string): boolean | Promise<boolean>;
   /** Every environment it has been attached to (`TreeRouter.visitedRecord`): the host keeps it with the attach record. */
   visitedChanged?(visited: readonly string[]): void;
 }
@@ -463,6 +465,12 @@ export class TreeDoor {
     };
   }
 
+  readonly #keptAs = new Map<string, string>();
+  #notKept: string[] = [];
+  /** The library's id of a file a bot named in its message, by the path it wrote; and a line for each it couldn't take, once. */
+  keptAs(path: string): string | undefined { return this.#keptAs.get(path); }
+  notKeptLines(): string[] { return this.#notKept.splice(0); }
+
   /** The files a bot named in its message (`bots/file-forms.ts`), shown as `send_file` shows them: a line for each that was not. */
   async showFiles(givens: readonly string[], caption?: string): Promise<string[]> {
     const files = this.#files();
@@ -471,6 +479,8 @@ export class TreeDoor {
     for (let i = 0; i < givens.length; i += REPLY_FILE_SEND_TOOL_MAX) {
       const some = givens.slice(i, i + REPLY_FILE_SEND_TOOL_MAX);
       const r = await showFiles(files, some, i === 0 ? caption : undefined);
+      for (const [path, id] of r.ids ?? []) this.#keptAs.set(path, id);
+      this.#notKept.push(...(r.notKept ?? []));
       missed.push(...(r.unrecorded === undefined ? r.notShown : some.map((g) => `${g}: it could not be shown right now.`)));
     }
     return missed;
@@ -525,7 +535,9 @@ export class TreeDoor {
     const router = this.#router;
     const tree = this.#tree;
     const sendFile = o.sendFile === false ? undefined : this.sendFileTool();
-    if (router === undefined || tree === undefined || router.shell !== "attached") return sendFile === undefined ? [] : [sendFile];
+    const getFile = this.#h.getFile?.(() => router !== undefined && tree !== undefined && router.shell === "attached" && router.attachedTo !== tree.directory.self());
+    const files = [...(sendFile === undefined ? [] : [sendFile]), ...(getFile === undefined ? [] : [getFile])];
+    if (router === undefined || tree === undefined || router.shell !== "attached") return files;
     return [...computerTools({
       router, directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()],
       ...(tree.phones === undefined ? {} : { phones: () => tree.phones!() }),
@@ -541,7 +553,7 @@ export class TreeDoor {
       checkFolder: (folder) => this.#checkAttachFolder(folder),
       ...(o.builtIns === true ? { builtIns: true as const } : {}),
       ...(o.otherToolsOn === undefined ? {} : { otherToolsOn: o.otherToolsOn }),
-    }), ...(sendFile === undefined ? [] : [sendFile])];
+    }), ...files];
   }
 
   /** `view_image`: a picture as the session's computer holds it: on the attached computer, its bytes come through the door as a Read of

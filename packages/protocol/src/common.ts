@@ -97,6 +97,10 @@ export type HostProcess = z.infer<typeof HostProcess>;
 export const BUNDLED_BOT_PLUGIN = "alpha";
 
 /** A session: a bot's main conversation, a side thread, a background agent or a coding session (§9.3). */
+/** One sending of a file the library keeps, whatever became of the original: what a message carries and `get_file` takes. */
+export const KeptFileId = z.string().regex(/^file_[0-9a-f]{32}$/);
+export type KeptFileId = z.infer<typeof KeptFileId>;
+
 export const SessionId = utf16(128, 1).regex(/^[A-Za-z0-9._:-]+$/);
 /** A device: its Ed25519 public key in the text form the link uses (lane H fixes the exact encoding at H-M1). */
 export const DeviceId = z.string().regex(/^[a-z0-9]{16,64}$/);
@@ -344,3 +348,9 @@ export type SignInRecordId = z.infer<typeof SignInRecordId>;
  *  main lease lets this computer take over; then also `id`, the sign-in's record id `signins.renewHere` takes. */
 export const KeyRenewsOnView = z.object({ computer: ComputerName, self: z.boolean(), waiting: z.literal("off").optional(), id: SignInRecordId.optional() });
 export type KeyRenewsOnView = z.infer<typeof KeyRenewsOnView>;
+
+/** Another of the person's environments, by its name or its device's id: the phone sees its pages and its screen through the one it is linked to, which
+ *  carries the call there and passes on what is live, both ways, under the same names. Left out: the one the call is made to. */
+export const Whose = { computer: utf16(128, 1).optional() };
+/** Said by the environment that carries the call, never by the viewer: the viewer's link to it runs through a relay. */
+export const ViewerRelayed = { relayed: z.literal(true).optional() };

@@ -337,7 +337,7 @@ bots/default-bot.ts | existsSync | 1 | NOT YET JUDGED (LS)
 bots/default-bot.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 bots/deferred-commands.ts | existsSync | 3 | NOT YET JUDGED (LS)
 bots/deferred-commands.ts | realpathSync | 1 | NOT YET JUDGED (LS)
-bots/gate.ts | existsSync | 1 | NOT YET JUDGED (LS)
+bots/gate.ts | existsSync | 2 | NOT YET JUDGED (LS)
 bots/gate.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 bots/made-by.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 bots/made-by.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -440,7 +440,7 @@ browser/headless/winpipe.ts | ffi CreateProcessW | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi TerminateJobObject | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi TerminateProcess | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi WriteFile | 1 | NOT YET JUDGED (LS)
-browser/own-browser.ts | existsSync | 2 | kept sync: what was kept of the connection, once at start, and one folder a browser when the person opens Settings or presses Connect
+browser/own-browser.ts | existsSync | 1 | kept sync: whether what was kept of the connection is there, once at start
 browser/own-browser.ts | readFileSync | 1 | kept sync: what was kept of the connection (three short values), once at start
 build-kind.ts | existsSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | closeSync | 1 | NOT YET JUDGED (LS)
@@ -1019,7 +1019,7 @@ fence/win-project-rules.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 fence/win-project-rules.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | execFileSync | 3 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | existsSync | 1 | NOT YET JUDGED (LS)
-fence/win-sandbox.ts | ffi CloseHandle | 2 | NOT YET JUDGED (LS)
+fence/win-sandbox.ts | ffi CloseHandle | 1 | kept sync: a lease's handle, in the command line's short runs and where the pool of Windows took none; the engine's are closed beside its main thread (closeBeside)
 fence/win-sandbox.ts | ffi CreateFileW | 1 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | ffi LockFileEx | 1 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | ffi UnlockFileEx | 1 | NOT YET JUDGED (LS)
@@ -1287,6 +1287,9 @@ platform/caller-probe.ts | ffi NtQueryInformationFile | 1 | NOT YET JUDGED (LS)
 platform/caller-probe.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 platform/caller-probe.ts | readlinkSync | 3 | NOT YET JUDGED (LS)
 platform/daemon-children.ts | ffi waitpid | 1 | NOT YET JUDGED (LS)
+platform/git-program.ts | Bun.which | 1 | kept sync: the first git of the PATH, at most once a minute; starting git looks there each time anyway
+platform/git-program.ts | accessSync | 1 | kept sync: whether git lies in one of the Mac's own developer folders, a look at most once a minute; never a folder of the person's
+platform/git-program.ts | readlinkSync | 1 | kept sync: the link that names the chosen developer folder, on the system's own disk, at most once a minute
 platform/image-identity.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 platform/image-identity.ts | readlinkSync | 3 | NOT YET JUDGED (LS)
 platform/image-identity.ts | statSync | 2 | NOT YET JUDGED (LS)
@@ -1392,9 +1395,6 @@ plugin-host/api/settings.ts | existsSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/settings.ts | renameSync | 1 | kept sync: the plugin API's settings.set handler is synchronous
 plugin-host/api/settings.ts | writeFileSync | 1 | kept sync: the plugin API's settings.set handler is synchronous
-plugin-host/api/storage.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-plugin-host/api/storage.ts | renameSync | 1 | kept sync: the plugin API's storage.synced.set and delete handlers are synchronous
-plugin-host/api/storage.ts | writeFileSync | 1 | kept sync: the plugin API's storage.synced.set and delete handlers are synchronous
 plugin-host/bundles.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/connector-icons.ts | mkdirSync | 1 | kept sync: its own folder in the home's cache, when a connector gives its picture
 plugin-host/connector-icons.ts | readdirSync | 1 | kept sync: its own folder in the home's cache (one picture a connector), once at start
@@ -1462,10 +1462,7 @@ projects/service.ts | existsSync | 1 | the suggestions file under MOSS's home, r
 projects/store.ts | existsSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
 projects/store.ts | readFileSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
 providers/manager.ts | statSync | 1 | NOT YET JUDGED (LS)
-providers/role-health.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 providers/role-health.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-providers/role-health.ts | renameSync | 1 | NOT YET JUDGED (LS)
-providers/role-health.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 real-home.ts | realpathSync | 1 | kept sync: once per home per process (then from memory); its callers are synchronous
 registry/build.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 registry/build.ts | readFileSync | 2 | NOT YET JUDGED (LS)
@@ -1528,7 +1525,7 @@ registry/leftovers.ts | mkdirSync | 1 | TO FIX (LS): the plugin registry's read 
 registry/leftovers.ts | readFileSync | 1 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/leftovers.ts | readdirSync | 1 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/leftovers.ts | renameSync | 2 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
-registry/leftovers.ts | rmSync | 8 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
+registry/leftovers.ts | rmSync | 7 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/leftovers.ts | writeFileSync | 2 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/loader-config.ts | readFileSync | 1 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/loader-config.ts | statSync | 1 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
@@ -1557,8 +1554,8 @@ registry/plugin-review.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-review.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-run.ts | copyFileSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-run.ts | linkSync | 3 | NOT YET JUDGED (LS)
-registry/plugin-run.ts | lstatSync | 6 | NOT YET JUDGED (LS)
-registry/plugin-run.ts | mkdirSync | 2 | NOT YET JUDGED (LS)
+registry/plugin-run.ts | lstatSync | 7 | NOT YET JUDGED (LS)
+registry/plugin-run.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
 registry/plugin-run.ts | readFileSync | 6 | kept sync: the dev copy's recorded digest (one short line); the whole-file hashes of checkPluginBun and placeBunOnWindows where no launch verify follows (ensurePluginRunFiles by default: a hook's run folder, the screen helper, the probe; the stdio MCP server path: the runtime spawns, the config build is sync). Not among these: a launch's own whole-file hashes, streamed (verifyPluginBun: the plugin host, a supervised host, a client build, an agent's adapter)
 registry/plugin-run.ts | readlinkSync | 4 | NOT YET JUDGED (LS)
 registry/plugin-run.ts | realpathSync | 8 | NOT YET JUDGED (LS)
@@ -1734,7 +1731,8 @@ runtime-sdk/process-group-ledger.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/process-group-ledger.ts | renameSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/process-group-ledger.ts | rmSync | 3 | NOT YET JUDGED (LS)
 runtime-sdk/process-group-ledger.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
-runtime-sdk/project-keys-worker.ts | existsSync | 2 | off the main thread: the project keys and member setup worker (runtime-sdk/project-keys-worker.ts)
+runtime-sdk/project-keys-worker.ts | existsSync | 3 | off the main thread: the project keys and member setup worker (runtime-sdk/project-keys-worker.ts)
+runtime-sdk/project-keys-worker.ts | readFileSync | 1 | off the main thread: the project keys and member setup worker (runtime-sdk/project-keys-worker.ts)
 runtime-sdk/project-keys.ts | existsSync | 1 | kept sync: one stat of a folder an RPC or an agent names, before its roots are asked off the loop (a live folder or a known one never reaches it)
 runtime-sdk/project-keys.ts | realpathSync | 1 | kept sync: the temp key is the folder's real path (no repository question); a live folder never reaches it
 runtime-sdk/protected-paths.ts | realpathSync | 2 | NOT YET JUDGED (LS)
@@ -1876,7 +1874,7 @@ sessions/durable-io.ts | closeSync | 1 | NOT YET JUDGED (LS)
 sessions/durable-io.ts | ffi fcntl | 1 | NOT YET JUDGED (LS)
 sessions/durable-io.ts | fsyncSync | 1 | NOT YET JUDGED (LS)
 sessions/durable-io.ts | openSync | 1 | NOT YET JUDGED (LS)
-sessions/event-log.ts | closeSync | 7 | NOT YET JUDGED (LS)
+sessions/event-log.ts | closeSync | 8 | NOT YET JUDGED (LS)
 sessions/event-log.ts | copyFileSync | 1 | NOT YET JUDGED (LS)
 sessions/event-log.ts | existsSync | 1 | NOT YET JUDGED (LS)
 sessions/event-log.ts | fstatSync | 1 | NOT YET JUDGED (LS)
@@ -1914,10 +1912,7 @@ sessions/store.ts | unlinkSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
 sessions/work/seen.ts | existsSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 sessions/work/seen.ts | readFileSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
-settings-list/wiring.ts | mkdirSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
-settings-list/wiring.ts | renameSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
-settings-list/wiring.ts | writeFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-watcher.ts | statSync | 1 | NOT YET JUDGED (LS)
 settings.ts | existsSync | 4 | NOT YET JUDGED (LS)
 settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)

@@ -40,6 +40,9 @@ const { FakeApp } = await import(join(core, "test/browser/fakes"));
 const { catalogPointDecl } = await import(join(repo, "packages/plugin-sdk/src/catalogs/index"));
 const { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS } = await import(Bun.resolveSync("@waifucave/moss-protocol", core));
 
+const { startLaptop } = await import(join(import.meta.dir, "laptop"));
+const { chatAgent } = await import(join(import.meta.dir, "chat-agent"));
+
 const args = process.argv.slice(2);
 const opt = (name: string) => {
   const i = args.indexOf(name);
@@ -104,7 +107,7 @@ class ReplyDriver {
 const clock = new SystemClock();
 /** The app's side of the browser: the engine opens tabs and starts encoders through it; the harness plays the encoder. */
 const fakeApp = new FakeApp();
-const fakeAgent = (id = "fake-agent") => new FakeAgentBackend({ id, clock, script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
+const fakeAgent = () => new FakeAgentBackend({ id: "fake-agent", clock, script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
 
 type Daemon = Awaited<ReturnType<typeof startDaemon>>;
 let daemon: Daemon;
@@ -116,10 +119,13 @@ const contractSecrets = new MossSecretStore({ home, values: new KeychainValues(m
 async function boot(): Promise<void> {
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
+    // The runner stands still for seconds at a time while a simulator or an emulator starts, and this harness with it: a real engine's 15 s would end
+    // it, with nobody here to start it again. (That limit is held by packages/core/test/ipc/moss-connections.test.ts; an answer later than it is said.)
+    heartbeatTimeoutMs: 60_000,
     links: {
       ...(net ? { wire: (k: { publicKey: Uint8Array }) => net.endpoint(k.publicKey) } : { binary: BIN, sidecar: { relay: RELAY, n0Lookup: false, bind: BIND } }),
       handshake: null, publicTime: null,
-      mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "linux" },
+      mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: opt("--name") ?? "Studio", os: "linux" },
     },
     parts: {
       userHome,
@@ -129,7 +135,7 @@ async function boot(): Promise<void> {
         // The composer's model list (a test daemon's bots carry none by default, and without it the engine serves no
         // `session.composerOffers`): none listed, so the composer offers what the doors give (pictures, files).
         composerModels: async () => ({ models: [] }) },
-      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ fakeAgent("moss-code")] },
+      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ chatAgent({ home, clock })] },
       // A tab a bot has open is watchable from a paired phone: the engine's own browser over the fake app port, and this
       // harness's app connection as the program that runs the pages (it sends the encoder's chunks).
       browser: { app: () => fakeApp, pagesOwnerIs: () => true },
@@ -142,7 +148,15 @@ async function boot(): Promise<void> {
 // The engine's own app connection, as the app reaches its socket.
 let app: { request(method: string, params?: unknown): Promise<Record<string, unknown>>; close(): void };
 const heard: Record<string, unknown>[] = [];
+/** The app's answers to `app.ping`: two of them further apart than a real engine waits are said, so a hang isn't taken for a slow runner. */
+let answered = 0;
+const pinged = (): void => {
+  const t = Date.now(), apart = t - answered;
+  if (answered !== 0 && apart > 15_000) console.log(`[iw-engine] SLOW PING: ${(apart / 1_000).toFixed(1)} s from one answer to app.ping to the next, until ${new Date(t).toISOString()}; a real engine ends its app after 15 s`);
+  answered = t;
+};
 async function connectApp(): Promise<void> {
+  answered = 0;
   const decoder = new LineDecoder();
   const pending = new Map<number, (m: Record<string, unknown>) => void>();
   let next = 1;
@@ -152,6 +166,7 @@ async function connectApp(): Promise<void> {
     data(_s: unknown, chunk: Uint8Array) {
       for (const l of decoder.push(chunk)) {
         const m = JSON.parse(l) as Record<string, unknown>;
+        if (m.method === "app.ping") pinged();
         if (typeof m.method === "string" && m.id !== undefined) writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: {} }));
         else if (typeof m.id === "number") { pending.get(m.id)?.(m); pending.delete(m.id); } else heard.push(m);
       }
@@ -206,6 +221,7 @@ const wordsNow = (): string[] | undefined => {
 
 const decisions = new Map<string, Promise<unknown>>();
 let halted = false;
+let laptop: Awaited<ReturnType<typeof startLaptop>> | undefined;
 async function run(cmd: Record<string, unknown>): Promise<unknown> {
   switch (cmd.cmd) {
     case "begin": {
@@ -224,6 +240,20 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       if (!res.applied && res.card) await answerHere(res.card, "approve");
       return { card: res.card ?? null };
     }
+    case "join":
+      // This environment's person pairs it with another by the code that one shows.
+      return ok("device.pair.join", { code: cmd.qr });
+    case "waitDevices":
+      await until("the other devices", async () => (await ok<{ devices: unknown[] }>("device.list", {})).devices.length >= Number(cmd.count), 60_000);
+      return true;
+    case "laptop":
+      // A second environment of the person's, paired with this one.
+      laptop ??= await startLaptop({ port: CONTROL_PORT + 10, log, begin: () => ok("device.pair.begin", {}), confirm: async (pairingId: string) => run({ cmd: "confirm", pairingId, words: await run({ cmd: "words" }) }) });
+      return true;
+    case "onLaptop":
+      // One of these commands (`run`) at that environment.
+      if (laptop === undefined) throw new Error("no Laptop yet");
+      return laptop.ask({ ...cmd, id: 1, cmd: cmd.run });
     case "waitDevice":
       await until("the phone in the device list", async () => (await ok<{ devices: { id: string }[] }>("device.list", {})).devices.some((d) => d.id === cmd.device), 20_000);
       return true;
@@ -359,6 +389,7 @@ let stopping = false;
 async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
+  await laptop?.stop();
   try { app.close(); await daemon.stop(); } finally { rmSync(root, { recursive: true, force: true }); }
 }
 process.on("SIGTERM", () => void stop().then(() => process.exit(0)));

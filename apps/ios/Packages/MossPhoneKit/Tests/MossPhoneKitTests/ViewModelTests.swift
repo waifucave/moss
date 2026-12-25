@@ -222,6 +222,15 @@ final class ViewModelTests: XCTestCase {
         XCTAssertNil(m.note(for: card))
     }
 
+    /// A card that is no bot's and no session's names the environment that asks, and nothing where there is only one.
+    func testACardOfNobodyStandsUnderItsEnvironmentWhereThereIsMoreThanOne() async {
+        let card = SampleData.proposalCards[0]
+        let one = CardsModel(client: fake(.proposal), app: .code, now: { SampleData.now }), more = CardsModel(client: fake(.multiHost), app: .code, now: { SampleData.now })
+        await one.load(); await more.load()
+        XCTAssertNil(one.place(of: card))
+        XCTAssertEqual(more.place(of: card), "Studio")
+    }
+
     func testExpiredAndAnsweredElsewhereCards() async {
         let c = FakeEngineClient(scenario: .cardStates)
         let m = CardsModel(client: c, app: .moss, now: { SampleData.now })
@@ -320,6 +329,53 @@ final class ViewModelTests: XCTestCase {
         let requests = await c.started
         XCTAssertEqual(requests.last?.computer, "Workstation")
         XCTAssertEqual(requests.last?.root, "home/Workstation/project")
+    }
+
+    /// Another environment starts it with its own agents and folders, a chat as well, and says itself why it can't.
+    func testAnotherEnvironmentIsAskedAndAnswersForItself() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.load()
+        await m.move(to: "Workstation")
+        var asked = await c.asked
+        XCTAssertEqual(asked, [nil, "Workstation"])
+        XCTAssertTrue(m.folders.allSatisfy { $0.hasPrefix("home/Workstation/") })
+        m.typedFolder = "~/project"
+        _ = await m.start()
+        var requests = await c.started
+        XCTAssertEqual(requests.last?.root, "home/Workstation/project")
+        m.begin(chat: true)
+        // Its agent's models are read first; the button rests until then.
+        while m.loading { await Task.yield() }
+        _ = await m.start()
+        requests = await c.started
+        XCTAssertEqual(requests.last?.computer, "Workstation")
+        XCTAssertEqual(requests.last?.chat, true)
+        await c.refuseStarts("Workstation can't be reached now.")
+        let none = await m.start()
+        XCTAssertNil(none)
+        XCTAssertEqual(m.errorText, "Workstation can't be reached now.")
+        await m.move(to: "Studio")
+        XCTAssertNil(m.environment); XCTAssertNil(m.errorText)
+        asked = await c.asked
+        XCTAssertEqual(asked.last, .some(nil))
+    }
+
+    /// Started on an environment that can't be reached now: said as it is, not as an error, and what was started is kept instead of started again.
+    func testAStartOnAnEnvironmentThatIsAwayIsSaidAndKept() async throws {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.load()
+        m.firstMessage = "Fix the login"
+        await c.startAway("Laptop can't be reached now, and your session was started there. It is in your list when it is back.")
+        let none = await m.start()
+        XCTAssertNil(none)
+        XCTAssertNil(m.errorText)
+        XCTAssertEqual(m.note, "Laptop can't be reached now, and your session was started there. It is in your list when it is back.")
+        XCTAssertNotNil(m.pendingID, "the one that was started")
+        XCTAssertEqual(m.firstMessage, "Fix the login")
+        m.noted()
+        XCTAssertNil(m.note); XCTAssertNil(m.pendingID)
     }
 
     func testCanvasLinksAndRoutineDatesDecodeFromEngineRecords() throws {

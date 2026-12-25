@@ -193,6 +193,15 @@ describe("the host records a reply's pictures before what follows it", () => {
     expect((msg as { files?: unknown }).files).toEqual([expect.objectContaining({ name: "cat.png" })]);
   });
 
+  test("what the person attaches is given to the library: its id stands in the record; an id the client says is not taken", async () => {
+    const given: string[] = [], ours = `file_${"a".repeat(32)}`, theirs = `file_${"b".repeat(32)}`;
+    const host = new DurableSessionHost({ home: tempDir("moss-reply-host3-"), clock: new FakeClock(), replyFiles: () => fakeDeps({ attach: (path) => { given.push(path); return path.startsWith("/ok/") ? ours : undefined; } }) });
+    host.open({ id: "s_1", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    await host.sendUser("s_1", { text: "[File #1] [File #2]", files: [{ n: 1, path: "/ok/a.txt", file: theirs }, { n: 2, path: "/no/b.txt", file: theirs }], device: "d1", sentAt: 1, clientMessageId: "m1" });
+    const said = host.history("s_1").find((r) => r.type === "input") as Extract<SessionRecord, { type: "input" }>;
+    expect([given, (said.input as { files?: unknown }).files]).toEqual([["/ok/a.txt", "/no/b.txt"], [{ n: 1, path: "/ok/a.txt", file: ours }, { n: 2, path: "/no/b.txt" }]]);
+  });
+
   test("recordReplyFiles lands at the call's place", async () => {
     const home = tempDir("moss-reply-host2-");
     const clock = new FakeClock();
@@ -202,7 +211,7 @@ describe("the host records a reply's pictures before what follows it", () => {
     await host.sendUser("b_alpha", { text: "hi", device: "d1", sentAt: 1, clientMessageId: "m1" });
     await flush();
     driver.emit({ type: "tool_call", callId: "c1", name: "send_file", argsJson: "{}" });
-    expect(host.recordReplyFiles("b_alpha", [{ n: 1, written: "/ok/a.txt", name: "a.txt", kind: "file", state: "ok" }], "a note")).toBe(true);
+    expect(await host.recordReplyFiles("b_alpha", [{ n: 1, written: "/ok/a.txt", name: "a.txt", kind: "file", state: "ok" }], "a note")).toBe(true);
     driver.emit({ type: "tool_result", callId: "c1", output: "Shown", isError: false });
     driver.end();
     await flush();

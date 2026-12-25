@@ -275,6 +275,10 @@
 }
 
 /* Its room before the first answer: the meter's own width. */
+.cl-composer__pill[data-later] {
+  visibility: hidden;
+}
+
 .cl-composer__meter-room {
   flex: none;
   width: 32px;
@@ -769,6 +773,11 @@
 }
 
 .cl-composer__menu-place .cl-menus > .cl-menu:has(> .cl-menu__find) {
+  width: 320px;
+}
+
+/* A sentence over the rows goes over more lines instead of widening the menu, so it fits beside the first one (320 in the owner's picture 117). */
+.cl-composer__menu-place .cl-menus > .cl-menu:has(.cl-menu__intro) {
   width: 320px;
 }
 

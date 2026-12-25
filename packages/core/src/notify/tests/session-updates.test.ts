@@ -299,12 +299,12 @@ describe("a background agent", () => {
     await w.settle();
     w.clock.advance(FINISH_MIN_MS);
     botsAgent.end({ text: "done" });
+    await w.settle();
     mine.end({ text: "done" });
     await w.settle();
     expect(w.heard.map((u) => [u.kind, u.sessionKind, u.session, u.bot, u.phones])).toEqual([
       ["question", "agent", "a_bots", undefined, [CODE]],
-      // The bot's agent finishing reaches the bot's conversation (the MOSS phones' push, as before); the agent's own session adds none.
-      ["agent-finished", "bot", "b_luna", "luna", [MOSS]],
+      // The bot's agent finishing is the bot's to know: what it says of it is pushed as its message.
       ["agent-finished", "agent", "a_mine", undefined, [CODE]],
     ]);
   });

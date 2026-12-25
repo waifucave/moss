@@ -294,10 +294,11 @@ describe("storage", () => {
     expect(await call(r, "luna", "storage.synced.keys")).toEqual(["b"]);
   });
 
-  test("on disk: the store in the fenced settings folder, the data folder under plugin-data, owner-only", () => {
+  test("on disk: the store in the fenced settings folder, the data folder under plugin-data, owner-only", async () => {
     const home = mkdtempSync(join(tmpdir(), "moss-b2-home-"));
     const stores = new SyncedStores(fileSyncedStores(home));
-    stores.set("moss/web", "k", 1);
+    // The plugin's call answers once the store is on the disk.
+    await storageApi(stores)["storage.synced.set"]!({ pluginId: "moss/web" } as never, ["k", 1]);
     expect(JSON.parse(readFileSync(join(home, "settings", "plugin-stores", "moss", "web.json"), "utf8"))).toEqual({ k: 1 });
     expect(new SyncedStores(fileSyncedStores(home)).get("moss/web", "k")).toBe(1);
     const data = pluginDataFolder(home, "moss/web");
@@ -384,6 +385,7 @@ describe("settings", () => {
     expect(() => stores.get("luna", "k")).toThrow("couldn't be read");
     for (const bad of ["__proto__", "constructor", "prototype"]) expect(() => stores.set("luna", bad, 1)).toThrow("isn't a store key");
     stores.set("luna", "k", 1);
+    await stores.written("luna");
     expect(Object.getPrototypeOf(JSON.parse(readFileSync(join(home, "settings", "plugin-stores", "luna.json"), "utf8")))).toBe(Object.prototype);
     // `token` is a secret now; an older version kept it as a plain string.
     writeFileSync(join(home, "settings", "plugins", "luna.json"), JSON.stringify({ account: { token: "plain-old", greeting: "yo" }, device: {}, bot: {} }));
@@ -482,6 +484,8 @@ describe("confirm", () => {
         title: { type: "text", text: "A plugin asks" }, what: { type: "text", text: "Shuffle the whole deck?" },
         source: { type: "rows", rows: [{ label: "Plugin", value: "Tarot" }, { label: "Id", value: "tarot" }, { label: "Source", value: "local" }] },
       },
+      // The engine's own sentence says who asks; the plugin's text stands under it, always in view.
+      words: { title: "Answer a plugin?", line: "Tarot asks you this.", acts: ["what"] },
     });
     for (const bad of ["", "   ", "x".repeat(2001), "\uD800", 3, "\u202e\u200f"]) expect(await code(call(r, "tarot", "confirm", [bad]))).toBe("invalid");
   });

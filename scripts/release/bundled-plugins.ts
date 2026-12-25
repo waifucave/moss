@@ -188,7 +188,7 @@ export function tarballUrl(name: string, version: string, registry: string): str
 /** Downloads a URL with the given headers. */
 export type Download = (url: string, headers: Record<string, string>) => Promise<Uint8Array>;
 
-// A busy registry (429, 503) or a dropped connection is asked again, bounded (scripts/fetch-retry.ts); the bytes are checked against bun.lock after.
+// A registry that is briefly unwell (5xx, 429) or a dropped connection is asked again, bounded (scripts/fetch-retry.ts); the bytes are checked against bun.lock after.
 const fetchBytes: Download = async (url, headers) => {
   const res = await fetchWithRetry(url, { headers, redirect: "follow" }, { log: (line) => console.error(`bundled plugins: ${line.replace(/^\S+: /, "")}`) });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);

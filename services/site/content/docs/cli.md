@@ -47,7 +47,11 @@ Use `moss device list` to see names. Pair with `moss device pair` on one environ
 | Command | What it does |
 | :- | :- |
 | `moss device rename <name> <new-name>` | Renames one device. A remote environment must be online. |
-| `moss device revoke <name>` | Asks before removing a paired device. |
+| `moss device revoke <name>` | Asks, then removes a device from all of yours. |
+| `moss device leave` | Asks, then takes this environment out of your devices. |
+| `moss device add-back <name>` | Adds back a device that only this environment had removed. |
+| `moss device main` | Shows which environment is the main one. |
+| `moss device main set <name>` | Asks, then makes that environment the main one. |
 | `moss device relay get` | Shows this environment's relay choice. |
 | `moss device relay set n0` | Uses the public relays. |
 | `moss device relay set off` | Requires a direct connection. |

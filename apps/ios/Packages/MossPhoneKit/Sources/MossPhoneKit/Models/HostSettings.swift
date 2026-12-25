@@ -117,8 +117,27 @@ public struct HostDevice: Identifiable, Hashable, Sendable {
     public var isMain: Bool
     public var online: Bool
     public var lastSeen: Int64?
-    public init(id: String, name: String, kind: Kind = .environment, apps: [PhoneApp] = [], isSelf: Bool = false, isMain: Bool = false, online: Bool = false, lastSeen: Int64? = nil) {
-        self.id = id; self.name = name; self.kind = kind; self.apps = apps; self.isSelf = isSelf; self.isMain = isMain; self.online = online; self.lastSeen = lastSeen
+    /// This phone's own row, whichever of its apps asks. Only an environment that keeps the person's devices as one group says it.
+    public var isCaller: Bool
+    /// When it was paired.
+    public var added: Int64?
+    public init(id: String, name: String, kind: Kind = .environment, apps: [PhoneApp] = [], isSelf: Bool = false, isMain: Bool = false, online: Bool = false, lastSeen: Int64? = nil, isCaller: Bool = false, added: Int64? = nil) {
+        self.added = added
+        self.id = id; self.name = name; self.kind = kind; self.apps = apps; self.isSelf = isSelf; self.isMain = isMain; self.online = online; self.lastSeen = lastSeen; self.isCaller = isCaller
+    }
+
+    /// Another device of the same kind has the same name.
+    public func isTwin(in devices: [HostDevice]) -> Bool { devices.contains { $0.id != id && $0.kind == kind && $0.name == name } }
+
+    /// What a device's own page offers.
+    public enum Offer: Hashable, Sendable { case leave, transferMain, makeMain, remove }
+    /// In one group: this phone leaves, the main environment hands that on, any other device is removed; the environment that is asked can't remove
+    /// itself. An environment from before the group makes another one the main one from that one's page.
+    public func offers(in devices: [HostDevice]) -> [Offer] {
+        guard devices.contains(where: \.isCaller) else {
+            return (kind == .environment && !isMain ? [.makeMain] : []) + (isSelf ? [] : [.remove])
+        }
+        return isCaller ? [.leave] : isMain ? [.transferMain] : isSelf ? [] : [.remove]
     }
 }
 
@@ -216,7 +235,7 @@ private enum Wire {
     struct RuleList: Decodable { let rules: [String] }
     struct SecretRow: Decodable { let name: String; let purpose: String; let lastUsedHere: Double? }
     struct SecretList: Decodable { let secrets: Lossy<SecretRow> }
-    struct DeviceRow: Decodable { let id: String; let name: String; let kind: String; let app: String?; let apps: [String]?; let runsCore: Bool?; let isThis: Bool; let isMain: Bool; let online: Bool; let lastSeenAt: Double? }
+    struct DeviceRow: Decodable { let id: String; let name: String; let kind: String; let app: String?; let apps: [String]?; let runsCore: Bool?; let isThis: Bool; let isMain: Bool; let online: Bool; let lastSeenAt: Double?; let addedAt: Double?; let isCaller: Bool? }
     struct DeviceList: Decodable { let devices: Lossy<DeviceRow> }
     struct Instructions: Decodable { let text: String }
 }
@@ -268,6 +287,8 @@ public extension HostRequest where Answer == HostOutcome {
     static func renameDevice(_ id: String, name: String) -> Self { change("device.rename", ["id": id, "name": name]) }
     static func makeMain(_ id: String) -> Self { change("main.set", ["device": id]) }
     static func removeDevice(_ id: String) -> Self { change("device.revoke", ["id": id]) }
+    /// This phone leaves the person's devices, on every environment.
+    static func leaveDevices() -> Self { change("device.leave", [:]) }
     /// What a bot should do, saved whole.
     static func setInstructions(_ bot: String, _ text: String) -> Self { change("bot.instructions.set", ["id": bot, "text": text]) }
 }
@@ -364,7 +385,7 @@ public extension HostRequest where Answer == [HostDevice] {
             return try JSONDecoder().decode(Wire.DeviceList.self, from: data).devices.rows.map { r in
                 HostDevice(id: r.id, name: visible(r.name), kind: r.kind == "phone" ? .phone : r.kind == "browser" ? .browser : .environment,
                            apps: (r.apps ?? r.app.map { [$0] } ?? []).compactMap { $0 == "moss" ? .moss : $0 == "code" ? .code : nil },
-                           isSelf: r.isThis, isMain: r.isMain, online: r.online || r.isThis, lastSeen: r.lastSeenAt.map { Int64($0) })
+                           isSelf: r.isThis, isMain: r.isMain, online: r.online || r.isThis, lastSeen: r.lastSeenAt.map { Int64($0) }, isCaller: r.isCaller == true, added: r.addedAt.map { Int64($0) })
             }
         }
     }

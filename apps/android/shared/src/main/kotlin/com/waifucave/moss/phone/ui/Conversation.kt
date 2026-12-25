@@ -60,6 +60,7 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.LocalKeptFiles
 import com.waifucave.moss.phone.ui.openui.LocalReplyInterface
 import com.waifucave.moss.phone.ui.openui.ReplyInterface
 import com.waifucave.moss.phone.ui.openui.VisualBlock
@@ -104,6 +105,8 @@ private sealed class Item {
     data class Msg(val m: ChatMessage, val gapAbove: Dp) : Item()
     data class CardItem(val card: Card) : Item()
     data class Private(val prompt: SecretPrompt) : Item()
+    /** Its card is answered on that environment. */
+    data class There(val environment: String) : Item()
     data object Status : Item()
     /** Before the first thing that came since the person last saw the session's end. */
     data object New : Item()
@@ -117,6 +120,7 @@ private fun rowKey(item: Item): String = when (item) {
     is Item.Private -> "private-" + item.prompt.request
     Item.Status -> "status"
     Item.New -> "new-line"
+    is Item.There -> "there"
 }
 
 /** Where a message on the screen stands while earlier ones go in above it (`at` right before, `put` with the rows that hold them). The second one on the screen: the first
@@ -135,6 +139,12 @@ private class KeptPlace {
         val index = rows.indexOfFirst { rowKey(it) == key }
         if (index >= 0) list.requestScrollToItem(index + before, -offset)
     }
+}
+
+/** Whether a card with live buttons is on screen. */
+private fun liveCard(list: LazyListState, cards: CardsModel): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
+    (info.key as? String)?.takeIf { it.startsWith("c-") }?.removePrefix("c-")
+        ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
 }
 
 /**
@@ -156,6 +166,7 @@ fun ConversationScreen(
     onBell: (() -> Unit)? = null,
     onNewSession: (() -> Unit)? = null,
     onOpenSession: (SessionRow) -> Unit = {},
+    onOpenVersion: (BoxPanel.Version) -> Unit = {},
     sessions: com.waifucave.moss.phone.vm.SessionsListModel? = null,
     onArchived: () -> Unit = {},
     privateClient: com.waifucave.moss.phone.client.EngineClient? = null,
@@ -206,7 +217,6 @@ fun ConversationScreen(
         }
     }
     var expandedActions by remember(model) { mutableStateOf(emptySet<String>()) }
-    val visible = remember(model.messages, expandedActions) { visibleActions(model.messages, expandedActions) }
     val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
     val requests = LocalPrivateRequests.current
     val privatePrompts = requests?.pending.orEmpty().filter { it.bot == bot?.id }
@@ -221,10 +231,20 @@ fun ConversationScreen(
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
     // A bot's answer, a card or a question stands instead of its line.
-    val writing = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
+    val writes = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
+    // What is drawn: as it was when a finger came down on a card, else what there is.
+    val hold = remember(model) { CardHold() }
+    val live = rememberUpdatedState(Drawn(model.messages, waitingCards, privatePrompts, model.question, writes, model.sentRevision))
+    val drawn = hold.drawn(live.value) { cards.note(it) == null }
+    LaunchedEffect(hold, hold.leaving) { if (hold.leaving) hold.leaves() }
+    val writing = drawn.writing
+    val visible = remember(drawn.messages, expandedActions) { visibleActions(drawn.messages, expandedActions) }
     val newestUser = model.messages.lastOrNull { it.role == MessageRole.user }?.id
     val fresh = model.fresh
     val firstNew = fresh?.shown?.line
+    val linkedTo = LocalLinkedEnvironment.current
+    val there = (model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session)
+        ?.takeIf { cards.loaded }?.let { current -> answerThere(sessions?.sessions?.firstOrNull { it.id == current.id } ?: current, linkedTo, cards.cards) }
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
             val prev = visible.getOrNull(i - 1)
@@ -239,9 +259,10 @@ fun ConversationScreen(
             val mark = m.delivery?.visible(model.kind, m.id == newestUser)
             add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
         }
-        waitingCards.forEach { add(Item.CardItem(it)) }
+        drawn.cards.forEach { add(Item.CardItem(it)) }
+        there?.let { add(Item.There(it)) }
         if (writing) add(Item.Status)
-        privatePrompts.forEach { add(Item.Private(it)) }
+        drawn.private.forEach { add(Item.Private(it)) }
     }
     // How many bubbles stand between each row and the end.
     val below = remember(rows) {
@@ -250,7 +271,10 @@ fun ConversationScreen(
     }
     // Place an already-pending card above the composer in the very first layout, before it
     // starts accepting taps. A saved reading position, search target or explicit top still wins.
-    val openAtCard = waitingCards.isNotEmpty() && !startsAtTop && scrollTo == null
+    // A version is opened at the message that has versions.
+    @Suppress("NAME_SHADOWING") val scrollTo = scrollTo ?: model.startsAtMessage
+    val aims = scrollTo != null || model.startsAt != null
+    val openAtCard = waitingCards.isNotEmpty() && !startsAtTop && !aims
     val emptyRow = model.messages.isEmpty() && model.errorText == null
     val itemCount = rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0)
     val list = rememberLazyListState(
@@ -265,8 +289,19 @@ fun ConversationScreen(
     // Earlier messages went in above: one that was on the screen is put back where it stood, in the same layout that shows them. Without it the list
     // stays at its topmost item, the button, and the reader is at the start of what came in.
     val keep = remember(model) { KeptPlace() }
-    SideEffect { keep.put(list, rows, before = if (model.hasEarlier) 1 else 0) }
-    var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
+    // What came in above the cards doesn't push them down either: the first one in sight is put back where it stood.
+    val arrived = Triple(rows.size, drawn.messages.lastOrNull()?.id, model.answerRevision)
+    val stood = remember(model) { arrayOf<Any?>(arrived) }
+    SideEffect {
+        keep.put(list, rows, before = if (model.hasEarlier) 1 else 0)
+        if (stood[0] == arrived) return@SideEffect
+        stood[0] = arrived
+        if (list.isScrollInProgress || drawn.messages.lastOrNull()?.role == MessageRole.user || !liveCard(list, cards)) return@SideEffect
+        val first = list.layoutInfo.visibleItemsInfo.firstOrNull { (it.key as? String)?.startsWith("c-") == true } ?: return@SideEffect
+        val at = rows.indexOfFirst { rowKey(it) == first.key }
+        if (at >= 0) list.requestScrollToItem(at + (if (model.hasEarlier) 1 else 0), -first.offset)
+    }
+    var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && !aims) }
     var seenAnswer by rememberSaveable(model) { mutableStateOf(model.answerRevision) }
     var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
     var positioned by rememberSaveable(model, scrollTo) { mutableStateOf(false) }
@@ -289,10 +324,7 @@ fun ConversationScreen(
     }
     val imeOpen = WindowInsets.isImeVisible
     /** Whether a card with live buttons is on screen: it holds the list still. */
-    fun liveCardShown(): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
-        (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
-            ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
-    }
+    fun liveCardShown(): Boolean = liveCard(list, cards)
     suspend fun scrollToEnd() {
         val count = latest.value
         if (count == 0) return
@@ -324,8 +356,8 @@ fun ConversationScreen(
         }
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
-    // An answer that gains a bubble is followed like a new message.
-    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces) {
+    // An answer that gains a bubble is followed like a new message; so are the lines of its files, which the library says a moment later.
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states) {
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
@@ -419,6 +451,8 @@ fun ConversationScreen(
     // The list was read again after a gap: what another device saw meanwhile.
     LaunchedEffect(fresh, row?.seen) { fresh?.saw(row?.seen) }
     val showProject = sessions != null && row?.codingProject != null
+    // The person's messages here that have versions.
+    val versions = if (!model.isChat || row == null || row.sideOf != null || sessions == null) emptyMap() else model.versions(ChatVersions.places(row.id, sessions.sessions))
     // The session's side chats: `sideChats` is the open panel (at one chat, or at the list).
     val beside = if (row?.sideOf == null) sessions?.beside else null
     val sideWaits = row?.let { beside?.waiting(it.id)?.firstOrNull() }
@@ -429,6 +463,7 @@ fun ConversationScreen(
     }
     // A typed command's panel of the session (its changes open in the header).
     LaunchedEffect(model.opens) {
+        (model.opens as? BoxPanel.Version)?.let { model.opens = null; onOpenVersion(it); return@LaunchedEffect }
         val panel = model.opens as? BoxPanel.SideChat ?: return@LaunchedEffect
         model.opens = null
         panel.unsent?.let { sessions?.unsent?.put(panel.id, it) }
@@ -450,7 +485,8 @@ fun ConversationScreen(
             ConversationScreen(destination, cards, onBack = { linked = null })
         }
     }
-    CompositionLocalProvider(LocalReplyInterface provides reply, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions) {
+    AsksBeforeLarge(model.keptFiles)
+    CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
@@ -499,10 +535,12 @@ fun ConversationScreen(
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions,
                                 running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
-                            } else MessageActions(item.m, model::replyTo) {
+                            } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null) {
                                 MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
+                            }
+                                versions[item.m.id]?.let { place -> VersionsLine(place) { model.opens = BoxPanel.Version(it, place.at, null) } }
                             }
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
                                 onAnswer = { o -> scope.launch { cards.answer(item.card, o) } },
@@ -510,11 +548,12 @@ fun ConversationScreen(
                                 changed = item.card.id in cards.changed, wait = cards.waitLeft(item.card), waitKey = cards.armedAt[item.card.id], onOpen = { f -> cards.open(item.card, f) }, onScrolled = { o, e -> cards.scrolled(item.card, o, e) }, refusal = cards.refusals[item.card.id],
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) }, accent = replyAccent,
-                                icons = cards.icons, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
+                                icons = cards.icons, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.fingers(item.card.id, { if (cards.note(item.card) == null) hold.down(item.card, live.value) }, hold::up).testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
                             Item.New -> NewLine()
+                            is Item.There -> CardLine(MossIcon.Hand, "Answer this on ${item.environment}.", "answer-there", Modifier.padding(vertical = 8.dp))
                             Item.Status -> {
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
                                 if (bot != null) ThinkingBubble(model.stepLine ?: "Thinking", room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
@@ -542,7 +581,7 @@ fun ConversationScreen(
                             }
                         }
                     }
-                    val q = model.question
+                    val q = drawn.question
                     // Deleted on the computer: nothing to send to.
                     if (model.gone) {
                         Spacer(Modifier.height(4.dp))
@@ -704,6 +743,10 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
+    var moving by remember(session.id) { mutableStateOf(false) }
+    if (moving && sessions != null) MoveSheet({ sessions.moving(session) }, { model.opens = BoxPanel.Version(it, null, null) }) { moving = false }
+    var foldering by remember(session.id) { mutableStateOf(false) }
+    if (foldering && sessions != null) FoldersSheet({ sessions.folders(session) }) { foldering = false }
     LaunchedEffect(model.opens) { if (model.opens == BoxPanel.Changes) { model.opens = null; action = CodeAction.Changes } }
     if (sessions != null) key(session.id) {
         SessionActionPanel(session, sessions, action, onArchived) { action = null }
@@ -730,6 +773,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                         onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
                     DropdownMenuItem({ Text("Rename") }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, onClick = { menu = false; action = CodeAction.Rename })
                 }
+                if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text("Move") }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
+                    onClick = { menu = false; moving = true })
                 DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
                     menu = false
                     context.getSystemService(android.content.ClipboardManager::class.java)
@@ -746,6 +791,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     // A chat has files of its own, and no changes to a project.
                     if (!session.chat) DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
+                    if (com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text("Folders") }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
+                        onClick = { menu = false; foldering = true })
                     DropdownMenuItem({ Text("Options") }, leadingIcon = { Icon(MossIcon.Gear.vector, null) }, onClick = { menu = false; action = CodeAction.Options })
                     if (onSideChats != null) DropdownMenuItem({ Text("Side chats") }, leadingIcon = { Icon(MossIcon.Chat.vector, null) }, onClick = { menu = false; onSideChats() })
                 }
@@ -790,7 +837,7 @@ internal fun MessageRow(
 ) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(20.dp)
-    val (quote, body) = remember(message.text) { MessageQuote.split(message.text) }
+    val (quote, body) = remember(message.text, message.files.isEmpty()) { MessageQuote.split(message.wordsAlone) }
     val tint = accent?.takeIf { style.hasBubble }?.let { CardPalette.colour(it, c.dark) }
     // It came while the person is here: what is new of it moves in. A row drawn again later stands.
     val comes = room != null && message.cameAt != null && Uptime.now() - message.cameAt < MessageMotion.FRESH
@@ -820,7 +867,7 @@ internal fun MessageRow(
             val ink = if (tint == null) c.userBubbleText else CardPalette.inkOn(accent, c.dark)
             val bubble = Modifier.onSizeChanged { own.bubble = it.width }.background(tint ?: c.userBubble, shape).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
             val several = message.answers?.takeIf { it.size > 1 }
-            if (several == null) Text(body, style = MossType.body, color = ink, modifier = bubble)
+            if (several == null) { if (body.isNotBlank()) Text(body, style = MossType.body, color = ink, modifier = bubble) }
             else Column(bubble.testTag("answers"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 several.forEach { a ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -830,6 +877,7 @@ internal fun MessageRow(
                 }
             }
             message.delivery?.let { DeliveryMark(it) }
+            if (message.files.isNotEmpty()) Box(Modifier.padding(top = 6.dp)) { ReplyFilesRow(message, onOpenReplyFile) }
         }
         MessageRole.bot, MessageRole.agent -> {
             val reply = LocalReplyInterface.current.takeUnless { message.markdownOnly }
@@ -1029,15 +1077,25 @@ private fun FileCard(file: ChatFile) {
     }
 }
 
-/** The files a reply showed, under its words: a picture from its preview inline, any other file as a chip with
- *  its name (and size, or that it is too large to fetch). A tap fetches the full file through `onOpen`. */
+/** The files of a message, under its words: a picture from its preview inline, any other as a card with its name and, under it, where it is and how
+ *  large. A press gets it (`onOpen`) and opens it; one that can't be had now says why. */
 @Composable
 internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
     val c = MossTheme.colors
+    val shown = LocalKeptFiles.current
+    val library = shown ?: remember { com.waifucave.moss.phone.vm.KeptFiles(null) }
+    val ids = message.files.mapNotNull { it.file }
+    val context = LocalContext.current
+    LaunchedEffect(shown, ids) { shown?.let { it.onThisPhone(context); it.follow(ids) } }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
         message.files.forEach { f ->
-            val available = f.state == "ok" || f.state == "unchecked"
+            val key = com.waifucave.moss.phone.vm.KeptFiles.key(f, message)
+            val coming = library.coming[key]
+            val press = { if (coming != null) library.stop(key) else onOpen?.invoke(f); Unit }
+            val said = if (coming == null) "" else "Stop getting "
+            val available = !library.shut(f)
+            val line = library.line(f, message)
             val bitmap = remember(f.picture, f.preview) {
                 if (f.picture && f.preview != null) {
                     try {
@@ -1055,35 +1113,30 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                 } else null
             }
             if (bitmap != null) {
-                Image(bitmap.asImageBitmap(), contentDescription = "Picture: ${f.name}",
-                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = available && onOpen != null) { onOpen?.invoke(f) })
+                Image(bitmap.asImageBitmap(), contentDescription = said.ifEmpty { "Picture: " } + f.name,
+                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = (available || coming != null) && onOpen != null, onClick = press))
+                (library.word(f) ?: line.takeIf { coming != null } ?: library.refused[key])?.let { Text(it, style = MossType.footnote, color = c.secondary) }
             } else {
-                val detail = when {
-                    f.state == "too_large" -> f.name + " · Too large to fetch"
-                    !available -> f.name + " · Unavailable"
-                    else -> f.size?.let { f.name + " · " + readableBytes(it) } ?: f.name
-                }
+                val detail = listOfNotNull(f.name, line).joinToString(" · ")
                 Row(
-                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && available) { onOpen?.invoke(f) }
-                        .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = "File: $detail" },
+                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && (available || coming != null), onClick = press)
+                        .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = said.ifEmpty { "File: " } + detail },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(if (f.picture) MossIcon.Image.vector else MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
-                    NameText(detail, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        // (A second line at a large text, so its ending stays readable.)
+                        FadingText(f.name, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, maxLines = 2)
+                        line?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+                    }
                     Spacer(Modifier.width(20.dp))
-                    if (available) Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                    if (coming != null) FetchRing(coming)
+                    else if (available && f.file !in library.here) Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                 }
             }
         }
     }
-}
-
-/** A byte count as the cards say it ("1.2 MB"). */
-private fun readableBytes(size: Long): String = when {
-    size < 1024 -> "$size B"
-    size < 1024 * 1024 -> "${size / 1024} KB"
-    else -> String.format("%.1f MB", size / 1048576.0)
 }
 
 /**
@@ -1156,9 +1209,11 @@ internal fun replyViewer(context: android.content.Context, file: java.io.File, p
 internal suspend fun openAttachment(context: android.content.Context, model: ConversationModel, message: ChatMessage, file: ChatReplyFile) {
     val dir = java.io.File(context.cacheDir, "reply-files")
     val fetched = model.fetchReplyFile(file, message, dir)
+    if (fetched != null) view(context, fetched, file.picture) // else its card says why
+}
+internal fun view(context: android.content.Context, file: java.io.File, picture: Boolean) {
     fun failure(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
-    if (fetched == null) { failure("Couldn’t fetch this file."); return }
-    try { context.startActivity(replyViewer(context, fetched, file.picture)) }
+    try { context.startActivity(replyViewer(context, file, picture)) }
     catch (_: android.content.ActivityNotFoundException) { failure("No app can open this file.") }
     catch (_: IllegalArgumentException) { failure("Couldn’t open this file.") }
     catch (_: SecurityException) { failure("Couldn’t open this file.") }

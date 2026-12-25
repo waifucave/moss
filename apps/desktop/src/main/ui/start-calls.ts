@@ -169,17 +169,19 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
     const { prompt, ...rest } = checked;
     const given = chat ? at : undefined;
     const attached = pictures.length > 0 || files.length > 0 || given !== undefined;
-    let session: string;
+    let session: string, note: string | undefined;
     try {
       const got = obj(await r.request("agent.start", { ...rest, computer, ...(at === undefined || chat ? { chat: true } : { root: at.root }), ...(worktree === undefined ? {} : { worktree }), ...(attached || prompt === undefined ? {} : { prompt }) }));
       if (typeof got.session !== "string") return { refused: { about: "agent", why: "The session didn't start." } };
       session = got.session;
+      if (typeof got.note === "string") note = neutralised(got.note, 1_000);
     } catch (err) {
       const no = refusedOf(err, "agent", "The session didn't start.");
       return { refused: { ...no.refused, ...(at === undefined || no.refused.about === "folder" ? {} : { folder: folderOf(at) }) } };
     }
-    r.openSession?.(c.windowId, session);
-    if (!attached) return { session };
+    // (Started, and not to be opened from here yet: the page says so, with nothing to press again.)
+    if (note === undefined) r.openSession?.(c.windowId, session);
+    if (!attached) return { session, ...(note === undefined ? {} : { note }) };
     try {
       if (given !== undefined) await r.request("session.addFolder", { id: session, folder: given.root });
       if (given !== undefined && pictures.length === 0 && files.length === 0 && typeof prompt !== "string") return { session };

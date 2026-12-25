@@ -48,6 +48,8 @@ export interface ComposerOption {
   name: string;
   /** The value now in force, if the agent says. */
   value?: string;
+  /** This session's isn't read yet: the pill's room is kept, with nothing in it to press. */
+  later?: true;
   values: { value: string; label: string }[];
   onChange: (value: string) => void;
 }
@@ -278,6 +280,10 @@ export interface ComposerProps {
   /** Its keys as a Mac writes them; the computer it runs on when absent. */
   mac?: boolean;
   autoFocus?: boolean;
+  /** The box's name, under which typing goes on in it while the window loads anew (the SDK's hand-over.ts). */
+  typesOn?: string;
+  /** The session the box is for: its menus, and how it stands, are not the next one's. */
+  of?: string;
   /** The text box, for its host: where the cursor is. */
   fieldRef?: RefObject<HTMLTextAreaElement | null>;
   /** The `composer.action` spot: draw one button another way, or not at all (null). */

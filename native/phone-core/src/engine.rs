@@ -82,6 +82,11 @@ fn other(s: &str) -> String {
     sealed_escape(&s.chars().take(64).collect::<String>(), false)
 }
 
+/// An environment's sentence for the person, whole.
+pub(crate) fn said(s: &str) -> String {
+    sealed_escape(&s.chars().take(500).collect::<String>(), false)
+}
+
 fn answer_of(r: &Value, what: &str) -> Result<(), CoreError> {
     if r.is_object() {
         Ok(())
@@ -305,6 +310,12 @@ pub struct SessionRow {
     /// `SIDE_CHATS_FEATURE`.
     #[uniffi(default = None)]
     pub side_of: Option<String>,
+    /// The person put it somewhere in their list (`SessionView.under`): under the session `under` names, or at the top level with none. `false`: it stands
+    /// where it came from (`parent`).
+    #[uniffi(default = false)]
+    pub placed: bool,
+    #[uniffi(default = None)]
+    pub under: Option<String>,
     /// The last of its events (`seq`) the person has seen, on whichever device (`SessionView.seen`): what came after it is new.
     /// `None`: they never opened it, or an older engine, which doesn't keep it.
     #[uniffi(default = None)]
@@ -312,6 +323,21 @@ pub struct SessionRow {
     /// A chat (`SessionView.chat`): a session in a folder of its own that says nothing to a person. The apps show it as a chat, with no folder.
     #[uniffi(default = false)]
     pub chat: bool,
+    /// Another version of a chat (`SessionView.chat.version`): a message of the person's was written anew, and this one goes on from there.
+    #[uniffi(default = None)]
+    pub version: Option<ChatVersion>,
+}
+
+/// All versions of a chat are one chat to the person: they have `root` in common, the first one.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatVersion {
+    pub root: String,
+    /// The version whose message was written anew.
+    pub from: String,
+    /// How many records the two share: in each, the person's first message at that place or later is the one with two versions.
+    pub at: i64,
+    /// Files in the chat's folder were changed after that message, and are here as they are now.
+    pub files: bool,
 }
 
 /// Named in `protocol.hello`'s features: this app shows side chats under their session (`packages/protocol/src/roles.ts`).
@@ -353,8 +379,15 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         project_id,
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
+        placed: v.get("under").is_some_and(|u| u.is_null() || u.as_str().is_some_and(is_session_id)),
+        under: raw_str(v, "under").filter(|id| is_session_id(id)).map(str::to_string),
         seen: int(v, "seen").filter(|n| *n >= 0),
         chat: get(v, "chat").is_some_and(Value::is_object),
+        // A malformed one never hides the chat: it stands as a chat of its own.
+        version: get(v, "chat").and_then(|c| get(c, "version")).and_then(|c| {
+            let of = |k: &str| raw_str(c, k).filter(|id| is_session_id(id)).map(str::to_string);
+            Some(ChatVersion { root: of("root")?, from: of("from")?, at: int(c, "at").filter(|n| *n >= 0)?, files: boolean(c, "files") == Some(true) })
+        }),
         kind,
         bot: raw_str(v, "bot").filter(|b| is_bot_id(b)).map(str::to_string),
         parent: raw_str(v, "parent").filter(|p| is_session_id(p)).map(str::to_string),
@@ -454,7 +487,8 @@ pub enum ItemKind {
     /// `answers_question` is the `callId` of a bot's open question this message answers or skips (`answersQuestion`):
     /// the conversation draws it as that question's answer, from the question's own record, never from these words.
     /// `disposition` is what the engine did with it when it arrived (`queued`: it waits for the next turn).
-    User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition> },
+    /// `files`: what they attached, drawn as a reply's files are, with the state `attached`; fetched by `file` (`attached_file`).
+    User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition>, files: Vec<ReplyFile> },
     /// The bot's or the agent's reply (`assistant_message`), with the pictures its Markdown images named.
     Assistant { text: String, files: Vec<ReplyFile> },
     /// The files one `send_file` call showed (`reply_files`), at the call's place.
@@ -515,11 +549,147 @@ pub struct ReplyFile {
     pub n: u32,
     pub name: String,
     pub picture: bool,
-    /// `ok`, `too_large` or `unchecked` as the engine recorded it.
+    /// `ok`, `too_large` or `unchecked` as the engine recorded it; `attached`: the person's own.
     pub state: String,
     pub size: Option<u64>,
     /// Base64 JPEG, at most the engine's preview cap; `None` draws a card.
     pub preview: Option<String>,
+    /// Its id in the library, when the library keeps it: `library_files` says whether it can be opened now.
+    pub file: Option<String>,
+}
+
+/// A file's id in the library (`KeptFileId`).
+fn kept_file_id(id: &str) -> bool {
+    id.strip_prefix("file_").is_some_and(|h| h.len() == 32 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// Whether a file of a conversation can be opened now (`KeptFileState`). `state`: `ready`; `away`, only on `on`, which is off; `deleted` from the
+/// library by the person; `none`, not kept, or a state this phone doesn't know: it is opened as ever.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct KeptFile {
+    pub id: String,
+    pub state: String,
+    /// The environment it lies on; an older MOSS says it only of one that is `away`.
+    pub on: Option<String>,
+    pub size: Option<u64>,
+}
+
+/// The most ids one `library.files` takes.
+const KEPT_ASKED: usize = 40;
+
+pub async fn library_files(c: &impl Caller, ids: Vec<String>) -> Result<Vec<KeptFile>, CoreError> {
+    let ids: Vec<String> = ids.into_iter().filter(|i| kept_file_id(i)).take(KEPT_ASKED).collect();
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let r = c.call_json("library.files", json!({ "ids": ids })).await?;
+    answer_of(&r, "library.files")?;
+    Ok(arr(&r, "files")
+        .iter()
+        .take(KEPT_ASKED)
+        .filter_map(|f| {
+            let id = raw_str(f, "id").filter(|i| ids.iter().any(|a| a == i))?.to_string();
+            let state = raw_str(f, "state").filter(|s| ["ready", "away", "deleted"].contains(s)).unwrap_or("none").to_string();
+            Some(KeptFile { id, state, on: text(f, "on", 64).filter(|t| !t.is_empty()), size: int(f, "size").and_then(|n| u64::try_from(n).ok()) })
+        })
+        .collect())
+}
+
+/// One file of the library's list (`library.list`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LibraryItem {
+    pub id: String,
+    pub name: String,
+    /// `page`, `document`, `sheet`, `slides`, `picture`, `video`, `sound` or `file`.
+    pub kind: String,
+    pub at: i64,
+    pub size: Option<u64>,
+    /// The environment it lies on; `off`: that one can't be reached now, and it is nowhere else.
+    pub on: String,
+    pub off: bool,
+    /// What it is of: a session's title or a bot's name.
+    pub of: Option<String>,
+    /// The person sent it; the person made it in the library.
+    pub attached: bool,
+    pub own: bool,
+    /// Its ids among the files the library keeps: only such a one can be deleted there.
+    pub kept: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LibraryPage {
+    pub items: Vec<LibraryItem>,
+    pub next: Option<String>,
+    /// The list is brought up to date meanwhile: asked again in a moment, it may have more.
+    pub asking: bool,
+}
+/// `library.space`: what the kept files take on `on`. `waiting`: how many lie only on another environment and are still being copied.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LibrarySpace {
+    pub on: String,
+    pub bytes: u64,
+    pub waiting: u32,
+}
+
+pub async fn library_list(c: &impl Caller, query: &str, cursor: Option<&str>) -> Result<LibraryPage, CoreError> {
+    let mut p = json!({ "limit": 60 });
+    let words: String = query.trim().chars().take(100).collect();
+    if !words.is_empty() { p["query"] = json!(words); }
+    if let Some(at) = cursor { p["cursor"] = json!(at); }
+    let r = c.call_json("library.list", p).await?;
+    answer_of(&r, "library.list")?;
+    let items = arr(&r, "items").iter().take(100).filter_map(|i| {
+        let kept = get(i, "kept");
+        Some(LibraryItem {
+            id: raw_str(i, "id").filter(|x| !x.is_empty() && x.len() <= 2_800)?.to_string(),
+            name: text(i, "name", 255).filter(|t| !t.trim().is_empty())?,
+            kind: value(i, "kind", 16).unwrap_or_else(|| "file".into()),
+            at: int(i, "at")?,
+            size: int(i, "size").and_then(|n| u64::try_from(n).ok()),
+            on: text(i, "computer", 64)?,
+            off: boolean(i, "off") == Some(true),
+            of: kept.and_then(|k| text(k, "bot", 200)).or_else(|| text(i, "title", 400)).filter(|t| !t.trim().is_empty()),
+            attached: kept.is_some_and(|k| boolean(k, "attached") == Some(true)),
+            own: get(i, "own").is_some(),
+            kept: kept.map(|k| arr(k, "files").iter().take(200).filter_map(Value::as_str).filter(|f| kept_file_id(f)).map(str::to_string).collect()).unwrap_or_default(),
+        })
+    }).collect();
+    let next = raw_str(&r, "cursor").filter(|_| boolean(&r, "more") == Some(true)).map(str::to_string);
+    Ok(LibraryPage { items, next, asking: boolean(&r, "asking") == Some(true) })
+}
+
+pub async fn library_space(c: &impl Caller) -> Result<LibrarySpace, CoreError> {
+    let r = c.call_json("library.space", json!({})).await?;
+    answer_of(&r, "library.space")?;
+    let count = |v: &Value, k: &str| get(v, k).and_then(Value::as_f64).filter(|n| *n >= 0.0).unwrap_or(0.0) as u64;
+    let on = text(&r, "on", 64).ok_or_else(|| CoreError::protocol("library.space named no environment"))?;
+    Ok(LibrarySpace { on, bytes: count(&r, "bytes"), waiting: arr(&r, "waiting").iter().map(|w| count(w, "files")).sum::<u64>().min(u32::MAX as u64) as u32 })
+}
+
+pub async fn library_remove(c: &impl Caller, files: Vec<String>) -> Result<(), CoreError> {
+    let files: Vec<String> = files.into_iter().filter(|f| kept_file_id(f)).take(200).collect();
+    if files.is_empty() { return Err(CoreError::invalid("no kept file is named")); }
+    let r = c.call_json("library.remove", json!({ "files": files })).await?;
+    if boolean(&r, "ok") != Some(true) { return Err(CoreError::protocol("The environment did not confirm deleting the file.")); }
+    Ok(())
+}
+
+/// A sent file's name: the last part of its path. (A Windows path is told by its drive or its share; elsewhere a backslash may be part of a name.)
+fn attachment_name(path: &str) -> String {
+    let windows = path.starts_with("\\\\") || (path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic());
+    let name = path.split(|c| c == '/' || (windows && c == '\\')).rfind(|p| !p.trim().is_empty()).unwrap_or("file");
+    sealed_escape(&name.chars().take(255).collect::<String>(), false)
+}
+
+/// What the person's message carried (`images`, then `files`, at most 20 together), by its name; `n` is only its place here.
+fn attached(v: &Value) -> Vec<ReplyFile> {
+    let of = |k: &str, picture: bool| arr(v, k).iter().filter_map(move |f| Some((attachment_name(raw_str(f, "path").filter(|t| !t.trim().is_empty())?), picture, raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string)))).collect::<Vec<_>>();
+    of("images", true)
+        .into_iter()
+        .chain(of("files", false))
+        .take(20)
+        .zip(1..)
+        .map(|((name, picture, file), n)| ReplyFile { n, name, picture, state: "attached".into(), size: None, preview: None, file })
+        .collect()
 }
 
 /// A reply event's `files` entries (at most 20), each held only when it parses whole.
@@ -545,6 +715,7 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
                 state,
                 size: int(f, "size").and_then(|s| u64::try_from(s).ok()),
                 preview,
+                file: raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string),
             })
         })
         .collect()
@@ -849,7 +1020,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
     let seq = get(v, "seq").and_then(Value::as_u64)?;
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
-        "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v) },
+        "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v), files: attached(v) },
         "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v) },
         "reply_files" => {
             let files = reply_files(v);
@@ -1604,8 +1775,9 @@ pub async fn skip_question(c: &impl Caller, session: &str, call_id: &str) -> Res
     c.call_json("session.answer", json!({ "id": session, "callId": call_id, "answers": {}, "skipped": true })).await.map(|_| ())
 }
 
-pub async fn backends(c: &impl Caller) -> Result<Vec<AgentBackend>, CoreError> {
-    let r = c.call_json("agent.backends", json!({})).await?;
+/// `computer`: another of the person's environments, which answers for itself; none: the paired one.
+pub async fn backends(c: &impl Caller, computer: Option<String>) -> Result<Vec<AgentBackend>, CoreError> {
+    let r = c.call_json("agent.backends", computer.map_or(json!({}), |cm| json!({ "computer": cm }))).await?;
     answer_of(&r, "agent.backends")?;
     Ok(arr(&r, "backends").iter().filter_map(backend).collect())
 }
@@ -1626,11 +1798,11 @@ pub async fn recent_start(c: &impl Caller) -> Result<RecentStart, CoreError> {
     Ok(recent(&r))
 }
 
-pub async fn start_session(c: &impl Caller, s: StartRequest) -> Result<String, CoreError> {
+pub async fn start_session(c: &impl Caller, s: StartRequest) -> Result<StartedSession, CoreError> {
     start(c, s, None).await
 }
 
-pub async fn start_project(c: &impl Caller, s: StartRequest, name: &str) -> Result<String, CoreError> {
+pub async fn start_project(c: &impl Caller, s: StartRequest, name: &str) -> Result<StartedSession, CoreError> {
     let name = name.trim();
     if name.is_empty() || name.encode_utf16().count() > 120 || name.chars().any(unshown) {
         return Err(CoreError::invalid("Choose a short project name."));
@@ -1647,7 +1819,14 @@ pub async fn finish_project(c: &impl Caller, session: &str) -> Result<(), CoreEr
     Ok(())
 }
 
-async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<String, CoreError> {
+/// What a start made. `note`: it is on an environment that can't be reached now, so it can't be opened yet; a whole sentence for the person.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct StartedSession {
+    pub session: String,
+    pub note: Option<String>,
+}
+
+async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<StartedSession, CoreError> {
     let mut p = json!({ "backend": s.backend, "computer": s.computer });
     if s.chat { p["chat"] = json!(true); } else { p["root"] = json!(s.root); }
     if let Some(name) = name {
@@ -1659,7 +1838,8 @@ async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<S
         }
     }
     let r = c.call_json("agent.start", p).await?;
-    raw_str(&r, "session").filter(|x| is_session_id(x)).map(str::to_string).ok_or_else(|| CoreError::protocol("agent.start answered no session"))
+    let session = raw_str(&r, "session").filter(|x| is_session_id(x)).map(str::to_string).ok_or_else(|| CoreError::protocol("agent.start answered no session"))?;
+    Ok(StartedSession { session, note: text(&r, "note", 1_000).filter(|n| !n.trim().is_empty()) })
 }
 
 pub async fn models_list(c: &impl Caller, session: Option<String>) -> Result<ModelsList, CoreError> {
@@ -1772,10 +1952,30 @@ pub fn watchable_tab(v: &Value) -> Option<WatchableTab> {
     })
 }
 
-/// `browser.watchable`: this computer's tabs a viewer may watch; a tab whose id the phone couldn't hand back is dropped.
-pub async fn watchable(c: &impl Caller) -> Result<Vec<WatchableTab>, CoreError> {
-    let r = c.call_json("browser.watchable", json!({})).await?;
+/// A call's parameters about a page or a screen, with the environment they are of; None: the one this phone is linked to.
+pub(crate) fn whose(mut params: Value, on: Option<&str>) -> Value {
+    if let Some(name) = on {
+        params["computer"] = json!(name);
+    }
+    params
+}
+
+/// The answer is of the environment that was asked for. A MOSS from before it could be named leaves the name out and answers with its own pages and
+/// displays: nothing of such an answer is shown.
+fn is_of(r: &Value, on: Option<&str>) -> Result<(), CoreError> {
+    let Some(name) = on else { return Ok(()) };
+    if raw_str(r, "computer").is_some_and(|c| c.to_lowercase() == name.to_lowercase()) {
+        return Ok(());
+    }
+    Err(CoreError::refused(format!("{} can't be shown from here. Update MOSS on the environment this phone is connected to.", other(name))))
+}
+
+/// `browser.watchable`: an environment's tabs a viewer may watch (`on`, by its name; None: the one this phone is linked to); a tab whose id the phone
+/// couldn't hand back is dropped.
+pub async fn watchable(c: &impl Caller, on: Option<&str>) -> Result<Vec<WatchableTab>, CoreError> {
+    let r = c.call_json("browser.watchable", whose(json!({}), on)).await?;
     answer_of(&r, "browser.watchable")?;
+    is_of(&r, on)?;
     Ok(arr(&r, "tabs").iter().filter_map(watchable_tab).take(200).collect())
 }
 
@@ -1834,10 +2034,11 @@ pub fn screen_display(v: &Value) -> Option<ScreenDisplay> {
     })
 }
 
-/// `screen.displays`: the computer's displays this phone may watch; one that isn't a display is dropped.
-pub async fn screen_displays(c: &impl Caller) -> Result<ScreenDisplays, CoreError> {
-    let r = c.call_json("screen.displays", json!({})).await?;
+/// `screen.displays`: an environment's displays this phone may watch (`on` as `watchable`'s); one that isn't a display is dropped.
+pub async fn screen_displays(c: &impl Caller, on: Option<&str>) -> Result<ScreenDisplays, CoreError> {
+    let r = c.call_json("screen.displays", whose(json!({}), on)).await?;
     answer_of(&r, "screen.displays")?;
+    is_of(&r, on)?;
     Ok(ScreenDisplays {
         displays: arr(&r, "displays").iter().filter_map(screen_display).take(64).collect(),
         computers_reason: text(&r, "reason", 256),
@@ -2357,6 +2558,7 @@ impl SessionRow {
             + opt(&self.project_id)
             + opt(&self.project_name)
             + opt(&self.side_of)
+            + opt(&self.under)
             + 64
     }
 }
@@ -2378,8 +2580,8 @@ impl AskQuestion {
 impl SessionItem {
     pub fn size(&self) -> usize {
         let kind = match &self.kind {
-            ItemKind::User { text, device, answers_question, disposition } =>
-                text.len() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
+            ItemKind::User { text, device, answers_question, disposition, files } =>
+                text.len() + files.iter().map(|f| f.name.len()).sum::<usize>() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
             ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
             ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len)).sum::<usize>(),
             ItemKind::FromSession { session, text } => opt(session) + text.len(),

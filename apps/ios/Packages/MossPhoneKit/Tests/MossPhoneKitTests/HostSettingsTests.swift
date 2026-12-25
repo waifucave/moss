@@ -162,6 +162,28 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertEqual(host.devices.count, 3, "a no changes nothing")
     }
 
+    func testEachDevicesPageOffersWhatThatDeviceCanDo() async throws {
+        let main = HostDevice(id: "a", name: "Studio", isMain: true, online: true), here = HostDevice(id: "b", name: "Laptop", isSelf: true, online: true)
+        let other = HostDevice(id: "c", name: "Server"), phone = HostDevice(id: "p", name: "Phone", kind: .phone, isCaller: true), old = HostDevice(id: "p", name: "Phone", kind: .phone)
+        let group = [main, here, other, phone]
+        XCTAssertEqual(group.map { $0.offers(in: group) }, [[.transferMain], [], [.remove], [.leave]])
+        // An environment from before the group doesn't say which row is this phone's.
+        let before = [main, here, other, old]
+        XCTAssertEqual(before.map { $0.offers(in: before) }, [[.remove], [.makeMain], [.makeMain, .remove], [.remove]])
+    }
+
+    func testThisPhoneLeavesOnItsOwnRowOnceTheCardIsAnswered() async throws {
+        let (client, model) = await make(.code)
+        let host = model.host
+        let phone = try XCTUnwrap(host.devices.first(where: \.isCaller))
+        await host.leave(phone)
+        XCTAssertEqual(host.notes["device:" + phone.id], HostSettingsModel.cardNote)
+        XCTAssertEqual(host.devices.count, 3, "the card is not answered yet")
+        try await answer(client, .approve)
+        await host.refresh()
+        XCTAssertFalse(host.devices.contains(where: \.isCaller))
+    }
+
     func testASearchFindsTheEnvironmentsOwnRows() async {
         let (_, model) = await make()
         XCTAssertTrue(model.search("saved secrets").contains { $0.tabTitle == "Keys and sign-ins" })
@@ -211,5 +233,18 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertFalse(saved)
         XCTAssertEqual(m.note, "Update MOSS on this environment to change this here.")
         XCTAssertEqual(m.draft, "Something else", "the words stay")
+    }
+
+    /// The list says what a device is and whether it is on, short enough beside "This device"; its own page names its apps too.
+    func testADevicesLineSaysWhetherItIsOn() {
+        let phone = HostDevice(id: "p", name: "My phone", kind: .phone, apps: [.moss, .code], online: true, isCaller: true)
+        XCTAssertEqual(DevicesTab.line(phone, now: 0, apps: false), "Phone · Online now")
+        XCTAssertEqual(DevicesTab.line(phone, now: 0), "Phone · MOSS · MOSS Code · Online now")
+        // Two of one name are told apart by when each was paired.
+        var before = phone
+        before.id = "q"; before.isCaller = false; before.online = false; before.added = 1_797_000_000_000
+        XCTAssertFalse(phone.isTwin(in: [phone])); XCTAssertTrue(before.isTwin(in: [phone, before]))
+        let line = DevicesTab.line(before, now: 0, apps: false, paired: true)
+        XCTAssertTrue(line.hasPrefix("Phone · Paired ") && line.hasSuffix(" · Not seen yet") && line.contains("2026"), line)
     }
 }

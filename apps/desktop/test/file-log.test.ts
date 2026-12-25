@@ -186,6 +186,7 @@ const KEPT: string[] = [
   "layers: m3 (core) reported a height of 480",
   "layers: m3 (office): its client changed, but it holds unsaved work; it keeps its document until it lets go",
   "layers: m2 holds unsaved work or an open dialog: acc-mic is placed once it lets go",
+  "layers: m74 loaded again, but hasn't drawn all it shows after 5 s: it takes the window all the same",
   "test: quit seam asks for a Quit (cancel)",
   "test: main asked Set this session to Fully automatic?",
   "quit (menu): unsaved work in 2 panel(s), kept open",
@@ -297,6 +298,9 @@ const REDUCED: [string, string][] = [
   [`sealed: the key for ${CARD}`, "sealed: the person pressed the key that allows a card"],
   [`sealed: the key for ${CARD} did nothing (its button isn't showing)`, "sealed: the key that allows a card did nothing"],
   [`card: the note for ${CARD} wasn't taken (refused)`, "card: a note that goes with an answer wasn't taken"],
+  [`card: the note for ${CARD} went with the answer`, "card: a note went with its answer"],
+  [`card: a note for ${CARD} wasn't kept (the card asks no more, or no session asks it)`, "card: a note wasn't kept (the card asks no more, or no session asks it)"],
+  [`card: ${CARD} is over and its note didn't go`, "card: a card is over and its note didn't go"],
   [`card: the session of ${CARD} is at accept-edits`, "card: an answer raised its session's level"],
   [`card: the session of ${CARD} keeps its level (refused)`, "card: an answer didn't raise its session's level"],
   [`sealed: review opened for ${CARD}`, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
@@ -484,9 +488,9 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 210, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 213, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
-      "ui/runtime.ts": 15, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
+      "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.

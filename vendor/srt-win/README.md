@@ -61,6 +61,9 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   a token refresh or a pairing) no longer makes every later `acl stamp` naming it refuse with "file_id changed since prior deny" while another account's hold on it
   stands: for the deny kinds the record takes the new object's id, and the new object gets the deny of every installed account that holds the path, the denies
   the old one had. A grant, or a path that also carries one, is refused as before; the hardlink refusal still runs first.
+  `0014-a-kept-open-stdin-reaches-the-command.patch`: `exec --forward-stdin` passes the launcher's own stdin on to the command as it comes, and its end with it (an agent's terminal,
+  `write_stdin`, another environment's input). MOSS gives it only for a run whose input is kept open; without it a command finds its stdin at its end, as before. No right, token, deny
+  or filter is touched.
 - `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
   signs (with the patches applied); the Authenticode digest check in
   `packages/core/src/fence/windows-launcher.ts` (`SRT_WIN_PINS`) fails closed

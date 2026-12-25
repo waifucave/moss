@@ -100,8 +100,9 @@ export interface StartSource {
   clone(computer: string, repo: string): Promise<string>;
   cloneStatus(computer: string, clone: string): Promise<CloneStatus>;
   cloneStop(computer: string, clone: string): Promise<void>;
-  /** Inside the press that sends. `unsent`: the session is there but its first message is not. */
-  start(request: StartRequest): Promise<{ session: string; unsent?: string }>;
+  /** Inside the press that sends. `unsent`: the session is there but its first message is not. `note`: it was started on another environment and can't be
+   *  opened from here yet, in a sentence. */
+  start(request: StartRequest): Promise<{ session: string; unsent?: string; note?: string }>;
 }
 
 type Call = (method: string, params: unknown) => Promise<unknown>;
@@ -157,14 +158,14 @@ export function startSource(call: Call): StartSource {
     cloneStatus: (computer, clone) => asked("agent.cloneStatus", { computer, clone }),
     cloneStop: async (computer, clone) => { await asked("agent.cloneStop", { computer, clone }); },
     start: async (r) => {
-      const got = await asked<{ session?: string; unsent?: string }>("agent.start", {
+      const got = await asked<{ session?: string; unsent?: string; note?: string }>("agent.start", {
         backend: r.agent, ...(r.chat ? { chat: true } : {}), ...(r.folder !== undefined ? { root: r.folder.token } : {}),
         ...(wide && r.computer !== undefined ? { computer: r.computer, ...(r.worktree !== undefined ? { worktree: r.worktree } : {}), ...(r.images?.length ? { images: r.images } : {}), ...(r.files?.length ? { files: r.files } : {}) } : {}),
         ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}),
         ...(r.prompt !== undefined && r.prompt !== "" ? { prompt: r.prompt } : {}), ...(r.projectName !== undefined ? { projectName: r.projectName } : {}),
       });
       if (got?.session === undefined) throw new Error("The session didn't start.");
-      return { session: got.session, ...(got.unsent !== undefined ? { unsent: got.unsent } : {}) };
+      return { session: got.session, ...(got.unsent !== undefined ? { unsent: got.unsent } : {}), ...(got.note !== undefined ? { note: got.note } : {}) };
     },
   };
 }

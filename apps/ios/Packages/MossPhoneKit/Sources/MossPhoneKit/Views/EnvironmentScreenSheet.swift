@@ -77,6 +77,12 @@ struct EnvironmentScreenSheet: View {
                     .buttonStyle(.bordered).controlSize(.large).padding(.top, 12)
                     .accessibilityIdentifier("environment-screen-pair")
             }
+        case .refused(let words):
+            ContentUnavailableView {
+                Label(words, moss: .monitor, size: 48)
+            } actions: {
+                Button("Try again") { Task { await model.retry() } }.buttonStyle(.bordered).controlSize(.large).padding(.top, 12)
+            }
         case .failed:
             ContentUnavailableView {
                 Label(name.isEmpty ? "No environment can be reached right now." : "\(name) can't be reached right now.", moss: .monitor, size: 48)

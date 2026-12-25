@@ -6,6 +6,7 @@
 // the layer's root; E-M2 the themes' sheets, strings (`useT`) and layouts. Sealed cards (`<Card>`, `useApprovals`,
 // E-M3), MCP Apps (`<AppView>`, E-M3) and the plugin API in layers (`usePluginApi`, with lane B's host side) are
 // placeholders that draw nothing and never fail, so components written against the declarations already run.
+import { follow, leave } from "./hand-over";
 import { EVENT_AREAS } from "./event-areas";
 import { BackendNamesReader } from "./backend-names";
 import {
@@ -48,6 +49,7 @@ export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type Ag
 export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanvasProps, type Mood } from "./faces";
 export { UltraThinMaterial, type UltraThinMaterialProps } from "./UltraThinMaterial";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
+export { OverStateContext, OverWaitsLine, useOverWaits, type OverState, type OverWaits } from "./over-waits";
 export { ModelChoice } from "./daybreak/choices";
 export { placeWords, useFill, useWordsAtCursor } from "./words-at-cursor";
 export { ShardCreator } from "./shards/ShardCreator";
@@ -92,6 +94,8 @@ interface Runtime {
   cards: readonly CardMeta[];
   /** How long a frame stays away from the screen before it sleeps (§5.5). */
   sleepAfterMs: number;
+  /** Whether this layer's document has drawn all it shows first (`useDrawing`): how many of its parts still wait, whether it was said, and the word on its way. */
+  drawn: { waiting: number; told: boolean; timer?: ReturnType<typeof setTimeout> };
 }
 
 /** A frame away from the screen this long sleeps (§5.5: "a layer hidden for a while sleeps"). */
@@ -120,6 +124,7 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
     questions: [],
     cards: [],
     sleepAfterMs: input.sleepAfterMs ?? SLEEP_AFTER_MS,
+    drawn: { waiting: 0, told: false },
   };
   runtime = r;
   input.bridge.onMessage((m) => {
@@ -134,6 +139,7 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
       }
     }
     if (m.type === "focus-returned") restoreFocus();
+    if (m.type === "leaving") leave(KEPT_DOC, lastFocused);
     if (m.type === "questions") r.questions = m.questions;
     if (m.type === "api-event") {
       const e = m.params as { type?: unknown; card?: CardMeta; id?: unknown; outcome?: unknown } | undefined;
@@ -180,8 +186,13 @@ function trackFocus(): void {
   document.addEventListener("focusin", (e) => {
     if (e.target instanceof Element && e.target !== document.body) lastFocused = e.target;
   });
-  window.addEventListener("focus", () => queueMicrotask(restoreFocus));
+  window.addEventListener("focus", () => {
+    typing?.arrived(true);
+    queueMicrotask(restoreFocus);
+  });
+  typing = follow((el) => { lastFocused = el; });
 }
+let typing: ReturnType<typeof follow> | undefined;
 function restoreFocus(): void {
   if (typeof document === "undefined") return;
   const active = document.activeElement;
@@ -311,6 +322,42 @@ function EntryView({ part, component, props, stopped }: { part: Part; component:
   );
 }
 
+/** What is there makes the next ask (a spot's answer mounts a part, which reads its session): only when nothing has waited this long is it all drawn. */
+const DRAWN_SETTLE_MS = 60;
+function tellDrawn(r: Runtime): void {
+  const d = r.drawn;
+  if (d.told || d.waiting > 0) return;
+  clearTimeout(d.timer);
+  d.timer = setTimeout(() => {
+    // It is there: said once it is on the picture too, two frames on (or, where the browser gives this document none, a moment later).
+    const say = () => {
+      if (d.told || d.waiting > 0) return;
+      if (typing?.ready() === false) return void setTimeout(say, 100);
+      d.told = true;
+      r.bridge.reportDrawn?.();
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(say));
+    setTimeout(say, MEASURE_FALLBACK_MS);
+  }, DRAWN_SETTLE_MS);
+}
+
+/** This part has nothing to show yet while `waiting` is true: it still reads what it draws first. A window that loads again (a plugin put in, switched on or
+ *  off) keeps the old page on the screen until nothing in the new one waits, so the person never sees a part fill in; after a few seconds the new one is
+ *  shown as it is. For the first read only: let it go when the read fails, and leave out what is slow or only an extra (a plan's use, a badge). A spot and a
+ *  plugin's frame wait for themselves. */
+export function useDrawing(waiting: boolean): void {
+  useLayoutEffect(() => {
+    // The layer it began in (none in a part drawn with no layer around it): a later one, in a test's process, has its own count.
+    const r = runtime;
+    if (!waiting || r === undefined) return;
+    r.drawn.waiting++;
+    return () => {
+      r.drawn.waiting--;
+      tellDrawn(r);
+    };
+  }, [waiting]);
+}
+
 /** How long a part's document waits for an animation frame before it measures itself without one. */
 const MEASURE_FALLBACK_MS = 250;
 
@@ -348,6 +395,8 @@ export function LayerRoot({ info }: { info: MountInfo }) {
       }
     });
   }, [info.pluginId, mod, r]);
+  useDrawing(mod === undefined && r.load !== undefined);
+  useEffect(() => tellDrawn(r), [r]);
   useLayoutEffect(() => {
     const style = document.documentElement.style;
     for (const [k, v] of Object.entries(tokenStyle(tokens))) style.setProperty(k, v);
@@ -496,7 +545,13 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   const latest = useRef(0);
   const tries = useRef(0);
   const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** What the places shown now were asked for: they answer that, and nothing else (another session's, another bot's). */
+  const shownFor = useRef<string | undefined>(undefined);
+  /** No answer yet, and none refused for good. */
+  const [unanswered, setUnanswered] = useState(true);
+  useDrawing(unanswered);
   const resolve = useCallback(() => {
+    const asked = JSON.stringify([part.mount, name, spotKey ?? null, session ?? null, entry ?? null, forBot ?? null]);
     if (again.current !== undefined) clearTimeout(again.current);
     again.current = undefined;
     const mine = ++latest.current;
@@ -510,14 +565,29 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
         }
         // An older ask: the newer one's answer has the places now (the core kept the newer's and let the rest go).
         if (mine !== latest.current) return;
+        // This very ask has the document loaded anew: as with the asks refused then (below), what shows stays. Drawn here, the new part would be a tall
+        // empty box: this document can't frame it.
+        if (v.loadsAnew === true) {
+          if (shownFor.current !== asked) setView(undefined);
+          return;
+        }
         tries.current = 0;
         answered.current = v.items.map((i) => i.mount);
+        shownFor.current = asked;
+        setUnanswered(false);
         setView((old) => (sameView(old, v) ? old : v));
       }, (err: unknown) => {
         if (!mounted.current || mine !== latest.current) return;
-        setView(undefined);
-        // Asked while the document was loading again (not bound yet): asked again; any other refusal stays as it was.
-        if (tries.current < RETRY_TRIES && entriesNotReady(err)) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
+        // Asked while the document was loading again (not bound), or its connection not open: no answer. It is asked again, and what shows for this very
+        // question stays meanwhile. A plugin put in, switched on or off makes every spot ask at once, and the first that needs the new layer has the
+        // document loaded anew: the others are refused, and emptied they left a window with no sidebar and no page until the new document had drawn.
+        const waits = tries.current < RETRY_TRIES && entriesNotReady(err);
+        if (!waits || shownFor.current !== asked) {
+          shownFor.current = undefined;
+          setView(undefined);
+        }
+        if (waits) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
+        else setUnanswered(false);
       });
   }, [r, part.mount, name, spotKey, session, entry, forBot, instance]);
   useEffect(() => {
@@ -711,6 +781,7 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
   const [el, setEl] = useState<Element | null>(null);
   const near = useNear(el);
   const fill = fillAsked === true || FILL_SPOTS.includes(spot);
+  useDrawing(drawnUrl === undefined && gone === undefined && !asleep && near);
   useEffect(() => {
     if (item.url !== "") setUrl(item.url);
   }, [item.url]);
@@ -826,11 +897,14 @@ export function useMountContext(): MountContext {
   const context = usePart().context;
   // `window.narrow` is live: the window's width class changing is told to every frame of the window.
   const [narrow, setNarrow] = useState(context.window?.narrow ?? false);
-  useEffect(() => setNarrow(context.window?.narrow ?? false), [context]);
+  const [opaque, setOpaque] = useState(context.opaque ?? false);
+  useEffect(() => { setNarrow(context.window?.narrow ?? false); setOpaque(context.opaque ?? false); }, [context]);
   useEffect(() => onLayerMessage((m) => {
-    if (m.type === "window") setNarrow(m.narrow);
+    if (m.type !== "window") return;
+    setNarrow(m.narrow);
+    setOpaque(m.opaque ?? false);
   }), []);
-  return useMemo(() => ({ ...context, window: { narrow } }), [context, narrow]);
+  return useMemo(() => ({ ...context, window: { narrow }, opaque }), [context, narrow, opaque]);
 }
 
 /** The part's resolved tokens, by name. */
@@ -968,6 +1042,11 @@ function terminalApi(mount: string, pluginId: string): NonNullable<PluginApi["te
   const api = <T,>(method: string, params: unknown) => rt().bridge.api(mount, method, params) as Promise<T>;
   return {
     open: (opts) => api<{ terminalId: string }>("terminal.open", opts),
+    join: (session, terminalId) => {
+      // Its output is heard before it is asked for: nothing it says in between is missed.
+      subscribe(mount, pluginId, "computers");
+      return api<{ data: string; exited?: { code: number | null } }>("terminal.join", { session, terminalId });
+    },
     input: async (terminalId, event) => {
       if (!event.isTrusted) throw new Error("only the user's own key press or paste reaches a terminal");
       if (event.type === "paste") return rt().bridge.terminalInput(mount, terminalId, { kind: "paste" });
@@ -1617,6 +1696,7 @@ export function useSpotEntries(name: string, spotKey?: string, forProps?: string
   const asked = JSON.stringify([part.mount, name, spotKey ?? null, forBot ?? null, kind ?? null]);
   const [answered, setAnswered] = useState<string | undefined>(undefined);
   const loaded = answered === asked;
+  useDrawing(!loaded);
   const listeners = useRef(new Set<() => void>());
   useEffect(() => {
     let live = true;
@@ -2305,7 +2385,8 @@ export function Card({ id, tokens, className, children }: CardElementProps) {
 function CardReview({ mount, cardId }: { mount: string; cardId: string }) {
   const meta = useApprovals().cards.find((c) => c.id === cardId);
   const [opened, setOpened] = useState<"idle" | "opening" | "no">("idle");
-  if (meta?.kind !== "plugin-ok" || rt().bridge.cardPage === undefined) return null;
+  // (A connector's OK names no plugin: it has no files to review.)
+  if (meta?.kind !== "plugin-ok" || meta.pluginId === undefined || rt().bridge.cardPage === undefined) return null;
   return (
     <button
       type="button"
@@ -2363,8 +2444,8 @@ export function CardDeny(props: CardButtonProps) {
 }
 
 /** For the view that shows a card whose answer has a key (`look="key"`): `press` asks the app for it inside the person's own key press, and `note` keeps
- *  what they wrote until they answer. Both undefined where the app has neither. */
-export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>; note?: (text: string) => Promise<void> } {
+ *  what they wrote until they answer (false: the app hasn't got it). Both undefined where the app has neither. */
+export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>; note?: (text: string) => Promise<boolean> } {
   const { mount } = usePart();
   return useMemo(() => {
     const b = rt().bridge;

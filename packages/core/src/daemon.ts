@@ -33,6 +33,7 @@ import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteR
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
+import { syncedPause } from "./bots/gate";
 import { isLocalModel, localModel } from "./local-model/address";
 import { withLocalModel } from "./local-model/bot-driver";
 import { noInternetCard } from "./local-model/card";
@@ -50,6 +51,7 @@ import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, Fre
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
 import { OpenedLast } from "./plugin-host/opened-last";
 import { StartLine } from "./plugin-host/start-line";
+import { keptListings } from "./runtime-sdk/turn-loop/kept-listings";
 import { ConnectorTasks } from "./runtime-sdk/turn-loop/connector-tasks";
 import { ConnectorSignInCards } from "./approvals/connector-sign-in-card";
 import { ConnectorSignIns } from "./agent/mcp/connector-sign-in";
@@ -57,6 +59,7 @@ import { ConnectThrough } from "./agent/mcp/connect-through";
 import { ConnectorIcons } from "./plugin-host/connector-icons";
 import { plainNote } from "./plugin-host/card-yes";
 import type { McpOAuthDoors } from "./agent/mcp/oauth-doors";
+import { GET_FILE_TOOL } from "./sessions/get-file-tool";
 import { REQUEST_ACCESS_TOOL, requestAccessTool, type RequestAccessDeps } from "./approvals/request-access";
 import { stoppedWrites } from "./approvals/stopped-writes";
 import { SandboxGrants } from "./approvals/sandbox-grants";
@@ -75,7 +78,7 @@ import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
 import { devCopyNoIsland, engineAbout } from "./dev-copy";
 import { randomBytes, randomUUID } from "node:crypto";
-import { bootstrapMossDir, resolveMossHome, isDefaultMossHome } from "./moss-dir";
+import { bootstrapMossDirLater, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
 import { installMossProcessIdentity } from "./runtime-sdk/process-identity";
 import { acquireLock, type Lock } from "./lock";
@@ -114,7 +117,7 @@ import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-gra
 import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
 import { dropPluginServers, migrateBrowserPermission, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
 import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
-import { createMossServer, laneMethodHandlers, MossRpcError, type MossHandler, type MossServer } from "./ipc/moss";
+import { createMossServer, laneMethodHandlers, MossRpcError, personMethods, type MossHandler, type MossServer } from "./ipc/moss";
 import { activityMossHandlers } from "./activity/api";
 import { ActivityTracker } from "./activity/derive";
 import { EngineActivityFeed } from "./activity/feed";
@@ -137,13 +140,14 @@ import { FirstRunService, REPAIR_WAITING_KIND, REPAIR_WAITING_TEXT, promptStart,
 import { firstRunMethods } from "./fence/win-first-run-methods";
 import { cliPathHandler, passwdShell, powershellUserPath } from "./cli-path";
 import { cliPathMethods } from "./cli-path/methods";
+import { userRegistry } from "./platform/user-registry";
 import { currentUserSid } from "./platform/win-pipe";
 import { projectDenyRules } from "./fence/win-project-rules";
 import { cardMethods } from "./approvals/card-methods";
 import { ProgramKeyTable } from "./surfaces/program-keys";
 import { cardPressGate, routeBrokerCards } from "./surfaces/routing";
 import { programKeyMethods } from "./surfaces/rpc";
-import { lateAgentMethods } from "./agents/rpc";
+import { lateAgentMethods, movedThere, recentFolders, startedThere } from "./agents/rpc";
 import { AcpAgentBackend } from "./agents/backend";
 import { agentSessionListing } from "./agents/model-list";
 import { selectableOptions } from "./agents/session-options";
@@ -156,6 +160,7 @@ import { commandMethods } from "./registry/commands";
 import { grantsInForce, RUNNING_STATES } from "./contracts/plugin-registry";
 import { MossTokens } from "./auth/moss-tokens";
 import { SessionProcesses } from "./auth/moss-caller";
+import { runHelper } from "./fence/win-profile";
 import { startDaemonPairSide, type DaemonPairSide } from "./platform/pair/daemon-side";
 import { writeHarnessTokenFile } from "./platform/pair/run-files";
 import { bunRunner } from "./platform/login/live";
@@ -176,7 +181,9 @@ import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
 import type { BotSessionContext } from "./bots/service";
+import type { KeptFiles } from "./sessions/kept-files";
 import { answerKeyMethods, brokerCardOpener } from "./devices/rpc";
+import { proposalMethods, SessionProposals } from "./sessions/proposals";
 import { mayStartSessions } from "./contracts/device-registry";
 import type { FileDeviceRegistry } from "./devices/registry";
 import { PeerFilesKeeper } from "./bots/peer-files";
@@ -225,6 +232,10 @@ import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./co
 import { createHash as createDeviceHash } from "node:crypto";
 import { startKeySync, type DeviceLinks } from "./links/node";
 import { OneDoor } from "./links/one-door";
+import { SESSIONS_CALLS } from "./agents/bridge/sessions";
+import { ROUTINES_CALLS } from "./agents/bridge/routines";
+import type { SessionTurn } from "./agents/manager";
+import { dangerousUrlMatch, SHIPPED_DANGEROUS_DOMAINS } from "./agent/dangerous-domains";
 import { readJsonFile, writeJsonFile } from "./devices/json-file";
 import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
 import type { KeyOrigins } from "./sync/key-origin";
@@ -249,7 +260,7 @@ import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
 import { crashNotices } from "./plugin-host/crash-notice";
-import { openPluginRegistry, RegistryOpenStopped, type OpenedRegistry } from "./registry/open";
+import { openPluginRegistry, registryMacKey, RegistryOpenStopped, type OpenedRegistry } from "./registry/open";
 import { PluginWorkshop } from "./registry/workshop";
 import { plainText } from "./bots/service";
 import { ClientBuilds } from "./registry/client-builds";
@@ -265,9 +276,10 @@ import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
 import { treePathFor } from "./tree/tools";
 import { shellModeOf } from "./tree/route";
-import { attachedPhoneName } from "./tree/computer-tools";
+import { attachedPhoneName, COMPUTER_TOOL_NAMES } from "./tree/computer-tools";
 import { VisitingSessions } from "./browser/visitors";
-import { homedir, hostname, tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { machineName } from "./platform/machine-name";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
 import { SessionMessaging } from "./agent/session-messaging";
@@ -314,7 +326,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { AGENTS_METHODS, BROWSER_METHODS, SCREEN_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
@@ -364,7 +376,7 @@ import { HookRegistry, HookFacade } from "./plugins/hook-registry";
 import { HookRunner } from "./plugins/hook-runner";
 import { parseMcpToolName } from "./computers/mcp";
 import { pluginFenceAvailable } from "./registry/plugin-fence";
-import { ensurePluginRunFiles, pluginBun, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
+import { ensurePluginRunFiles, lockPluginRunFolder, pluginBun, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
 import { wrapperOpensNetwork } from "./registry/wrap";
 import { wrapperReads } from "./registry/wrap-reads";
 import { BashReviewer } from "./agent/reviewer";
@@ -398,11 +410,14 @@ import { botApprovalsFrom, botProviderFill } from "./runtime-sdk/turn-loop/provi
 import { ContractError } from "./contracts/common";
 import { agentHookSource, pluginHooks, type TurnHooks } from "./runtime-sdk/turn-loop/hooks";
 import { pluginHookSpawner } from "./runtime-sdk/turn-loop/plugin-hook-spawn";
-import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
+import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
 import { agentBackendOf, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
+import { RESOURCES_DESCRIPTION, RESOURCES_NAME, RESOURCES_SCHEMA, runResources, withResources } from "./runtime-sdk/turn-loop/mcp-resources";
+import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA, Suggestions, type SuggestDeps } from "./registry/suggest";
+import { underWish } from "./approvals/wanted-by";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
 import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
 import { credentialDisplayNameFor, evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
@@ -606,7 +621,8 @@ export interface RunningDaemon {
   /** The daemon integration: this device's links, computer node and bot side (daemon-parts.ts), started in the
    *  background after the socket is bound. `ready` settles once they are up (local-only with no sidecar), or failed
    *  (logged); each getter is undefined before then and without one. */
-  mossParts: { ready: Promise<void>; links(): DeviceLinks | undefined; node(): ComputerNode | undefined; bots(): BotSide | undefined; agents(): DaemonAgents | undefined; broker(): MossApprovalBroker | undefined };
+  mossParts: { ready: Promise<void>; links(): DeviceLinks | undefined; node(): ComputerNode | undefined; keptFiles(): KeptFiles | undefined; bots(): BotSide | undefined; agents(): DaemonAgents | undefined; broker(): MossApprovalBroker | undefined;
+    /** MOSS's own tools as the approval check of a bot's calls knows them (`hostTools`). */ ownTools(ctx: BotSessionContext): string[] };
   /** M-M2: the update's idle gate. Lanes register their own busy work here (`updateGate.register`), and a step to
    *  run just before an update's restart (`beforeRestart`: lane H's lease renew). */
   updateGate: UpdateGate;
@@ -1117,7 +1133,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
 
   // Whether this home is new under this build (no settings yet): the only home the old install's copy is offered on.
   const homeWasNew = !existsSync(join(home, "settings.json"));
-  let dirs = bootstrapMossDir(home);
+  machineName(); // asked before anyone waits on this engine
+  let dirs = await bootstrapMossDirLater(home);
   ensureHomeMarker(home);
   if (eraseResult !== undefined) writeEraseResult(home, eraseResult);
   const lock: Lock = await acquireLock(dirs.lockPath, dirs.socketPath);
@@ -1127,7 +1144,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   if (homeWasNew) markFresh(home, Date.now());
   try {
     if (applyStagedCopy(home, { log: (line) => console.error(line) }).kind === "swapped") {
-      dirs = bootstrapMossDir(home);
+      dirs = await bootstrapMossDirLater(home);
       ensureHomeMarker(home);
     }
   } catch (err) {
@@ -1140,7 +1157,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const recordsPlace = engineRecordsPlace(hostOs(), home);
   const engineRecords = new EngineRecords({ dir: recordsPlace.dir, boot: currentBootId(hostOs()), ...(process.getuid ? { uid: process.getuid() } : {}) });
   const realMossHome = realPathOf(home);
-  setOtherMossHomes((engineRecords.thisBoot() ?? []).map((r) => r.home).filter((h) => h !== realMossHome));
+  const letOtherHomesGo = setOtherMossHomes((engineRecords.thisBoot() ?? []).map((r) => r.home).filter((h) => h !== realMossHome));
   try { engineRecords.note(realMossHome, deniedMossHomes(realMossHome).map((h) => realPathOf(h))); } catch (err) { console.error(`[mounts] this start isn't recorded: ${err instanceof Error ? err.message : String(err)}`); }
 
   // A3: legacy top-level files an earlier Migration B copied but nothing reads (`mcp.json`,
@@ -1835,6 +1852,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let settingsWatcher: SettingsWatcher | null = null;
   /** Told after each settled change of settings.json (the settings sync's look at its keys, lead L12). */
   const settingsChangeListeners = new Set<() => void>();
+  const pauseListeners = new Set<() => void>();
   // WS-21: the two claude-format files in `sdk/`. Feature code reads them live (`sdk-files.ts`); these
   // watchers add the same debounce + keep-last-good notification the settings watcher gives
   // `settings.json`, for the one reaction a moved key still drives here (the memory importer).
@@ -1902,6 +1920,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let grantRegistry: { get(id: string): unknown } | undefined;
   try {
     // 2g: a hook or MCP server of a plugin reaches the network only through its tree's proxy (none before the host starts).
+    await lockPluginRunFolder(dirs.runDir);
     const files = ensurePluginRunFiles(dirs.runDir, { mossHome, verifyAtLaunch: process.platform === "win32" });
     // Finish the streamed check before any hook or server can see the run folder.
     if (process.platform === "win32") await during("plugins: verify the startup Bun", () => verifyPluginBun(files));
@@ -4045,10 +4064,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const harnessDeps = process.platform !== "win32"
       ? { os: process.platform === "darwin" ? ("darwin" as const) : ("linux" as const), run: bunRunner }
       : await (async () => {
-        const { windowsUserSid } = await import("./platform/login/live");
+        const { engineRunner, windowsUserSid } = await import("./platform/login/live");
         const { system32 } = await import("./secrets/private-file");
-        const userSid = await windowsUserSid(system32(bunRunner));
-        return { os: "win32" as const, run: system32(bunRunner), ...(userSid ? { userSid } : {}) };
+        const userSid = await windowsUserSid(system32(engineRunner));
+        return { os: "win32" as const, run: system32(engineRunner), ...(userSid ? { userSid } : {}) };
       })();
     await writeHarnessTokenFile(dirs.runDir, tokens.harness, harnessDeps)
       .then(() => console.error("[pair] a test-marked build: the harness token is in run/harness.token too"))
@@ -4203,7 +4222,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return desktop.wayland;
   };
   const appAccess = new AppAccess({
-    store: fileAccessStore(mossHome), icons: fileIconStore(mossHome), broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(hostname())) ?? "this environment",
+    store: fileAccessStore(mossHome), icons: fileIconStore(mossHome), broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment",
     now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
     about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "Bots and agents can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),
     tell: (session, text) => tellOfAccess(session, text),
@@ -4218,14 +4237,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const folder = partsRegistry?.registry.get(openskyPlugin)?.folder;
       return folder === undefined ? undefined : { bun: pluginBun(mossHome), script: join(folder, "runtime", "src", "browser", "native-host.mjs"), socket: join(pluginDataFolder(mossHome, openskyPlugin), "browser.sock") };
     },
-    run: (argv) => Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true }).exited,
-    open: (argv) => { Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, detached: true }).unref(); },
+    registry: userRegistry(),
+    // On Windows by the helpers' own thread: a program's start holds the thread it is made on.
+    open: (argv) => { if (process.platform === "win32") void runHelper(argv, { timeoutMs: 60_000 }); else Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, detached: true }).unref(); },
+    wake: async () => { await pluginMcp?.askAgain(openskyPlugin); },
     changed: () => settingsListWire.settingsChanged(), connected: (yes) => { if (yes) browserChoice.connected(); }, log: (line) => console.error(line),
   });
   /** What the person can do when their own browser can't be used here, and the word that they have stopped using an app
    *  (approvals/browser-choice.ts). */
   const browserChoice = new BrowserChoice({
-    broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(hostname())) ?? "this environment",
+    broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment",
     screen: () => {
       const host = process.platform === "darwin" ? daemonParts?.screen?.host : undefined;
       return host === undefined ? undefined : {
@@ -4301,7 +4322,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };
     },
     setOwnBrowser: async (on) => { await (on ? ownBrowser.connect() : ownBrowser.disconnect()); },
-    home: mossHome,
+    home: mossHome, carry: (...of) => daemonParts?.there?.carry(...of),
     node: () => daemonParts?.node,
     dispatch: (method, params) => {
       const server = mossServer;
@@ -4341,6 +4362,26 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     void mossServer?.coreEvent({ type: "secret_prompts_changed", ts: Date.now() });
   });
   // The person's lists beside the settings list (Settings reads them again on the same event): no values in it.
+  /** What MOSS's window keeps itself, one of them set first; undefined while it is closed. */
+  const windowSettings: NonNullable<SettingsTools["window"]> = async (set) => {
+    const app = mossServer?.connections().find((c) => c.role === "app" && c.program === "moss");
+    if (!app) return undefined;
+    const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
+    return r.success ? r.data.settings : undefined;
+  };
+  /** What a coding session's agent reaches of the settings, and its cards for them. */
+  const agentSettings = (session: string, { origin, started }: SessionTurn): SettingsTools | undefined => {
+    const broker = daemonParts?.broker, bots = daemonParts?.bots;
+    return broker === undefined ? undefined : {
+      session, home: mossHome, origin, ...(started === undefined ? {} : { started: () => started }), granted: () => true, routines: () => undefined,
+      nameOf: (kind, id) => {
+        const n = kind === "bot" ? bots?.bots.records?.get(id)?.name : kind === "plugin" ? partsRegistry?.registry.get(id)?.name : bots?.host.get(id)?.title;
+        return typeof n === "string" ? n.trim() || undefined : n?.en;
+      },
+      list: settingsListWire.list, changed: listChanged, window: windowSettings, step: async () => ({ ok: false }), dispatch: async () => { throw new Error("not from here"); },
+      request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
+    };
+  };
   const listChanged = (what: "reads" | "secrets" | "mutes" | "neighbours") => {
     const computer = daemonParts?.node?.registry.self().name;
     // A relay or a point's filler may also be an entry of the list.
@@ -4385,7 +4426,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const side = daemonParts?.bots, here = daemonParts?.node?.registry.self().name ?? "";
       return side === undefined ? here : placeOf(view, { here, runsElsewhere: (s) => side.host.runsElsewhere(s), botsRunHere: () => side.bots.botsRunHere(), botRunsOn: (bot) => side.bots.computerFor(bot) });
     },
-    reachable: (computer) => daemonParts?.there?.linked(computer) === true,
+    reachable: (computer) => daemonParts?.there?.linked(computer) === true, out: (computer) => daemonParts?.there?.out(computer) === true,
     mayTalk: (id) => grantsInForce(pluginHost?.registry.get(id)).includes("user.send"),
     // Where the session runs, as a typed message of the person's gets there (`session.send`).
     send: async (id, said) => {
@@ -4453,6 +4494,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let notifyService: NotifyService | undefined;
   /** The core's own notices, made with the bot side: what an agent's `NotifyPerson` goes through. */
   let coreNotices: CoreNotices | undefined;
+  /** `Suggest`: what an agent or a bot finds and proposes to the person (`registry/suggest.ts`), once the registry is open. */
+  let suggestions: Suggestions | undefined;
   // Picked files (`plugin.grant.*`, lane G's pickers): served from the start, not through the registry's late-bound
   // names (`PLUGIN_METHOD_NAMES`), which these were missing from in 14c (main read the -32601 as "the core keeps no
   // grants yet"). A pick before the registry opens is refused as "still opening" (`installed` above).
@@ -4533,6 +4576,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return where !== undefined && named !== undefined && named.revokedAt === undefined && named.runsCore === true && (named.computer ?? named.name) === where;
   }
   let daemonParts: DaemonParts | undefined;
+  /** MOSS's own tools of a bot's conversation, as the approval check knows them. */
+  let ownToolsOf: ((ctx: BotSessionContext) => string[]) | undefined;
   /** A MOSS or MOSS Code window said hello this run: this computer is a desktop for agents (`computers/environment-kind.ts`), told to
    *  the computer node once it is up. */
   let windowSeen = false;
@@ -4554,7 +4599,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // own apps' plan readings (the usage service's readers), named for this computer as the tree names it.
   Object.assign(mossLaneHandlers, laneMethodHandlers({
     ...archiveMethods({ store }),
-    ...(usage === undefined ? {} : usagePlansMethods({ readers: usage.service, computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(hostname())) || "this-computer") })),
+    ...(usage === undefined ? {} : usagePlansMethods({ readers: usage.service, computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this-computer") })),
   }));
   // M-M2: `update.status` and `update.apply` join the lanes' handlers (one map: the links, node and bot side add theirs).
   Object.assign(mossLaneHandlers, updateHandlers({
@@ -4657,6 +4702,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     core: { [MOSS_CODE_ID]: { color: MOSS_CODE_COLOR, icon: MOSS_CODE_ICON, iconDark: MOSS_CODE_ICON_DARK } },
     log: (line) => console.error(`[agents] ${line}`),
   });
+  /** What a session's move needs on both sides of the door. */
+  const moving = {
+    movedBy: new Map<string, string>(), moves: () => daemonParts?.moves,
+    followed: (made: unknown, computer: string) => { const f = daemonParts?.followed; if (f === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment."); return f(made, computer); },
+  };
   const agentCalls = lateAgentMethods(() => daemonParts?.agents, {
     // A user's call made on this computer (the app or the terminal here) is this computer's device.
     localDevice: () => liveDeviceId,
@@ -4671,14 +4721,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return registry === undefined ? undefined : agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: "coding", backend }, entryScope));
     },
     place: () => daemonParts?.place,
-    moves: () => daemonParts?.moves,
     besides: () => daemonParts?.besides,
-    followed: (made, computer) => { const f = daemonParts?.followed; if (f === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment."); return f(made, computer); },
     there: () => daemonParts?.there,
     startThere: () => daemonParts?.startThere,
     finishProject: (id) => { const p = daemonParts?.projects; return p === undefined ? Promise.reject(new ContractError("refused", "MOSS isn't ready for projects yet. Try again in a moment.")) : p.finish(id); },
     session: (id) => daemonParts?.bots?.host.get(id),
+    ...moving,
   });
+  /** The person's start, made by the engine for a session of theirs whose agent asked: on whichever environment it names, through the one door. */
+  const startFor = (params: Record<string, unknown>, more: Pick<MethodContext, "by" | "named">): Promise<{ session: string }> => {
+    const caller = { kind: "user", client: "app" } as const, name = AGENTS_METHODS.agentStart.name;
+    return oneDoor.through(name, params, caller, () => agentCalls[name]!(params, { caller, ...more }), more) as Promise<{ session: string }>;
+  };
+  // The sessions agents propose: started as the person's own, on the environment that keeps the session they were proposed in.
+  const proposals = new SessionProposals({
+    host: () => daemonParts?.bots?.host,
+    start: ({ title, ...params }, task) => startFor({ ...params, prompt: task }, { named: title === undefined ? {} : { title } }),
+  });
+  Object.assign(mossLaneHandlers, laneMethodHandlers(proposalMethods(proposals, (device) => mayStartSessions(ownDevices?.get(device)))));
   Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
   Object.assign(mossLaneHandlers, laneMethodHandlers(codeRoutineMethods(() => daemonParts?.codeRoutines)));
   Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
@@ -4688,7 +4748,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     acting: () => computerUse?.anyActing() ?? false,
   }), laneMethodHandlers(agentCalls));
   const mossTokens = new MossTokens({ ...(pairSide ? { appToken: pairSide.appToken } : {}), verifyCli: (t) => authority.verify("harness", t) });
-  const oneDoor = new OneDoor({ there: () => daemonParts?.there, routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
+  const movesThere = movedThere(moving);
+  // (What the environment that shows a page or a screen can't see: how the phone is linked to this one.)
+  const viewersLink = (caller: { device?: string }) => (daemonLinks?.links?.transport.links().some((l) => l.up && l.peer === caller.device && l.path === "relay") === true ? { relayed: true } : {});
+  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done }, where: movesThere.where, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }), [BROWSER_METHODS.browserStream.name]: viewersLink, [SCREEN_METHODS.screenWatch.name]: viewersLink }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({
     handlers: mossLaneHandlers, door: (method, params, caller, here) => oneDoor.through(method, params, caller, here),
@@ -5154,6 +5217,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // `storage.synced.watch` and its layer's `plugin_store_changed` hear it; its own writes are told to the sync at once.
       stores: host.stores,
       onSettingsChanged: (fn) => { settingsChangeListeners.add(fn); return () => void settingsChangeListeners.delete(fn); },
+      pause: {
+        ...syncedPause({ home: mossHome, now: () => links.clock.now(), bots: () => daemonParts?.bots?.bots }),
+        watch: (fn) => { pauseListeners.add(fn); return () => void pauseListeners.delete(fn); },
+      },
       notices: engineNotices,
       stream: {
         home: dirs.home, self: links.key.id, key: links.key, store: contractSecrets, transport: links.transport, registry: links.registry,
@@ -5315,7 +5382,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     projectWriteRegistry.current = opened;
     // D: a plugin's notifications (`notify.send`) and the bundled notifier's desktop door, among the router's own
     // handlers from the host's start (never `addApiHandlers`, which is the model plugins').
-    const hostComputer = computerNameFor(defaultDeviceName(hostname())) || "Computer";
+    const hostComputer = computerNameFor(defaultDeviceName(machineName())) || "Computer";
     const notify = new NotifyService({
       home: mossHome, computer: hostComputer, clock: { now: () => Date.now() }, registry: opened.registry, host: () => pluginHost?.host,
       // Which phone app each paired phone is, for where the core's own updates are pushed (protocol `phonesToWake`).
@@ -5374,7 +5441,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // `usage.*`: lane D's ledger (with the bot side) and this computer's plan readings.
         usage: () => ({
           ...(daemonParts?.usage ? { ledger: daemonParts.usage } : {}),
-          ...(usage === undefined ? {} : { plans: () => planReadings({ readers: usage.service, computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(hostname())) || "this-computer") }) }),
+          ...(usage === undefined ? {} : { plans: () => planReadings({ readers: usage.service, computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this-computer") }) }),
         }),
       },
       // A host of its own that runs programs gets the picks in its fence, and starts again when they change.
@@ -5448,6 +5515,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     // A bot's own plugin that the crash rules stop tells that bot, once per stop (crash-notice.ts).
     const notices = crashNotices({ host: pluginHost.host, registry: opened.registry, bots: () => daemonParts?.bots?.bots, log: (line) => console.error(line) });
+    // Which plugins' code runs, for whoever reads the log: a process is named by the plugin it began with alone.
+    const stopRunLines = pluginHost.host.watch((s) => { if (s.state === "running") console.error(`[plugin-host] ${s.pluginId} is running`); });
     const grantsHost = pluginHost;
     // A pick added or taken back: a host that runs programs, and the plugin's stdio servers, start again with it in
     // their fence (an added one once their calls end).
@@ -5468,7 +5537,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }
       },
     });
-    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); notices.stop(); stopGrantRefence(); activeNotices.close(); };
+    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); notices.stop(); stopRunLines(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); };
     glossary = new GlossaryIndex({ registry: opened.registry });
     const notifyRouter = pluginHost.gate;
     // What a plugin runs outside its module, ended before a removal moves its data folder (`plugin.remove`, and the start's
@@ -5515,7 +5584,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             return pluginListSync.list.updateHeld(pluginId);
           },
         },
-        computerNames: ownComputerNames,
+        computerNames: ownComputerNames, self: () => daemonParts?.node?.registry.self().name ?? "",
         deviceOfComputer: (name) => computerDeviceOf(ownDevices?.list() ?? [], name),
         onRemoved: (id) => {
           pluginListSync?.removed(id);
@@ -5548,6 +5617,30 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}),
     }).catch((err: unknown) => console.error(`[plugins] finishing the removals left part-way failed: ${err instanceof Error ? err.message : String(err)}`));
     const host = pluginHost;
+    const suggestHost = () => daemonParts?.bots?.host;
+    suggestions = new Suggestions({
+      sessions: {
+        refusedSuggestions: (id) => suggestHost()?.refusedSuggestions(id) ?? [], refuseSuggestion: (id, key) => suggestHost()?.refuseSuggestion(id, key),
+        suggestion: (id) => suggestHost()?.suggestion(id), setSuggestion: (id, s) => suggestHost()?.setSuggestion(id, s), suggestedBy: (plugin) => suggestHost()?.suggestedBy(plugin) ?? [],
+      },
+      plugins: () => opened.registry.list(),
+      indexed: (word) => pluginIndexes?.search({ query: word, limit: 6, adultConfirmed: opened.registry.adultConfirmed }) ?? [],
+      // The official MCP registry, by the pinned fetch every index is read with: public addresses only, short, and asked once (someone waits for the answer).
+      fetch: httpsFetch(8_000, pinnedFetch(opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined)), { tries: 1 }),
+      // The same door and the same card as the person's own press on the Plugins page; the card says which conversation wanted it.
+      install: async (session, source, wish) => {
+        const v = daemonParts?.bots?.host.get(session);
+        const name = v?.bot !== undefined ? daemonParts?.bots?.bots.records?.get(v.bot)?.name : v?.title;
+        const who = plainText(typeof name === "string" ? name : (name as { en?: string } | undefined)?.en ?? "").slice(0, 120);
+        // Always somebody: the person didn't add it.
+        const by = v?.bot !== undefined ? (who === "" ? "One of your bots" : `The bot ${who}`) : who === "" ? "A session of yours" : `The session ${who}`;
+        return (await underWish({ by, ...wish }, () => mossServer!.dispatch("plugin.install", { source }, { caller: { kind: "user", client: "app" }, role: "app" }))) as Awaited<ReturnType<SuggestDeps["install"]>>;
+      },
+      remove: async (id) => { await mossServer!.dispatch("plugin.remove", { id }, { caller: { kind: "user", client: "app" }, role: "app" }); },
+      watch: (fn) => opened.registry.watch(fn),
+      addedFrom: (session, id) => connectorCards.addedFrom(session, id),
+      log: (line) => console.error(line),
+    });
     // A-M2 on B-M2's host: the model plugins load through it once the store answers, links or not, every session
     // created once they're up running on them (a test daemon handed `modelPluginHost` started its own at boot). Not
     // awaited: the links don't wait on plugin processes. One that finishes after a stop closes itself; a failure leaves
@@ -5622,6 +5715,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // returns, already sees it.
         await botKeys?.refresh();
         await setup.refresh();
+        void pluginMcp?.askAgain(id).catch(() => undefined);
         mossServer?.coreEvent({ type: "plugin_auth_changed", id, auth });
       },
       // The person signed out: a default model on what the sign-in covered is replaced or taken away (setup-state.ts).
@@ -5717,6 +5811,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       http: httpMcp,
       signInNeeded: (id, name) => connectorSignIns.waits(id, name),
       tasks: () => connectorTasks, starts,
+      device: () => liveDeviceId,
+      // (Names alone of its keys and sign-ins; a new value of one is told by its own event, below.)
+      besides: async (id) => JSON.stringify([host.settings.valuesOf(id), (await contractSecrets.list({ kind: "plugin", pluginId: id })).map((m) => m.ref.name).sort()]),
+      awake: (id) => id === openskyPlugin && ownBrowser.on,
+      kept: keptListings(mossHome, () => registryMacKey(contractSecrets), (line) => console.error(`[plugins] ${line}`)),
       onIntroduced: ({ pluginId, info }) => void connectorIcons?.introduced(pluginId, info),
       onSignInNeeded: ({ pluginId, server, as }) => { if (as.kind === "session") connectorCards.offer(as.sessionId, pluginId, server); },
       // The plugin host's registry (the one it runs the plugins from; the same as `opened.registry` in production), as
@@ -5746,7 +5845,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const connection = connectionSaid(said);
           if (connection !== undefined) ownBrowser.heard(connection, ask);
         },
-        gone: (sessions) => browserChoice.gone(sessions),
+        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); },
         answer: async (question, { as, session, icon }) => {
           const blocked = BlockedQuestion.safeParse(question);
           const busy = blocked.success ? undefined : BusyQuestion.safeParse(question);
@@ -5786,33 +5885,38 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // start again, once per half second at most: a page writing its other settings (up to 30 a minute) restarts
     // nothing, and a page can't change a setting a server names at all (`layerSet` refuses those).
     stopMcpSettings?.();
-    const relistDue = new Map<string, Set<string>>();
+    const relistDue = new Map<string, Set<string>>(), askDue = new Map<string, string[]>();
     let relistTimer: ReturnType<typeof setTimeout> | undefined;
     const offWatch = host.settings.watch((c) => {
-      const servers = serversNamingSetting(host.registry.get(c.pluginId)?.manifest, c.key);
-      if (servers.length === 0) return;
+      const manifest = host.registry.get(c.pluginId)?.manifest, own = hostServersOf(manifest), servers = serversNamingSetting(manifest, c.key);
+      // The plugin's own half may offer other tools by it: it is asked, and nothing of it starts again.
+      if (own.length > 0) askDue.set(c.pluginId, own);
+      else if (servers.length === 0) return;
       const due = relistDue.get(c.pluginId) ?? new Set<string>();
       for (const s of servers) due.add(s);
       relistDue.set(c.pluginId, due);
       // A turn the person sends before the gathering time ends waits for these servers too (`settled`).
-      pluginMcp?.expectRelist(c.pluginId, servers);
+      pluginMcp?.expectRelist(c.pluginId, [...own, ...servers]);
       relistTimer ??= setTimeout(() => {
         relistTimer = undefined;
-        const batch = [...relistDue];
+        const batch = [...relistDue], asks = [...askDue];
         relistDue.clear();
-        for (const [pluginId, names] of batch) void pluginMcp?.relist(pluginId, [...names]);
+        askDue.clear();
+        for (const [pluginId, names] of batch) if (names.size > 0) void pluginMcp?.relist(pluginId, [...names]);
+        for (const [pluginId, names] of asks) void pluginMcp?.askAgain(pluginId, names).catch(() => undefined);
       }, MCP_RELIST_DEBOUNCE_MS);
     });
     stopMcpSettings = () => {
       offWatch();
       for (const pluginId of relistDue.keys()) pluginMcp?.cancelExpected(pluginId);
       relistDue.clear();
+      askDue.clear();
       if (relistTimer !== undefined) clearTimeout(relistTimer);
       relistTimer = undefined;
     };
     return opened.registry;
   };
-  const thisComputer = (): string => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(hostname())) || "Computer");
+  const thisComputer = (): string => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "Computer");
   /** The bots' plugin turn hooks, once the bot side makes them: the in-process agents' tool calls go through them too. */
   let agentTurnHooks: TurnHooks | undefined;
   /** Whether the plugins' hooks are to be waited for: plugins on, their registry open or still opening, and the
@@ -5926,6 +6030,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       pluginTriggers: {
         arm: async (type, routine, fields) => (pluginHost?.triggers ?? notStartedHost()).arm(type, routine, fields),
         disarm: async (type, routine) => (pluginHost?.triggers ?? notStartedHost()).disarm(type, routine),
+        uses: (type, routine, on) => pluginHost?.triggers.uses(type, routine, on),
       },
       // The session panels' reads (sessions/panel-reads.ts): a model's context window from the catalog; and the plugin
       // MCP servers a session gets (the driver's own list), with how many belong to a plugin that has sign-ins and none
@@ -6191,7 +6296,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const granted = (ctx: BotSessionContext) => ctx.kind === "bot" && managesSettings(side()?.bots.records?.get(ctx.botId));
         const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"], started?: SettingsTools["started"]) => {
           if (!granted(ctx) || !broker) return [];
-          const deps: SettingsTools = {
+          const deps: SettingsTools & { bot: string } = {
             bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}),
             nameOf: (kind, id) => {
               const n = kind === "bot" ? side()?.bots.records?.get(id)?.name : kind === "plugin" ? registry?.get(id)?.name : side()?.host.get(id)?.title;
@@ -6206,12 +6311,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               if (!app) return { ok: false };
               return mossServer!.ask(app, "app.setupStep", params, 45_000);
             },
-            window: async (set) => {
-              const app = mossServer?.connections().find(c => c.role === "app" && c.program === "moss");
-              if (!app) return undefined;
-              const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
-              return r.success ? r.data.settings : undefined;
-            },
+            window: windowSettings,
           };
           return [...settingsTools(deps), secretsTool(deps, {
             prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
@@ -6228,12 +6328,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             },
           })];
         };
+        // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
+        // and lane C's RequestAccess.
+        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, GET_FILE_TOOL, ...COMPUTER_TOOL_NAMES, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
+        ownToolsOf = ownTools;
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.
           readRulesHeld: () => { try { return personReads().held.length > 0; } catch { return false; } },
-          // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
-          // and lane C's RequestAccess.
-          hostTools: (ctx) => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])],
+          hostTools: ownTools,
           // The file tools' paths: one builder, shared with the tests of `botPathsJudge` (lane XC's C). Its run-later place
           // (the coordinator's ruling): what the session's sandbox write-denies (the runtime refuses it to the file tools
           // too), or, at every level and wherever it is, a run-later name, a `.git`, a git directory or a PATH folder.
@@ -6272,8 +6374,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             // A provider by the name MOSS's own catalog gives it; one a plugin brought is a field.
             providerName: (provider) => { const n = credentialDisplayNameFor(provider); return n === provider ? undefined : trustedTitleName({ kind: "engine" }, n); },
           }),
-          // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
-          recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
           // A bot's command that needs the person raises its card and doesn't hold the turn (bots/deferred-commands.ts).
           // Once the person allows one on its card, it runs by itself in the background (lane M16), through `approvedRuns`.
           ...(broker === undefined ? {} : { deferred: waitingCommands ??= deferredCommands({
@@ -6289,6 +6389,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           }) }),
           bundledTool,
           toolPlugin,
+          pluginTitle: (id) => { const r = registry.get(id); const n = typeof r?.name === "string" ? r.name : r?.name?.en; return n === undefined ? undefined : trustedTitleName({ kind: "plugin", record: r }, n); },
           // The site the session's own browser tab is on (a bot's tab, or a user's coding session's own, which has no bot),
           // for the one card its acting calls ask per bot (or for the user's coding sessions) and site.
           browserElement: (ctx, ref) => readElements.get(ctx.sessionId, ref),
@@ -6394,9 +6495,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // saved rules, or the user's coding session's own), and runs where its server is, as the agent's session.
         agentReach = {
           servers: (kind, backend, bot, opts) => mcp.servers(kind, backend, bot, opts),
-          settled: (ms) => mcp.settled(ms),
+          settled: async (ms) => { await mcp.settled(ms); },
           stillStarting: () => mcp.stillStarting(),
           loads: loadsForgotten,
+          resources: mcp,
           runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }),
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),
           registry,
@@ -6565,9 +6667,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         deviceLine: (ctx, input) => deviceLineTold?.lineFor(ctx.sessionId, input),
         // `send_file` (sessions/send-file-tool.ts): the same checks the reply scan uses, per bot session.
         replyFiles: (ctx) => node === undefined ? undefined : replyFilesDepsFor(
-          { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads },
+          { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, kept: () => daemonParts?.keptFiles },
           ctx.caller, ctx.botId,
         ),
+        getFile: (ctx, elsewhere) => daemonParts?.getFile?.({ sessionId: ctx.sessionId, bot: ctx.botId })(elsewhere),
         recordReplyFiles: (id, files, caption) => side()?.host.recordReplyFiles(id, files, caption) ?? false,
         observe: {
           turn: (ctx, origin) => { seenUrls.turnStarted(ctx.sessionId, origin); agentStarts.turnStarted(ctx.sessionId, origin, ctx.kind === "side-thread"); },
@@ -6584,6 +6687,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Where the runtime names the place the sandbox stopped a command at (macOS), MOSS asks for it itself (`stoppedWrites`) and no bot has the tool.
           ...(accessDeps === undefined || hostOs() === "macos" ? [] : [requestAccessTool(accessDeps, ctx, origin)]),
           ...winShellTools(ctx),
+          ...((servers) => (withResources(mcp, servers()).length === 0 ? [] : [{
+            name: RESOURCES_NAME, description: RESOURCES_DESCRIPTION, inputSchema: RESOURCES_SCHEMA as unknown as Record<string, unknown>, readOnly: true,
+            run: async (input: unknown, extra?: { signal?: AbortSignal }) => {
+              const r = await runResources({ door: mcp, servers: servers(), as: ctx.caller, signal: extra?.signal }, input);
+              const images = r.content.flatMap((c) => (c.type === "image" ? [{ data: (c as { data: string }).data, mimeType: (c as { mimeType: string }).mimeType }] : []));
+              return { text: r.content.flatMap((c) => (c.type === "text" ? [(c as { text: string }).text] : [])).join("\n"), isError: r.isError === true, ...(images.length > 0 ? { images } : {}) };
+            },
+          }]))(() => { const off = side()?.host.pluginsOff(ctx.sessionId) ?? []; return mcp.servers(ctx.kind, undefined, ctx.botId).filter((x) => !off.includes(x.plugin)); }),
+          ...(ctx.kind === "bot" && suggestions !== undefined ? [{ name: SUGGEST_NAME, description: SUGGEST_DESCRIPTION, inputSchema: SUGGEST_SCHEMA as unknown as Record<string, unknown>, run: (input: unknown) => suggestions!.run(ctx.sessionId, input) }] : []),
         ],
         registry: registry,
         epoch: () => main.epoch() ?? 0,
@@ -6604,7 +6716,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // (an unusable run folder) they're skipped and reported, and a hook that can deny denies: never unfenced.
           ...(pluginRun !== undefined ? { commandSpawner: pluginHookSpawner({ guard: pluginRun, pluginRoot: (id) => registry.get(id)?.folder, settings: host.settings }) } : {}),
         })),
-        mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: (signal) => mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
+        mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: async (signal, ctx) => (await mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal)).filter((p) => partsServe(registry, p.id, { kind: ctx.kind, bot: ctx.botId })).map((p) => p.name), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
           ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
         mcpApps,
         // A's file fence over this computer's ONE MossFence (the parts', with the parts' user home), never a second one.
@@ -6664,7 +6776,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               req.fields.computer = { type: "code", code: `runs on ${said(q.computer, 80)}` };
               req.cardAlways = true;
               delete req.ruleKey;
-              req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+              req.words = { ...req.words, acts: ["reason"] };
+              req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
               const decision = await broker.request(req, { signal: q.signal });
               return decision.allowed;
             },
@@ -6791,6 +6904,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const links = daemonLinks;
     daemonLinks = undefined;
     if (links !== undefined) await tracked("the links' close", links.close());
+    // What the lists and the links wrote as they closed (when each device was last seen).
+    await tracked("the last small files' writes", fileWritesSettled()).catch(() => undefined);
   };
   /** A locked store: until it says it unlocked (its status event), a retry for a keyring that says nothing, or the stop. */
   // A store that can ask its keyring again (Linux) does so at each retry, and takes the key when the keyring has opened: no restart.
@@ -6896,7 +7011,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     console.error(`[parts] the links part waited ${Math.round(performance.now() - stagingWaitFrom)} ms for the bundled trees' staging`);
     if (partsStopping) return;
     const started = await startDaemonLinks({
-      home: dirs.home, store: contractSecrets, clock: partsClock, handlers: mossLaneHandlers,
+      home: dirs.home, store: contractSecrets, clock: partsClock, handlers: mossLaneHandlers, carry: (...of) => daemonParts?.there?.carry(...of),
       memoryMailbox,
       // One of the person's apps or phones connected now (lane XC): a terminal's pairing or removal then needs its card.
       personAt: () => mossServer?.connections().some((c) => c.caller.kind === "user" && c.caller.client !== "cli") === true,
@@ -6946,59 +7061,76 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopPresence = () => { offPresence(); offTalks(); };
     if (opts.cloudJoin !== undefined) startCloudJoin(links, opts.cloudJoin.dir);
     // The sign-ins: to the same computers, one of them renewing each (lead L12, sync/refresher.ts); never fatal.
-    try {
-      const main = links.main;
-      signInSync = await startSignInSync({
-        home: dirs.home, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
-        stores: { named: secrets, contract: contractSecrets, mcp: oauthStoreForThisDaemon },
-        holdsLease: () => main?.lease.holds() ?? false,
-        watchLease: (fn) => main?.coordinator.watch(() => fn()) ?? (() => {}),
-        main: () => main?.choice.current() ?? null,
-        grants: { [CREDENTIAL_MATERIAL_NAMES.codexOauth]: codexGrant },
-        isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
-        // The MCP sign-ins held from before (the stores can't list them): the user's and the plugins' http/sse servers.
-        more: () => signInMcpIds(),
-        scanEveryMs: 5 * 60_000,
-        log: (line) => console.error(line),
-      });
-      if (pluginRenewHere !== undefined) signInSync.router.setPluginGrant(pluginRenewHere);
-      signInGate.settle(signInSync);
-      // Hand over and quit (the lease's hand-over, the app's quit and a laptop's sleep): the sign-ins this computer
-      // renews go first, to a computer that is on.
-      if (main !== undefined) {
-        const plain = main.coordinator.handOver.bind(main.coordinator);
-        main.coordinator.handOver = async () => {
-          await signInSync?.router.handOver().catch((err: unknown) => console.error(`[signins] handing over: ${err instanceof Error ? err.name : "error"}`));
-          return plain();
-        };
+    const main = links.main;
+    const startSignIns = async (): Promise<void> => {
+      try {
+        signInSync = await startSignInSync({
+          home: dirs.home, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
+          stores: { named: secrets, contract: contractSecrets, mcp: oauthStoreForThisDaemon },
+          holdsLease: () => main?.lease.holds() ?? false,
+          watchLease: (fn) => main?.coordinator.watch(() => fn()) ?? (() => {}),
+          main: () => main?.choice.current() ?? null,
+          grants: { [CREDENTIAL_MATERIAL_NAMES.codexOauth]: codexGrant },
+          isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
+          // The MCP sign-ins held from before (the stores can't list them): the user's and the plugins' http/sse servers.
+          more: () => signInMcpIds(),
+          scanEveryMs: 5 * 60_000,
+          log: (line) => console.error(line),
+        });
+        if (pluginRenewHere !== undefined) signInSync.router.setPluginGrant(pluginRenewHere);
+        signInGate.settle(signInSync);
+      } catch (err) {
+        console.error(`[signins sync] not started (${err instanceof Error ? err.name : "error"})`);
+        signInGate.settle(undefined);
       }
-      // A computer the person revokes HERE: this one takes the sign-ins it renewed and renews each at once.
-      links.onRevokedHere((device) => {
-        void signInSync?.router.claimFrom(device).catch((err: unknown) => console.error(`[signins] claiming: ${err instanceof Error ? err.name : "error"}`));
-      });
-    } catch (err) {
-      console.error(`[signins sync] not started (${err instanceof Error ? err.name : "error"})`);
-      signInGate.settle(undefined);
+    };
+    await startSignIns();
+    // Hand over and quit (the lease's hand-over, the app's quit and a laptop's sleep): the sign-ins this computer
+    // renews go first, to a computer that is on.
+    if (main !== undefined) {
+      const plain = main.coordinator.handOver.bind(main.coordinator);
+      main.coordinator.handOver = async () => {
+        await signInSync?.router.handOver().catch((err: unknown) => console.error(`[signins] handing over: ${err instanceof Error ? err.name : "error"}`));
+        return plain();
+      };
     }
+    // A computer the person revokes HERE: this one takes the sign-ins it renewed and renews each at once.
+    links.onRevokedHere((device) => {
+      void signInSync?.router.claimFrom(device).catch((err: unknown) => console.error(`[signins] claiming: ${err instanceof Error ? err.name : "error"}`));
+    });
     // The keys: only to this computer's paired computers, over the live links; never fatal to the rest.
-    try {
-      const signIns = signInSync;
-      keySync = await startKeySync(links, {
-        // Its first full look runs in the background: the plugins and the bot side don't wait on it.
-        home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices, firstScanInBackground: true,
-        ...(signIns !== undefined
-          ? { signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) }, moreSignIns: () => signInMcpIds().map((id) => id.slice("named:".length)), moreHeld: () => signIns.heldItems(), signInsRevoked: (peer) => signIns.revokedBy(peer), signInsLeft: signIns.left }
-          // Without the sign-in sync, the recorded roles: another computer's sign-ins wait for it.
-          : { renewsOn: { renewsOn: (item) => signInGate.renewsOn(item, (d) => links.registry.get(d)?.computer ?? links.registry.get(d)?.name ?? d), watch: () => () => {} } }),
-        isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
-        pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
-        mcpName: (account) => signInMcpServers().get(`named:${account}`),
-        log: (line) => console.error(line),
-      });
-      keyOrigins.changed();
-    } catch (err) {
-      console.error(`[keys sync] not started (${err instanceof Error ? err.name : "error"})`);
-    }
+    const startKeys = async (): Promise<void> => {
+      try {
+        const signIns = signInSync;
+        keySync = await startKeySync(links, {
+          // Its first full look runs in the background: the plugins and the bot side don't wait on it.
+          home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices, firstScanInBackground: true,
+          ...(signIns !== undefined
+            ? { signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) }, moreSignIns: () => signInMcpIds().map((id) => id.slice("named:".length)), moreHeld: () => signIns.heldItems(), signInsRevoked: (peer) => signIns.revokedBy(peer), signInsLeft: signIns.left }
+            // Without the sign-in sync, the recorded roles: another computer's sign-ins wait for it.
+            : { renewsOn: { renewsOn: (item) => signInGate.renewsOn(item, (d) => links.registry.get(d)?.computer ?? links.registry.get(d)?.name ?? d), watch: () => () => {} } }),
+          isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
+          pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
+          mcpName: (account) => signInMcpServers().get(`named:${account}`),
+          log: (line) => console.error(line),
+        });
+        keyOrigins.changed();
+      } catch (err) {
+        console.error(`[keys sync] not started (${err instanceof Error ? err.name : "error"})`);
+      }
+    };
+    await startKeys();
+    // This computer left the person's devices or was removed, which ended both for good; paired again, they start anew.
+    links.onBack(() => void (async () => {
+      if (partsStopping || daemonLinks?.links !== links) return;
+      keySync?.close();
+      signInSync?.close();
+      await startSignIns();
+      await startKeys();
+      if (!partsStopping) return;
+      keySync?.close();
+      signInSync?.close();
+    })());
     maybeStartSettingsSync();
     if (partsStopping) return void (await closeStarted());
     const pluginRegistry = await pluginsStarted;
@@ -7063,6 +7195,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         bots,
         ...(p.screen !== undefined ? { screen: p.screen } : {}),
+        // Plugins that start by themselves make room for it.
+        screenLive: (on) => starts.live(on),
         // The MOSS Browser: its tabs live in this computer's app (asked over the MOSS server's connections); the
         // bundled Browser tool reaches it through the plugin host's router. `browser: false` starts none (a test's seam).
         browser: p.browser === false ? false : {
@@ -7072,7 +7206,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // A window that shows the tab may give it back (the person's "Give back" in MOSS's panel or MOSS Code's view).
           windowMayGiveBack: (conn, tab) => hostSupervision?.door.viewing(conn, tab) === true,
           hostInput: async (tab, events) => (await hostSupervision?.door.tabInput(tab, events)) === true,
-          computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
+          computer: computerNameFor(defaultDeviceName(machineName())) || "Computer",
           // The tabs' changes go to the app and to the layers of plugins holding `browser` (F5: by capability): the events
           // are a live view's way to hear them (a listener can't cross a layer's call), and no other plugin hears a tab.
           emit: (e) => {
@@ -7103,7 +7237,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               return undefined;
             },
             levelOf: (session) => daemonParts?.bots?.host.get(session)?.level as Level | undefined,
-            computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
+            computer: computerNameFor(defaultDeviceName(machineName())) || "Computer",
             scratch: mossHome,
           }),
           browserDrives,
@@ -7147,7 +7281,25 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
+          // An agent's `Sessions`: the calls the person's window makes, carried to the environment that keeps the session.
+          sessionCalls: async (method, params) => {
+            const caller = { kind: "user", client: "app" } as const, run = personMethods(mossLaneHandlers)(method);
+            if (!([...SESSIONS_CALLS, ...ROUTINES_CALLS] as string[]).includes(method) || run === undefined) throw new Error("This environment isn't ready yet. Try again in a moment.");
+            return oneDoor.through(method, params, caller, () => run(params, { caller }));
+          },
+          sessionStart: ({ title, ...params }, by) => startFor(params, { by, named: title === undefined ? {} : { title } }),
+          proposals: () => proposals,
+          // Its `Settings`: the default bot's own tools for them, with its cards; the levels, the secrets and `SettingsAction` stay the person's.
+          settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : settingsTools(deps); },
+          // MOSS's list, the project's and the person's additions to it, and the web plugin's own setting: what its WebFetch never reads.
+          closedSite: (url, root) => {
+            let more: unknown;
+            try { more = pluginHost?.settings.get("moss/web", "blockedDomains"); } catch { /* the web plugin isn't here */ }
+            const own = typeof more === "string" ? more.split(/[\s,]+/).filter((d) => d !== "") : [];
+            return dangerousUrlMatch(url, [...SHIPPED_DANGEROUS_DOMAINS, ...(dangerousDomainsAdded(root) ?? []), ...own])?.host;
+          },
           tellPerson: { may: mayTellPerson, say: (id, text) => coreNotices?.say(id, text) ?? "Not sent: notifications aren't up yet." },
+          suggest: async (id, input) => (await suggestions?.run(id, input)) ?? { text: "The plugins are still starting. Try again in a moment.", isError: true },
           memoryFolder: (root) => (memoryEnabledHot() ? memoryDirOf(root) : undefined),
           branchPrefix,
           // The bots' plugin hooks (made with the bot side), so an in-process delegation's tool calls and an agent's
@@ -7167,7 +7319,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // The MOSS server's core events: the terminal panel's output (owner-scoped: the opener only), and the broker's
         // cards to the app, remote clients and plugins with `approvals` (C-M3 item 2), from before the bot side starts.
-        coreEvent: (event, o) => mossServer?.coreEvent(event, o) ?? 0,
+        coreEvent: (event, o) => { if (event.type === "bots_paused") for (const fn of [...pauseListeners]) fn(); return mossServer?.coreEvent(event, o) ?? 0; },
         // Lane RT: program-named answers verify with their program's key; the broker's cards go to the router.
         programKeys,
         phonesAnswer: () => settings?.phoneAlerts?.approvals !== false,
@@ -7397,7 +7549,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     sessions: store,
     buildSessionCapabilities,
     moss: mossDrivers,
-    mossParts: { ready: partsReady, links: () => daemonLinks?.links ?? undefined, node: () => daemonParts?.node, bots: () => daemonParts?.bots, agents: () => daemonParts?.agents, broker: () => daemonParts?.broker },
+    mossParts: { ready: partsReady, links: () => daemonLinks?.links ?? undefined, node: () => daemonParts?.node, keptFiles: () => daemonParts?.keptFiles, bots: () => daemonParts?.bots, agents: () => daemonParts?.agents, broker: () => daemonParts?.broker, ownTools: (ctx) => ownToolsOf?.(ctx) ?? [] },
     updateGate,
     releaseRestart,
     afterStop: async () => {
@@ -7595,6 +7747,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         dispatchChildren?.stop();
         usage?.close();
         store.close();
+        letOtherHomesGo(); // the last step: no command of this engine is left
         if (!runtime) { lock.release(); return; }
         return tracked("runtime-state.db's close", runtime.close()).then(() => lock.release(), () => lock.release());
       };

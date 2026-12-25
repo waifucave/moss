@@ -12,6 +12,9 @@ import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
 import type { ProjectTexts } from "../agents/moss-code/project-texts";
 import { ReadRule as readRule, readRules, setReadRule } from "./reads";
+import { nameInLine } from "../approvals/title-name";
+import { verbs } from "../approvals/verbs";
+import type { CardWords } from "../approvals/card-words";
 
 /** MOSS itself, and no other bot: nothing gives these tools to another one. */
 export function managesSettings(record: Pick<BotRecordView, "madeBy"> | undefined) {
@@ -20,7 +23,9 @@ export function managesSettings(record: Pick<BotRecordView, "madeBy"> | undefine
 
 export interface SettingsTools {
   list: Pick<SettingsList, "list" | "choices" | "set">;
-  bot: string;
+  /** None: a coding session's agent (`agents/bridge/settings.ts`), which searches, reads and sets, and is given neither `SettingsAction` nor
+   *  `Secrets`; a level goes up by the person's own hand only. */
+  bot?: string;
   session: string;
   home: string;
   origin(): TurnOrigin;
@@ -91,7 +96,9 @@ export const SETTINGS_ACTIONS = {
   "device.list": "List device IDs",
   "device.pair.begin": "Show code in chat. Compare words on the pairing card. Undo with device.revoke",
   "device.rename": "id, name. Rename again to undo",
-  "device.revoke": "id. Pair again to restore",
+  "device.revoke": "id. Removes it on every environment. Pair again to restore",
+  "device.leave": "This environment leaves the person's devices. Pair again to restore",
+  "device.addBack": "id from removedHere in device.list. Undo with device.revoke",
   "device.relay.get": "Which relay the devices use, with your own server's address",
   "device.relay.set": "mode n0, off or custom, with url for custom. Set the previous one to undo",
   "main.set": "device ID in device. Select the previous environment to undo",
@@ -130,11 +137,36 @@ export function wisher(d: Pick<SettingsTools, "origin" | "started" | "nameOf">):
   }
 }
 
+/** What our card's question reads as in a few words, where it is longer than that, and what its yes says, where that isn't its first word. */
+const SHORT: Readonly<Record<string, string>> = {
+  "Change the order of your bots?": "Change the order?", "Sign out of your account here?": "Sign out here?", "Change what your coding agent is told?": "Change its instructions?",
+  "Take back a file or folder you gave this plugin?": "Take back its access?", "Remove this folder of a plugin you are developing?": "Remove a plugin's folder?", "Let this plugin fill this place?": "Let a plugin in?",
+  "Renew this sign-in on this environment?": "Renew a sign-in?", "Show a code to pair a device?": "Pair a device?", "Change the relay your devices use?": "Change the relay?", "Change when bots have these tools?": "Change these tools?",
+  "Take back what you always allowed this bot?": "Take back its permissions?", "Let this plugin notify you again?": "Let a plugin notify?", "Let moss work in your terminal?": "Add moss to your terminal?", "Take moss out of your terminal?": "Remove moss from your terminal?",
+};
+const YES: readonly (readonly [RegExp, string])[] = [
+  [/^Turn this plugin on/, "Turn on"], [/^Turn this plugin off/, "Turn off"], [/^Bring .* back/, "Bring back"], [/^Take back/, "Take back"], [/^Take moss out/, "Remove"], [/^Let moss/, "Add"], [/^(Let|Always allow)/, "Allow"],
+  [/^Never allow/, "Never allow"], [/^Ask before/, "Ask first"], [/^Keep bots from/, "Keep them out"], [/^Sign out/, "Sign out"],
+];
+/** The two lines and the yes of our card for a change: "Change Appearance to Dark" where both read as words, else what the question says, with
+ *  its rows in view (exported for the cards' own tests). */
+export function changeSaid(title: string, details: Record<string, string> = {}): { words: CardWords; yes: string } {
+  const setting = nameInLine(details.Setting), to = nameInLine(details.To);
+  const yes = YES.find(([re]) => re.test(title))?.[1] ?? title.split(" ")[0]!;
+  if (setting !== undefined && to !== undefined && title === "Change this setting?") return { words: { title: "Change a setting?", does: `change ${setting} to ${to}` }, yes };
+  const does = title.replace(/\?$/, "").replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase()).replace(/^always allow/, "have you always allow").replace(/^ask before/, "have MOSS ask before");
+  // "Archive this bot?" reads "Archive a bot?": the bot is in the rows.
+  const short = SHORT[title] ?? title.replace(/\bthis (?=[aeiou])/, "an ").replace(/\bthis (?!plugin's notifications)/, "a ");
+  return { words: { title: short, does, acts: ["detail"] }, yes };
+}
+
 export async function confirmChange(d: SettingsTools, title: string, details: Record<string, string>, signal?: AbortSignal) {
   const who = wisher(d);
+  const { words, yes } = changeSaid(title, details);
   const card: ApprovalRequest = {
-    kind: "change", change: "core-setting", origin: d.origin(), session: d.session, bot: d.bot, computers: [], effect: "other",
+    kind: "change", change: "core-setting", origin: d.origin(), session: d.session, ...(d.bot === undefined ? {} : { bot: d.bot }), computers: [], effect: "other",
     fields: { title: { type: "text", text: title }, detail: { type: "rows", rows: Object.entries(details).map(([label, value]) => ({ label, value, name: true })) } },
+    words, options: verbs(yes),
   };
   const ok = await d.request(who === undefined ? card : wantedBy(card, who), signal);
   return ok && !signal?.aborted && d.granted();
@@ -205,6 +237,8 @@ const fromTo = (e: { value?: SettingValue; choices?: readonly { value: unknown; 
 async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal) {
   const who = wisher(d);
   const reads = ACTION_ASKS[a] === "reads" || (a === "plugin.update" && p.id === undefined);
+  // The person told it to: the plugin's record says who added it for them.
+  if (who === undefined && a === "plugin.install" && d.bot !== undefined) return underWish({ by: `The bot ${d.nameOf?.("bot", d.bot) ?? d.bot}`, asked: true }, () => act(d, a, p, signal));
   if (who === undefined || reads) return act(d, a, p, signal);
   if (await engineAsks(d, a, p)) return underWish(who, () => act(d, a, p, signal));
   // One card: a change that has one of ours in any turn (`act`) gets this one instead of it.
@@ -284,6 +318,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     if (!await confirmChange(d, "Always allow these tools?", { Server: server, Tool: tool ?? "All tools" }, signal)) return denied;
   }
   if (a === "device.pair.begin" || a === "plugin.auth.signIn") {
+    if (d.bot === undefined) return denied;
     const step = await d.step({ bot: d.bot, ...(a === "device.pair.begin" ? {} : { provider: key.parse(p.id), index: z.number().int().min(0).max(31).parse(p.index) }) });
     if (!(step as { ok?: boolean })?.ok) return denied;
     return ok(a === "device.pair.begin" ? "Pairing code shown in chat. Compare all four words before approving. Revoke the device to undo." :
@@ -379,14 +414,15 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       }
       if (!e) return denied;
       if (!c.online) return { text: `No change made. ${c.computer} is offline.`, isError: true };
-      if (e.kind === "secret" && p.value !== null) return { text: "No change made. A secret goes through Secrets, never the chat.", isError: true };
+      if (e.kind === "secret" && p.value !== null) return { text: d.bot === undefined ? "No change made. The person enters a secret in Settings themselves." : "No change made. A secret goes through Secrets, never the chat.", isError: true };
       const hand = HAND_ROWS[e.id];
       if (hand !== undefined && e.change !== "yes" && e.change !== "confirm") return { text: `No change made. On ${c.computer}: ${byHand(hand)}`, isError: true };
       if (e.change === "here") return { text: "No change made. " + (e.hereLine ?? `The person changes this on ${c.computer}, in Settings.`), isError: true };
-      if (e.change === "no") return { text: "No change made. " + (e.id.startsWith("plugin:") && e.kind !== "state" ? "This field has its own card: use plugin.field." : e.id === "devices.main" ? "Use main.set." : "It only shows a state: " + JSON.stringify(e.value) + "."), isError: true };
+      if (e.change === "no") return { text: "No change made. " + (d.bot === undefined && (e.id === "devices.main" || (e.id.startsWith("plugin:") && e.kind !== "state")) ? "The person changes this in Settings." : e.id.startsWith("plugin:") && e.kind !== "state" ? "This field has its own card: use plugin.field." : e.id === "devices.main" ? "Use main.set." : "It only shows a state: " + JSON.stringify(e.value) + "."), isError: true };
       if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
       const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
+      if (ask && d.bot === undefined && e.id === "computer.level") return { text: `No change made. Only the person raises a level: in Settings, Approval level, on ${c.computer}.`, isError: true };
       if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id.startsWith("opensky:") ? "Always allow this app?" : "Always allow these tools?",
         { Environment: c.computer, Setting: e.title, ...(ask ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return denied;
       if (!d.granted() || signal?.aborted) return denied;

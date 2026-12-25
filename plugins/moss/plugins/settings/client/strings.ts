@@ -1,6 +1,8 @@
 // Every string the settings window shows, for the move to `moss.` keys (plan, F-M3).
 import type { PluginState, SettingsSection } from "./types";
 
+const sentFiles = (n: number): string => (n === 1 ? "1 sent file" : `${n} sent files`);
+
 export const S = {
   title: "Settings",
   close: "Close settings",
@@ -175,15 +177,30 @@ export const S = {
   secretUsed: (when: string) => `Last used ${when}`,
   secretBadName: "A name has letters, numbers, dots and dashes only.",
   // Devices.
-  devices: "Paired devices",
-  devicesDetail: "Every device sees every bot. The main environment runs them. Removing a device, adding one or choosing another main environment asks you on a card first.",
+  devices: "Your devices",
+  devicesDetail: "Your devices are one group: pair a new one with any of them and all have it. A device you remove, or that leaves, is out on all of them. The main environment runs your bots. Each change asks you on a card first.",
   thisDevice: "This device",
   mainDevice: "Main",
   /** One of a computer's answer keys, as four words: what a "new key" card on another computer shows for it. */
   keyWords: (program: "moss" | "code" | "host", words: string) => `${{ moss: "MOSS", code: "MOSS Code", host: "MOSS's island" }[program]} key: ${words}`,
   remove: (name: string) => `Remove ${name}`,
+  transferMain: "Transfer main",
+  transferMainTo: "Which environment becomes the main one?",
   makeMain: (name: string) => `Make ${name} the main environment`,
-  makeMainLabel: "Make main",
+  copying: ({ files, to, noRoom, damaged }: { files: number; to: string; noRoom?: true; damaged?: number }) => [
+    files === 0 ? "" : noRoom ? `${sentFiles(files)} can't be copied to ${to}: no room there` : `${sentFiles(files)} ${files === 1 ? "is" : "are"} still being copied to ${to}`,
+    damaged === undefined ? "" : `${sentFiles(damaged)} ${damaged === 1 ? "is" : "are"} damaged and can't be opened`,
+  ].filter(Boolean).join(" · "),
+  filesHandedOn: (n: number | "off", main: string) => n === "off" ? `${main} is off: sent files that lie only there can't be opened until it's back.` : `${sentFiles(n)} that ${n === 1 ? "lies" : "lie"} only on ${main} ${n === 1 ? "is" : "are"} copied there: leave ${main} on until then.`,
+  filesLeaveMain: (n: number) => `${sentFiles(n)} ${n === 1 ? "lies" : "lie"} only here. Once this environment leaves, your other devices can't open ${n === 1 ? "it" : "them"}.`,
+  filesLeave: (n: number, main: string) => `${sentFiles(n)} ${n === 1 ? "isn't" : "aren't"} copied to ${main} yet. Once this environment leaves, your other devices can't open ${n === 1 ? "it" : "them"}.`,
+  filesRemoved: (n: number, name: string, main: string) => `${sentFiles(n)} on ${name} ${n === 1 ? "isn't" : "aren't"} copied to ${main} yet. Once ${name} is removed, ${n === 1 ? "it" : "they"} can't be opened from your other devices.`,
+  filesRemovedOff: (name: string, main: string) => `${name} is off. Sent files it hasn't copied to ${main} yet can't be opened from your other devices once it is removed.`,
+  leave: "Leave",
+  leaveLabel: "Leave your devices",
+  removedHere: "Removed here",
+  addBack: "Add back",
+  addBackFor: (name: string) => `Add ${name} back`,
   pairTitle: "Pair a device",
   pairDetail: "Show a code here and enter it on the other device, or enter the code another device shows. No account needed.",
   pairBegin: "Show a code",
@@ -215,6 +232,7 @@ export const S = {
   online: "Online now",
   lastSeen: (when: string) => `Last seen ${when}`,
   neverSeen: "Not seen yet",
+  pairedOn: (when: string) => `Paired ${when}`,
   connections: "Connections",
   // The relay (§8.3).
   relayTitle: "Relay",

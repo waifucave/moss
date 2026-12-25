@@ -2,7 +2,8 @@
 // session, side threads included, counted once even across a restart, and read back through `usage.rows` and
 // `usage.summary`.
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { ERR, USAGE_METHODS, UsageRow } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import type { SessionRecord } from "../../contracts/session-host";
@@ -158,7 +159,7 @@ describe("MOSS's usage", () => {
       dedupe: `s:${i}`, source: "moss" as const, at: 1_781_270_000_000 + i * 86_400_000, bot: i % 2 === 0 ? "alpha" : "pack/luna",
       session: i % 2 === 0 ? "b_alpha" : "b_pack--luna", model: "anthropic/claude-sonnet-5-5", inputTokens: 10 * (i + 1), outputTokens: i,
     })));
-    const methods = usageMethods({ ledger });
+    const methods = usageMethods({ ledger, computer: () => "Studio" });
     const ctx = { caller: { kind: "user", client: "app" } as const };
     const first = USAGE_METHODS.usageRows.result.parse(await methods["usage.rows"]!({ since: 0, limit: 2 }, ctx));
     const db = `Studio:${ledger.database}`;
@@ -175,6 +176,9 @@ describe("MOSS's usage", () => {
     const bad = await methods["usage.rows"]!({ since: 0, cursor: "nope" }, ctx).catch((e: unknown) => e);
     expect(bad).toBeInstanceOf(MethodError);
     expect((bad as MethodError).code).toBe(ERR.INVALID_PARAMS);
+    // Another environment's is asked for there (links/one-door.ts): what comes here is this one's, or names none of the person's.
+    expect(((await methods["usage.summary"]!({ from: 0, to: 2_000_000_000_000, groupBy: "day", computer: "studio" }, ctx)) as { groups: unknown[] }).groups.length).toBeGreaterThan(0);
+    for (const [name, params] of [["usage.summary", { from: 0, to: 1, groupBy: "day" }], ["usage.rows", { since: 0 }]] as const) expect(((await methods[name]!({ ...params, computer: "Nowhere" }, ctx).catch((e: unknown) => e)) as Error).message).toBe("There's no environment called Nowhere among yours.");
     expect(((await methods["usage.summary"]!({ from: 0, to: 1, groupBy: "planet" }, ctx).catch((e: unknown) => e)) as MethodError).code).toBe(ERR.INVALID_PARAMS);
     ledger.close();
   });
@@ -211,5 +215,37 @@ describe("MOSS's usage", () => {
     expect(() => ledger.add([{ ...row, dedupe: "s:3", costUsd: Number.NaN }])).toThrow();
     expect(ledger.totals().rows).toBe(1);
     ledger.close();
+  });
+
+  test("a turn is added without waiting for the drive, which gets it right after; one a power cut took is counted again from its log, once", async () => {
+    const home = tempDir();
+    const b = await twoBots(home, new FakeClock());
+    const { ledger, counter } = counterFor(b);
+    const say = async (text: string) => {
+      await b.host.sendUser("b_alpha", user(text));
+      await flush();
+      b.drivers.for("b_alpha").end({ text: "ok", usage: { inputTokens: 100, outputTokens: 10 } });
+      await flush();
+    };
+    const path = mossUsageDbPath(home);
+    const keep = (to: string) => { for (const x of ["", "-wal"]) copyFileSync(`${path}${x}`, `${to}${x}`); return to; };
+    await say("one");
+    await b.host.settled("b_alpha");
+    await ledger.flushed();
+    const before = keep(join(tempDir(), "before.db"));
+    await say("two");
+    await b.host.settled("b_alpha");
+    await ledger.flushed();
+    const after = keep(join(tempDir(), "after.db"));
+    const read = async (db: string) => {
+      const l = new UsageLedger({ path: db, computer: "Studio" });
+      const had = l.totals().rows, c = new MossUsageCounter({ ledger: l, host: b.host });
+      await c.start();
+      try { return [had, l.totals().rows, l.totals().inputTokens]; } finally { c.stop(); l.close(); }
+    };
+    expect([await read(after), await read(before)]).toEqual([[2, 2, 200], [1, 2, 200]]);
+    counter.stop();
+    ledger.close();
+    await b.host.close();
   });
 });

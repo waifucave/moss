@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { NewSessionPage, type NewSessionPageProps } from "../client/NewSessionPage";
+import { NewSessionPage, type NewSessionPageProps, type StartChosen } from "../client/NewSessionPage";
 import { repositoryOf, startSource } from "../client/start";
 import { S } from "../client/strings";
 import { BACKENDS, FOLDERS, OPTIONS, RECENT } from "../gallery/fixtures";
@@ -57,7 +57,32 @@ const send = () => screen.getByRole("button", { name: /^Start the (session|chat)
 const noSend = () => expect(screen.queryByRole("button", { name: /^Start the (session|chat)$/ })).toBeNull();
 const pill = (name: RegExp) => screen.findByRole("button", { name });
 
+/** The window loads anew: what the parts here hold stands ready in the document that leaves, beside this one. */
+function loadsAnew(): () => void {
+  const held = new Map((globalThis as { __mossCarried?: Map<string, () => unknown> }).__mossCarried);
+  const real = Object.getOwnPropertyDescriptor(window, "parent");
+  Object.defineProperty(window, "parent", { configurable: true, value: { length: 1, 0: { __mossLeaving: "the old one", __mossCarried: held } } });
+  return () => { if (real !== undefined) Object.defineProperty(window, "parent", real); else delete (window as { parent?: unknown }).parent; };
+}
+
 describe("the new session page", () => {
+  test("what was chosen comes along when the window loads anew: the environment, the folder with its token or by its name, the agent, the model and the branch", async () => {
+    const chosen: StartChosen = { computer: "Studio", folder: { token: "h2", name: "notes" }, agent: "moss-code", pick: { model: "anthropic/claude-opus-5-5", effort: "high", from: "last" } };
+    const told: StartChosen[] = [];
+    const d = door();
+    show(d, { chosen, onChosen: (c) => told.push(c) });
+    await pill(/^Folder: notes/);
+    await pill(/^Agent: MOSS/);
+    await waitFor(() => expect(told.at(-1)).toEqual({ ...chosen, folder: { token: "h2b", name: "notes" } }));
+    cleanup();
+    // Its token spent: the same folder by its name, and nothing is said about it.
+    const spent = door({ "agent.folders": (p: { at?: string }) => { if (p.at === "gone") throw new Error("choose the folder again"); return p.at === undefined ? HOME : OPENED[p.at]; } });
+    show(spent, { chosen: { computer: "Laptop", folder: { token: "gone", name: "notes" } } });
+    await pill(/^Folder: notes/);
+    await pill(/^Runs on Laptop/);
+    expect(document.body.textContent).not.toContain("choose the folder again");
+  });
+
   test("comes with the last folder, agent and model chosen; Enter starts with the words and goes to the session", async () => {
     const d = door();
     const { started } = show(d);
@@ -150,6 +175,30 @@ describe("the new session page", () => {
     press(send());
     await waitFor(() => expect(started).toEqual(["s_new"]));
     expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read these", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] });
+  });
+
+  test("the files attached are there again when the window loads anew, and go with the first words", async () => {
+    show(door());
+    await pill(/^Where in the repository/);
+    expect(box().getAttribute("data-moss-types-on")).toBe("start");
+    fireEvent.paste(box(), { clipboardData: { files: [new File([new Uint8Array([137, 80])], "shot.png", { type: "image/png" }), new File(["notes"], "notes.txt", { type: "text/plain" })], getData: () => "" } });
+    await screen.findByRole("button", { name: "Remove shot.png" });
+    await screen.findByRole("button", { name: "Remove notes.txt" });
+    const undo = loadsAnew();
+    try {
+      cleanup();
+      const d = door();
+      const { started } = show(d);
+      // Nothing starts before the folder, the agent and its model are read.
+      await pill(/^Where in the repository/);
+      await pill(/^Model: /);
+      expect(screen.getByRole("button", { name: "Remove shot.png" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Remove notes.txt" })).toBeTruthy();
+      write("Read these");
+      press(send());
+      await waitFor(() => expect(started).toEqual(["s_new"]));
+      expect(d.of("agent.start")[0]).toMatchObject({ images: [{ mediaType: "image/png", data: new Uint8Array([137, 80]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] });
+    } finally { undo(); }
   });
 
   test("the window's switch makes it a chat's page and back: a greeting by the hour with the person's first name, and the agent chosen before", async () => {
@@ -315,6 +364,20 @@ describe("the new session page", () => {
     press(send());
     await waitFor(() => expect(started).toEqual(["s2"]));
     expect(d.of("agent.start").map((p) => p.root)).toEqual(["r1b", "again"]);
+  });
+
+  test("a session started where it can't be opened from yet: said as a line, the words are gone from the box, and nothing is offered to start them again", async () => {
+    const note = "Laptop can't be reached now, and your session was started there. It is in your list when it is back.";
+    const d = door({ "agent.start": () => ({ session: "s4", note }) });
+    const { started } = show(d);
+    await pill(/^Where in the repository/);
+    write("Go");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await screen.findByText(note);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect([(box() as HTMLTextAreaElement).value, screen.queryByRole("button", { name: /^Start the/ })]).toEqual(["", null]);
+    expect([started, d.of("agent.start").length]).toEqual([[], 1]);
   });
 
   test("a session that started without its message: the words stay, and the next send goes to that session", async () => {

@@ -28,8 +28,13 @@ import type { PairingService, PairingState } from "../links/pairing";
 import { cleanName, nameProblem } from "./names";
 import { terminalChangeWords, type TerminalChange, type TerminalChanges } from "./terminal-changes";
 import { type RevokeOptions, revokeDevice } from "./account-devices";
+import { type BelongRecord, deviceIdOf, type GroupSet, replacesPhoneBytes, samePhoneBytes } from "./belong";
+import { publicKeyFromBase64, verifyEd25519 } from "../identity/keys";
+import { LINK_FEATURE_ONE_GROUP } from "../links/one-group";
 import type { FileDeviceRegistry } from "./registry";
 import { ANSWER_KEY_ROTATE_MAX_SKEW_MS, type AnswerKeyRotationRefusal, rotateOwnAnswerKey } from "../approvals/answer-key-rotation";
+import { nameInLine } from "../approvals/title-name";
+import type { CardWords } from "../approvals/card-words";
 
 /** A JSON-RPC failure with the code a client branches on (lane D's shape). Its message never holds a secret. */
 export class MethodError extends Error {
@@ -41,6 +46,8 @@ export class MethodError extends Error {
 
 export interface MethodContext {
   caller: Caller;
+  /** Made at another of the person's environments, which carried it here (rpc/handler.ts). */
+  from?: { device: string };
 }
 
 export type MethodHandler = (params: unknown, ctx: MethodContext) => Promise<unknown>;
@@ -131,9 +138,15 @@ export interface DevicesMethodsDeps {
   programKeys?: { registrations(device: string): readonly { program: Program; publicKey: string }[] };
   pairing: PairingService;
   transport: Pick<LinkTransport, "links" | "watch" | "connect">;
+  /** What is asked of another of the person's environments, by the one door (`KeptThere.carry`), once the sessions are up. */
+  carry?(computer: string, method: string, params: Record<string, unknown>, older: () => Promise<unknown>): Promise<unknown> | undefined;
   /** The main computer (the links' `main`); without it `main.*` answer that there's no lease here. */
   main?: Pick<MainComputerHandle, "lease" | "coordinator">;
   account?: AccountClient;
+  /** The person's devices as one group (the links' `oneGroup`). */
+  oneGroup?: { leave(): Promise<void>; removedHere(): BelongRecord[]; addBack(id: string): DeviceRecord; members(): BelongRecord[]; statements(): Required<GroupSet>; samePhone(a: string, b: string): Promise<void>; replacesPhone(old: string, now: string): Promise<void>; seen?(id: string): { since?: number; at?: number } };
+  /** Where a computer is reached (the links' `whereIs`). */
+  whereIs?(id: string): { relay?: string; addrs: string[] };
   clock: Clock;
   openCard: CardOpener;
   /** What revocation's fan-out needs beyond the registry. */
@@ -184,14 +197,21 @@ export const REVOKE_WORDS = {
   noKeys: "It loses access at once.",
 } as const;
 
+/** What the card to leave says: on whichever device it is pressed, in one line. */
+export const LEAVE_WORDS = {
+  computer: "It is alone at once and deletes the keys it has from the others. The others list it until they hear of it.",
+  phone: "It is out at once here, and on an environment that is off once that one hears of it.",
+} as const;
+
 export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodHandler> {
   const M = DEVICES_METHODS;
   const { registry, pairing } = deps;
   /** A device's card (§5.5): the engine's own title and sentence, and what a device calls itself only as the value of a row of its
    *  own, never inside a sentence, so no character in a name can close or continue what the engine says. */
-  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", options: ApprovalRequest["options"], title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
+  const changeCard = (words: CardWords, change: "device-add" | "device-revoke" | "main-computer", options: ApprovalRequest["options"], title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
     kind: "change", origin: "user", computers: [], effect: "other", change, ...(options === undefined ? {} : { options }), ...(aboutDevice === undefined ? {} : { aboutDevice }), ...(computersOnly === undefined ? {} : { computersOnly }),
     fields: { title: { type: "text", text: title }, ...(what === undefined ? {} : { what: { type: "text", text: what } }), detail: { type: "rows", rows } },
+    words,
   });
 
   // The add card (§5.5): the engine raises it, with its own four words and the other device's name, on every pairing an app began
@@ -216,7 +236,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       watchPairings();
       const ctl = new AbortController();
       withdraw.set(pairingId, ctl);
-      const opened = await deps.openCard(changeCard("device-add", verbs("Add", "Don't add"), "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
+      const opened = await deps.openCard(changeCard({ title: "Add this device?", does: `add ${nameInLine(peer.name) ?? "this device"} to your devices. Compare the four words first`, acts: ["what", "detail"] }, "device-add", verbs("Add", "Don't add"), "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
         { label: ADD_CARD_ROW_LABELS.name, value: peer.name, name: true },
         { label: ADD_CARD_ROW_LABELS.kind, value: deviceKindWords(peer.kind) },
         { label: ADD_CARD_ROW_LABELS.joins, value: registry.self().name, name: true },
@@ -320,12 +340,12 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     const name = shownName(c.name);
     // A computer made the main one from a terminal (lane XC 5c): said, OK only (making another one the main is the way back).
     const req = c.kind === "main"
-      ? changeCard("main-computer", undefined, terminalChangeWords(c), undefined, [{ label: "This environment", value: name, name: true }])
-      : changeCard("device-revoke", undefined, terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
+      ? changeCard({ title: "Main environment changed", line: `${nameInLine(name) ?? "This environment"} was made the main environment from a terminal.`, acts: ["detail"] }, "main-computer", undefined, terminalChangeWords(c), undefined, [{ label: "This environment", value: name, name: true }])
+      : changeCard({ title: still ? "Remove a device?" : "Device removed", line: `${nameInLine(name) ?? "A device"} was ${c.kind === "paired" ? "paired" : "removed"} from a terminal.${still ? " Remove it if it isn't yours." : ""}`, acts: ["detail"] }, "device-revoke", undefined, terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
         { label: "The device", value: name, name: true },
       ], c.device);
     if (!still) req.options = [{ id: "approve", kind: "approve", label: "OK" }];
-    else req.options = [{ id: "approve", kind: "approve", label: "Remove it" }, { id: "deny", kind: "deny", label: "Keep it" }];
+    else req.options = [{ id: "approve", kind: "approve", label: "Remove" }, { id: "deny", kind: "deny", label: "Keep" }];
     const opened = await deps.openCard(req);
     const yes = await opened.allowed;
     const answered = opened.answered === undefined ? yes : await opened.answered;
@@ -334,11 +354,133 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
   };
   if ((deps.terminalChanges?.pending().length ?? 0) > 0) watchArrivals();
 
-  return {
-    [M.deviceList.name]: handler(M.deviceList, () => {
+  /** A change made here: at once from the person's own terminal with none of their apps or phones connected, else once its card is answered. */
+  const confirmed = async (ctx: MethodContext, run: () => unknown, card: ApprovalRequest): Promise<ChangeResult> => {
+    if (inTerminal(ctx) && deps.personAt?.() !== true) {
+      await run();
+      return { applied: true };
+    }
+    const opened = await deps.openCard(card);
+    if (!opened.card) {
+      if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
+      await run();
+      return { applied: true };
+    }
+    void opened.allowed.then((ok) => (ok ? run() : undefined)).catch((e: unknown) => deps.log?.(`[devices] a change after its card's yes: ${e instanceof Error ? e.message : String(e)}`));
+    return { applied: false, card: opened.card };
+  };
+
+  /** Whose request this is, where it came from another of the person's devices. */
+  const askedFrom = (ctx: MethodContext): Pick<CardWords, "by"> => {
+    const from = ctx.caller.kind === "user" && ctx.caller.device !== undefined && ctx.caller.device !== registry.self().id ? registry.get(ctx.caller.device)?.name : undefined;
+    return from === undefined ? {} : { by: from };
+  };
+
+  /** Another phone here has the same name: which of them this is, as the list says it. */
+  const twinRows = (d: DeviceRecord, family: readonly string[]): { label: string; value: string }[] => {
+    if (d.kind !== "phone" || !registry.list().some((x) => x.kind === "phone" && x.name === d.name && !family.includes(x.id))) return [];
+    const v = listedDevice(registry, deps.transport, d, registry.self().id, false, undefined, (id) => deps.oneGroup?.seen?.(id) ?? {});
+    const when = (at: number): string => new Date(at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+    return [{ label: "Paired", value: when(v.addedAt) }, { label: "Last seen", value: v.online ? "Online now" : v.lastSeenAt === undefined ? "Not seen yet" : when(v.lastSeenAt) }];
+  };
+
+  const methods: Record<string, MethodHandler> = {
+    [M.deviceList.name]: handler(M.deviceList, (_p, ctx) => {
+      const caller = ctx.caller.kind === "user" ? ctx.caller.device : undefined;
       const main = deps.main === undefined ? null : mainForList(deps.main);
       const self = registry.self().id;
-      return { devices: registry.list().filter((d) => !d.phoneParent).map((d) => listedDevice(registry, deps.transport, d, self, d.id === main, deps.programKeys?.registrations(self))) };
+      const removedHere = (deps.oneGroup?.removedHere() ?? []).filter((d) => d.phoneParent === undefined);
+      return {
+        ...(removedHere.length > 0 ? { removedHere: removedHere.map((d) => deviceView({ ...d, addedAt: registry.get(d.id)?.addedAt ?? 0, addedBy: "group" }, self, undefined)) } : {}),
+        devices: registry.list().filter((d) => !d.phoneParent && registry.phoneFamily(d.id)[0] === d.id).map((d) => ({
+          ...listedDevice(registry, deps.transport, d, self, d.id === main, deps.programKeys?.registrations(self), (id) => deps.oneGroup?.seen?.(id) ?? {}),
+          ...(caller !== undefined && d.kind === "phone" && registry.phoneFamily(d.id).includes(caller) ? { isCaller: true as const } : {}),
+        })),
+      };
+    }),
+
+    // A paired phone's own reading: every environment of the person's it may link with, and where each is reached.
+    [M.deviceEnvironments.name]: handler(M.deviceEnvironments, (_p, ctx) => {
+      requireUser(ctx, "read their environments");
+      const main = deps.main === undefined ? null : mainForList(deps.main);
+      const self = registry.self().id;
+      // One on an older MOSS, which a phone of another environment's can't link with, is left out.
+      const members = new Set((deps.oneGroup?.members() ?? []).map((m) => m.id));
+      return {
+        environments: registry.list().filter((d) => d.runsCore && (d.id === self || members.has(d.id))).slice(0, 64).map((d) => {
+          const at = deps.whereIs?.(d.id);
+          return {
+            id: d.id, name: d.name, publicKey: d.publicKey, isThis: d.id === self, isMain: d.id === main, online: d.id === self || linkOf(deps.transport, d.id)?.up === true,
+            ...(d.os === undefined ? {} : { os: d.os }), ...(d.computer === undefined ? {} : { computer: d.computer }),
+            ...(at?.relay === undefined ? {} : { relay: at.relay }), addrs: (at?.addrs ?? []).slice(0, 8),
+          };
+        }),
+        statements: deps.oneGroup?.statements() ?? { ins: [], outs: [], same: [] },
+      };
+    }),
+
+    [M.deviceSamePhone.name]: handler(M.deviceSamePhone, async (p, ctx) => {
+      requireUser(ctx, "say which keys are one phone");
+      const a = ctx.caller.kind === "user" && ctx.caller.device !== undefined ? registry.get(ctx.caller.device) : undefined;
+      const other = publicKeyFromBase64(p.publicKey);
+      const sig = fromBase64(p.sig);
+      if (deps.oneGroup === undefined || a === undefined || a.kind !== "phone" || !other || !sig) throw new MethodError(ERR.INVALID_REQUEST, "refused");
+      const b = deviceIdOf(p.publicKey);
+      if (!verifyEd25519(other, samePhoneBytes(registry.self().id, a.id, b), sig)) throw new MethodError(ERR.INVALID_REQUEST, "refused: that key didn't sign this");
+      try {
+        await deps.oneGroup.samePhone(a.id, b);
+      } catch (e) {
+        if (isContractError(e, "not_found")) throw new MethodError(ERR.NOT_FOUND, e.message);
+        throw new MethodError(ERR.INVALID_REQUEST, e instanceof Error ? e.message : "refused");
+      }
+      return { ok: true as const };
+    }),
+
+    [M.deviceReplacesPhone.name]: handler(M.deviceReplacesPhone, async (p, ctx) => {
+      requireUser(ctx, "say which key a phone had before");
+      const now = ctx.caller.kind === "user" && ctx.caller.device !== undefined ? registry.get(ctx.caller.device) : undefined;
+      const key = publicKeyFromBase64(p.publicKey);
+      const sig = fromBase64(p.sig);
+      if (deps.oneGroup === undefined || now === undefined || now.kind !== "phone" || !key || !sig) throw new MethodError(ERR.INVALID_REQUEST, "refused");
+      const old = deviceIdOf(p.publicKey);
+      if (!verifyEd25519(key, replacesPhoneBytes(registry.self().id, now.id, old), sig)) throw new MethodError(ERR.INVALID_REQUEST, "refused: that key didn't sign this");
+      try {
+        await deps.oneGroup.replacesPhone(old, now.id);
+      } catch (e) {
+        if (isContractError(e, "not_found")) throw new MethodError(ERR.NOT_FOUND, e.message);
+        throw new MethodError(ERR.INVALID_REQUEST, e instanceof Error ? e.message : "refused");
+      }
+      return { ok: true as const };
+    }),
+
+    [M.deviceLeave.name]: handler(M.deviceLeave, async (_p, ctx): Promise<ChangeResult> => {
+      requireUser(ctx, "leave their devices");
+      // From a paired phone it is the phone that leaves: its removal, asked by itself.
+      const phone = ctx.caller.kind === "user" && ctx.caller.device !== undefined ? registry.get(ctx.caller.device) : undefined;
+      if (phone !== undefined && phone.id !== registry.self().id) {
+        // Its own leaving, so it answers the card itself (or a computer does); no other phone sees it.
+        return confirmed(ctx, () => revokeDevice({ registry, ...deps.revoke }, phone.id, "left"), changeCard({ title: "Leave your devices?", does: `take ${nameInLine(phone.name) ?? "this device"} out of your devices` }, "device-revoke", verbs("Leave", "Stay"), "Leave your devices?", LEAVE_WORDS.phone, [
+          { label: "The device", value: phone.name, name: true }, { label: "What it is", value: deviceKindWords(phone.kind) },
+        ], undefined, { askedBy: phone.id }));
+      }
+      if (deps.oneGroup === undefined) throw new MethodError(ERR.INVALID_REQUEST, "this environment has no other devices to leave");
+      const others = registry.list().filter((d) => d.id !== registry.self().id);
+      if (others.length === 0) throw new MethodError(ERR.INVALID_REQUEST, "this environment is with no other device");
+      const main = deps.main === undefined ? null : mainForList(deps.main);
+      if (main === registry.self().id && others.some((d) => d.runsCore)) throw new MethodError(ERR.INVALID_REQUEST, "this is the main environment: make another one the main one first");
+      const one = deps.oneGroup;
+      return confirmed(ctx, () => one.leave(), changeCard({ title: "Leave your devices?", does: `take ${nameInLine(registry.self().name) ?? "this environment"} out of your devices` }, "device-revoke", verbs("Leave", "Stay"), "Leave your devices?", LEAVE_WORDS.computer, [
+        { label: "This environment", value: registry.self().name, name: true },
+      ], undefined, { thisOnly: true }));
+    }),
+
+    [M.deviceAddBack.name]: handler(M.deviceAddBack, async (p, ctx): Promise<ChangeResult> => {
+      requireUser(ctx, "add a device");
+      const d = deps.oneGroup?.removedHere().find((x) => x.id === p.id);
+      if (!d) throw new MethodError(ERR.NOT_FOUND, `no removed device ${p.id}`);
+      return confirmed(ctx, () => { deps.oneGroup!.addBack(p.id); }, changeCard({ title: "Add this device back?", does: `add ${nameInLine(d.name) ?? "this device"} to your devices again`, acts: nameInLine(d.name) === undefined ? ["detail"] : [] }, "device-add", verbs("Add", "Don't add"), "Add this device back?", "It was removed on this environment alone. Your others have it.", [
+        { label: "The device", value: d.name, name: true }, { label: "What it is", value: deviceKindWords(d.kind) },
+      ], undefined, { thisOnly: true }));
     }),
 
     [M.deviceRename.name]: handler(M.deviceRename, async (p, ctx): Promise<ChangeResult> => {
@@ -379,10 +521,11 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         noteTerminal({ kind: "removed", device: p.id, name: d.name, at: deps.clock.now() });
         return { applied: true };
       }
-      const opened = await deps.openCard(changeCard("device-revoke", verbs("Remove", "Keep it"), "Remove this device?", words, [
+      const opened = await deps.openCard(changeCard({ title: "Remove a device?", does: `remove ${nameInLine(d.name) ?? "this device"} from your devices`, acts: nameInLine(d.name) === undefined ? ["detail"] : [], ...askedFrom(ctx) }, "device-revoke", verbs("Remove", "Keep"), "Remove this device?", words, [
         { label: "The device", value: d.name, name: true }, { label: "What it is", value: deviceKindWords(d.kind) },
-        ...(family.length === 2 ? [{ label: "The apps", value: "MOSS and MOSS Code" }] :
+        ...(registry.phoneHasApp(p.id, "moss") && registry.phoneHasApp(p.id, "code") ? [{ label: "The apps", value: "MOSS and MOSS Code" }] :
           d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
+        ...twinRows(d, family),
       ], p.id,
         // Answered at a computer, or by the phone whose own request this is (a link's authenticated device, never what it says), never by another phone.
         { ...(ctx.caller.kind === "user" && ctx.caller.client !== "app" && ctx.caller.client !== "cli" && ctx.caller.device !== undefined && !family.includes(ctx.caller.device) ? { askedBy: ctx.caller.device } : {}) }));
@@ -471,13 +614,27 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const d = registry.get(p.device);
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.device}`);
       if (!d.runsCore) throw new MethodError(ERR.INVALID_PARAMS, `${d.name} doesn't run MOSS's core, so it can't be the main environment`);
+      // The person was asked at another of their environments, which says so here: once whether it can be, once that they confirmed.
+      if (p.step !== undefined || ctx.from !== undefined) {
+        if (ctx.from === undefined || p.device !== registry.self().id) throw new MethodError(ERR.INVALID_REQUEST, "choose the main environment without a step");
+        return mainAsked(main, d.name, p.step);
+      }
       if (p.device !== registry.self().id) {
-        // That computer's choice is its own: it shows its own card (any of the user's devices may answer it).
         try {
           const link = await deps.transport.connect(p.device);
+          // One of the person's group takes this one's word that the person confirmed it here: one card, where they are. An
+          // older MOSS shows its own.
+          if ((linkOf(deps.transport, p.device)?.features ?? []).includes(LINK_FEATURE_ONE_GROUP)) {
+            const step = async (step: "check" | "confirmed"): Promise<void> => {
+              const older = (): Promise<unknown> => link.request(MAIN_CHOOSE, { [step]: true }, step === "check" ? {} : { timeoutMs: MAIN_CONFIRMED_MS });
+              await ((d.computer === undefined ? undefined : deps.carry?.(d.computer, M.mainSet.name, { device: d.id, step }, older)) ?? older());
+            };
+            await step("check");
+            return await confirmed(ctx, () => step("confirmed"), mainCard(d.name, true));
+          }
           return await link.request<ChangeResult>(MAIN_CHOOSE, {});
         } catch (err) {
-          if (isContractError(err, "offline")) throw new MethodError(MOSS_ERR.COMPUTER_OFFLINE, `${d.name} is offline: choose it while it's on`);
+          if (isContractError(err, "offline") || isContractError(err, "computer_offline")) throw new MethodError(MOSS_ERR.COMPUTER_OFFLINE, `${d.name} is offline: choose it while it's on`);
           throw err;
         }
       }
@@ -501,6 +658,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     ...(deps.answerKey === false ? {} : answerKeyMethods({ registry: () => registry, clock: deps.clock, ...(deps.answerKeyRotation ? { answerKeyRotation: deps.answerKeyRotation } : {}) })),
   };
+  return methods;
 }
 
 /** What `device.answerKey.set` needs: the device registry as soon as it is open (until then the call is told to try
@@ -608,10 +766,14 @@ function mustMain(deps: Pick<DevicesMethodsDeps, "main">): NonNullable<DevicesMe
   return deps.main;
 }
 
-const mainCard = (name: string): ApprovalRequest => ({
-  kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer", options: verbs("Make main"),
+/** How long the chosen environment may take to become the main one: the bots' running turn ends first. */
+const MAIN_CONFIRMED_MS = 60_000;
+
+const mainCard = (name: string, other = false): ApprovalRequest => ({
+  kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer", options: verbs(other ? "Transfer" : "Make main"),
+  words: { title: other ? "Transfer main?" : "Make this the main environment?", does: `make ${nameInLine(name) ?? "this environment"} the main environment, where your bots run`, acts: nameInLine(name) === undefined ? ["detail"] : [] },
   // This computer's name is a row of its own, never a word inside the engine's title (the add card does the same).
-  fields: { title: { type: "text", text: "Make this the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
+  fields: { title: { type: "text", text: other ? "Transfer main?" : "Make this the main environment?" }, detail: { type: "rows", rows: [{ label: other ? "To" : "This environment", value: name, name: true }] } },
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */
@@ -637,6 +799,14 @@ async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCar
   return { applied: false, card: opened.card };
 }
 
+/** One step of a choice confirmed at another of the person's environments. */
+async function mainAsked(main: NonNullable<DevicesMethodsDeps["main"]>, self: string, step: "check" | "confirmed" | undefined): Promise<{ applied: true }> {
+  if (step === undefined) throw new MethodError(ERR.INVALID_REQUEST, "say whether the person confirmed it");
+  await said(main.coordinator.checkChooseSelf(self));
+  if (step === "confirmed") await said(main.coordinator.chooseSelf());
+  return { applied: true };
+}
+
 /** The lease's own refusal of the choice, as the method's error: its sentence is what the person reads. */
 async function said<T>(p: Promise<T>): Promise<T> {
   try {
@@ -654,10 +824,14 @@ export function mountMainChoiceRequests(o: {
   /** Where a choice that couldn't move the lease after its card's yes says why. */
   log?: (line: string) => void;
 }): Unsubscribe {
-  return o.transport.handle(MAIN_CHOOSE, async (_raw, from) => {
+  return o.transport.handle(MAIN_CHOOSE, async (raw, from) => {
     const d = o.registry.get(from);
     if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired environment asks");
     const self = o.registry.self();
+    // The person confirms where they press: asked first whether it can be, then told that they did.
+    const ask = (raw ?? {}) as { check?: unknown; confirmed?: unknown };
+    if (ask.check === true) { await mainAsked(o.main, self.name, "check"); return { ok: true }; }
+    if (ask.confirmed === true) return mainAsked(o.main, self.name, "confirmed");
     return chooseHere(o.main, o.openCard, self.name, false, o.log, true);
   });
 }
@@ -682,14 +856,18 @@ export function mainForList(main: Pick<MainComputerHandle, "lease" | "coordinato
   return main.lease.hasScope() ? main.lease.state().main : main.coordinator.choice.expected();
 }
 
-function listedDevice(registry: FileDeviceRegistry, transport: Pick<LinkTransport, "links">, device: DeviceRecord, self: string, main = false, keys?: readonly { program: Program; publicKey: string }[]): DeviceView {
-  const d = device.phoneParent ? registry.get(device.phoneParent) ?? device : device;
-  const view = deviceView(d, self, linkOf(transport, d.id), main, keys);
+function listedDevice(registry: FileDeviceRegistry, transport: Pick<LinkTransport, "links">, device: DeviceRecord, self: string, main = false, keys?: readonly { program: Program; publicKey: string }[], seen: (id: string) => { since?: number; at?: number } = () => ({})): DeviceView {
+  const d = device.kind === "phone" ? registry.get(registry.phoneFamily(device.id)[0]!) ?? device : device;
+  // As any of the person's environments knows it (`OneGroup.seen`): this one may never have linked with it.
+  const known = (x: DeviceRecord): DeviceRecord => { const s = seen(x.id), at = Math.max(x.lastSeenAt ?? 0, s.at ?? 0); return { ...x, addedAt: s.since ?? x.addedAt, ...(at > 0 ? { lastSeenAt: at } : {}) }; };
+  const view = deviceView(known(d), self, linkOf(transport, d.id), main, keys);
   if (d.kind !== "phone" || !d.app) return view;
-  const sibling = registry.phoneFamily(d.id)[1];
-  if (!sibling) return { ...view, apps: [d.app] };
-  const last = Math.max(d.lastSeenAt ?? 0, registry.get(sibling)?.lastSeenAt ?? 0);
-  return { ...view, apps: ["moss", "code"], online: view.online || linkOf(transport, sibling)?.up === true, ...(last ? { lastSeenAt: last } : {}) };
+  const family = registry.phoneFamily(d.id).map((x) => registry.get(x)).filter((x) => x !== undefined && x.revokedAt === undefined) as DeviceRecord[];
+  const last = Math.max(0, ...family.map((x) => known(x).lastSeenAt ?? 0));
+  return {
+    ...view, apps: (["moss", "code"] as const).filter((app) => app === d.app || family.some((x) => x.app === app)),
+    online: view.online || family.some((x) => linkOf(transport, x.id)?.up === true), ...(last ? { lastSeenAt: last } : {}),
+  };
 }
 
 export function deviceView(d: DeviceRecord, self: string, link: LinkView | undefined, isMain = false, ownKeys?: readonly { program: Program; publicKey: string }[]): DeviceView {

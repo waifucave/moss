@@ -508,6 +508,16 @@ describe("what is said to a coding session", () => {
     expect(f.readies).toEqual(["mac", "keyed", "keyed"]);
   });
 
+  test("where nobody can listen, only the one the sentence is about is asked why: no other has to start for it", async () => {
+    const no = { ready: false, why: "it isn't set up" }, others = { mac: no, picked: no, keyed: no };
+    let f = fake({ providers: [listener("keyed"), mac, listener("picked")], others });
+    expect(await host.ui.listens({ session: "s_1" })).toEqual({ why: "mac can't write it down: it isn't set up." });
+    expect(new Set(f.readies)).toEqual(new Set(["mac"]));
+    f = fake({ providers: [listener("keyed"), mac, listener("picked")], others, settings: { listener: "picked#picked" } });
+    expect(await host.ui.listens({ session: "s_1" })).toEqual({ why: "picked can't write it down: it isn't set up." });
+    expect(f.readies).not.toContain("keyed");
+  });
+
   test("a listener's own sentence reaches the person as it is", async () => {
     const f = fake({ providers: [mac], listened: { note: "Your plan's minutes are used up\nuntil Monday." } });
     expect(await heard(f, { session: "s_1" })).toEqual({ note: "Your plan's minutes are used up until Monday." });

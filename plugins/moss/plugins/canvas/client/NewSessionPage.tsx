@@ -5,8 +5,9 @@
 // The start runs inside the key press or click that sends (`agent.start` is the person's press). What a choice was refused for shows in one
 // line under the row, and the words stay in the box.
 import { CHAT_LEVEL_WORDS, ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { useCarried } from "@waifucave/moss-plugin-sdk/carried";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
-import { AgentMark, MossIcon, SessionShard, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
+import { AgentMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { byPerson } from "./Block";
 import { MOSS_CODE } from "./look";
@@ -39,6 +40,9 @@ export interface NewSessionPageProps {
   firstChoice?: { model?: string; effort?: string } | undefined;
   /** Where a session's own menu wants the new one: an environment, and a folder there by its name. */
   at?: { computer?: string; folder?: string };
+  /** What the person had chosen here before the window loaded anew, and where each choice is told so that it can be. */
+  chosen?: StartChosen | undefined;
+  onChosen?: ((chosen: StartChosen) => void) | undefined;
   onStarted: (session: string) => void;
   /** Sends the box to a session that started without its first message. Inside the press. */
   onSend: (session: string, text: string, images: readonly StartImage[], files: readonly StartFile[]) => Promise<unknown>;
@@ -66,6 +70,9 @@ export interface NewSessionPageProps {
   windows?: boolean;
 }
 
+/** What is chosen on the page beside the words in the box. */
+export interface StartChosen { computer?: string; folder?: StartFolder; agent?: string; pick?: ModelPick; worktree?: { base?: string } }
+
 /** A picture (it has a media type and is drawn as itself) or any other file (by its name). */
 interface Attached { id: string; name: string; data: Uint8Array; mediaType?: string; preview?: string }
 
@@ -89,9 +96,10 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [environment, setEnvironment] = useState<string | undefined>();
   const [rows, setRows] = useState<readonly BackendRow[] | undefined>();
   const [recent, setRecent] = useState<RecentStart | undefined | null>(null);
-  const [agent, setAgent] = useState<string | undefined>();
+  const came = useRef(p.at === undefined ? p.chosen : undefined);
+  const [agent, setAgent] = useState<string | undefined>(came.current?.agent);
   const [options, setOptions] = useState<Record<string, AgentOptions | undefined>>({});
-  const [made, setMade] = useState<{ for: string; pick: ModelPick } | undefined>();
+  const [made, setMade] = useState<{ for: string; pick: ModelPick } | undefined>(came.current?.agent !== undefined && came.current.pick !== undefined ? { for: came.current.agent, pick: came.current.pick } : undefined);
   const [lists, setLists] = useState<{ home?: FolderList; at?: FolderList }>({});
   const [folder, setFolder] = useState<StartFolder | undefined>();
   const [git, setGit] = useState<FolderBranches | undefined>();
@@ -99,10 +107,16 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [worktree, setWorktree] = useState<{ base?: string } | undefined>();
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
-  const [attached, setAttached] = useState<readonly Attached[]>([]);
+  // There again when the window loads anew, each picture drawn from its own bytes.
+  const held = useRef<readonly Attached[]>([]);
+  const broughtFiles = useCarried<Omit<Attached, "preview">[]>("canvas.new.files", () => (held.current.length === 0 ? undefined : held.current.map(({ preview: _, ...a }) => a)));
+  const [attached, setAttached] = useState<readonly Attached[]>(() => (broughtFiles ?? []).map((a) => ({ ...a, ...(a.mediaType !== undefined ? { preview: URL.createObjectURL(new Blob([a.data as Uint8Array<ArrayBuffer>], { type: a.mediaType })) } : {}) })));
+  held.current = attached;
   usePreviewUrls(attached.map((a) => a.preview));
   const [refusal, setRefusal] = useState<{ about?: Refusal["about"]; why: string } | undefined>();
   const [unsent, setUnsent] = useState<string | undefined>();
+  // What was started where it can't be opened from yet. Its words are gone from the box: they are said there.
+  const [started, setStarted] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<StartMenu | undefined>(p.initialMenu);
   const [find, setFind] = useState("");
@@ -115,7 +129,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const files = useRef<HTMLInputElement>(null);
   const pills = { add: useRef<HTMLButtonElement>(null), folder: useRef<HTMLButtonElement>(null), where: useRef<HTMLButtonElement>(null), environment: useRef<HTMLButtonElement>(null), agent: useRef<HTMLButtonElement>(null), model: useRef<HTMLButtonElement>(null) } satisfies Record<StartMenu, RefObject<HTMLButtonElement | null>>;
   const wide = source.wide();
-  const wanted = useRef(p.at);
+  const wanted = useRef(p.at ?? (came.current?.computer !== undefined ? { computer: came.current.computer } : undefined));
   const here = environments.find((e) => e.here)?.name;
   // A chat begins with this environment's level (it is changed in the chat, where the engine asks for it).
   const chatLevel = (CHAT_LEVEL_WORDS as Partial<Record<string, { short: string }>>)[environments.find((e) => e.here)?.level ?? ""]?.short;
@@ -143,6 +157,22 @@ export function NewSessionPage(p: NewSessionPageProps) {
       if (open) setLists((was) => ({ ...was, at: l }));
     }, (e: unknown) => { if (mine === turn.current) refuse(e); });
   }, [source, refuse]);
+
+  /** The folder that was chosen before the window loaded anew: opened with the token it had, or, that one spent, looked up by its name. */
+  const comeBack = (f: StartFolder, tree: { base?: string } | undefined, home: FolderList) => {
+    const on = environment === "" ? undefined : environment;
+    const byName = () => { const same = [...(home.recent ?? []), ...home.folders].find((x) => x.name === f.name) ?? home.recent?.[0]; if (same !== undefined) choose(same, on); else setFolder(undefined); };
+    if (!source.wide() || on === undefined) return byName();
+    const mine = ++turn.current;
+    setFolder(f);
+    void source.folders(on, f.token).then((l) => {
+      if (mine !== turn.current) return;
+      if (l.folder === undefined) return byName();
+      setFolder(l.folder);
+      setGit(l.git);
+      if (tree !== undefined && l.git !== undefined) setWorktree(tree);
+    }, () => { if (mine === turn.current) byName(); });
+  };
 
   /** The agent and the folder chosen before the chat, for a session again. A chat begins with none: one the person picks is added to its own. */
   const before = useRef<{ agent?: string | undefined; folder?: string | undefined }>({});
@@ -196,6 +226,9 @@ export function NewSessionPage(p: NewSessionPageProps) {
       // The folder asked for, once: its name among the last ones there, then in the home folder. Not there, the person chooses.
       const asked = wanted.current?.computer === on ? wanted.current?.folder : undefined;
       wanted.current = undefined;
+      const back = came.current;
+      came.current = undefined;
+      if (back?.folder !== undefined && back.computer === on) return comeBack(back.folder, back.worktree, l);
       if (inChat.current) return;
       if (asked === undefined) {
         const first = l.recent?.[0];
@@ -205,7 +238,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       const same = [...(l.recent ?? []), ...l.folders].find((f) => f.name === asked);
       if (same !== undefined) choose(same, on);
       else setRefusal({ about: "folder", why: S.notThere(asked, on ?? "") });
-    }, (e: unknown) => { if (live) { setLists({ home: { folders: [] } }); refuse(e); } }).then(() => source.agents(on)).then((r) => { if (live && r !== undefined) { setRows(r); setOptions({}); } }, () => { if (live) setRows([]); });
+    }, (e: unknown) => { came.current = undefined; if (live) { setLists({ home: { folders: [] } }); refuse(e); } }).then(() => source.agents(on)).then((r) => { if (live && r !== undefined) { setRows(r); setOptions({}); } }, () => { if (live) setRows([]); });
     return () => { live = false; };
   }, [source, environment, here, choose, refuse]);
 
@@ -250,6 +283,18 @@ export function NewSessionPage(p: NewSessionPageProps) {
     setMade({ for: agent, pick: pickModel(agent, options[agent], recent ?? undefined) });
   }, [agent, options, recent, made]);
   const pick = made !== undefined && made.for === agent ? made.pick : undefined;
+  // Told once it is all read (a window that loads anew in the middle of that begins from what it was).
+  const read = rows !== undefined && recent !== null && (agent === undefined || pick !== undefined);
+  useDrawing(!read);
+  const tell = useRef(p.onChosen);
+  tell.current = p.onChosen;
+  useEffect(() => {
+    if (!read || came.current !== undefined) return;
+    tell.current?.({
+      ...(environment !== undefined && environment !== "" ? { computer: environment } : {}), ...(folder !== undefined ? { folder } : {}), ...(agent !== undefined ? { agent } : {}),
+      ...(pick !== undefined ? { pick } : {}), ...(worktree !== undefined ? { worktree } : {}),
+    });
+  }, [read, environment, folder, agent, pick, worktree]);
 
   // A repository being cloned says how far it is, once a second.
   useEffect(() => {
@@ -291,18 +336,21 @@ export function NewSessionPage(p: NewSessionPageProps) {
     if (!ready) return;
     setBusy(true);
     setRefusal(undefined);
+    setStarted(undefined);
+    // A token is spent by a start, refused or not: without a fresh one in the answer the same folder is looked up again by name.
+    const again = () => { if (folder !== undefined) void source.folders(on).then((l) => { const same = l.recent?.find((f) => f.name === folder.name); setLists({ home: l }); if (same !== undefined) setFolder(same); else setFolder(undefined); }, () => undefined); };
     void source.start({
       agent: agent!, ...(chat ? { chat: true as const } : {}), ...(folder !== undefined ? { folder } : {}), prompt: draft, images, files,
       ...(on !== undefined ? { computer: on } : {}), ...(!chat && worktree !== undefined && git !== undefined ? { worktree } : {}),
       ...(pick!.model !== undefined ? { model: pick!.model } : {}), ...(pick!.effort !== undefined ? { effort: pick!.effort } : {}),
     }).then((r) => {
+      if (r.note !== undefined && r.unsent === undefined) { onDraft(""); setAttached([]); setStarted(r.note); again(); return; }
       if (r.unsent === undefined) return done(r.session);
       setUnsent(r.session);
       setRefusal({ about: "message", why: S.unsent(r.unsent) });
     }, (err: unknown) => {
       refuse(err);
-      // A token is spent by a start, refused or not: without a fresh one in the answer the same folder is looked up again by name.
-      if (!(err instanceof Refused) && folder !== undefined) void source.folders(on).then((l) => { const same = l.recent?.find((f) => f.name === folder.name); setLists({ home: l }); if (same !== undefined) setFolder(same); else setFolder(undefined); }, () => undefined);
+      if (!(err instanceof Refused)) again();
     }).finally(() => setBusy(false));
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -511,7 +559,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
               ))}
             </ul>
           )}
-          <textarea ref={field} className="cv-start__field" rows={2} value={draft} placeholder={chat ? S.chatTask : compose ? S.write : S.task} aria-label={chat ? S.chatTask : compose ? S.write : S.task} autoFocus disabled={busy} onChange={(e) => onDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
+          <textarea ref={field} data-moss-types-on="start" className="cv-start__field" rows={2} value={draft} placeholder={chat ? S.chatTask : compose ? S.write : S.task} aria-label={chat ? S.chatTask : compose ? S.write : S.task} autoFocus disabled={busy} onChange={(e) => onDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
           <div className="cv-start__row">
             {compose ? (
               <>
@@ -549,6 +597,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
             <button type="button" className="cv-start__act" onClick={() => { void source.cloneStop(cloning.environment, cloning.id).catch(() => undefined); setCloning(undefined); }}>{S.stopCloning}</button>
           </p>
         )}
+        {started !== undefined && <p className="cv-start__line" role="status">{started}</p>}
         {refusal !== undefined && (
           <p className="cv-start__line" data-bad="" role="alert">
             <span>{refusal.why}</span>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { KeptFileId } from "./common";
 import { utf16 } from "./strings";
 import { CoworkSessionCreatedFacts } from "./cowork";
 
@@ -97,6 +98,8 @@ export const USER_MESSAGE_IMAGE_PATH_MAX = 4096;
 export const UserMessageImageRef = z.object({
   n: z.number().int().positive(),
   path: utf16(USER_MESSAGE_IMAGE_PATH_MAX, 1),
+  /** The library's copy of it as it was when it was sent; none on a message from before, or of one it couldn't take. */
+  file: KeptFileId.optional(),
 });
 export type UserMessageImageRef = z.infer<typeof UserMessageImageRef>;
 
@@ -116,6 +119,8 @@ export const USER_MESSAGE_ATTACHMENTS_MAX_MESSAGE = `A message can carry at most
 export const UserMessageFileRef = z.object({
   n: z.number().int().positive(),
   path: utf16(USER_MESSAGE_IMAGE_PATH_MAX, 1),
+  /** The library's copy of it as it was when it was sent; none on a message from before, or of one it couldn't take. */
+  file: KeptFileId.optional(),
 });
 export type UserMessageFileRef = z.infer<typeof UserMessageFileRef>;
 
@@ -176,6 +181,8 @@ export const PICTURE_PREVIEW_B64_MAX_LENGTH = Math.ceil(PICTURE_PREVIEW_MAX_BYTE
  *  `kind` is the rendering the entry asks for: `picture` draws inline, `file` draws as a card (a picture sent with
  *  `display: "attach"` is a `file`). */
 export const REPLY_FILE_SEND_MAX = 64 * 1024 * 1024;
+/** The largest file the library keeps, and so the largest a phone fetches of them: in pieces, onto its disk. */
+export const KEPT_FILE_MAX = 1024 * 1024 * 1024;
 export const ReplyFile = z.object({
   n: z.number().int().min(1).max(REPLY_FILES_MAX),
   written: utf16(1024, 1).optional(),
@@ -186,6 +193,8 @@ export const ReplyFile = z.object({
   state: z.enum(["ok", "missing", "refused", "too_large", "unchecked"]),
   reason: utf16(200, 1).optional(),
   preview: z.string().min(1).max(REPLY_PREVIEW_B64_MAX_LENGTH).optional(),
+  /** The library's copy of it as it was when it was sent; none on a message from before, or of one it couldn't take. */
+  file: KeptFileId.optional(),
 });
 export type ReplyFile = z.infer<typeof ReplyFile>;
 

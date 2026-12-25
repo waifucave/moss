@@ -3,13 +3,25 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ApprovalRequest } from "../contracts/approval-broker";
 
-const wanted = new AsyncLocalStorage<string>();
-export const underWish = <T>(who: string | undefined, run: () => T): T => (who === undefined ? run() : wanted.run(who, run));
+/** Who wanted it, by the name the person knows it by; why, in its own words; what is known of the thing wanted (a plugin's record keeps them:
+ *  `PluginProvenance.wanted`). `asked`: the person told them to. */
+export interface Wish { by: string; why?: string; about?: string[]; asked?: true }
+const wanted = new AsyncLocalStorage<Wish>();
+export const underWish = <T>(who: string | Wish | undefined, run: () => T): T => (who === undefined ? run() : wanted.run(typeof who === "string" ? { by: who } : who, run));
+/** A wish as a plugin's record keeps it. */
+export function keptWish(w: Wish): Wish {
+  const cut = (t: string, max: number): string => { const s = t.toWellFormed().replace(/\s+/g, " ").trim(); return s.length <= max ? s : `${s.slice(0, max - 1).toWellFormed()}…`; };
+  const about = (w.about ?? []).map((t) => cut(t, 400)).filter((t) => t !== "").slice(0, 4), why = cut(w.why ?? "", 300);
+  return { by: cut(w.by, 200) || "Somebody else", ...(why === "" ? {} : { why }), ...(about.length === 0 ? {} : { about }), ...(w.asked === true ? { asked: true } : {}) };
+}
+/** The wish this runs under. */
+export const wishNow = (): Wish | undefined => wanted.getStore();
 
 export const WANTED_BY = "Wanted by";
 /** The request saying who wanted it: a row of its own in `reason`, which every screen shows at first look (the rest of a card can sit behind
  *  "Show everything"). A card with a reason already gets the row among its other rows. */
-export function wantedBy<R extends Pick<ApprovalRequest, "fields">>(req: R, who: string): R {
+export function wantedBy<R extends Pick<ApprovalRequest, "fields" | "words">>(asked: R, who: string): R {
+  const req: R = { ...asked, words: { ...asked.words, by: who } };
   const row = { label: WANTED_BY, value: who, name: true as const };
   const { detail, source, reason } = req.fields;
   if (reason === undefined) return { ...req, fields: { ...req.fields, reason: { type: "rows", rows: [row] } } };
@@ -25,6 +37,6 @@ export function wantedBy<R extends Pick<ApprovalRequest, "fields">>(req: R, who:
 /** The same for a request raised under a wish: a change's or a plugin's card; any other, and a card another environment already sealed, as
  *  it is. */
 export function withWish(req: ApprovalRequest): ApprovalRequest {
-  const who = wanted.getStore();
+  const who = wanted.getStore()?.by;
   return who === undefined || (req.kind !== "change" && req.kind !== "plugin-ok") || req.boundCard !== undefined || req.binds !== undefined ? req : wantedBy(req, who);
 }

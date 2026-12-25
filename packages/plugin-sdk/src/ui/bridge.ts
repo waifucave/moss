@@ -28,6 +28,8 @@ export interface MountContext {
   /** The window the part is in: `narrow` is the shell's own 900px rule (the window is narrower than 900 CSS pixels), kept live
    *  (`useMountContext()` re-renders on the change), so a page can fold its layout the way the shell folds its. */
   window: { narrow: boolean };
+  /** The app draws without graphics: what blurs the page beneath it is drawn opaque. Kept live too. */
+  opaque?: boolean;
   /** The bots this computer knows, for the default shell until the plugin API's `bots` reaches layers (E-M2). */
   bots?: readonly { id: string; name: string }[];
 }
@@ -180,6 +182,8 @@ export interface SpotView {
   conflict: boolean;
   /** The spot isn't declared by the part asking, so what would fill it waits (§5.5). */
   undeclared?: boolean;
+  /** Something of it is from a layer this document can't frame, so the document is loaded again: what shows here stays as it is until the new one stands there. */
+  loadsAnew?: true;
 }
 
 /** A session that waits for the person, in the bell's list. `open`: where a press goes (a side chat stands under its session's name). */
@@ -222,9 +226,14 @@ export type LayerMessage =
    *  was served). */
   | { type: "child-reload"; child: string; url: string; /** The frame's `allow` flags as main has them now (its item's). */ isolated?: true; autoplay?: true; microphone?: true }
   /** The window's width class changed (`MountContext.window`), to every frame of the window. */
-  | { type: "window"; narrow: boolean }
+  | { type: "window"; narrow: boolean; opaque?: boolean }
   /** A child frame's content height, for the parent to size it (§5.5: the core sizes the frame). */
   | { type: "child-size"; child: string; height: number }
+  /** A document that loads again stands there with all it draws (`reportDrawn`), so it may take the old one's place. `late`: it didn't say so in
+   *  time, and takes the place all the same. */
+  | { type: "child-drawn"; child: string; late?: true }
+  /** This document is loaded again in another: it stays on the screen until that one has drawn, and only the field the person types in goes on. */
+  | { type: "leaving" }
   /** A child frame holds unsaved work (`useHoldAwake`), or has none now: while it holds, or a frame under it does, the parent
    *  doesn't put it to sleep (§5.5). `survivesQuit`: every hold at or under it is one whose work comes back by itself, so
    *  nothing is asked before it closes. */
@@ -386,6 +395,8 @@ export interface LayerBridge {
   callback(id: string, args: unknown[]): void;
   /** This frame's content height. */
   reportSize(height: number): void;
+  /** Nothing in this frame waits any more for what it shows first (`useDrawing`): said once. */
+  reportDrawn?(): void;
   /** This frame holds unsaved work (`useHoldAwake`) or doesn't any more: while it does, its parent doesn't put it to
    *  sleep. `survivesQuit`: the work is on disk and comes back by itself the next time the panel opens, without the person doing anything, so the hold is nothing to ask about before a quit, a restart or a close.
    *  Only the frame's own say, never a child's; absent in a bridge that has no frames of its own. */
@@ -460,8 +471,9 @@ export interface LayerBridge {
   /** The person pressed the key that allows a card (Command or Ctrl with Return): asks the app to press that card's `key` button. The app
    *  goes by the press it saw itself come to this frame, and the button by its own checks; a call without one does nothing. */
   cardKey?(mount: string, cardId: string): Promise<boolean>;
-  /** What the person wrote to go with their answer to a card, kept by the app until they press one of its buttons; an empty text takes it back. */
-  cardNote?(mount: string, cardId: string, text: string): Promise<void>;
+  /** What the person wrote to go with their answer to a card, kept by the app until they press one of its buttons; an empty text takes it back. Answers
+   *  whether the app has it (false: an answer would go without it). */
+  cardNote?(mount: string, cardId: string, text: string): Promise<boolean>;
   /** MCP Apps (`<AppView call>`): where the page of a tool call goes, in this document's viewport (null: hidden). The core
    *  reads the page through the engine and draws it in a view of its own over that place; its answer is the state of the
    *  view now (`pending` until the page is read), and later changes arrive as `app-view` messages. `gone`: its place is no

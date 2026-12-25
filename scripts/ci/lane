@@ -21,7 +21,7 @@
 #                                               one (--why, or --areas): ci.yml's `changes` job decides, and the run's scope line says "asked scoped,
 #                                               ran own: no reason given (why=)". A scoped or full run is ~100 jobs, many on the account's few
 #                                               macOS runners; own runs and the merge queue's full run are what a lane needs. Never lowered on
-#                                               lane-int/*, main, the queue or the twice-a-day run.
+#                                               lane-int/*, main, the queue or the all-day run.
 #                                               A newer head also cancels this branch's QUEUED runs of older heads (every workflow; a run that is
 #                                               in progress, or one with at least half of its jobs finished, skipped ones not counted, is kept: GitHub shows a run as queued
 #                                               again while its last jobs wait for a machine): lane start does it before it starts the run, and
@@ -64,6 +64,9 @@
 #                                               Exit 0 when the own run on the head FINISHED (red or green: reds are printed for you to judge) and ran every
 #                                               unit the change needs; non-zero when there is none, or it is queued, in progress or cancelled, or units are missing.
 #                                               --why "<reason>"  passes anyway (exit 0) and prints the reason in its first line.
+#   scripts/ci/lane reds                        what is red on lane-int/moss: the last finished run of every kind the all-day job starts, its red jobs
+#                                               and rows with the first line of why, and since which commit each is red (scripts/ci/reds.ts; it only
+#                                               reads, for about a minute; that job's `last results` says the same in its summary)
 #   scripts/ci/lane result [sha]                the gate and every check that is not green, from the commit's check-runs (the run's job
 #                                               list often answers HTTP 502; this does not need it); default: HEAD
 #
@@ -71,14 +74,14 @@
 # `acceptance-windows` job in .github/workflows/ci.yml). `--only computers-windows` runs the `computers` unit alone with both engines on one Windows
 # runner (lane XC, owed item 7), likewise. `--only win-peer-probe` runs the Windows peer folder's probe alone (lane XC,
 # docs/windows-peer-folder.md §5 test 0). `--only acceptance-upgrade` runs the upgrade pair from source alone (scripts/acceptance/upgrade.ts,
-# one macOS job of up to 25 minutes); `--from <rev>` names its old build (default: ci.yml's, try 31). Nothing else starts that job.
+# two macOS jobs of up to 25 minutes: from the installed MOSS, and from the branch to itself); `--from <rev>` names the first's old build (default: ci.yml's). Nothing else starts that job.
 # `run` defaults to the newest run of this branch's HEAD commit. `--only acceptance` runs just the acceptance units (and the names and
 # layout checks), to run them again after a fix. What a lane reads is `lane gate`: every job but the Windows ones, plus the acceptance
 # run (a red Windows job shows in the table and does not fail the lane gate). The gate prints its scope: which areas ran and which were
 # skipped as untouched, so a green over an own or a scoped run is never read as a full run.
 # On an integration branch (lane-int/*) a push starts only the TIP checks (names and layout, typecheck, lockfiles, protocol codegen): the
-# FULL run is main's merge queue at a landing and the twice-a-day run on the tip of lane-int/moss (.github/workflows/nightly-lane-int.yml).
-# A try is cut only from a commit that has a green full run (the twice-a-day one, or one dispatched with `gh workflow run ci.yml --ref <branch>
+# FULL run is main's merge queue at a landing and the all-day run on the tip of lane-int/moss (.github/workflows/nightly-lane-int.yml).
+# A try is cut only from a commit that has a green full run (the all-day one, or one dispatched with `gh workflow run ci.yml --ref <branch>
 # -f only=all -f scope=all`; its title reads `CI · all · all`). A green over `TIP CHECKS ONLY` is never a full run.
 # It needs `gh`, signed in with access to this repository, and `jq`. It pushes only the branch you are on and starts only ci.yml.
 # LANE_BASE_REF names another integration branch to count your changes from (default origin/lane-int/moss).
@@ -89,8 +92,8 @@ command -v gh >/dev/null || die "the GitHub CLI (gh) is not installed"
 command -v jq >/dev/null || die "jq is not installed"
 branch="$(git rev-parse --abbrev-ref HEAD)"
 sha="$(git rev-parse HEAD)"
-# (`gate` is given its branch and reads origin/<branch>: it works from a detached checkout, a merge tree, or any branch)
-if [ "${1:-}" != gate ]; then
+# (`gate` is given its branch and reads origin/<branch>, `reds` reads lane-int/moss's runs: they work from a detached checkout, a merge tree, or any branch)
+if [ "${1:-}" != gate ] && [ "${1:-}" != reds ]; then
   [ "$branch" != HEAD ] || die "a detached HEAD: check out your lane's branch"
   case "$branch" in main) die "this is main: CI for main runs through the merge queue" ;; esac
 fi
@@ -192,7 +195,7 @@ case "$cmd" in
     case ",$onlys," in *,all,*) [ -z "$units" ] || [ "$scope" = own ] || die "--units adds units to an own run (or picks them for --only acceptance, or the test files for --only macos): --scoped and --all take theirs from the diff" ;; esac
     [ -z "$(git status --porcelain --untracked-files=no)" ] || say "note: uncommitted changes are not in the run (it runs what is pushed)"
     case "$branch" in
-      lane-int/*) say "pushing $branch: a push to an integration branch starts the tip checks only (names and layout, typecheck, lockfiles, protocol codegen), NOT a full run; the full run is the merge queue's and the twice-a-day one's (nightly-lane-int.yml); start one now with: gh workflow run ci.yml --ref $branch -f only=all -f scope=all"
+      lane-int/*) say "pushing $branch: a push to an integration branch starts the tip checks only (names and layout, typecheck, lockfiles, protocol codegen), NOT a full run; the full run is the merge queue's and the all-day one's (nightly-lane-int.yml); start one now with: gh workflow run ci.yml --ref $branch -f only=all -f scope=all"
         git push origin "HEAD:refs/heads/$branch" >&2 || die "the push failed"
         for i in $(seq 1 12); do run="$(find_run)"; [ -n "$run" ] && break; sleep "${LANE_TEST_POLL:-5}"; done ;;
       *) git push origin "HEAD:refs/heads/$branch" >&2 || die "the push failed"
@@ -499,6 +502,8 @@ case "$cmd" in
     fi
     [ -z "$why" ] || rc=0
     exit "$rc" ;;
+  reds)
+    exec "$(git rev-parse --show-toplevel)/scripts/pinned-bun" "$(git rev-parse --show-toplevel)/scripts/ci/reds.ts" "$@" ;;
   result)
     target="${1:-$sha}"
     full="$(git rev-parse --verify --quiet "${target}^{commit}" 2>/dev/null)" && target="$full"

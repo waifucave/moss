@@ -1,18 +1,20 @@
 // The person's coding routines on every environment (protocol code-routines.ts): what MOSS Code's Routines page lists and what is done there.
 //
 // * **The engine is the bots' own** (`routines/engine.ts`), a second one over files of another kind: `<home>/settings/code-routines/code/<name>.md`,
-//   inside the settings folder, which no bot and no agent writes. Only these calls, the person's own, make a file there; one with a raised level
-//   or any trigger but a schedule isn't loaded.
+//   inside the settings folder, which no bot and no agent writes. Only these calls make a file there: the person's own, and a coding
+//   session's agent's as that session's level judged it (`agents/bridge/routines.ts`); one with
+//   any trigger but a schedule isn't loaded.
 // * **It runs where its folder is.** This is that environment's part: the person's calls from another one come here by the one door
 //   (links/one-door.ts), which also keeps what each environment last listed.
-// * **A run** is a coding session at the environment's own level, started by the routine (`startedBy`). What it needs an answer for
+// * **A run** is a coding session at the environment's own level, and never above the `level` its file has: a routine an agent made, or changed in what it does,
+//   has that of the session it did it from, whatever the environment's is later. It is started by the routine (`startedBy`). What it needs an answer for
 //   waits for the person however long, as in a turn they started (`codingRoutineRun`, approvals' rule 6); no other run starts meanwhile, and
 //   the times that pass are counted on it. It is written down as it begins, so one that MOSS's own restart cut off still ends in the list. Its agent rests afterwards; a message goes on from there.
 // * **Which session a run works in** is `#sessionFor`'s alone: a new one each time, told how the last run went.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { CodeRoutineId, CodeRoutineView, CODE_ROUTINE_RUNS_SHOWN, sessionMotion, CodeRoutineDetails, CodeRoutinePatch, type CodeRoutineOpened, type Level, type RoutineRunView } from "@waifucave/moss-protocol";
+import { CodeRoutineId, CodeRoutineView, CODE_ROUTINE_RUNS_SHOWN, sessionMotion, CodeRoutineDetails, CodeRoutinePatch, type CodeRoutineBy, type CodeRoutineOpened, type Level, levelAbove, type RoutineRunView } from "@waifucave/moss-protocol";
 import type { AgentManager } from "../agents/manager";
 import { sideThreadResult } from "../bots/service";
 import type { Clock } from "../contracts/clock";
@@ -47,6 +49,8 @@ export interface CodeRoutinesOptions {
   open?(computer: string, session: string): Promise<void>;
   watchSleep?: RoutineEngineOptions["watchSleep"];
   watchFiles?: boolean;
+  /** Told of the schedules its routines have, as the bots' engine tells it. */
+  pluginTriggers?: RoutineEngineOptions["pluginTriggers"];
   log?(line: string): void;
 }
 
@@ -65,7 +69,6 @@ export function runWords(instructions: string, last: RoutineRunView | undefined)
 /** Why a file isn't a coding routine. */
 function refuse(r: RoutineFile): string | undefined {
   if (r.agent === undefined || r.folder === undefined) return "a coding routine names its agent and its folder";
-  if (r.level !== undefined) return "a coding routine runs at its environment's own level";
   if (r.triggers.length !== 1 || r.triggers[0]!.type !== "schedule") return "a coding routine has one schedule and no other trigger";
   return undefined;
 }
@@ -83,12 +86,13 @@ export class CodeRoutines {
   constructor(private readonly o: CodeRoutinesOptions) {
     this.#going = this.#read(this.#file("going.json"), Going);
     this.#engine = new RoutineEngine({
-      home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), places: { files: this.#folder, state: this.#kept }, refuse,
+      home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), places: { files: this.#folder, state: this.#kept }, refuse, levelOnlyLowers: true,
       bots: { has: (id) => id === OWNER, runSideThread: (_owner, run) => this.#run(run.routine, run.name, run.onSession) },
       webhooksAvailable: () => false, passed: () => this.#changed(),
       ...(o.userTimeZone === undefined ? {} : { userTimeZone: () => o.userTimeZone!() }),
       ...(o.watchSleep === undefined ? {} : { watchSleep: o.watchSleep }),
       ...(o.watchFiles === undefined ? {} : { watchFiles: o.watchFiles }),
+      ...(o.pluginTriggers === undefined ? {} : { pluginTriggers: o.pluginTriggers }),
       warn: (line) => o.log?.(`code routines: ${line}`),
     });
   }
@@ -121,7 +125,7 @@ export class CodeRoutines {
   list(): CodeRoutineView[] { return this.#engine.list().flatMap((v) => this.#view(v.id) ?? []); }
 
   get(computer: string, id: string): CodeRoutineOpened { this.#here(computer); return this.#open(id); }
-  async create(computer: string, details: CodeRoutineDetails): Promise<CodeRoutineView> { this.#here(computer); return this.#create(details); }
+  async create(computer: string, details: CodeRoutineDetails, by?: CodeRoutineBy): Promise<CodeRoutineView> { this.#here(computer); return this.#create(details, by); }
   async edit(computer: string, id: string, patch: CodeRoutinePatch): Promise<CodeRoutineView> { this.#here(computer); return this.#edit(id, patch); }
   async remove(computer: string, id: string): Promise<void> { this.#here(computer); await this.#engine.remove(id); }
   async runNow(computer: string, id: string): Promise<string> { this.#here(computer); return this.#runNow(id); }
@@ -146,6 +150,8 @@ export class CodeRoutines {
       id, computer: this.o.self(), name: r.name.slice(0, 120), schedule: t.spec, backend: r.agent!, root: r.folder!,
       ...(r.model === undefined ? {} : { model: r.model }), ...(r.effort === undefined ? {} : { effort: r.effort }),
       state: r.paused === true ? "paused" : "active",
+      ...(r.level === undefined ? {} : { level: r.level }),
+      ...(r.madeBy === undefined ? {} : { madeBy: ((title) => ({ session: r.madeBy!, ...(title === undefined ? {} : { title: title.slice(0, 300) }) }))(this.o.host.get(r.madeBy)?.title) }),
       ...(v.nextRunAt === undefined ? {} : { nextRunAt: v.nextRunAt }), ...(last === undefined ? {} : { last }),
       ...(going === undefined ? {} : { running: going }), ...(since === undefined ? {} : { needsYou: true as const, needsYouSince: since }),
     };
@@ -187,11 +193,11 @@ export class CodeRoutines {
     if (p.root !== undefined) await this.o.manager.startRoot(p.root);
   }
 
-  async #create(d: CodeRoutineDetails): Promise<CodeRoutineView> {
+  async #create(d: CodeRoutineDetails, by?: CodeRoutineBy): Promise<CodeRoutineView> {
     await this.#check(d);
     const id = mintRoutineId(), dir = join(this.#folder, OWNER);
     const text = serializeRoutine({
-      id, name: d.name.trim(), triggers: [{ type: "schedule", spec: d.schedule.trim() }], missed: "run-once", body: d.instructions.trim(), agent: d.backend, folder: d.root,
+      id, name: d.name.trim(), triggers: [{ type: "schedule", spec: d.schedule.trim() }], missed: "run-once", body: d.instructions.trim(), agent: d.backend, folder: d.root, ...(by === undefined ? {} : { level: by.atMost, madeBy: by.session }),
       ...(d.model === undefined ? {} : { model: d.model }), ...(d.effort === undefined ? {} : { effort: d.effort }),
     });
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -204,10 +210,13 @@ export class CodeRoutines {
     return this.#must(id);
   }
 
-  async #edit(id: string, { backend, root, ...patch }: CodeRoutinePatch): Promise<CodeRoutineView> {
-    this.#must(id);
+  async #edit(id: string, { backend, root, by, ...patch }: CodeRoutinePatch): Promise<CodeRoutineView> {
+    const was = this.#must(id);
+    // An agent that changes what it does is held to its own session's level from then on, as one that makes it; when it runs and its name may change as they are.
+    const does = [patch.instructions, patch.model, patch.effort, backend, root].some((x) => x !== undefined);
+    const level = by === undefined || !does ? undefined : was.level === undefined || levelAbove(was.level, by.atMost) ? by.atMost : was.level;
     await this.#check({ ...patch, ...(backend === undefined ? {} : { backend }), ...(root === undefined ? {} : { root }) } as Partial<CodeRoutineDetails>, id);
-    await this.#engine.edit(id, OWNER, { ...patch, ...(backend === undefined ? {} : { agent: backend }), ...(root === undefined ? {} : { folder: root }) });
+    await this.#engine.edit(id, OWNER, { ...patch, ...(level === undefined ? {} : { level }), ...(backend === undefined ? {} : { agent: backend }), ...(root === undefined ? {} : { folder: root }) });
     this.#changed();
     return this.#must(id);
   }
@@ -242,7 +251,7 @@ export class CodeRoutines {
   async #sessionFor(id: string, name: string): Promise<{ session: string; after: number }> {
     const r = this.#engine.file(id)!, last = this.#engine.runs(id).runs.find((x) => x.outcome === "done" || x.outcome === "failed");
     const { sessionId } = await this.o.manager.start({
-      caller: { kind: "routine", routine: id, name }, computer: this.o.self(), backend: r.agent!, root: r.folder!, title: name.slice(0, 120), prompt: runWords(r.body, last),
+      caller: { kind: "routine", routine: id, name }, ...(r.level === undefined ? {} : { atMost: r.level }), computer: this.o.self(), backend: r.agent!, root: r.folder!, title: name.slice(0, 120), prompt: runWords(r.body, last),
       ...(r.model === undefined ? {} : { model: r.model }), ...(r.effort === undefined ? {} : { effort: r.effort }),
     });
     return { session: sessionId, after: -1 };

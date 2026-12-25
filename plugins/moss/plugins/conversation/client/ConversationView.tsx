@@ -22,6 +22,7 @@ import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
 import { ApprovalMessage } from "./messages/ApprovalMessage";
 import { BotMessage } from "./messages/BotMessage";
+import { LeftNote } from "./messages/LeftNote";
 import { FilesMessage } from "./messages/FilesMessage";
 import { NoteMessage } from "./messages/NoteMessage";
 import { CodeQuestion } from "./messages/CodeQuestion";
@@ -31,6 +32,8 @@ import { askedOf } from "./messages/asked";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { branchableOf, SendMarked } from "./messages/beside";
 import { ThinkingRow } from "./messages/ThinkingRow";
+import { OpenedTerminal } from "./messages/OpenedTerminal";
+import { ProposedSession } from "./messages/ProposedSession";
 import { StartedSession } from "./messages/StartedSession";
 import { EditsBox } from "./messages/EditsBox";
 import { ToolRun, type ToolRunProps } from "./messages/ToolRun";
@@ -107,6 +110,8 @@ export interface ConversationViewProps extends ConversationActions {
   fresh?: Fresh;
   /** The session tab already names a waiting turn above its composer. */
   waitingStatus?: boolean;
+  /** A note the person wrote on a card that is over and that didn't go to the agent: said where the card stood. */
+  leftNote?: { text: string; onSend(): void; onLeave(): void };
   /** The shared clock's now, for deadlines and day labels. */
   now?: SharedTime;
   /** The session this conversation is. */
@@ -140,6 +145,8 @@ export interface ConversationViewProps extends ConversationActions {
   pinned?: ReadonlySet<number>;
   /** The environment the session runs on (`MessageContext.environment`). */
   environment?: string;
+  /** The terminals the agent opened that are still there (`MessageContext.terminals`). */
+  terminals?: readonly string[];
   /** The connectors' own pictures (`MessageContext.connectors`). */
   connectors?: Readonly<Record<string, string>>;
   /** It is only listed here: its conversation is with that environment, which couldn't be reached. */
@@ -228,6 +235,7 @@ function MessageUnit({
     );
   }
   if (unit.type === "session") return <StartedSession unit={unit} ctx={ctx} />;
+  if (unit.type === "terminal") return <OpenedTerminal unit={unit} ctx={ctx} />;
   if (unit.type === "edits") return <EditsBox files={unit.files} made={unit.made} ctx={ctx} />;
   if (unit.type === "thinking") return <ThinkingRow item={unit.item} ctx={ctx} />;
   const item = unit.item;
@@ -267,6 +275,8 @@ function MessageUnit({
     case "files":
       // No spot key: the view draws a `send_file` row itself, like `thinking`.
       return <FilesMessage item={item} ctx={ctx} />;
+    case "proposal":
+      return <ProposedSession item={item} ctx={ctx} />;
   }
 }
 
@@ -374,11 +384,13 @@ export function ConversationView(props: ConversationViewProps) {
     initialExpanded,
     onAnswerQuestion,
     onSkipQuestion,
+    onAnswerProposal,
     onOpenLink,
     onOpenFile,
     onReplyFile,
     onOpenDiff,
     onOpenChanges,
+    onOpenTerminal,
     onOpenThread,
     onOpenAgent,
     onCopy,
@@ -413,7 +425,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onAnswerProposal, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenTerminal, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};
@@ -438,8 +450,8 @@ export function ConversationView(props: ConversationViewProps) {
   const askedKey = onAgain === undefined && onEditMessage === undefined && onVersion === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true, props.versions));
   const asked = useMemo(() => (askedKey === undefined ? undefined : (JSON.parse(askedKey) as NonNullable<MessageContext["asked"]>)), [askedKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.connectors, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, asked],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.connectors, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, asked],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -517,7 +529,7 @@ export function ConversationView(props: ConversationViewProps) {
     const at = row.getBoundingClientRect(), inset = Number.parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
     el.scrollTop += at.top - el.getBoundingClientRect().top - (was.top + at.height > inset ? was.top : inset);
   }, [show]);
-  const growth = `${items.length}:${streamingText(items)?.length ?? -1}:${turn?.running ? turn.phase ?? "on" : "off"}`;
+  const growth = `${props.leftNote === undefined ? "" : "note:"}${items.length}:${streamingText(items)?.length ?? -1}:${turn?.running ? turn.phase ?? "on" : "off"}`;
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
@@ -844,7 +856,7 @@ export function ConversationView(props: ConversationViewProps) {
             drawn once, here. Read back further up, the stack stays at the view's lower edge, so a card's buttons are always in view (a card whose
             buttons are gone for two seconds is drawn by the app in a window of its own). The stack is as tall as its cards, up to the room; past
             that each card gives up its share by scrolling its words (title and buttons stay). */}
-        {stacked.length > 0 && (
+        {(stacked.length > 0 || props.leftNote !== undefined) && (
           <div
             className="cl-conv__stack"
             data-count={Math.max(1, large.length)}
@@ -855,6 +867,8 @@ export function ConversationView(props: ConversationViewProps) {
               if (key !== undefined) setOpenCard(key);
             }}
           >
+            {/* (As tall as it is, like a card about an app: never squeezed or folded.) */}
+            {props.leftNote !== undefined && <div className="cl-conv__unit" data-unit="left-note" data-keeps="" data-small=""><LeftNote {...props.leftNote} /></div>}
             {stacked.map(renderRow)}
           </div>
         )}

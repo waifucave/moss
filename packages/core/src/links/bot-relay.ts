@@ -1,7 +1,8 @@
 // Lane D's `BotRelay` over the link (D-M2's ask; spec §6.4 "Messages, interrupts and the main computer"): how a
 // message reaches a bot's conversation when it runs on another computer.
 //
-// * **The user's message** goes as `peer.session.send` (relay.ts), as its device sent it, signature and all; the
+// * **The user's message** goes through the one door (`session.send`, sessions/kept-there.ts; to an older MOSS as
+//   `peer.session.send`, relay.ts), as its device sent it, signature and all; the
 //   computer running the bot checks the signature and decides whether the turn is the user's.
 //   The same door takes the person's message for any other session the receiving computer runs (an agent, a coding session;
 //   a side thread answers as it does the person's own message there, that it takes none): only from a paired, unrevoked
@@ -32,10 +33,11 @@
 //   it (`peerAgents`, made when that computer opened it) vouches for it, to that computer only.
 // * Every delivery carries the sender's id for it (`deliveryId`), the same on each try: the receiver's host takes it once.
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, reachRefusal, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
-import type { LinkTransport } from "../contracts/link-transport";
+import type { Link, LinkTransport } from "../contracts/link-transport";
+import { NOT_ASKED, NOT_CARRIED } from "../agents/older-place";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { type CallFence, fenceOf } from "./peer-call";
@@ -70,6 +72,12 @@ export function deviceOfComputer(registry: Pick<FileDeviceRegistry, "list">, com
   return registry.list().find((d) => d.runsCore && d.computer?.toLowerCase() === lower)?.id;
 }
 
+/** Whether the environment of this name was one of the person's and isn't any more. */
+export function outOfDevices(registry: Pick<FileDeviceRegistry, "list" | "all">, computer: string): boolean {
+  const lower = computer.toLowerCase();
+  return deviceOfComputer(registry, computer) === undefined && registry.all().some((d) => d.runsCore && d.revokedAt !== undefined && d.computer?.toLowerCase() === lower);
+}
+
 /** The link's own legs of a delivery and a stop, for the outbox (links/outbox.ts): one try each, the codes as the link
  *  or the receiver gave them, a computer that isn't paired refused. `self`: this computer's tree name. */
 export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; timeoutMs?: number }): DeliverySender {
@@ -99,7 +107,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       if (left < 1) throw new ContractError("computer_offline", `${computer} couldn't be reached in time`);
       try {
         // Bounded as every try is: a hung answer is a try that may have landed, and the window then decides.
-        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, relayParams(session, p), { timeoutMs: Math.floor(left) });
+        return await sendOn(link, o.self(), relayParams(session, p), Math.floor(left));
       } catch (err) {
         // An older MOSS takes this door for a bot's conversation only, and says so.
         if (err instanceof ContractError && err.code === "refused" && err.message.includes("reaches only a bot's main conversation")) {
@@ -142,6 +150,21 @@ function relayParams(session: string, p: UserRelayParams): RelayParams {
   const parsed = DEVICES_METHODS.peerSessionDeliver.params.safeParse({ id: session, message: p.message, device: p.device, sentAt: p.sentAt, ...(p.spoken !== undefined ? { spoken: p.spoken } : {}) });
   if (!parsed.success) throw new ContractError("invalid", "peer.session.send: bad params");
   return parsed.data;
+}
+
+/** One try of the person's message on a link: by the one door there (`session.send`, sessions/kept-there.ts), or by an older one's own request. The
+ *  answer, a refusal and a lost answer are the same either way, and both together take no longer than `timeoutMs`. */
+async function sendOn(link: Pick<Link, "request">, self: string, params: RelayParams, timeoutMs: number): Promise<{ seq: number }> {
+  const { id, message, ...sent } = params, began = performance.now(), door = DEVICES_METHODS.linkAgentPlace.name;
+  try {
+    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent } }, { timeoutMs })).result;
+  } catch (err) {
+    if (!servesNo(err, door) && !(err instanceof ContractError && err.code === "invalid" && (err.message.endsWith(NOT_ASKED) || err.message.endsWith(NOT_CARRIED)))) throw err;
+    const left = Math.floor(timeoutMs - (performance.now() - began));
+    // (Nothing was taken: that one knows no such call.)
+    if (left < 1) throw new ContractError("offline", "the time ran out before the message was sent");
+    return link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, params, { timeoutMs: left });
+  }
 }
 
 /** The receiving transport's own answer that it serves no `method` (links/transport.ts `serve`). */
@@ -196,7 +219,7 @@ export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; reg
       // Nothing was sent: the dial took the whole time.
       if (left() < 1) return asleep(computer, new ContractError("offline", `${computer} couldn't be reached in time`));
       try {
-        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, params, { timeoutMs: left() });
+        return await sendOn(link, o.self(), params, left());
       } catch (e) {
         // The request went out and its answer didn't come: it may have landed, so never "asleep" (the draft would be sent again).
         if (mayHaveLanded(e)) throw notDeliveredOff(computer, e, { mayHaveLanded: true });

@@ -25,7 +25,7 @@ struct SessionMap: View {
     @State private var fit = 0
 
     private var rows: [SessionRow] {
-        let visible = sessions.sessions.filter { $0.archived != true && ($0.kind == "coding" || $0.kind == "agent") }
+        let visible = sessions.rows.filter { $0.archived != true && ($0.kind == "coding" || $0.kind == "agent") }
             .sorted { ($0.startedAt, $0.id) > ($1.startedAt, $1.id) }
         return CodingProject.groups(visible).flatMap(\.rows) + visible.filter { $0.codingProject == nil }
     }
@@ -48,7 +48,7 @@ struct SessionMap: View {
                         path.addLine(to: b)
                         context.stroke(path, with: .color(Theme.subtle), style: StrokeStyle(lineWidth: 2, dash: dashed ? [5, 4] : []))
                     }
-                    for row in blocks { connect(row.codingProject?.id ?? row.parent, row.id, dashed: false) }
+                    for row in blocks { connect(row.codingProject?.id ?? row.standsUnder, row.id, dashed: false) }
                     for link in links.pairs { connect(link.from.session, link.to.session, dashed: true) }
                 }
                 ForEach(blocks) { row in

@@ -18,6 +18,22 @@ public struct LinkComputer: Sendable, Hashable {
     public init(id: String, name: String, app: LinkApp, pairedAt: Int64) { self.id = id; self.name = name; self.app = app; self.pairedAt = pairedAt }
 }
 
+/// What the person's environments are now, as the one asked and the devices' signed statements say (`GroupChange`).
+public struct LinkGroup: Sendable, Equatable {
+    /// Every environment this core may link with.
+    public var environments: [LinkComputer]
+    /// This phone itself is out of the person's devices.
+    public var selfOut: Bool
+    public init(environments: [LinkComputer], selfOut: Bool = false) { self.environments = environments; self.selfOut = selfOut }
+}
+
+/// One of the phone's keys says that another is the same phone's (`SamePhone`).
+public struct LinkSamePhone: Sendable, Equatable {
+    public var publicKey: String
+    public var sig: String
+    public init(publicKey: String, sig: String) { self.publicKey = publicKey; self.sig = sig }
+}
+
 /// The link's state (`LinkState`).
 public enum LinkState: Sendable, Equatable { case connecting, up, down, unpaired, revoked, closed }
 
@@ -150,6 +166,12 @@ public protocol PairingLink: AnyObject, Sendable {
 /// One computer's link and client connection (`Connection`): the core's typed calls, already decoded.
 public protocol ConnectionLink: AnyObject, Sendable {
     func nextEvent() async -> LinkEvent?
+    /// The person's environments, asked of this one: from then on the core pairs with those that belong, and with none that is out.
+    func readEnvironments() async throws -> LinkGroup
+    /// Whether this environment took it that the other key is this phone too; false: it doesn't know that key yet.
+    func saySamePhone(_ other: LinkSamePhone) async throws -> Bool
+    /// Tells it which of its entries this phone had before it was paired anew (`keepReplaced`), once.
+    func sayReplaced() async throws
     func fetchCard(_ id: String) async throws -> ShownCard
     /// Follows a conversation live (`session.attach`): the newest place in its log.
     func attach(session: String, since: UInt64?) async throws -> UInt64
@@ -164,10 +186,15 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String)
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
-    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data
+    func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
+    /// Whether files of a conversation can be opened now (`library.files`).
+    func libraryFiles(_ ids: [String]) async throws -> [KeptFile]
+    func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    func librarySpace() async throws -> LibrarySpace
+    func removeFromLibrary(_ files: [String]) async throws
 
     func activities(kind: String) async throws -> [PhoneActivity]
-    func routines(bot: String) async throws -> [PhoneRoutine]
+    func routines(bot: String) async throws -> RoutineListing
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
@@ -198,7 +225,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func pendingQuestion(session: String) async throws -> AskQuestion?
     func answerQuestion(session: String, callId: String, answers: [String: String]) async throws
     func skipQuestion(session: String, callId: String) async throws
-    func backends() async throws -> [AgentBackend]
+    func backends(computer: String?) async throws -> [AgentBackend]
     func startOptions(backend: String, computer: String?) async throws -> BackendOptions
     func recentStart() async throws -> RecentStart
     func startSession(_ request: StartRequest) async throws -> String
@@ -207,15 +234,15 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func models(session: String?) async throws -> NewBotOptions
     func runCommand(name: String) async throws
     /// `browser.watchable`: the tabs on the computer this phone may watch.
-    func watchable() async throws -> [ViewableTab]
+    func watchable(on: String?) async throws -> [ViewableTab]
     /// The next request the computer made of the phone's own browser (JSON, on its `browser.phone` stream); nil once closed.
     func nextPhoneItem() async -> PhoneLinkItem?
     /// Sends the computer one JSON message on that stream (an answer or a tab event); throws while it has none open.
     func sendPhoneMessage(_ json: String) throws
     /// `browser.stream`: starts watching a tab, H.264 or pictures; the core's `TabWatch`, in the screens' terms.
-    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching
+    func watchTab(id: String, maxKbps: Int?, on: String?) async throws -> TabWatching
     /// `screen.displays`: the computer's displays this phone may watch and drive, and why the list is empty when it is.
-    func screenDisplays() async throws -> ComputerDisplays
+    func screenDisplays(on: String?) async throws -> ComputerDisplays
     /// `notices.list`, `notices.seen` and `notices.dismiss` (an nil id is every notice).
     func notices() async throws -> [EngineNotice]
     func noticesSeen(id: String?) async throws
@@ -234,7 +261,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func secretSave(name: String, purpose: String, value: String) async throws
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool
     /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
-    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching
+    func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching
 
     func state() -> LinkState
     func networkChanged()
@@ -258,16 +285,16 @@ public extension ConnectionLink {
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
-    func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
+    func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
     /// A link without screens reads as an engine that doesn't offer them.
-    func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    func screenDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
     /// A link that doesn't know the call keeps nothing.
     func markSeen(session: String, upTo: Int64) async throws {}
     /// A link that doesn't know icons can't keep one.
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     /// A link that doesn't know the call can't set a level.
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool { throw LevelNotOffered() }
-    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching { throw ScreenNotOffered() }
     /// A link that doesn't know the notices has none.
     func notices() async throws -> [EngineNotice] { [] }
     func noticesSeen(id: String?) async throws {}
@@ -288,9 +315,19 @@ public extension ConnectionLink {
 public protocol CoreLink: AnyObject, Sendable {
     func pairedComputers() throws -> [LinkComputer]
     var deviceName: String { get }
+    /// This core's own id on the link.
+    var deviceID: String { get }
+    /// Said with this core's key to an environment, over the link `first` proved: both are this phone's.
+    func samePhone(computerId: String, first: String) throws -> LinkSamePhone
+    /// Said with this core's key, the one the phone had with an environment, as it is paired anew: the key with the id `new` takes its place there.
+    func replacedBy(computerId: String, new: String) throws -> LinkSamePhone
+    /// Kept in this core's store until that environment has taken it (`sayReplaced`).
+    func keepReplaced(computerId: String, _ said: LinkSamePhone) throws
     func sharePhonePairing(_ id: String) throws
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink
+    /// Pairs again by the key this store has with that environment; refused when that key is out, or by an older MOSS.
+    func pairAgain(qr: String, app: LinkApp) async throws -> PairingLink
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink
     /// The environment a code names, when this core is paired with it: where it is now is taken from the code.
     func pairedByCode(_ qr: String) throws -> LinkComputer?
@@ -299,6 +336,13 @@ public protocol CoreLink: AnyObject, Sendable {
 }
 
 public extension ConnectionLink {
+    func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
+    func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func librarySpace() async throws -> LibrarySpace { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func removeFromLibrary(_ files: [String]) async throws { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func readEnvironments() async throws -> LinkGroup { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func saySamePhone(_ other: LinkSamePhone) async throws -> Bool { false }
+    func sayReplaced() async throws {}
     func reach() -> LinkReach { state() == .up ? .up : .trying }
     func tryAgain() { networkChanged() }
     func inFront(_ front: Bool) {}
@@ -306,6 +350,10 @@ public extension ConnectionLink {
 }
 
 public extension CoreLink {
+    var deviceID: String { "" }
+    func samePhone(computerId: String, first: String) throws -> LinkSamePhone { throw LinkError.invalid("not offered") }
+    func replacedBy(computerId: String, new: String) throws -> LinkSamePhone { throw LinkError.invalid("not offered") }
+    func keepReplaced(computerId: String, _ said: LinkSamePhone) throws {}
     func pairedByCode(_ qr: String) throws -> LinkComputer? { nil }
     func sharePhonePairing(_ id: String) throws {}
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer { throw PairingError.unreachable }
@@ -320,6 +368,8 @@ public struct CoreFactory: Sendable {
     public var withdrawInvitation: @Sendable (String) throws -> Void = { _ in }
     /// The environment a pairing code names (its id), read from the code alone; nil when it isn't one.
     public var environmentOfCode: @Sendable (String) -> String? = { _ in nil }
+    /// How long a paired environment's link has to come up when its code is read again; one that is only slow stays the pairing it is.
+    var linkWait: Duration = .seconds(20)
     public var makeForPrefix: @Sendable (String) throws -> CoreLink
     public var wipePrefix: @Sendable (String) throws -> Void
     public var wipeStore: @Sendable () throws -> Void

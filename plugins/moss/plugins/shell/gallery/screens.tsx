@@ -13,6 +13,7 @@ import type { EntryComponent } from "../client/local";
 import { startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
 import "../../../../../packages/plugin-sdk/src/ui/start/start.css";
 import { useEffect, useRef, useState } from "react";
+import { writeNote } from "../../conversation/client/card-notes";
 import type { ConversationItem, FileEdit, ToolCall } from "../../conversation/client/types";
 import { CURRENT_MODELS } from "../../composer/gallery/current-models";
 import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, BROWSER_CARDS, CHROME_ASKS, CHROME_CARD, CHROME_IN_USE, CHROME_PERMISSIONS, CHROME_PERMISSIONS_CARD, CHROME_REFUSED, CHROME_REFUSED_CARD, LONG_CARD, QUESTION_SINGLE, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
@@ -36,7 +37,7 @@ import "../../canvas/client/projects.css";
 import "../../canvas/client/routines.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { arrivals, NOW, SEARCH_CARD, removalCard, waitingCard, world, WITH_CHAT_FILES, type WorldOptions } from "./world";
+import { OPEN, arrivals, NOW, SEARCH_CARD, removalCard, waitingCard, world, WITH_CHAT_FILES, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
 const CODE_ITEMS: ConversationItem[] = [
@@ -317,6 +318,13 @@ const BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
 };
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
 const code = (panels: string[], items: readonly ConversationItem[] = CODE_ITEMS): ScreenConfig => ({ start: { route: CODE_TAB, panels }, world: { transcripts: { "session-panels": { items } } } });
+/** The session's agent opened a terminal beside it: with the panel open, and with it closed. */
+const agentTerminal = (open: boolean): ScreenConfig => {
+  const own = code(open ? ["files"] : [], [...CODE_ITEMS, { id: "opened", kind: "tool", at: at(0, 15, 34), call: { callId: "opened", name: "mcp__moss_0123456789abcdef__Terminal", status: "succeeded", output: "tab_1_a is open beside the conversation, running.", opened: { title: "Sign in", tab: "tab_1_a" } } } as ConversationItem,
+    bot(at(0, 15, 35), "It asks how you want to sign in. Answer it in the terminal; I go on once it says you are in.")]);
+  // (It stands beside the files, with its sign, until its line in the conversation is pressed.)
+  return { ...own, ...(open ? { opens: [".cl-conv-tools[data-kind=terminal] button"] } : {}), world: { ...own.world, sessionExtras: { "session-panels": { terminals: [{ id: "tab_1_a", title: "Sign in", running: true }], shows: { n: 1, what: "terminal", tab: "tab_1_a" } } } } };
+};
 export function CodeConversation({ items }: { items: ConversationItem[] }) {
   return <Screen config={code([], items)} backdrop />;
 }
@@ -451,15 +459,15 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-sidebar-least": ".cl-sidebar",
   "polish-frames": ".cl-window__panel",
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", "session-environment": ".cl-composer", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
-  settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
+  settings: ".cl-settings", "settings-waits": "[data-over-waits]", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
-  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-outputs": ".cl-library__cell", "look-output-open": ".cl-library__beside", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-new-running": ".cl-conv", "look-new-done": ".cl-conv", "look-new-line": ".cl-conv-new", "look-pins": ".cl-session__pin", "look-next": ".cl-composer__next", "look-question-menu": ".cl-conv-ask", "look-every-step": ".cl-conv-tools__calls", "look-nested": ".cl-sidebar__scroll", "look-account": ".cl-sidebar__scroll", "look-changes-files": ".cl-diff", "look-changes-menu": ".cl-diff", "look-panel-start": "[data-panel-option=diff]", "look-bell-card": ".cl-bell__button", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]", "look-float": "[data-panel-float]:not(:disabled)", "look-float-empty": "[data-panel-float]:disabled",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-tab-cross": ".cl-tabs__scroll", "look-note": ".cl-conv-approval__note", "look-note-left": ".cl-conv-left-note", "look-note-left-long": ".cl-conv-left-note", "look-note-open": ".cl-conv__unit[data-pending]", "look-tab-cross-panel": ".cl-window__panel .cl-panel-tabs", "look-outputs": ".cl-library__cell", "look-output-open": ".cl-library__beside", "look-answer": ".cl-conv-bot", "look-agent-terminal": ".cl-term", "look-agent-terminal-closed": ".cl-panel-toggle[data-news]", "look-proposed": ".cl-conv-proposal", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-new-running": ".cl-conv", "look-new-done": ".cl-conv", "look-new-line": ".cl-conv-new", "look-pins": ".cl-session__pin", "look-next": ".cl-composer__next", "look-question-menu": ".cl-conv-ask", "look-every-step": ".cl-conv-tools__calls", "look-nested": ".cl-sidebar__scroll", "look-account": ".cl-sidebar__scroll", "look-changes-files": ".cl-diff", "look-changes-menu": ".cl-diff", "look-panel-start": "[data-panel-option=diff]", "look-bell-card": ".cl-bell__button", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]", "look-float": "[data-panel-float]:not(:disabled)", "look-float-empty": "[data-panel-float]:disabled",
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-device-away": ".cl-settings__card", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   library: ".cl-library__cell", "library-file": ".cl-conv-file:not([data-small])", archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
   whole: [".cl-sidebar", ".cl-window__panel .cl-panel-tabs"], "whole-model": ".cl-menu", "whole-session": ".cl-menu",
   "menu-effort": ".cl-menu[data-second]", "menu-models": ".cl-menu[data-second]", "menu-add-level": ".cl-menu[data-second]", "menu-add-plugins": ".cl-menu[data-second]", "menu-folder": ".cl-menu", "menu-branch": ".cl-menu",
-  "menu-session-move": ".cl-menu[data-second]", "menu-session-more": ".cl-menu[data-second]", "step-open": ".cl-conv-call__body, .cl-conv-tools__calls, .cl-conv-tools[data-open]", "message-open": ".cl-conv-folded", "task-open": ".cl-tasks__inside", "task-transcript": ".cl-tasks-one",
+  "menu-session-move": ".cl-menu[data-second]", "menu-session-more": ".cl-menu[data-second]", "menu-session-nest": ".cl-menu[data-third]", "session-nested": '[data-session="session-panels"]', "menu-session-top": ".cl-menu[data-third]", "outside-list": ".cl-menu", "outside-looking": ".cl-menu", "outside-none": ".cl-menu", "step-open": ".cl-conv-call__body, .cl-conv-tools__calls, .cl-conv-tools[data-open]", "message-open": ".cl-conv-folded", "task-open": ".cl-tasks__inside", "task-transcript": ".cl-tasks-one",
   "main-unreachable": ".cl-sidebar", "send-refused": ".cl-composer", "choice-refused": ".cl-conv__viewport", addons: ".story-addon-status",
   "own-panels-900": ".cl-panel-toggles--own", "own-panels-1024": ".cl-panel-toggles--own", "own-panels-1440": ".cl-panel-toggles--own", "own-panels-other-900": ".cl-panel-toggles--own",
   "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
@@ -537,6 +545,14 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   { id: "two-panels", title: "Two panel tabs in the one panel", notes: "The changes and the terminal as two tabs of the side panel (one panel, one tab shown at a time), the tab row naming both.", config: code(["diff", "terminal"]) },
   { id: "settings", title: "Settings", notes: "The settings window over the app: MOSS's own sections on the left, Appearance on the right.", config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   {
+    id: "settings-waits",
+    title: "Settings, while a session waits under it",
+    notes: "One line in the room above the window names the one that has waited longest, its long name fading; a press leads to its question and Settings is back once it is answered.",
+    config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extraSessions: [
+      { id: "session-long", kind: "coding", backend: "Codex", computer: "Studio", title: "Move the order history to the new store and keep the old numbers", root: "home/Studio/projects/shop", status: "prompting", startedAt: NOW - 7_200_000, updatedAt: NOW - 3_600_000, needsYou: { cards: 0, questions: 1 } },
+    ] } },
+  },
+  {
     id: "settings-pending-card",
     title: "Settings asked for while a card waits",
     notes: "No dialog opens over a waiting card (spec §5.5): settings stays shut, the title bar says why, and the card stays clickable.",
@@ -600,6 +616,16 @@ const busy = (more: Partial<ScreenConfig> = {}, panels: string[] = ["diff", "bro
   bell: [{ id: "session-hub", title: "Hub migrations", minutes: 24 }],
   ...more,
 });
+/** Two agents here that had conversations of their own. */
+const OUTSIDE = [["Harbour drawing, second try", "projects/moss", 0.6, "claude"], ["Tide tables as a page", "code/tides", 2, "opencode"], ["Colours for the ferry map", "code/ferry", 26, "opencode"],
+  ["A long title that says what the whole conversation was about and then goes on", "projects/garden-planner", 74, "claude"], ["Poster for the opening", "projects/moss", 24 * 9, "opencode"], ["Names for the lanterns", "code/lantern", 24 * 400, "claude"]] as const;
+const outside = (list: () => unknown = () => ({ sessions: OUTSIDE.map(([title, folder, hours, backend], i) => ({ token: `outside-${i}`, title, folder, updatedAt: Date.now() - hours * 3_600_000, backend })) })): ScreenConfig => busy({
+  opens: [".cl-sidebar__find"],
+  world: { ...busy().world, beside: undefined, answers: {
+    "agent.backends": () => ({ backends: [["claude", "Claude Code"], ["opencode", "OpenCode"]].map(([id, name]) => ({ id, name, outsideSessions: true, computers: [{ computer: "Studio", installed: true }] })) }),
+    "agent.listOutside": list,
+  } },
+}, []);
 /** The same with an agent that takes another folder. */
 const busyAgent = (opens: string[]): ScreenConfig => busy({ opens, world: { ...busy().world, answers: { "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], folders: [], changesFolder: true }) } } }, []);
 /** One command with a long line and a long answer, and an agent's long message: what a press opens. */
@@ -615,6 +641,55 @@ const MESSAGE_ITEMS: ConversationItem[] = [
   { kind: "agent-report", id: "long-report", at: at(0, 15, 20), folded: true, from: { kind: "agent", id: "agent-search", name: "Search on the orders page", backend: "Codex", computer: "Studio" }, text: "The search's run is finished: everything passed but one job, which ran out of time and is running again. There is one more small change to read, all five checks green.\n\n**The orders page now filters by name, number and day.**\n\n- 105 jobs green. The packages job reached its 50 minutes; the build itself was done and it stood in the last check, on a slow machine. I started that job again and changed nothing.\n- The phone's tabs and the tablet's list are green.\n- The branch joins the main one without a conflict. With the settings branch there are the two files I named before.\n- The list's own test now waits for the first row instead of a time.\n- The old filter stays until the new one is out, then it goes with its three tests.\n\nNext I look at the page with ten thousand orders." } as never,
   bot(at(0, 15, 21), "The search is ready but for one slow job, which is running again. I read the small change next."),
 ];
+/** The README's picture of MOSS Code: a small shop's code, a slow page made fast, and what changed beside it. */
+const SHOP_EDITS: FileEdit[] = [{ path: "src/orders/list.ts", added: 12, removed: 4 }, { path: "src/orders/OrdersPage.tsx", added: 14, removed: 3 }, { path: "src/orders/list.test.ts", added: 22, removed: 0, change: "added" }];
+const SHOP_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 2), "The orders page takes ages to open. Can you find out why, and fix it?"),
+  tool(at(0, 15, 2), { name: "Bash", detail: "bun run measure orders", computer: "Studio", output: "orders  4.2 s" }),
+  tool(at(0, 15, 3), { name: "Read", detail: "src/orders/list.ts", computer: "Studio" }),
+  tool(at(0, 15, 4), { name: "Edit", detail: "src/orders/list.ts", computer: "Studio", edits: SHOP_EDITS }),
+  tool(at(0, 15, 5), { name: "Bash", detail: "bun test src/orders", computer: "Studio", output: "18 pass\n0 fail" }),
+  bot(at(0, 15, 6), `It loaded every order at once, with all of its items. Now it loads the newest 50, and the rest as you scroll.\n\n${openuiBlock(`root = Card([times])\ntimes = BarChart(["Before", "Without items", "First 50"], [Series("Seconds", [4.2, 1.9, 0.6])], "Seconds to open the page")`)}\n\nThe tests pass. Shall I open a pull request?`),
+];
+const SHOP_CHANGES: NonNullable<WorldOptions["changes"]> = [
+  { path: "src/orders/list.ts", status: "modified", added: 12, removed: 4, hunks: [{ header: "@@ -4,12 +4,15 @@", lines: [
+    { kind: "context", old: 4, new: 4, text: "const PAGE = 50;" }, { kind: "context", old: 5, new: 5, text: "" },
+    { kind: "del", old: 6, text: "export async function list(who: Id) {" }, { kind: "add", new: 6, text: "export async function list(who: Id, after?: Id) {" },
+    { kind: "context", old: 7, new: 7, text: "  const orders = await db.orders.find({" },
+    { kind: "del", old: 8, text: "    where: { who }," }, { kind: "del", old: 9, text: "    with: { items: true }," },
+    { kind: "add", new: 8, text: "    where: { who, before: after }," }, { kind: "add", new: 9, text: "    newestFirst: true," }, { kind: "add", new: 10, text: "    take: PAGE," },
+    { kind: "context", old: 10, new: 11, text: "  });" },
+    { kind: "del", old: 11, text: "  return orders;" }, { kind: "add", new: 12, text: "  return { orders, next: orders.at(-1)?.id };" }, { kind: "context", old: 12, new: 13, text: "}" },
+  ] }, { header: "@@ -21,4 +22,11 @@", lines: [
+    { kind: "context", old: 21, new: 22, text: "export function one(id: Id) {" }, { kind: "context", old: 22, new: 23, text: "  return db.orders.get(id);" }, { kind: "context", old: 23, new: 24, text: "}" }, { kind: "add", new: 25, text: "" },
+    { kind: "add", new: 26, text: "// The items of one order, read when it is opened." }, { kind: "add", new: 27, text: "export function items(id: Id) {" }, { kind: "add", new: 28, text: "  return db.items.find({" },
+    { kind: "add", new: 29, text: "    where: { order: id }," }, { kind: "add", new: 30, text: "  });" }, { kind: "add", new: 31, text: "}" }, { kind: "context", old: 24, new: 32, text: "" },
+  ] }] },
+  { path: "src/orders/OrdersPage.tsx", status: "modified", added: 14, removed: 3, hunks: [{ header: "@@ -11,6 +11,9 @@", lines: [
+    { kind: "context", old: 11, new: 11, text: "export function OrdersPage({ who }: Props) {" },
+    { kind: "del", old: 12, text: "  const orders = useOrders(who);" }, { kind: "add", new: 12, text: "  const { orders, more } = useOrders(who);" }, { kind: "add", new: 13, text: "  const end = useSeen(more);" },
+    { kind: "context", old: 13, new: 14, text: "  return (" }, { kind: "context", old: 14, new: 15, text: "    <Table rows={orders}>" }, { kind: "add", new: 16, text: "      <tr ref={end} />" }, { kind: "context", old: 15, new: 17, text: "    </Table>" },
+  ] }] },
+  { path: "src/orders/list.test.ts", status: "added", added: 22, removed: 0, hunks: [{ header: "@@ -0,0 +1,22 @@", lines: [
+    { kind: "add", new: 1, text: "test(\"the newest 50 come first\", async () => {" }, { kind: "add", new: 2, text: "  const { orders } = await list(\"sam\");" }, { kind: "add", new: 3, text: "  expect(orders).toHaveLength(50);" }, { kind: "add", new: 4, text: "});" },
+  ] }] },
+];
+const SHOP_SESSIONS: SessionView[] = ([
+  ["shop-orders", { title: "Faster orders page", root: "home/Studio/code/shop", branch: "faster-orders", changes: 3, added: 48, removed: 7 }],
+  ["shop-checkout", { title: "Small screens", root: "home/Studio/code/shop", status: "prompting" as const }],
+  ["shop-prices", { title: "One way to round prices", root: "home/Studio/code/shop" }],
+  ["site-header", { title: "A new header", root: "home/Studio/code/website", needsYou: { cards: 1, questions: 0 } }],
+  ["site-links", { title: "Broken links in the guide", root: "home/Studio/code/website" }],
+  ["notes-export", { title: "Export notes as Markdown", computer: "Laptop", root: "home/Laptop/code/notes", unread: true as const }],
+  ["notes-sync", { title: "Notes without a connection", computer: "Laptop", root: "home/Laptop/code/notes" }],
+] as const).map(([id, more]) => ({ id, kind: "coding" as const, computer: "Studio", backend: "moss-code", status: "idle" as const, startedAt: NOW - 3_600_000, updatedAt: NOW - 60_000, model: "anthropic/claude-opus-5-6", effort: "medium", ...more }));
+const README_SCREEN: ScreenConfig = {
+  start: { route: { route: "agent", params: { session: "shop-orders" } }, tabs: ["shop-orders", "shop-checkout"], panels: ["files", "diff"] },
+  world: {
+    ownSessions: true, extraSessions: SHOP_SESSIONS, transcripts: { "shop-orders": { items: SHOP_ITEMS } }, changes: SHOP_CHANGES, models: CURRENT_MODELS.map(({ detail, ...m }) => ({ ...m, provider: detail, efforts: ["low", "medium", "high"] })),
+    beside: { id: "moss-code", branches: "answer", sideChats: true }, answers: { "session.tasks": () => ({ tasks: [], running: 0, finished: 0 }), "session.servers": () => ({ servers: [] }) },
+  },
+};
 const MODEL_PILL = ".cl-composer [data-model]", ADD = '.cl-composer button[aria-label="Add"]', DOTS = '[data-session-menu="session-panels"]';
 /** The whole window at three widths, the last the smallest the app takes; and what opens over its panel. */
 const WHOLE: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
@@ -624,10 +699,33 @@ const WHOLE: { id: string; title: string; notes: string; config: ScreenConfig }[
 ];
 const WHOLE_SIZES = [...SIZES, { tag: "640", width: 640, height: 420 }] as const;
 
+const withAct = (c: ScreenConfig, act: ScreenConfig["act"]): ScreenConfig => ({ ...c, ...(act !== undefined ? { act } : {}) });
+const LOOK_TABS: ScreenConfig = { start: { route: { route: "agent", params: { session: "session-hub" } }, tabs: ["session-panels", "session-hub", "session-docs"], panels: ["browser", "files", "diff"] }, world: { transcripts: { "session-hub": { items: CODE_ITEMS } } } };
+/** A card's note: in the card as it is written (what the person wrote before is there again), and where the card stood when it is over without the note. */
+const LONG_NOTE = "Yes, but leave the tests alone for now: the two in the panel's folder are red on purpose until the names are settled, and I'd rather see them red than changed to fit.\n\nWhen you come to the next file, name it after this one and keep the same order of parts, so the two read alike. Don't touch the lockfile.\n\nIf the push is refused, stop there and tell me what it said. Don't force it a second time, and don't open a pull request yet: I want to read the whole change once more on my own before anyone else sees it.";
+const NOTE = "Yes, but leave the tests alone";
+const noted = (id: string, text: string, asks: boolean): ScreenConfig => {
+  const card = asks ? APPROVAL_PENDING_CARD : `card_${id}`;
+  writeNote(id, { cardId: card, at: NOW }, text);
+  return {
+    start: { route: { route: "agent", params: { session: id } }, tabs: [id] },
+    world: {
+      transcripts: { [id]: { items: asks ? APPROVAL_PENDING : APPROVAL_PENDING.filter((i) => i.kind !== "approval"), running: asks } },
+      ...(asks ? { cards: [waitingCard(card, id)] } : {}),
+      extraSessions: [{ id, kind: "coding", computer: "Studio", backend: "Codex", title: "Ship the branch", status: asks ? "prompting" : "idle", startedAt: NOW - 60_000, updatedAt: NOW - 30_000, root: "home/Studio/projects/moss" }],
+    },
+  };
+};
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: code(["session"], LONG_ITEMS) },
   { id: "owner-files", title: "Like the annotated shot: the files panel open", notes: "1512 × 950. The conversation beside the files panel, no file open; the sidebar's material and the title bar's blur are what the annotations point at.", config: code(["files"], LONG_ITEMS) },
-  { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: { start: { route: { route: "agent", params: { session: "session-hub" } }, tabs: ["session-panels", "session-hub", "session-docs"], panels: ["browser", "files", "diff"] }, world: { transcripts: { "session-hub": { items: CODE_ITEMS } } } } },
+  { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: LOOK_TABS },
+  { id: "look-tab-cross", title: "The pointer on another session's tab", notes: "1512 × 950. The tab under the pointer shows its cross too, at the place the open one has it; no tab and no name moves.", config: withAct(LOOK_TABS, { kind: "hover", target: '.cl-tab[data-tab="session-docs"] .cl-tab__close' }) },
+  { id: "look-tab-cross-panel", title: "The pointer on another tab of the panel", notes: "1512 × 950. The same in the panel's row.", config: withAct(LOOK_TABS, { kind: "hover", target: '.cl-panel-tabs .cl-tab:not([data-active]) .cl-tab__close' }) },
+  { id: "look-note", title: "A note in a permission card", notes: "1512 × 950. The note over the answers, written to go with one of them.", config: noted("session-note", NOTE, true) },
+  { id: "look-note-left", title: "A note that didn't go", notes: "1512 × 950. The request is over without the note: where the card stood, in its look, the words and whether to send them now.", config: noted("session-note-left", NOTE, false) },
+  { id: "look-note-left-long", title: "A long note that didn't go", notes: "1512 × 950. Its words scroll in their own box; the two answers stay in sight.", config: noted("session-note-long", LONG_NOTE, false) },
+  { id: "look-note-open", title: "Add note, just pressed", notes: "1512 × 950. The cursor is in the note, and the note stands where it was first drawn.", config: { ...code([]), start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] }, act: { kind: "press", target: ".cl-conv-approval__answers > .cl-answer", closes: "Escape" } } },
   { id: "look-float", title: "A page in the panel that can float", notes: "1512 × 950. The first sign at the end of the panel's row puts the page in a small window above the other apps; beside it the one that fills the area.", config: { start: { route: CODE_TAB, panels: ["diff", "browser"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, browserTabs: [{ url: "http://localhost:5173/", title: "Lantern Shop" }], extra: [REAL_BROWSER_PLUGIN] }, floating: {} } },
   { id: "look-float-empty", title: "A panel's tab with nothing to float", notes: "1512 × 950. A browser tab with no page yet: the first sign is dim.", config: { start: { route: CODE_TAB, panels: ["diff", "browser"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, browserTabs: [], extra: [REAL_BROWSER_PLUGIN] }, floating: {} } },
   { id: "look-shard-own", title: "A shard the person made in the creator", notes: "1512 × 950. Shuffled, then its shape and pieces chosen, no ready colour picked: the running marks and the send button wear the colour that came with it.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "pebble", pieces: 5 }) },
@@ -649,6 +747,13 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-account", title: "The person's menu", notes: "1512 × 950. The row at the sidebar's foot was pressed: settings, usage, the language, help, the devices and the keys.", config: { ...code([]), act: { kind: "press", target: ".cl-sidebar__account" } } },
   { id: "look-changes-files", title: "The changed files as a list", notes: "1512 × 950. The list in the changes' head was pressed: every file with its counts; a pick opens it and brings it into sight.", config: { ...code(["diff"]), act: { kind: "press", target: ".cl-panel__head-own .cl-diff-tool" } } },
   { id: "look-changes-menu", title: "A changed file's menu", notes: "1512 × 950. From its row's three dots: open it, copy its path.", config: { ...code(["diff"]), act: { kind: "press", target: ".cl-diff-file__row .cl-diff-with > button" } } },
+  { id: "look-agent-terminal", title: "A terminal the agent opened", notes: "1512 × 950. Its line in the conversation was pressed: the tab beside the files came to the front. It carries the agent's name for it; the program there asks the person, who types the answer. The box keeps the focus.", config: agentTerminal(true) },
+  { id: "look-agent-terminal-closed", title: "The panel closed, something of the agent's in it", notes: "1512 × 950. The panel stays closed: its button wears a small dot until the person opens it.", config: agentTerminal(false) },
+  { id: "look-proposed", title: "A session the agent proposes, and one it started", notes: "1512 × 950. The proposed one waits in the conversation with its whole task and where it would work; the person starts it or sets it aside, and the agent has gone on. Over it, one an agent started: a row that opens it.", config: code([], [...CODE_ITEMS,
+    { id: "began", kind: "proposal", at: at(0, 15, 33), proposal: "p1", state: "started", title: "Tests for the checkout", task: "Write the tests for the checkout.", session: "session-tests" },
+    bot(at(0, 15, 34), "The tests are on their way. The checkout and the cart round prices differently, which is worth a session of its own."),
+    { id: "offered", kind: "proposal", at: at(0, 15, 34), proposal: "p2", state: "open", title: "One way to round prices", task: "The checkout rounds each line, the cart rounds the sum, so the two differ by a cent now and then.\nMake both use the cart's way, in one place, and add a row for the three carts that differ today.", root: "home/Studio/work/shop", worktree: true },
+    bot(at(0, 15, 35), "I go on with the discount field meanwhile.")]) },
   { id: "look-panel-start", title: "The panel's start page", notes: "1512 × 950. The kinds of tab in their order: the changes, the browser, the files, the terminal, a side chat and the background tasks, then the session.", config: { start: { route: CODE_TAB, panels: ["files"], options: true }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "look-bell-card", title: "The bell while an approval card waits", notes: "1512 × 950. The bell stays in the first row with its amber dot, and nothing else moved for the card. It was pressed: its list opens over the sidebar, left of every card.", config: { start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: [...LONG_ITEMS, ...APPROVAL_PENDING], running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] }, bell: [{ id: "session-hub", title: "Hub migrations", minutes: 24, side: true }, { id: "agent-lint", title: "Lint warnings", minutes: 6 }, { id: "session-panels", title: "Panel host split", minutes: 0 }], act: { kind: "press", target: ".cl-bell__button" } } },
   { id: "look-ring", title: "Moving with the keyboard", notes: "1512 × 950. After a Tab: a thin ring in the person's colour on the control the keyboard is on. A press of the mouse shows none.", config: { start: { route: CODE_TAB, tabs: ["session-panels", "session-docs"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } }, act: { kind: "tab", target: ".cl-tab--start" } } },
@@ -667,6 +772,12 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "menu-branch", title: "The branch's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="branch"]'] }, []) },
   { id: "menu-session-move", title: "A session's menu, Move open", notes: "1512 × 950. The environments it can go on in.", config: busy({ opens: [DOTS, "=Move"] }, []) },
   { id: "menu-session-more", title: "A session's menu, More open", notes: "1512 × 950.", config: busy({ opens: [DOTS, "=More"] }, []) },
+  { id: "menu-session-nest", title: "A session's menu, More and Nest under open", notes: "1512 × 950. The sessions it can stand under, the last used first, each with its folder; the search holds the focus.", config: busy({ opens: [DOTS, "=More", "=Nest under"] }, []) },
+  { id: "session-nested", title: "A session put under another", notes: "1512 × 950. Picked in the list: it stands a step in, under the one that was picked.", config: busy({ opens: [DOTS, "=More", "=Nest under", "=Hub migrations"] }, []) },
+  { id: "menu-session-top", title: "The way back", notes: "1512 × 950. One that stands under another has Move to top level beside Nest under, and its own upper one is ticked in the list.", config: busy({ opens: ['[data-session-menu="session-sit"]', "=More", "=Nest under"] }, []) },
+  { id: "outside-list", title: "The sessions agents had outside MOSS", notes: "1512 × 950. Listed beside the sidebar from its one quiet row: the title, the agent, the folder and when it was last used.", config: outside() },
+  { id: "outside-looking", title: "While it looks for them", notes: "1512 × 950.", config: outside(() => OPEN) },
+  { id: "outside-none", title: "An agent that couldn't be asked", notes: "1512 × 950.", config: outside(() => ({ sessions: [], failed: ["opencode"] })) },
   { id: "step-open", title: "A command opened", notes: "1512 × 950. The command whole, coloured, then what it printed; each with its copy.", config: busy({ opens: [".cl-conv-tools__summary"], world: { ...busy().world, transcripts: { "session-panels": { items: STEP_ITEMS } } } }, []) },
   { id: "message-open", title: "An agent's message opened", notes: "1512 × 950. Its first lines, the rest behind Show more.", config: busy({ opens: [".cl-conv-folded__toggle"], world: { ...busy().world, extraSessions: [...BUSY_SESSIONS, SEARCH_AGENT], transcripts: { "session-panels": { items: MESSAGE_ITEMS } } } }, []) },
   { id: "look-outputs", title: "What the session made, in the panel", notes: "1512 × 950. In a tab of the side panel, opened from its + or its start page: the session's files as the library shows them, with nothing of the library's page around them.", config: busy({}, ["outputs"]) },
@@ -907,7 +1018,6 @@ const longTabs = (act?: ScreenConfig["act"]): ScreenConfig => ({
   ...tabbed(LONG.map((l) => l.id), "long-3", { "long-3": { items: CODE_ITEMS } }, LONG),
   ...(act !== undefined ? { act } : {}),
 });
-const withAct = (c: ScreenConfig, act: ScreenConfig["act"]): ScreenConfig => ({ ...c, ...(act !== undefined ? { act } : {}) });
 const SIDEBAR_EDGE = ".cl-sidebar-resizer";
 const PANEL_EDGE_SEL = ".cl-panel-resizer";
 /** The long-names screen (the room rules, docs/brand.md): a coding session whose title, computer and model are all long, with the session column
@@ -1120,6 +1230,9 @@ const PROJECT: { id: string; title: string; notes: string; subject: string[]; co
   { id: "routines-edit", title: "A routine changed", notes: "The same; it stays on its environment.", subject: [".cv-routine__when"], config: routinesPage("edit") },
   { id: "projects-edit", title: "A project changed", notes: "The same, with the icons and colours open. The main folder and agent stay as they were.", subject: [".cv-project__looks"], config: projectsPage("edit") },
 ];
+/** Drawn alone (`?story=screen/readme`, `readme.mjs`), and in none of the gallery's lists or parts. */
+export const readmeStory: Story = { id: "screen/readme", title: "The README's picture (1280 × 800)", notes: "A session with its sidebar, an answer with a chart, and the changes beside it: assets/readme/ holds it, light and dark.", width: 1280, height: 800, desktop: true, subject: [".cl-sidebar", ".cl-diff"], render: () => <Screen config={README_SCREEN} /> };
+
 export const screenStories: Story[] = [
   ...PROJECT.map((x) => ({ id: `screen/${x.id}`, title: x.title, notes: x.notes, width: 1440, height: 900, desktop: true, subject: x.subject, render: () => <Screen config={x.config} /> })),
   ...TAB_TITLES.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: [".cl-window__panel .cl-panel-tabs [role=tab]", '.cl-window__panel [data-doc-area="Sheets"]'], render: () => <Screen config={s.config} /> })),
@@ -1174,6 +1287,7 @@ export const screenStories: Story[] = [
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...WHOLE.flatMap((s) => WHOLE_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
   { id: "screen/whole-tab-1024", title: "The pointer on a narrow tab (1024 × 700)", notes: "Three tabs that share a short row show how their names begin; under the pointer a tab shows its whole name.", width: 1024, height: 700, desktop: true, subject: ".cl-tab", render: () => <Screen config={{ ...busy(), act: { kind: "hover", target: ".cl-tabs__scroll[data-tight] > .cl-tab:not([data-selected]) .cl-tab__main", y: 0.5 } }} /> },
+  { id: "screen/tab-cross-1024", title: "The pointer on a narrow tab's cross (1024 × 700)", notes: "The cross comes over the end of the narrow tab's name, which fades out before it; no tab and no name moves.", width: 1024, height: 700, desktop: true, subject: ".cl-tab", render: () => <Screen config={{ ...busy(), act: { kind: "hover", target: ".cl-tabs__scroll[data-tight] > .cl-tab:not([data-selected]) .cl-tab__close" } }} /> },
   ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : s.id.startsWith("files-long") ? ".cl-window__panel .cl-files-title" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
   ...[...NEW_SESSION, ...CHAT_SCREENS].map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),

@@ -79,7 +79,7 @@ object Decode {
         return Card(
             id = id, kind = o["kind"].str() ?: "", computer = o["computer"].str()?.let(clean), session = o["session"].str(), bot = o["bot"].str(), origin = o["origin"].str(),
             issuedAt = o["issuedAt"].long() ?: 0, expiresAt = o["expiresAt"].long() ?: Long.MAX_VALUE, hash = hash, fields = fields, options = options,
-            children = children, say = say, unreadable = unreadable, access = o["access"].str(), accessRow = o["accessRow"].str(),
+            children = children, say = say, unreadable = unreadable, access = o["access"].str(), accessRow = o["accessRow"].str(), away = o["away"].str()?.let(clean),
         )
     }
 
@@ -113,7 +113,7 @@ internal operator fun JsonElement?.get(key: String): JsonElement? = (this as? Js
 /** The calls the core doesn't type yet, raw over `call(method, paramsJson)`. */
 class EngineCalls(private val call: suspend (method: String, params: JsonObject) -> JsonElement?, private val clean: (String) -> String) {
     private fun p(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.mapNotNull { (k, v) ->
-        when (v) { null -> null; is String -> k to JsonPrimitive(v); is Number -> k to JsonPrimitive(v); else -> error("unsupported parameter") }
+        when (v) { null -> null; is String -> k to JsonPrimitive(v); is Number -> k to JsonPrimitive(v); is Boolean -> k to JsonPrimitive(v); else -> error("unsupported parameter") }
     }.toMap())
 
     /** Follows a session live (its events come as the core's `SessionEvent`s); with `since`, the ones after it come first. */
@@ -129,6 +129,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 val name = c["name"].str()?.ifBlank { null } ?: return@mapNotNull null
                 MessageBox.Command(name, clean(c["description"].str() ?: ""), c["hint"].str()?.let(clean), c["kind"].str() == "skill")
             },
+            folders = o["folders"]?.let { l -> l.arr().mapNotNull { it.str() } },
             waiting = o["waiting"].arr().mapNotNull { w ->
                 MessageBox.Waiting(w["seq"].long() ?: return@mapNotNull null, w["text"].str() ?: "", (w["images"].long() ?: 0).toInt(), (w["files"].long() ?: 0).toInt())
             },
@@ -141,6 +142,27 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         is BoxAct.SendNow -> { call("session.sendWaiting", p("id" to id, "seq" to act.seq)); null }
         BoxAct.Compact -> { call("session.compact", p("id" to id)); null }
         BoxAct.SideChat -> call("session.sideChat", p("id" to id))["id"].str()
+        is BoxAct.Anew -> call("session.branch", p("id" to id, "place" to "folder", "instead" to act.seq))["id"].str()
+        is BoxAct.Folder -> { call(if (act.on) "session.addFolder" else "session.removeFolder", p("id" to id, "folder" to act.path)); null }
+    }
+
+    suspend fun moveStand(id: String): MoveStand? {
+        val o = call("session.moveStatus", p("id" to id))
+        val said = o["state"].str() ?: return null
+        val state = MoveStand.State.entries.firstOrNull { it.name == said } ?: return null
+        return MoveStand(state, clean(o["computer"].str() ?: return null), o["asking"].bool() == true, o["agent"].str(), o["note"].str()?.let(clean), o["place"].str()?.let(clean),
+            o["worktree"].bool() == true, o["size"].long(), o["free"].long(),
+            o["things"].arr().mapNotNull { t ->
+                MoveStand.Thing(t["id"].str() ?: return@mapNotNull null, clean(t["name"].str() ?: return@mapNotNull null), t["kind"].str() ?: "file", t["size"].long() ?: 0, t["by"].str().orEmpty(),
+                    t["why"].str()?.let(clean), t["where"].str()?.let(clean), t["ticked"].bool() == true)
+            },
+            o["step"].str(), o["percent"].long()?.toInt(), o["copy"].str(), o["root"].str()?.let(clean), o["why"].str()?.let(clean))
+    }
+    suspend fun move(id: String, act: MoveAct): String? = when (act) {
+        is MoveAct.Begin -> { call("session.move", if (act.asks) p("id" to id, "computer" to act.to) else p("id" to id, "computer" to act.to, "ask" to false)); null }
+        is MoveAct.Go -> { call("session.moveGo", JsonObject(mapOf("id" to JsonPrimitive(id), "take" to JsonArray(act.take.map(::JsonPrimitive))))); null }
+        MoveAct.Stop -> { call("session.moveStop", p("id" to id)); null }
+        MoveAct.Copy -> call("session.moveCopy", p("id" to id))["id"].str()
     }
 
     /** Extra canvas fields the shared session row does not carry. Never read conversation text for a line. */
@@ -227,10 +249,11 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return CodeDirectory(computers, details, edges, linksAvailable = pairs is JsonArray)
     }
 
-    suspend fun routines(bot: String): List<PhoneRoutine> {
-        val listed = call("routine.list", p("bot" to bot))["routines"] as? JsonArray
+    suspend fun routines(bot: String): RoutineListing {
+        val answer = call("routine.list", p("bot" to bot))
+        val listed = answer["routines"] as? JsonArray
             ?: throw IllegalStateException("Routines unavailable")
-        return listed.mapNotNull { item ->
+        return RoutineListing(listed.mapNotNull { item ->
             if (item["bot"].str() != bot) return@mapNotNull null
             PhoneRoutine(item["id"].str() ?: return@mapNotNull null, bot,
                 clean(item["name"].str() ?: return@mapNotNull null),
@@ -238,7 +261,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 item["triggers"].arr().mapNotNull { it["summary"].str()?.let(clean) },
                 item["nextRunAt"].long(), item["pausedWhy"].str()?.let(clean), item["lastRunAt"].long(),
                 item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean), item["model"].str(), item["effort"].str())
-        }
+        }, answer["away"].arr().mapNotNull { it.str()?.let(clean) })
     }
 
     suspend fun botActivity(kind: String = "bots") = call("activity.list", p("kind" to kind))["activity"].arr().take(4096).mapNotNull { Decode.activity(it, kind) }

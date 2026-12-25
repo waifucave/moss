@@ -202,7 +202,7 @@ fun SettingsScreen(
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
                 } else SettingsGroup {
-                    listOf("Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built")
+                    listOf("Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built")
                         .filter { it.contains(q, true) || "This phone".contains(q, true) }
                         .forEach { label -> TabLink("", label, "This phone") { page = ""; focus = label } }
                 }
@@ -215,8 +215,8 @@ fun SettingsScreen(
                 }
             }
             if (page == "") {
-                PhoneTarget(focus, "Hosts")
-                SettingsSectionHeader("Hosts")
+                PhoneTarget(focus, "Environments")
+                SettingsSectionHeader("Environments")
                 SettingsGroup {
                     model.hosts.forEachIndexed { index, host ->
                         if (index > 0) Spacer(Modifier.height(2.dp))
@@ -230,13 +230,14 @@ fun SettingsScreen(
                                     }
                                 }
                             },
-                            onRemove = { model.requestRemoveHost(host) },
+                            // One of all that came by one pairing isn't removed alone: the phone leaves them all, below.
+                            onRemove = if (host.joined) null else ({ model.requestRemoveHost(host) }),
                         )
                     }
                     if (model.hosts.isNotEmpty()) {
                         Spacer(Modifier.height(2.dp))
                     }
-                    PhoneTarget(focus, "Add a host")
+                    PhoneTarget(focus, "Add an environment")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -248,7 +249,7 @@ fun SettingsScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Add a host", style = MossType.body, color = c.text)
+                        Text("Add an environment", style = MossType.body, color = c.text)
                     }
                 }
                 model.hostError?.let { err ->
@@ -437,17 +438,20 @@ fun SettingsScreen(
                 Spacer(Modifier.height(22.dp))
                 SettingsGroup {
                     Text(
-                        "Unpair ${model.computer?.name ?: "environment"}",
+                        if (model.leavesAll) "Leave your devices" else "Unpair ${model.computer?.name ?: "environment"}",
                         style = MossType.body,
                         color = if (model.computer != null) c.destructive else c.secondary,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = model.computer != null, role = Role.Button) { model.confirmingUnpair = true }
+                            .clickable(enabled = model.computer != null, role = Role.Button) {
+                                if (model.leavesAll) scope.launch { model.leave() } else model.confirmingUnpair = true
+                            }
+                            .testTag("settings-leave")
                             .heightIn(min = 52.dp)
                             .padding(horizontal = 16.dp, vertical = 15.dp),
                     )
                 }
-                PhoneHelp("Unpair", "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings.")
+                PhoneHelp("Unpair", if (model.leavesAll) "This phone leaves all of your environments. To use it with them again, pair it with any one of them." else "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings.")
 
                 PhoneTarget(focus, "About")
                 SettingsSectionHeader("About")
@@ -467,8 +471,8 @@ fun SettingsScreen(
     if (model.confirmingUnpair) {
         AlertDialog(
             onDismissRequest = { model.confirmingUnpair = false },
-            title = { Text("Unpair from ${model.computer?.name ?: "this environment"}?") },
-            text = { Text("You will have to scan the code on your environment again.") },
+            title = { Text(if (model.leavesAll) "Leave your devices?" else "Unpair from ${model.computer?.name ?: "this environment"}?") },
+            text = { Text(if (model.leavesAll) "This phone forgets all of your environments. Remove it there too, in Settings, Devices." else "You will have to scan the code on your environment again.") },
             confirmButton = {
                 TextButton(onClick = {
                     val removedID = model.computer?.id
@@ -481,7 +485,7 @@ fun SettingsScreen(
                             onUnpaired()
                         }
                     }
-                }) { Text("Unpair", color = c.destructive) }
+                }) { Text(if (model.leavesAll) "Leave" else "Unpair", color = c.destructive) }
             },
             dismissButton = {
                 TextButton(onClick = { model.confirmingUnpair = false }) { Text("Cancel", color = c.text) }
@@ -493,11 +497,11 @@ fun SettingsScreen(
     model.confirmingRemoveHost?.let { target ->
         val message = when {
             target.isActive && model.hosts.size > 1 ->
-                "This phone will forget ${target.name} and switch to another host. You will have to scan its code again to reconnect."
+                "This phone will forget ${target.name} and switch to another environment. You will have to scan its code again to reconnect."
             model.hosts.size <= 1 ->
                 "This phone will forget ${target.name}. You will have to scan the code on your environment again."
             else ->
-                "This phone will forget ${target.name}. Your active host will stay connected."
+                "This phone will forget ${target.name}. The environment in use will stay connected."
         }
         AlertDialog(
             onDismissRequest = { model.cancelRemoveHost() },
@@ -565,7 +569,7 @@ private fun HostRow(
     host: PairedHost,
     enabled: Boolean,
     onSelect: () -> Unit,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
 ) {
     val c = MossTheme.colors
     Row(
@@ -594,7 +598,7 @@ private fun HostRow(
                 modifier = Modifier.padding(horizontal = 4.dp).size(20.dp),
             )
         }
-        IconButton(
+        if (onRemove != null) IconButton(
             onClick = onRemove,
             enabled = enabled,
             modifier = Modifier.size(48.dp),
@@ -669,9 +673,9 @@ internal fun SettingEntryRow(
                                     current,
                                     MossType.body,
                                     c.secondary,
-                                    maxLines = 2,
+                                    maxLines = if (largeText) 8 else 2,
                                     textAlign = if (largeText) TextAlign.Start else TextAlign.End,
-                                    modifier = Modifier.widthIn(max = 200.dp),
+                                    modifier = if (largeText) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = 200.dp),
                                 )
                                 if (editable) {
                                     Icon(
@@ -1048,9 +1052,10 @@ internal fun FadingMenuTrigger(
             currentTitle,
             MossType.body,
             c.secondary,
-            maxLines = 2,
+            // Large text has the row to itself: a choice is read to its end.
+            maxLines = if (largeText) 8 else 2,
             textAlign = if (largeText) TextAlign.Start else TextAlign.End,
-            modifier = Modifier.widthIn(max = 200.dp),
+            modifier = if (largeText) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = 200.dp),
         )
         Icon(
             MossIcon.ChevronsVertical.vector,

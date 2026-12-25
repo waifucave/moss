@@ -17,7 +17,11 @@ export interface WsLike {
   addEventListener(type: "message", fn: (m: { data: unknown }) => void): void;
 }
 
-type Pending = { method: string; resolve(v: any): void; reject(e: Error): void };
+type Pending = { method: string; session?: string; resolve(v: any): void; reject(e: Error): void };
+
+/** What a command to a document that is gone comes to: Chrome's own words when it was gone before the command, ours when it went while the
+ *  command was on its way. */
+export const FRAME_GONE = /the frame is gone|Session with given id not found/;
 
 /** In-page source of `clippedAway(el, x, y)`: whether the point lies outside the visible box of the page or of any ancestor that clips
  *  (overflow auto, scroll, hidden or clip), as a press there would land on something else or on nothing. */
@@ -110,7 +114,7 @@ export class Cdp {
   private sendNow<T = any>(method: string, params: object, session: string | undefined): Promise<T> {
     const id = ++this.seq;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { method, resolve, reject });
+      this.pending.set(id, { method, ...(session !== undefined ? { session } : {}), resolve, reject });
       this.ws.send(JSON.stringify({ id, method, params, ...(session !== undefined ? { sessionId: session } : {}) }));
       setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`${method}: no answer`)); }, this.answerMs);
     });
@@ -130,6 +134,8 @@ export class Cdp {
       const info = m.params.targetInfo as { url: string; type: string; targetId?: string };
       this.frames.set(sid, { session: sid, url: info.url, type: info.type, ...(info.targetId !== undefined ? { targetId: info.targetId } : {}), ...(typeof m.sessionId === "string" ? { parent: m.sessionId } : {}) });
       void this.arm(sid);
+    } else if (m.method === "Target.detachedFromTarget") {
+      this.gone(m.params.sessionId as string);
     } else if (m.method === "Target.targetInfoChanged") {
       // A target attached before its page loaded (a surface window: the island, the pill) was named by its first
       // address, about:blank: its own address once it has one (the island press found no island target without it).
@@ -146,6 +152,17 @@ export class Cdp {
       this.console.push({ session: s, url: this.frames.get(s)?.url ?? "", level: `log.${e.level}`, text: `${e.text} ${e.url ?? ""}` });
     }
     for (const w of this.waiters.splice(0)) w();
+  }
+
+  /** A document went away (its frame was taken out, its window closed). Chrome answers no command that was on its way to it, nor to one inside it:
+   *  they end here at once. Left to wait, one look that met a window loading again used up the whole time of the step that would have looked
+   *  again (run 51567630630, window-3's microphone row: the look 60 s, the row 60 s, and the window long since there). */
+  private gone(sid: string): void {
+    const within = (session: string | undefined): boolean => {
+      for (let cur = session, n = 0; cur !== undefined && n < 16; cur = this.frames.get(cur)?.parent, n++) if (cur === sid) return true;
+      return false;
+    };
+    for (const [id, p] of [...this.pending]) if (within(p.session)) { this.pending.delete(id); p.reject(new Error(`${p.method}: the frame is gone`)); }
   }
 
   private async arm(sid: string): Promise<void> {
@@ -188,16 +205,18 @@ export class Cdp {
   /** Every attached document: its session, URL now, and title. The frames are asked all at once and each is given `frameAnswerMs`: a page that
    *  cannot answer (a throttled or still-loading window) used to hold the whole listing for a command's full wait (60 s on a runner), so the page
    *  that was drawn and ready was not seen in time (step 61, runs 46809233808 and 46836715443). A frame that did not answer is named (its kind and
-   *  address up to the host: never a token) and left out of the listing, and kept in `silent`. */
+   *  address up to the host: never a token) and left out of the listing, and kept in `silent`. A window's document that loads again is drawn unseen
+   *  beside the old one until it is whole (the core root's `data-moss-pending`): it, and what is framed in it, isn't listed before it is the window. */
   async documents(): Promise<{ session: string; url: string; text: string }[]> {
     const asked = [...this.frames.values()].filter((f) => f.type === "page" || f.type === "iframe" || f.type === "webview");
     const silent: { session: string; type: string; url: string }[] = [];
+    const unseen = new Set<string>();
     const answers = await Promise.all(asked.map(async (f) => {
       const slow = Symbol("slow");
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const v = await Promise.race([
-          this.evaluate(f.session, "JSON.stringify({u:location.href,t:(document.body&&document.body.innerText||'').slice(0,400)})"),
+          this.evaluate(f.session, "JSON.stringify({u:location.href,t:(document.body&&document.body.innerText||'').slice(0,400),n:[...document.querySelectorAll('iframe[data-moss-pending]')].map((f)=>f.src)})"),
           new Promise<typeof slow>((r) => { timer = setTimeout(() => r(slow), this.frameAnswerMs); }),
         ]);
         if (v === slow) {
@@ -205,12 +224,17 @@ export class Cdp {
           console.error(`cdp: a ${f.type} (${hostOf(f.url)}) did not answer in ${Math.round(this.frameAnswerMs / 1000)} s; the listing goes on without it`);
           return undefined;
         }
-        const o = JSON.parse(v as string) as { u: string; t: string };
+        const o = JSON.parse(v as string) as { u: string; t: string; n?: string[] };
+        for (const url of o.n ?? []) unseen.add(url);
         return { session: f.session, url: o.u, text: o.t };
       } catch { return undefined; /* a frame that is gone */ } finally { if (timer !== undefined) clearTimeout(timer); }
     }));
     this.silent = silent;
-    return answers.filter((x): x is { session: string; url: string; text: string } => x !== undefined);
+    const drawn = answers.filter((x): x is { session: string; url: string; text: string } => x !== undefined);
+    if (unseen.size === 0) return drawn;
+    const off = new Set(drawn.filter((d) => unseen.has(d.url)).map((d) => d.session));
+    const within = (session: string): boolean => { for (let cur: string | undefined = session, n = 0; cur !== undefined && n < 16; cur = this.frames.get(cur)?.parent, n++) if (off.has(cur)) return true; return false; };
+    return drawn.filter((d) => !within(d.session));
   }
 
   /** Whether NO document whose address `match` takes is drawn: none listed, and none silent in the last listing (a frame that did not answer may
@@ -328,6 +352,9 @@ export class Cdp {
     })()`).catch(() => undefined)) as { x: number; y: number } | null | undefined;
     return at ?? undefined;
   }
+
+  /** The sessions of the frames there are and were (one that is gone answers so at once). */
+  frameSessions(): string[] { return [...this.frames.values()].filter((f) => f.type === "iframe").map((f) => f.session); }
 
   /** The main window's own page (its top-level target), or undefined while it has none. */
   mainPage(): string | undefined {

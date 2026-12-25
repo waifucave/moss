@@ -1,19 +1,30 @@
-name: full run of lane-int (twice a day)
+name: full run of lane-int (all day, one set after another)
 
-# The checks that are too big for every push to the integration branch and still must not go unrun, started about twice a day on the tip of
+# The checks that are too big for every push to the integration branch and still must not go unrun, started all day on the tip of
 # lane-int/moss: the full run of ci.yml (every area, every acceptance unit), the Windows acceptance (25 units, about half an hour each on a
 # Windows runner), and the workflows that run on a phone's or a Windows computer's runners and no longer start on a push (iOS apps, iOS engine,
 # phone core, the Windows mount rows) and the path-filtered Linux ones that no longer start on a push to it either (Android apps and engine,
 # deb and Fedora mount, the local-ports AppArmor check, the services dry run), and the joined screen run: scripts/ci/full-run.ts TARGETS.
 #
-# A push to lane-int/moss starts each of them whose last run began more than 11 hours ago; the schedule asks the same, for days without a push. (GitHub
-# starts a schedule hours late, up to 20 in this repository.) A run that is going is never ended by this, a cancelled one does not count, one started
-# by hand does: scripts/ci/full-run.ts has the rule. A manual run of this workflow starts what the tip has no run of yet; with `force`, everything.
+# All day, one full set after another: a push starts the set when nothing of it is going, and when a set has ended and the branch has moved meanwhile, the
+# next one starts on the newest tip with nobody pushing. A set at a time, because these runs share the account's machines with every branch's own; a run
+# that is going is never ended by this, and a cancelled one does not count. scripts/ci/full-run.ts has the rule. The schedule asks the same as a push. (GitHub
+# starts a schedule hours late, up to 20 in this repository.) A manual run of this workflow starts what the tip has no run of yet; with `force`, everything.
 #
-# Its second job, `job limits` (not on a push), reads the last 25 finished CI runs and fails when a job has drifted over 70% of its time limit
+# A landing goes first: while a merge-queue group or the check of a pull request into main waits for a machine, no set starts, and the kinds of a set that have
+# not been asked for yet wait behind it. For that a set starts in two steps, ci.yml's full run and then the other kinds.
+#
+# How a set's end starts the next: the run of this workflow that started a set goes on in its job `the next set`, which starts the set's second step, waits for its end on a small
+# Linux machine and then starts this workflow once more on lane-int/moss with `ended`. (A `workflow_run` trigger would need no waiting machine, but GitHub
+# starts that only from the default branch's copy of a workflow; a dispatch takes the copy of the branch it names, so this works from here.)
+#
+# Its job `job limits` (on the schedule and by hand), reads the last 25 finished CI runs and fails when a job has drifted over 70% of its time limit
 # (scripts/ci/job-limits.ts), so the committed table of measured maxima never goes stale unseen. A schedule fires from the DEFAULT branch's copy of a
-# workflow (main), so this file starts each run by dispatching the workflow on lane-int/moss. The runs' own results are theirs; this workflow ends when
-# it has started them. In no gate, called by no other workflow.
+# workflow (main), so this file starts each run by dispatching the workflow on lane-int/moss. In no gate, called by no other workflow.
+#
+# The runs end long after this workflow, so their results are read the next time: when a set has ended, whenever it starts runs, and on the schedule or by hand, its
+# job `last results` reads the last FINISHED run of every kind and ends red when one of them was red, with the jobs, the rows, the first line of why and
+# the commit each is red since, and the changes that came in between, in its summary (scripts/ci/reds.ts; `scripts/ci/lane reds` prints the same).
 on:
   push:
     branches: [lane-int/moss]
@@ -26,21 +37,28 @@ on:
         description: "true: start every run even when the tip already has one"
         type: boolean
         default: false
+      ended:
+        description: "true: a set has ended, so the next one starts if the branch has moved (this workflow says it itself)"
+        type: boolean
+        default: false
 
 permissions:
   actions: write
   contents: read
-
-# One at a time, so two pushes close together start one set: the second asks after the first one's runs are listed.
-concurrency:
-  group: full-run-lane-int
-  cancel-in-progress: false
 
 jobs:
   dispatch:
     name: start the full run on lane-int/moss
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # One at a time, so two pushes close together start one set: the second asks after the first one's runs are listed. (The job's, not the workflow's:
+    # `the next set` goes on for as long as the runs do, and a push meanwhile still has to be able to ask.)
+    concurrency:
+      group: full-run-lane-int
+      cancel-in-progress: false
+    outputs:
+      started: ${{ steps.start.outputs.started }}
+      follow: ${{ steps.start.outputs.follow }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -56,16 +74,85 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Start each run that is due
+        id: start
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ github.event.inputs.ended == 'true' && 'ended' || github.event_name }}
           FORCE: ${{ github.event.inputs.force == 'true' && '--force' || '' }}
         run: bun scripts/ci/full-run.ts --repo "$REPO" --event "$EVENT" $FORCE
 
+  next-set:
+    name: the next set
+    needs: dispatch
+    if: ${{ !cancelled() && needs.dispatch.outputs.follow == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    # One waits: whoever started runs last knows of all of them.
+    concurrency:
+      group: full-run-lane-int-next
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: lane-int/moss
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .bun-version
+          sparse-checkout-cone-mode: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      # (330 minutes, under a job's six hours at GitHub: a set that goes on longer is waited for again, by the run started below.)
+      # First the set's second step, once its big run has its machines and no landing waits for one; then until nothing of it is going.
+      - name: Start the rest of the set, and wait until no run of it is going
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bun scripts/ci/full-run.ts --repo "$REPO" --follow 330
+
+      - name: Ask for the next one
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run nightly-lane-int.yml --repo "$REPO" --ref lane-int/moss -f ended=true
+
+  last-results:
+    name: last results
+    needs: dispatch
+    if: ${{ !cancelled() && (github.event_name != 'push' || (needs.dispatch.outputs.started != '' && needs.dispatch.outputs.started != '0')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: lane-int/moss
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .bun-version
+          sparse-checkout-cone-mode: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: The last finished run of every kind was green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bun scripts/ci/reds.ts --repo "$REPO" --summary "$GITHUB_STEP_SUMMARY" --fail
+
   job-limits:
     name: job limits
-    if: ${{ github.event_name != 'push' }}
+    if: ${{ github.event_name != 'push' && github.event.inputs.ended != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

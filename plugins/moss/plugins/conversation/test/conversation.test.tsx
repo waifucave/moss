@@ -3,6 +3,7 @@ import { bridgeCalls, sealedTextOf, settle, TestLayer } from "@waifucave/moss-pl
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { NOTE_SETTLES_MS } from "../client/messages/CardAnswers";
 import { wordsAlone } from "../client/messages/UserMessage";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
 import { QuestionMessage } from "../client/messages/QuestionMessage";
@@ -306,6 +307,26 @@ describe("user and bot messages", () => {
     // The language label of a code block (model text beside the Copy button) is isolated.
     const code = renderView({ items: [bot(at(0, 1, 0), "```\u202Esh\nnpm test\n```")] });
     expect(code.container.querySelector(".cl-conv-code__lang bdi")).not.toBeNull();
+  });
+
+  test("in a coding session a link to a file and code that is one whole path open it, as they are written; an address never does, nor a command or a pattern", () => {
+    const onOpenLink = mock((_url: string) => undefined), onOpenFile = mock((_path: string) => undefined);
+    const text = "[shell](/Users/me/shop/src/shell.ts:12) [notes](docs/my%20notes.md) [plan](<docs/the plan.md>) [disk](file:///Users/me/a.txt) [win](C:/shop/a.txt) [line](shell.ts:12) "
+      + "[bad](javascript:alert(1)) [proto](//evil.example/x) [web](https://moss.dev/a) `/Users/me/shop/out` `~/shop/a b.txt` `/api/users` `~/bin/run --all` `/Users/me/*.ts` `npm test`\n\n```\n/Users/me/shop/out\n```";
+    const { container } = renderView({ items: [bot(at(0, 1, 0), text)], onOpenLink, onOpenFile });
+    const files = [...container.querySelectorAll<HTMLElement>("[data-file]")];
+    for (const f of files) fireEvent.click(f);
+    expect(onOpenFile.mock.calls.map((c) => c[0])).toEqual(["/Users/me/shop/src/shell.ts:12", "docs/my%20notes.md", "docs/the%20plan.md", "file:///Users/me/a.txt", "C:/shop/a.txt", "shell.ts:12", "/Users/me/shop/out", "~/shop/a b.txt"]);
+    expect(files.map((f) => f.title)).toEqual(onOpenFile.mock.calls.map((c) => c[0]));
+    fireEvent.keyDown(files[0]!, { key: "Enter" });
+    expect(onOpenFile).toHaveBeenLastCalledWith("/Users/me/shop/src/shell.ts:12");
+    for (const name of ["bad", "proto"]) expect(linkNamed(container, name).hasAttribute("data-blocked")).toBe(true);
+    expect(onOpenLink).not.toHaveBeenCalled();
+    fireEvent.click(linkNamed(container, "web"));
+    expect(onOpenLink).toHaveBeenCalledWith("https://moss.dev/a");
+    // Where nothing opens files (a bot's conversation), they are plain text.
+    const plain = renderView({ items: [bot(at(0, 2, 0), "[there](/Users/me/a.ts) `/Users/me/shop/out`")] });
+    expect([plain.container.querySelector("[data-file]"), linkNamed(plain.container, "there").hasAttribute("data-blocked")]).toEqual([null, true]);
   });
 
   test("one link rule: only absolute http, https and mailto reach the host; footnotes stay inside", () => {
@@ -936,6 +957,48 @@ describe("approvals", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: "Use the test branch" } });
     expect(bridgeCalls("cardNote").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD, "Use the test branch"]]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: "" } });
+  });
+
+  test("the cursor is in the note at once and a press beside it in that moment leaves it there; a press on another field, or later, takes it", async () => {
+    await renderSettled({ items: APPROVAL_PENDING });
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    const note = screen.getByRole("textbox", { name: "Note for the agent" });
+    expect(document.activeElement === note).toBe(true);
+    const press = async (to: HTMLElement) => { act(() => to.focus()); await act(() => settle(2)); };
+    // The conversation itself takes the focus of a press on nothing in it.
+    const beside = note.closest<HTMLElement>(".cl-conv__viewport")!;
+    await press(beside);
+    expect(document.activeElement === note).toBe(true);
+    act(() => note.blur());
+    await act(() => settle(2));
+    expect(document.activeElement === note).toBe(true);
+    const box = document.body.appendChild(document.createElement("textarea"));
+    await press(box);
+    expect(document.activeElement === box).toBe(true);
+    box.remove();
+    act(() => note.focus());
+    await act(() => new Promise((r) => setTimeout(r, NOTE_SETTLES_MS + 20)));
+    await press(beside);
+    expect(document.activeElement === beside).toBe(true);
+  });
+
+  test("a note the app didn't take says so under it at once, and no more once it has it", async () => {
+    let takes: () => boolean = () => true;
+    renderView({ items: APPROVAL_PENDING }, mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, pending: [APPROVAL_PENDING_CARD] }, { cardNote: () => takes() }));
+    await act(() => settle(6));
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    const write = async (value: string) => { fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value } }); await act(() => settle(4)); };
+    for (const no of [() => false, () => { throw new Error("not a card this part shows"); }]) {
+      takes = no;
+      await write("Use the test branch");
+      expect(screen.getByRole("alert").textContent).toBe("This note can't go with your answer. Write it in the message box instead.");
+      takes = () => true;
+      await write("Use the test branch, please");
+      expect(screen.queryByRole("alert")).toBeNull();
+    }
+    await write("");
   });
 
   test("a command that isn't in sight as a whole always brings \"Show everything\" beside the answers, also when only the words over it push it out", async () => {

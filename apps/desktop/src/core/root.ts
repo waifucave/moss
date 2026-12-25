@@ -166,51 +166,76 @@ function frameFor(item: { mount: string; url: string; ref: string; name?: string
   return frame;
 }
 
-/** A reload's new document, waiting to take the old one's place: called when it has drawn (its first size report). */
-const rendered = new Map<string, () => void>();
+/** A reload's new document, waiting to take the old one's place: called when it has drawn all it shows (`child-drawn`), or didn't in time (`late`). */
+const rendered = new Map<string, (late: boolean) => void>();
 
 /** The same mount's document loaded again (a layer installed after it was served, which it may now frame): the new
- *  frame loads hidden and inert behind the one showing (no input, no focus, nothing of it seen: a card it draws shows
- *  only once it is the page), and takes its place once its part has drawn (the size report every part's document
- *  sends after its first render), so the window never shows an empty stage or a first page that isn't the user's (the
- *  parts keep their place with `useKept`). The old one is inert meanwhile: main let it go already. After 5 s the new
- *  one takes the place anyway, but never before it has loaded (a document that hasn't is the blank one). */
+ *  frame loads unseen and inert over the one showing (no input, no focus, nothing of it seen: a card it draws shows
+ *  only once it is the page), and takes its place once nothing in it waits any more for what it shows (`child-drawn`: its
+ *  sidebar, its page, its message box), so the window never shows an empty stage, a part filling in or a first page that isn't the
+ *  user's (the parts keep their place with `useKept`). The old one is inert meanwhile, but for a field being typed in: main let it go already. A new one that
+ *  takes too long takes the place anyway (main holds that limit and logs it), but never before it has loaded (a document that
+ *  hasn't is the blank one). */
 function reloadIn(item: { mount: string; url: string; ref: string; name?: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
   const frames = Array.from(stage.querySelectorAll("iframe")).filter((f) => f.dataset.mossMount === item.mount);
   // A load still pending from an earlier reload is for a token main has spent: it goes, and the frame showing stays.
   for (const f of frames) if (f.dataset.mossPending !== undefined) f.remove();
   const old = frames.filter((f) => f.isConnected);
   if (old.length === 0) return mount(item);
-  for (const f of old) f.inert = true;
+  // The one the person types in keeps the keyboard: it makes itself inert but for that field (the SDK's hand-over.ts).
+  for (const f of old) f.inert = f !== document.activeElement;
   // The old document takes no press meanwhile (it is let go in main): the pointer says it is not ready, over the window as a whole
   // (nothing is faded or covered, so a sealed card frame inside it is drawn as it was).
   stage.style.cursor = "progress";
   const frame = frameFor(item);
-  frame.style.visibility = "hidden";
+  // Seen through, not hidden: the browser draws nothing in the frames of a hidden one, and a plugin's frame made in there stayed undrawn, and heard
+  // no animation frame, after the change (macOS: the conversation of a plugin showed no new message). Nothing see-through counts as visible to a sealed button.
+  // Not quite nothing: at 0 the compositor skips it, and the first picture after the change was an older one of it (macOS: the message box out of its place).
+  frame.style.opacity = "0.001";
   frame.inert = true;
   frame.dataset.mossPending = "";
   let swapped = false;
   let loaded = false;
-  let capped = false;
-  const swap = () => {
+  let overdue = false;
+  const drawn = (late: boolean) => {
     if (swapped || !frame.isConnected) return;
+    if (late && !loaded) { overdue = true; return; }
     swapped = true;
-    if (rendered.get(item.mount) === swap) rendered.delete(item.mount);
-    frame.style.visibility = "";
+    if (rendered.get(item.mount) === drawn) rendered.delete(item.mount);
+    // Somebody in one of the core's cards stays there. Otherwise the new one takes the keyboard first, with the words of a field being typed in, while the old
+    // one still stands (the SDK's hand-over.ts): keys sent to a frame that has no field to give them to would be lost.
+    if (!old.some((f) => f === document.activeElement) && document.activeElement !== document.body) {
+      change();
+      return frame.contentWindow?.postMessage("moss:here", "*");
+    }
+    frame.inert = false;
+    frame.style.pointerEvents = "none";
+    const taken = (e?: MessageEvent) => {
+      if (e !== undefined && (e.source !== frame.contentWindow || e.data !== "moss:taken")) return;
+      window.removeEventListener("message", taken);
+      clearTimeout(limit);
+      // Loaded again meanwhile: the one after it has its own change.
+      if (!frame.isConnected) return;
+      if (document.activeElement !== frame) frame.focus();
+      change();
+    };
+    const limit = setTimeout(() => taken(), 1_000);
+    window.addEventListener("message", taken);
+    frame.contentWindow?.postMessage("moss:keyboard", "*");
+  };
+  const change = () => {
+    frame.style.opacity = "";
+    frame.style.pointerEvents = "";
     frame.inert = false;
     delete frame.dataset.mossPending;
     if (stage.querySelector("iframe[data-moss-pending]") === null) stage.style.cursor = "";
     for (const f of old) f.remove();
   };
-  rendered.set(item.mount, swap);
+  rendered.set(item.mount, drawn);
   frame.addEventListener("load", () => {
     loaded = true;
-    if (capped) swap();
+    if (overdue) drawn(true);
   }, { once: true });
-  setTimeout(() => {
-    capped = true;
-    if (loaded) swap();
-  }, 5_000);
   stage.append(frame);
   shown = { mount: item.mount, url: item.url };
 }
@@ -324,11 +349,9 @@ function onMessage(m: LayerMessage): void {
   if (m.type === "core-page") void showPage(m.page);
   // A card waits in this window: the page steps aside (kept, at its step) and is back once none waits.
   if (m.type === "core-page-aside") { stepAside(pageHost, m.aside); syncDrag(); }
-  // A reload's new document drew: it takes the old one's place (the old one is let go in main, so this is the new one's).
-  if (m.type === "child-size") {
-    rendered.get(m.child)?.();
-    if (m.child === shown?.mount) arrive();
-  }
+  if (m.type === "child-size" && m.child === shown?.mount) arrive();
+  // A reload's new document stands there: it takes the old one's place (the old one is let go in main, so this is the new one's).
+  if (m.type === "child-drawn") rendered.get(m.child)?.(m.late === true);
   if (m.type === "child-reload" && m.child === shown?.mount) {
     const frame = stage.querySelector("iframe");
     // The new frame gets the flags main sends with the reload: its `allow` as main has it now, as a first load's item gives it.

@@ -389,7 +389,7 @@ function refuseUnmeantDownload(env: NodeJS.ProcessEnv, what: string): void {
 }
 
 export type Fetcher = (url: string) => Promise<Uint8Array>;
-// A busy GitHub release host (429, 503) or a dropped connection is asked again, bounded (scripts/fetch-retry.ts): the daemon's build runs in the gate.
+// A GitHub release host that is briefly unwell (5xx, 429) or a dropped connection is asked again, bounded (scripts/fetch-retry.ts): the daemon's build runs in the gate.
 const httpFetch: Fetcher = async (url) => {
   const r = await fetchWithRetry(url, {}, { log: (line) => console.error(`plugin Bun: ${line}`) });
   if (!r.ok) throw new Error(`GET ${url}: ${r.status}`);

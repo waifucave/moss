@@ -320,7 +320,7 @@
       }
     },
     "agent.listOutside": {
-      "doc": "List saved conversations reported by an installed local coding agent. Only the engine holds their ACP ids.",
+      "doc": "List saved conversations reported by one installed local coding agent, or by all of them. Only the engine holds their ACP ids.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
@@ -338,9 +338,6 @@
             "maxLength": 128
           }
         },
-        "required": [
-          "backend"
-        ],
         "additionalProperties": false
       },
       "result": {
@@ -369,6 +366,11 @@
                 },
                 "updatedAt": {
                   "type": "number"
+                },
+                "backend": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
                 }
               },
               "required": [
@@ -377,6 +379,14 @@
                 "title"
               ],
               "additionalProperties": false
+            }
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
             }
           }
         },
@@ -428,7 +438,7 @@
       }
     },
     "agent.start": {
-      "doc": "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to, in any folder of that computer's home the desktop's own start accepts, never in a worktree, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone. One it names on another of the person's environments is handed on to that one, under the same rules, and kept there.",
+      "doc": "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on any of the person's environments, in any folder of its home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone. One it names on another of the person's environments is handed on to that one, under the same rules, and kept there.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
@@ -508,6 +518,11 @@
             "minLength": 1,
             "maxLength": 128,
             "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
           }
         },
         "required": [
@@ -522,7 +537,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -540,6 +556,16 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^(home|bots|disk)(\\/|$)"
+          },
+          "recent": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^(home|bots|disk)(\\/|$)"
+            }
           }
         },
         "required": [
@@ -695,7 +721,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -775,7 +802,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -822,7 +850,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -964,7 +993,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -1047,7 +1077,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -1209,7 +1240,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -1702,6 +1734,19 @@
                   "minLength": 1,
                   "maxLength": 40
                 },
+                "under": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9._:-]+$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "transcript": {
                   "type": "string",
                   "enum": [
@@ -1904,6 +1949,79 @@
                   "maxLength": 128,
                   "pattern": "^[A-Za-z0-9._:-]+$"
                 },
+                "shows": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "what": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "path": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "pattern": "^(home|bots|disk)(\\/|$)"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096
+                        }
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "tab": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "n",
+                    "what"
+                  ],
+                  "additionalProperties": false
+                },
+                "terminals": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "branchOf": {
                   "type": "string",
                   "minLength": 1,
@@ -1964,7 +2082,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -2056,6 +2175,11 @@
             "minLength": 1,
             "maxLength": 128,
             "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
           }
         },
         "required": [
@@ -2069,7 +2193,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -2187,7 +2312,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -2232,7 +2358,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -2325,7 +2452,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -2377,7 +2505,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -2445,6 +2574,35 @@
                     "active",
                     "paused"
                   ]
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "read-only",
+                    "ask",
+                    "ask-risky",
+                    "accept-edits",
+                    "automatic"
+                  ]
+                },
+                "madeBy": {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9._:-]+$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "session"
+                  ],
+                  "additionalProperties": false
                 },
                 "nextRunAt": {
                   "type": "integer",
@@ -2556,7 +2714,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -2638,6 +2797,35 @@
                   "active",
                   "paused"
                 ]
+              },
+              "level": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "ask",
+                  "ask-risky",
+                  "accept-edits",
+                  "automatic"
+                ]
+              },
+              "madeBy": {
+                "type": "object",
+                "properties": {
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "additionalProperties": false
               },
               "nextRunAt": {
                 "type": "integer",
@@ -2795,11 +2983,12 @@
       }
     },
     "coderoutines.create": {
-      "doc": "Makes a coding routine on the environment whose folder it works in. Each run starts a coding session there, at that environment's own approval level.",
+      "doc": "Makes a coding routine on the environment whose folder it works in. Each run starts a coding session there, at that environment's own approval level, and never above the one `by` names.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -2848,6 +3037,32 @@
             "minLength": 1,
             "maxLength": 63,
             "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "atMost": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "ask",
+                  "ask-risky",
+                  "accept-edits",
+                  "automatic"
+                ]
+              }
+            },
+            "required": [
+              "session",
+              "atMost"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -2917,6 +3132,35 @@
                   "active",
                   "paused"
                 ]
+              },
+              "level": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "ask",
+                  "ask-risky",
+                  "accept-edits",
+                  "automatic"
+                ]
+              },
+              "madeBy": {
+                "type": "object",
+                "properties": {
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "additionalProperties": false
               },
               "nextRunAt": {
                 "type": "integer",
@@ -3017,7 +3261,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3092,6 +3337,32 @@
               },
               "paused": {
                 "type": "boolean"
+              },
+              "by": {
+                "type": "object",
+                "properties": {
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "atMost": {
+                    "type": "string",
+                    "enum": [
+                      "read-only",
+                      "ask",
+                      "ask-risky",
+                      "accept-edits",
+                      "automatic"
+                    ]
+                  }
+                },
+                "required": [
+                  "session",
+                  "atMost"
+                ],
+                "additionalProperties": false
               }
             },
             "additionalProperties": false
@@ -3160,6 +3431,35 @@
                   "active",
                   "paused"
                 ]
+              },
+              "level": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "ask",
+                  "ask-risky",
+                  "accept-edits",
+                  "automatic"
+                ]
+              },
+              "madeBy": {
+                "type": "object",
+                "properties": {
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "additionalProperties": false
               },
               "nextRunAt": {
                 "type": "integer",
@@ -3260,7 +3560,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3305,7 +3606,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3352,7 +3654,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3397,7 +3700,8 @@
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {

@@ -12,7 +12,7 @@ import { codingRoutineRun } from "../../contracts/approval-broker";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
-import { DurableSessionHost } from "../../sessions/durable-host";
+import { DurableSessionHost, type DurableSessionHostOptions } from "../../sessions/durable-host";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { FakeTree } from "../../contracts/fakes/tree";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
@@ -54,6 +54,8 @@ export function fakeAdmissions(sandbox: "protected" | "none", modeFloor?: (level
 }
 
 export interface WorldOptions {
+  /** With `durableHost`: the bots' conversations run on another environment. */
+  botsElsewhere?: true;
   /** The scripted agent under another id (MOSS's own, for a chat). */
   backendId?: string;
   /** `AgentManagerOptions.readRules` and `readRulesGap`: the person's read rules, and the notice for an agent outside the sandbox. */
@@ -82,6 +84,15 @@ export interface WorldOptions {
   trash?: AgentManagerOptions["trash"];
   /** `NotifyPerson` (`AgentManagerOptions.tellPerson`). */
   tellPerson?: AgentManagerOptions["tellPerson"];
+  /** `Terminal` (`AgentManagerOptions.terminals`). */
+  terminals?: AgentManagerOptions["terminals"];
+  panel?: AgentManagerOptions["panel"];
+  sessionCalls?: AgentManagerOptions["sessionCalls"];
+  sessionStart?: AgentManagerOptions["sessionStart"];
+  workspace?: AgentManagerOptions["workspace"];
+  settings?: AgentManagerOptions["settings"];
+  /** `Suggest`. */
+  suggest?: AgentManagerOptions["suggest"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
   hooks?: AgentManagerOptions["hooks"];
   quirks?: AgentQuirks;
@@ -113,6 +124,8 @@ export interface WorldOptions {
   modes?: string[];
   /** One more option the scripted agent reports (`FakeAcpConfig.extraOption`). */
   extraOption?: { id: string; name: string; values: string[] };
+  /** `FakeAcpConfig.ownIds`. */
+  ownIds?: true;
   /** The scripted agent's writer's mode floor, by level. */
   modeFloor?: (level: Level | undefined) => ModeFloor;
   /** The scripted agent's ACP session modes, whether its `session/set_mode` stays unconfirmed, whether its edits ask
@@ -143,6 +156,8 @@ export interface WorldOptions {
   namedHost?: boolean;
   /** What goes to a session another environment runs (`durableHost`), as the bots' relay takes it there. */
   forward?: ConstructorParameters<typeof DurableSessionHost>[0]["forward"];
+  /** `DurableSessionHostOptions.forwardStop`. */
+  forwardStop?: DurableSessionHostOptions["forwardStop"];
   extraBackends?: (wire: (sessionId: string) => ReturnType<AgentManager["wire"]>, world: World) => AgentBackend[];
   /** A fixed bridge server name, for an agent whose script names the bridge's tools. */
   bridgeServerName?: string;
@@ -214,14 +229,14 @@ export class World {
     const others = Object.fromEntries(Object.entries(o.otherComputers ?? {}).map(([name, home]) => [name, { home }]));
     this.tree = new FakeTree({ clock: this.clock, computers: { ...others, [this.computer]: { home: this.userHome } }, botComputer: () => "Studio" });
     this.approvals = new FakeApprovalBroker({ clock: this.clock, levels: () => this.level, fence: () => this.fence, routineRun: (id) => codingRoutineRun(this.host.get(id)), ...(o.verify ? { verify: o.verify } : {}) });
-    this.host = (o.durableHost ? new DurableSessionHost({ home: this.mossHome, clock: this.clock, approvals: this.approvals, ...(o.namedHost ? { computer: this.computer } : {}), ...(o.forward ? { forward: o.forward } : {}) }) : new FakeSessionHost({ clock: this.clock, approvals: this.approvals })) as unknown as FakeSessionHost;
+    this.host = (o.durableHost ? new DurableSessionHost({ home: this.mossHome, clock: this.clock, approvals: this.approvals, ...(o.namedHost ? { computer: this.computer } : {}), ...(o.forward ? { forward: o.forward } : {}), ...(o.forwardStop ? { forwardStop: o.forwardStop } : {}), ...(o.botsElsewhere ? { runsHere: (v: { kind: string }) => v.kind !== "bot" } : {}) }) : new FakeSessionHost({ clock: this.clock, approvals: this.approvals })) as unknown as FakeSessionHost;
     this.host.open({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, this.parentDriver);
     this.tokens = new BridgeTokens({ ...(o.table ? { table: o.table } : {}), ...(o.tokenTtlMs ? { ttlMs: o.tokenTtlMs, now: () => this.clock.now() } : {}) });
     this.watchdog = new StallWatchdog({ clock: this.clock, ...(o.wallNow ? { wallNow: o.wallNow } : {}), ...(o.table ? { table: o.table } : {}) });
     const quirks = fakeLaunch(o.quirks ?? WELL_BEHAVED_QUIRKS);
     this.agent = writeFakeAgent(join(this.root, "agent"), {
       quirks, script: o.script ?? [], ...(o.history ? { history: o.history } : {}), version: "fake-agent 1.0.0",
-      ...(o.modes ? { modes: o.modes } : {}), ...(o.extraOption ? { extraOption: o.extraOption } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.says?.steering ? { saysSteering: true as const } : {}), ...(o.says?.folders ? { takesFolders: true as const } : {}), ...(o.says?.commands ? { commands: o.says.commands } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
+      ...(o.modes ? { modes: o.modes } : {}), ...(o.extraOption ? { extraOption: o.extraOption } : {}), ...(o.ownIds ? { ownIds: true as const } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.says?.steering ? { saysSteering: true as const } : {}), ...(o.says?.folders ? { takesFolders: true as const } : {}), ...(o.says?.commands ? { commands: o.says.commands } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
       ...(o.acpModes ? { acpModes: o.acpModes } : {}), ...(o.silentSetMode ? { silentSetMode: true } : {}), ...(o.editsFollowMode ? { editsFollowMode: true } : {}),
     });
     const sock = socketPath(this.root);
@@ -262,6 +277,13 @@ export class World {
       ...(o.trash ? { trash: o.trash } : {}),
       ...(o.hooks ? { hooks: o.hooks } : {}),
       ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
+      ...(o.terminals ? { terminals: o.terminals } : {}),
+      ...(o.panel ? { panel: o.panel } : {}),
+      ...(o.sessionCalls === undefined ? {} : { sessionCalls: o.sessionCalls }),
+      ...(o.sessionStart === undefined ? {} : { sessionStart: o.sessionStart }),
+      ...(o.workspace === undefined ? {} : { workspace: o.workspace }),
+      ...(o.settings === undefined ? {} : { settings: o.settings }),
+      ...(o.suggest ? { suggest: o.suggest } : {}),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,

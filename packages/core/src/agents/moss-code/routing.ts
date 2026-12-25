@@ -98,8 +98,10 @@ export interface AgentRoutingDeps {
   tree: DoorTreeDeps;
   /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
   replyFiles?(s: Pick<AgentRoutingSession, "sessionId" | "kind" | "bot">): ReplyFilesDeps | undefined;
+  /** `get_file` for a session (`sessions/get-file-tool.ts`). */
+  getFile?(s: Pick<AgentRoutingSession, "sessionId" | "bot">, elsewhere: () => boolean): CoreToolDef;
   /** Records the files one `send_file` call showed, in that session's conversation. */
-  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean;
+  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean | Promise<boolean>;
   /** The MOSS home and this computer's OS: the places MOSS named to a session open here (`tree/engine-places.ts`). */
   home: string;
   os: Os;
@@ -166,6 +168,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       hereHint: (path) => hereHintOf(path, tree, d.os),
       ...(s.folder === undefined ? {} : { folder: s.folder }),
       replyFiles: () => d.replyFiles?.(s),
+      ...(d.getFile === undefined ? {} : { getFile: (elsewhere) => d.getFile!(s, elsewhere) }),
       recordReplyFiles: (entries, caption) => d.recordReplyFiles?.(s.sessionId, entries, caption) ?? false,
     }, router, tree);
     const marked = new Set<string>();

@@ -78,9 +78,9 @@ describe("planFor: the checks and macOS runners a run starts", () => {
 
   test("acceptance-upgrade runs only when named", () => {
     const has = (p: { jobs: { id: string }[] }): boolean => p.jobs.some((j) => j.id === "acceptance-upgrade");
-    // Named: one macOS runner, and none of the acceptance matrices beside it.
+    // Named: a macOS runner for each of its two old builds, and none of the acceptance matrices beside it.
     const named = planForFiles(undefined, "workflow_dispatch", "acceptance-upgrade");
-    expect(named.jobs.find((j) => j.id === "acceptance-upgrade")).toMatchObject({ checks: 1, macos: 1 });
+    expect(named.jobs.find((j) => j.id === "acceptance-upgrade")).toMatchObject({ checks: 2, macos: 2 });
     for (const id of ["acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows"]) expect([id, named.jobs.some((j) => j.id === id)]).toEqual([id, false]);
     // Not named: every other `only`, a full, scoped or own run, a push, a pull request and a merge-queue group never start it.
     const ci = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "ci.yml"), "utf8")) as { on: { workflow_dispatch: { inputs: { only: { options: string[] } } } } };
@@ -90,7 +90,7 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(has(planForFiles(["scripts/acceptance/upgrade-kept-step.ts"], "workflow_dispatch"))).toBe(false);
     expect(has(planForOwn(["scripts/acceptance/upgrade-kept-step.ts"], { parked: "all" }))).toBe(false);
     for (const event of ["push", "pull_request", "merge_group"] as const) expect([event, has(planForFiles(undefined, event))]).toEqual([event, false]);
-    // The twice-a-day workflow dispatches its own list of runs, and this is not one of them.
+    // The all-day workflow dispatches its own list of runs, and this is not one of them.
     expect(JSON.stringify(TARGETS)).not.toContain("acceptance-upgrade");
   });
 
@@ -208,8 +208,9 @@ describe("own: a lane's own checks", () => {
     expect(p.macos).toBe(0);
     expect(p.windows).toBe(0);
     // The same file in the scoped run started the builds, the Windows fence and parity: 49 checks, 5 on macOS (lane/link-stop-older-test, run 49610655034), and
-    // six more since: the link job runs its tests in three parts on each Linux machine, and the packages are installed in a job of their own.
-    expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(55);
+    // twenty-one more since: the link job runs its tests in three parts on each Linux machine, the packages are installed in a job of their own, and the
+    // Windows fence's rows are shared out over more runners (win-parts.ts).
+    expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(70);
     // A core test with no other home: the Linux shards alone.
     expect(jobIds(own(["packages/core/test/sessions/rename.test.ts"])).filter((id) => !["changes", "names", "typecheck", "lockfiles", "protocol-codegen", "lane-gate", "gate"].includes(id)).sort()).toEqual(["core-linux-old-bwrap", "core-linux-own"]);
     // The app's UI test runs over the built app, on the machines only: that is its own job (a stand-in text that names no system: Linux and macOS legs).
@@ -296,8 +297,8 @@ describe("own: a lane's own checks", () => {
     for (const id of [...BUILDS, "link", "macos", "cli-windows"]) expect(p.skipped).toContain(id);
     const count = (f: string, force: string[] = []) => own([f], {}, { force }).jobs.find((j) => j.id === "windows-fence")?.checks;
     expect(count("packages/core/src/plugin-host/api/outside-process.ts")).toBe(2);
-    expect(count("packages/core/src/bots/records.ts", ["windows"])).toBe(9);
-    expect(count("scripts/ci/windows-fence/standard-user.ps1")).toBe(9);
+    expect(count("packages/core/src/bots/records.ts", ["windows"])).toBe(25);
+    expect(count("scripts/ci/windows-fence/standard-user.ps1")).toBe(25);
     expect(jobIds(own(["packages/protocol/src/devices.ts"]))).toContain("link");
     expect(jobIds(own(["packages/core/src/bots/records.ts"], {}, { force: ["link"] }))).toContain("link");
     expect(jobIds(own(["scripts/acceptance/computers-step.ts"]))).toContain("computers-windows");
@@ -524,7 +525,7 @@ describe("ios.yml", () => {
     // Pictures jobs behave as before (independent of quick).
     expect(wf.jobs["pictures-before"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
     expect(wf.jobs["pictures-after"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
-    // The twice-a-day run still dispatches ios.yml and android.yml without quick (full run).
+    // The all-day run still dispatches ios.yml and android.yml without quick (full run).
     for (const file of ["ios.yml", "android.yml"]) expect([file, TARGETS.filter((t) => t.file === file).map((t) => t.inputs)]).toEqual([file, [undefined]]);
   });
 });

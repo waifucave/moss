@@ -5,6 +5,7 @@ export const S = {
   untitled: "Untitled session",
   // A project's line over its sessions.
   editProject: "Edit project",
+  moveProject: "Move to",
   finishProject: "Finish project",
   finishProjectWhat: "The main agent stops. Every session stays and goes on by itself.",
   projectNotDone: "That didn't work. Try again.",
@@ -116,6 +117,8 @@ export const S = {
   recentFiles: "Recent files",
   allFiles: "Show all",
   findSession: "Find a session",
+  findOutside: "Find other sessions",
+  findOutsideAbout: "Look for conversations your agents had outside MOSS.",
   findSessionAbout: "Search the sessions by name and by what was said in them.",
   dialogHeld: "Answer the waiting card first, then open it again.",
   // The panel host and its toggles.
@@ -167,6 +170,8 @@ export const S = {
   panelOptions: "Open in the panel",
   tasksOn: (n: number) => `${n} running`,
   noPanels: "No plugin adds a panel to this session yet.",
+  panelNews: "Show the panel, your agent put something in it",
+  tabNews: "Your agent put this here",
   panelButton: (shown: boolean) => (shown ? "Hide the panel" : "Show the panel"),
   empty: (title: string) => `No plugin shows the ${title.toLowerCase()} here yet`,
   emptyDetail: "Each panel comes from a plugin of its own. Install one that fills this panel, and it opens here.",

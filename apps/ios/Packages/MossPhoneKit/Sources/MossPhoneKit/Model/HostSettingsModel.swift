@@ -234,13 +234,18 @@ public final class HostSettingsModel {
         await read(.devices) { devices = $0 }
         return done
     }
-    public func makeMain(_ device: HostDevice) async {
-        await change("device:" + device.id, "The main environment") { try await client.host(.makeMain(device.id)) }
+    /// `from`: the device whose page it was asked on.
+    public func makeMain(_ device: HostDevice, from: HostDevice? = nil) async {
+        await change("device:" + (from ?? device).id, "The main environment") { try await client.host(.makeMain(device.id)) }
         await read(.devices) { devices = $0 }
     }
     /// The engine asks on its own card, as it does at the environment.
     public func remove(_ device: HostDevice) async {
         await change("device:" + device.id, device.name) { try await client.host(.removeDevice(device.id)) }
         await read(.devices) { devices = $0 }
+    }
+    /// This phone leaves all of the person's environments; it answers the card itself.
+    public func leave(_ device: HostDevice) async {
+        await change("device:" + device.id, device.name) { try await client.host(.leaveDevices()) }
     }
 }

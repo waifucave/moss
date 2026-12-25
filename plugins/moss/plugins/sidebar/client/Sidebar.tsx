@@ -37,6 +37,7 @@ import {
 } from "./icons";
 import { AccountMenu, PlanRing } from "./AccountMenu";
 import { Recents, SideSwitch } from "./Recents";
+import { OutsideList } from "./OutsideList";
 import { SessionMenu } from "./SessionMenu";
 import { S } from "./strings";
 import { needsYouCount } from "./types";
@@ -142,11 +143,14 @@ function NameField({ title, label, max = 200, onDone }: { title: string; /** Wha
 }
 
 /** A session's row. `fold`: it has sessions of its own under it, and an arrow to fold them away. */
+const asksHere = (props: SidebarProps): boolean =>
+  (props.projects ?? []).some((p) => p.sessions.some((x) => needsYouCount(x.needsYou) > 0 && (props.route.kind !== "agent" || props.route.agentId === x.id)));
+
 function SessionRow({ session, props, fold }: { session: SidebarSession; props: SidebarProps; fold?: { folded: boolean; /** Something waits in one that is folded away. */ waits: boolean; onFold: () => void } }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target) || (props.route.kind === "agent" && session.of?.includes(props.route.agentId) === true);
   // A request waits in what the window shows: the session itself, or on the pages that show others' requests any of them.
-  const waits = (props.projects ?? []).some((p) => p.sessions.some((x) => needsYouCount(x.needsYou) > 0 && (props.route.kind !== "agent" || props.route.agentId === x.id)));
+  const waits = asksHere(props);
   const finished = FINISHED.has(session.status);
   const derived = sessionShardState({ status: session.status, needsYou: session.needsYou });
   const mood = session.mood ?? derived.mood;
@@ -250,6 +254,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {...(does.onExport && session.exports ? { onExport: () => does.onExport!(session.id) } : {})}
           {...(does.onAwake && session.awake !== undefined ? { awake: { on: session.awake, onSwitch: (on: boolean) => does.onAwake!(session.id, on) } } : {})}
           {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
+          {...(does.onNest && does.placesFor && session.nests && !session.archived ? { nest: { places: () => does.placesFor!(session.id), ...session.nests, onPick: (under: string | null) => does.onNest!(session.id, under) } } : {})}
           {...(does.onProject && session.joins && does.projects?.length ? { projects: does.projects, onProject: (to: string) => does.onProject!(session.id, to) } : {})}
           {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {
@@ -260,7 +265,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
             onArchive: () => does.onOrganize!(session.id, { archived: !session.archived }),
           } : {})}
           {...(does.onCopy ? { onCopyId: () => does.onCopy!(session.id), ...(session.branch ? { onCopyBranch: () => does.onCopy!(session.branch!) } : {}) } : {})}
-          {...(does.onDelete ? { onDelete: () => does.onDelete!(session.id) } : {})}
+          {...(does.onDelete ? { onDelete: () => does.onDelete!(session.id), ...(does.isOut && session.computer !== undefined ? { isOut: () => does.isOut!(session.computer!) } : {}) } : {})}
         />
       )}
     </li>
@@ -314,22 +319,11 @@ function ProjectGroup({ project, folded, onFold, isFolded, onFoldRow, props }: {
         )}
       </div>
       {(!folded || (project.routine && sessions.length > 0)) &&
-        (project.sessions.length > 0 || project.outside?.length ? (
+        (project.sessions.length > 0 ? (
           <ul className="cl-sidebar__sessions" id={listId}>
             {drawnRows(sessions, isFolded).map(({ session, has, folded: shut, waits }) => {
               const fold = { folded: shut, waits, onFold: () => onFoldRow(session.id) };
               return session.heading ? <HeadingRow key={session.id} name={session.title} fold={fold} /> : <SessionRow key={session.id} session={session} props={props} {...(has ? { fold } : {})} />;
-            })}
-            {project.outside?.length ? <li className="cl-sidebar__outside-label">Started outside MOSS</li> : null}
-            {project.outside?.map(row => {
-              const time = row.updatedAt === undefined ? "" : new Date(row.updatedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
-              return <li key={row.token} className="cl-sidebar__agent">
-                <button type="button" className="cl-sidebar__row cl-sidebar__row--nested cl-sidebar__outside"
-                  title={row.title} disabled={props.discovery?.busy} onClick={() => props.discovery?.open(row.token)}>
-                  <Fade className="cl-sidebar__title">{row.title}</Fade>
-                  <small>{[row.name, time].filter(Boolean).join(" · ")}</small>
-                </button>
-              </li>;
             })}
           </ul>
         ) : (
@@ -400,8 +394,16 @@ export function Sidebar(props: SidebarProps) {
   const closeAccountMenu = useCallback(() => setAccountMenu(false), []);
   const fold = (id: string) => setFoldedKept((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const rowsFold = { isFolded: (id: string) => folded.has(under(id)), onFoldRow: (id: string) => fold(under(id)) };
+  // One put under another is shown there: what that one is folded into opens.
+  const rowProps: SidebarProps = props.sessionMenu?.onNest === undefined ? props : { ...props, sessionMenu: { ...props.sessionMenu, onNest: (id, to) => {
+    const at = to === null ? undefined : (props.projects ?? []).find((p) => p.sessions.some((x) => x.id === to));
+    const shut = to === null ? [] : [...(folded.has(under(to)) ? [under(to)] : []), ...(at !== undefined && folded.has(at.id) !== (at.routine === true) ? [at.id] : [])];
+    if (shut.length > 0) setFoldedKept((was) => [...was.filter((x) => !shut.includes(x)), ...shut.filter((x) => !was.includes(x))]);
+    props.sessionMenu!.onNest!(id, to);
+  } } };
   const [scrolled, setScrolled] = useKept<number>("sidebar.scroll", 0);
   const scroller = useRef<HTMLDivElement | null>(null);
+  const finder = useRef<HTMLButtonElement>(null);
   // The rows may arrive after the first render (the list is read from the engine): the place is put back once the list
   // is tall enough to hold it, and never after the user has scrolled themselves.
   const placed = useRef(scrolled <= 0);
@@ -479,7 +481,7 @@ export function Sidebar(props: SidebarProps) {
         <section className="cl-sidebar__section" aria-label={props.chats !== undefined ? S.sideChat : S.projects}>
           <ul className="cl-sidebar__list cl-sidebar__projects">
             {(props.projects ?? []).map((project) => (
-              <ProjectGroup key={project.id} project={project} folded={folded.has(project.id) !== (project.routine === true)} onFold={() => fold(project.id)} {...rowsFold} props={props} />
+              <ProjectGroup key={project.id} project={project} folded={folded.has(project.id) !== (project.routine === true)} onFold={() => fold(project.id)} {...rowsFold} props={rowProps} />
             ))}
             {props.chats !== undefined && <Recents chats={props.chats} route={props.route} row={(chat) => <SessionRow key={chat.id} session={chat} props={props} />} />}
             {/* What the person put away: folded until they look, so the fold is kept the other way round. */}
@@ -490,13 +492,11 @@ export function Sidebar(props: SidebarProps) {
         </section>
         {props.discovery !== undefined && (
           <section className="cl-sidebar__section" aria-label={S.outside}>
-            {props.discovery.agents.map(agent => (
-              <button type="button" className="cl-sidebar__row cl-sidebar__find" key={agent.id} disabled={props.discovery?.busy}
-                onClick={() => props.discovery?.list(agent.id)}>
-                <Fade className="cl-sidebar__title">Find {agent.name} sessions</Fade>
-              </button>
-            ))}
-            {props.discovery.note && <span role="status" className="cl-sidebar__outside-label">{props.discovery.note}</span>}
+            <button ref={finder} type="button" className="cl-sidebar__row cl-sidebar__find" aria-haspopup="menu" aria-expanded={props.discovery.list !== undefined}
+              onClick={props.discovery.list === undefined ? props.discovery.onFind : props.discovery.onClose}>
+              <Fade className="cl-sidebar__title">{S.findOutside}</Fade>
+            </button>
+            {props.discovery.list !== undefined && <OutsideList opener={finder} beside={!asksHere(props)} {...props.discovery.list} onOpen={props.discovery.onOpen} onClose={props.discovery.onClose} />}
           </section>
         )}
 

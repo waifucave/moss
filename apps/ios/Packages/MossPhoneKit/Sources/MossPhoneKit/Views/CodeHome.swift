@@ -84,12 +84,15 @@ struct CodeHome: View {
             }
             else {
                 if let error = model.errorText { Text(error).font(.footnote).foregroundStyle(Theme.subtle) }
-                if let id = model.pendingID {
+                if let note = model.note { Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).accessibilityIdentifier("start-note") }
+                if let id = model.pendingID, model.note != nil, !sessions.sessions.contains(where: { $0.id == id }) {
+                    Button("OK") { model.noted() }.frame(minHeight: 44)
+                } else if let id = model.pendingID {
                     Button("Open created session") { Task { await finish(id) } }
                     if model.errorText != nil {
                         Button("Open without sending") {
                             guard let row = sessions.sessions.first(where: { $0.id == id }) else { return }
-                            model.pendingID = nil
+                            model.noted()
                             model.permission = nil
                             onOpen(row, "")
                         }
@@ -171,6 +174,12 @@ struct CodeHome: View {
         return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
     }
 
+    private var environmentMenu: some View {
+        Menu {
+            ForEach(names, id: \.self) { name in Button(name) { Task { await model.move(to: name == host.name ? nil : name) } } }
+        } label: { chip(model.environment ?? host.name, .monitor) }
+    }
+
     private var choices: some View {
         HStack(spacing: 6) {
             if model.chat {
@@ -184,6 +193,8 @@ struct CodeHome: View {
                         }
                     } label: { chip([model.modelChoices.first { $0.id == model.model }?.name, model.effort?.capitalized].compactMap { $0 }.joined(separator: " "), .chip) }
                 }
+                // Which environment it is on is a choice only where there is more than one.
+                if names.count > 1 { environmentMenu }
                 Spacer(minLength: 0)
             } else {
                 Button { focused = false; folderPicker = true } label: {
@@ -192,9 +203,7 @@ struct CodeHome: View {
                 Menu {
                     ForEach(model.backends) { item in Button(item.name) { model.backend = item.id } }
                 } label: { chip(model.backends.first { $0.id == model.backend }?.name ?? "Agent", .chip) }
-                Menu {
-                    ForEach(names, id: \.self) { name in Button(name) { model.environment = name } }
-                } label: { chip(model.environment ?? host.name, .monitor) }
+                environmentMenu
             }
                 Menu {
                     Button("Use environment settings") { model.permission = nil }
@@ -271,7 +280,7 @@ struct CodeHome: View {
         guard !Task.isCancelled, await client.pairedComputer?.id == host.id else { return }
         onOpen(row, model.firstMessage)
         model.firstMessage = ""
-        model.pendingID = nil
+        model.noted()
         model.permission = nil
     }
 }

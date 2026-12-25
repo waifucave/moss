@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 
 enum BotTab { case chat, routines, files }
@@ -52,12 +53,12 @@ private struct BotFiles: View {
     let model: ConversationModel
     let client: any EngineClient
     let botID: String
+    @State private var showAll = false
     @State private var older = [ChatMessage]()
     @State private var cursor: Int64?
     @State private var scanned = false
-    @State private var share: ShareFile?
+    @State private var open: URL?
     @State private var failed = false
-    @State private var fetching = false
     @State private var paging = false
 
     nonisolated private static func carriesFiles(_ message: ChatMessage) -> Bool {
@@ -95,39 +96,46 @@ private struct BotFiles: View {
         let replies = self.replies
         PhoneList {
             EnvironmentScreenRow()
+            Button { showAll = true } label: { HStack(spacing: 12) {
+                MossGlyph(.library, size: 22)
+                Text("All files").font(.headline)
+                Spacer()
+            }.frame(minHeight: 48).contentShape(.rect) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("all-files")
             ForEach(replies) { message in
                 ReplyFilesRow(message: message) { file in
-                    guard !fetching else { return }
-                    fetching = true
-                    Task {
-                        defer { fetching = false }
-                        guard let url = await model.fetchReplyFile(file, in: message) else { failed = true; return }
-                        share = ShareFile(url: url)
-                    }
+                    // (One that didn't come says why on its card.)
+                    Task { open = await model.fetchReplyFile(file, in: message) }
                 }
                 .buttonStyle(.plain)
-                .disabled(fetching)
             }
             if cursor != nil || (!scanned && model.hasEarlier) {
                 Button("Look for older files") { Task { await scan() } }
-                    .disabled(paging || fetching)
+                    .disabled(paging)
             }
         }
+        .navigationDestination(isPresented: $showAll) { LibraryScreen(client: client) }
+        #if DEBUG
+        .task { if UserDefaults.standard.string(forKey: "settingsTab") == "library" { showAll = true } }
+        #endif
         .overlay {
             if !model.loaded { DaybreakConnecting(loading: "Opening files", retry: { await model.load() }) }
-            else if fetching || paging { ProgressView() }
+            else if paging { ProgressView() }
             else if replies.isEmpty && cursor == nil && (scanned || !model.hasEarlier) {
                 ContentUnavailableView { Label(model.errorText ?? "No files", moss: .folder, size: 48) }
                     .allowsHitTesting(false)
             }
         }
+        .environment(\.keptFiles, model.keptFiles)
         .task(id: model.loaded) {
             if model.loaded && model.hasEarlier && replies.isEmpty && !scanned { await scan() }
         }
-        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .fadesUnderTabs()
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $share) { ShareSheet(url: $0.url) }
+        .quickLookPreview($open)
+        .modifier(AsksBeforeLarge(kept: model.keptFiles))
         .alert("Couldn’t load files", isPresented: $failed) { Button("OK") {} }
     }
 }

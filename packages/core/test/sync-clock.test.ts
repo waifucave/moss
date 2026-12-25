@@ -3,8 +3,8 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLoopWatch, pathKind, setSyncPathKinds } from "../src/loop-watch";
-import { FRAMES_SAMPLED, NOTE_SINK, callerFrames, clearFrameSamples, clockConstructor, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, coreFileOf, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
+import { createLoopWatch, mossFile, pathKind, setSyncPathKinds } from "../src/loop-watch";
+import { FRAMES_SAMPLED, NOTE_SINK, OS_CALLS, callerFrames, clearFrameSamples, clockConstructor, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, coreFileOf, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
 
 const clock = () => {
   const c = { t: 1_000_000, cpu: 0 };
@@ -45,6 +45,19 @@ describe("the sync-call clock", () => {
     expect(said.find((l) => l.includes("named step totals"))).toContain("sync readFileSync ×1 (3.00 s");
   });
 
+  test("a flush or a write of an open file is told by the file it was opened as, until it is closed", () => {
+    const got: [string, unknown][] = [];
+    let n = 6;
+    const owner: Record<string, unknown> = { openSync: () => ++n, fsyncSync: () => undefined, closeSync: () => undefined };
+    for (const f of Object.keys(owner)) clockFunction(owner, f, f, { sink: (_t, name, arg) => got.push([name, arg]), now: () => 0 });
+    const fs = owner as { openSync(p: string): number; fsyncSync(fd: number): void; closeSync(fd: number): void };
+    const fd = fs.openSync("/m/lease/main.json");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fs.fsyncSync(fd);
+    expect(got).toEqual([["openSync", "/m/lease/main.json"], ["fsyncSync", "/m/lease/main.json"], ["closeSync", "/m/lease/main.json"], ["fsyncSync", fd]]);
+  });
+
   test("the totals line is followed by who made the sync calls: the first 20 of each name, by caller, the most time first", () => {
     clearFrameSamples();
     const { k, said, w, read } = watched(1);
@@ -75,6 +88,30 @@ describe("the sync-call clock", () => {
     k.c.t += 3_250;
     w.tick();
     expect(said.find((l) => l.includes("the event loop was blocked"))).toEndWith("no named step ran in it; no sync call");
+  });
+
+  test("many short calls that hold the loop together are said by name, with what they add up to", () => {
+    const { k, said, w } = watched(50);
+    w.tick();
+    w.syncCall("sync statSync", "statSync", "/x", 150);
+    w.tick();
+    said.length = 0;
+    for (let i = 0; i < 20; i++) { k.c.t += 150; w.syncCall("sync lstatSync", "lstatSync", "/x", 150); }
+    k.c.t += 350;
+    w.syncCall("sync statSync", "statSync", "/x", 100);
+    w.tick();
+    const text = "no sync call of 0.2 s or more; 21 shorter ones took 3.1 s: lstatSync ×20 3.0 s, statSync ×1 0.1 s";
+    expect(said.find((l) => l.includes("the event loop was blocked"))).toEndWith(`no named step ran in it; ${text}`);
+    expect(said.find((l) => l.includes("the longest block so far"))).toContain(`no named step; ${text};`);
+  });
+
+  test("what the system is asked for its name, its user or its addresses is timed too", () => {
+    const os = require("node:os") as Record<string, unknown>;
+    expect(OS_CALLS.filter((c) => typeof os[c] !== "function")).toEqual([]);
+    const seen: string[] = [];
+    const own = { hostname: () => "studio" };
+    clockFunction(own, "hostname", "os.hostname", { sink: (tally) => seen.push(tally), noPath: true });
+    expect([own.hostname(), seen]).toEqual(["studio", ["sync os.hostname"]]);
   });
 
   test("a clock installed after the modules loaded names a call it saw, and says nothing when it saw none", () => {
@@ -166,6 +203,21 @@ describe("the path kind a block line names", () => {
     expect(pathKind("/Users/a/.moss/run/core.sock")).toBe("MOSS home");
     expect(pathKind("/Users/a/.moss/scratch/bot/home/memory/a.md")).toBe("MOSS home");
     expect(pathKind("/Users/a/.moss/scratch/bot/home")).toBe("MOSS home");
+  });
+  test("MOSS's own files by their name in the home; a bot's, a session's and the person's own names are stars", () => {
+    roots();
+    const named = (p: string) => mossFile(`/Users/a/.moss/${p}`);
+    expect([
+      "lease/main.json", "settings/projects.json", "run/core.lock", "sessions/index.db-wal", "devices/registry.json.4711-ab.tmp", "devices/.registry.json.x.tmp",
+      "transcripts/luna/b_1234567.ndjson", "transcripts/luna/b_1234567.meta.json", "bots/luna/memory/a birthday.md", "scratch/luna/home/memory/letter to mum.txt",
+      "plugins/tarot/host/index.js", "settings/x/y/z/v/w/u.json",
+    ].map(named)).toEqual([
+      "lease/main.json", "settings/projects.json", "run/core.lock", "sessions/index.db.*", "devices/registry.json.*", "devices/registry.json.*",
+      "transcripts/*/*.ndjson", "transcripts/*/*.meta.json", "bots/*/memory/*.md", "scratch/*/home/memory/*",
+      "plugins/*/host/*.js", "settings/*/*/*/*/…/*.json",
+    ]);
+    // Nothing of a path that isn't MOSS's: the person's home, another environment's folder, the home itself, no path.
+    for (const p of ["/Users/a/Documents/taxes.json", "/Users/a/.moss/scratch/bot/home/Studio/x.json", "/Users/a/.moss", 7, undefined]) expect(mossFile(p)).toBeUndefined();
   });
   test("home: under the person's home, outside MOSS's", () => {
     roots();
@@ -321,7 +373,7 @@ describe("the rest of the class: a native call that can wait on the main thread"
     const fn = opened.symbols[name] as unknown as (() => number) & { ptr: unknown };
     expect(fn()).toBe(process.pid);
     expect(typeof fn.ptr).toBe("number");
-    expect(got).toEqual([`sync ffi ${name}`]);
+    expect(got).toEqual(["sync dlopen", `sync ffi ${name}`]);
     opened.close();
   });
 

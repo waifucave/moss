@@ -53,9 +53,9 @@ export type UserInput = {
   device: string;
   sentAt: number;
   clientMessageId: string;
-  images?: { n: number; path: string }[];
+  images?: { n: number; path: string; /** The library's copy (`sessions/kept-files/`). */ file?: string }[];
   /** Other attachments, as folder-tree paths (§8.5). */
-  files?: { n: number; path: string }[];
+  files?: { n: number; path: string; file?: string }[];
   /** The person said it aloud in a talk (`talks/service.ts`): told to the agent beside the message, by the engine (`talks/spoken-line.ts`). */
   spoken?: SpokenWords;
   /** Set when another computer relayed it (`peer.session.send`): the relaying computer's device, and whether the
@@ -161,6 +161,8 @@ export interface SessionSpec {
   parent?: string;
   /** Who started it (§9.5), when the opener says; otherwise the host reads it from the kind, bot, parent and routine. */
   startedBy?: SessionStarter;
+  /** Another session's agent started it for a task (`startedBy`): what comes of it is told to that session. */
+  reports?: true;
   /** The computer running it (§6.4). */
   computer: string;
   title?: string;
@@ -195,6 +197,9 @@ export interface TurnEnd {
   /** With `interrupted`: the turn never ran, for want of a connection (`local-model/offline.ts`). Everything it was given goes back in line, in any
    *  kind of session, and waits for the start gate; nobody is told it was cut off. */
   held?: true;
+  /** With `failed`: the agent couldn't be started or its saved session not opened, so nobody read what the turn was given. The agent gets it
+   *  before the next message (`agents/heard.ts`). */
+  unread?: true;
 }
 
 export interface TurnControl {
@@ -290,7 +295,7 @@ export type SessionRecord = SessionRecordBody & {
 export interface SessionHost {
   /** The plugins the person turned off for a session. */
   pluginsOff?(id: string): readonly string[];
-  importCodingHistory?(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): void;
+  importCodingHistory?(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): Promise<void>;
   open(spec: SessionSpec, driver: SessionDriver): SessionView;
   /** A freshly minted project member. Prepare its initial files before publishing it. */
   openMember?(spec: SessionSpec, driver: SessionDriver, prepare: (meta: unknown) => Promise<void>): Promise<void>;

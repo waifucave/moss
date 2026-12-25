@@ -25,7 +25,7 @@ import { TerminalChanges } from "../devices/terminal-changes";
 import { accountDeletionMethods } from "../deletion/account-rpc";
 import { endAccountHere, resumeAccountDeletion } from "../identity/account-deletion";
 import { existsSync } from "node:fs";
-import { hostname } from "node:os";
+import { machineName } from "../platform/machine-name";
 import type { Caller, MossRole } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import type { SecretStore } from "../contracts/secret-store";
@@ -128,6 +128,8 @@ export interface DaemonLinksInput {
   /** Settles once the engine's parts are up: until then a paired computer's call to what they serve is told "still
    *  starting" (`LinkTransportOptions.startingUntil`), from the transport's first moment. */
   startingUntil?: Promise<unknown>;
+  /** `KeptThere.carry`, once the sessions are up. */
+  carry?: DevicesMethodsDeps["carry"];
   /** The MOSS server's lane handlers, filled in once the links are up. */
   handlers: Record<string, MossHandler>;
   /** Opens a sensitive change's card (lane C's broker, `brokerCardOpener`); `refuseUntilBroker` until C-M3. */
@@ -216,7 +218,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
   const sidecar: NonNullable<DeviceLinksOptions["sidecar"]> = { ...(input.sidecar ?? {}), binary: binary!, onLog: (l: string) => log(`[moss-link] ${l}`) };
   const links = await startDeviceLinks({
     home: input.home, store: input.store, clock: input.clock,
-    self: input.self ?? { name: defaultDeviceName(hostname()), kind: "desktop", os: process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux" },
+    self: input.self ?? { name: defaultDeviceName(machineName()), kind: "desktop", os: process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux" },
     ...(input.wire ? { wire: input.wire } : localOnly ? { wire: (key: { publicKey: Uint8Array }) => new MemoryNetwork().endpoint(key.publicKey) } : { sidecar }),
     ...(input.directory ? { directory: input.directory } : {}),
     ...(handshake ? { handshake } : {}),
@@ -238,10 +240,10 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
     const signedAccount = account?.account;
     Object.assign(input.handlers, laneMethodHandlers(devicesMethods({
       registry: links.registry, pairing: links.pairing, transport: links.transport, clock: links.clock, openCard,
-      revoke: links.revokeOptions(), ...(links.main ? { main: links.main } : {}), ...(signedAccount ? { account: signedAccount } : {}),
+      revoke: links.revokeOptions(), ...(links.main ? { main: links.main } : {}), ...(links.oneGroup ? { oneGroup: links.oneGroup } : {}), whereIs: links.whereIs, ...(signedAccount ? { account: signedAccount } : {}),
       ...(input.answerKeyRotation ? { answerKeyRotation: input.answerKeyRotation } : {}),
       ...(input.answerKeyServed ? { answerKey: false as const } : {}),
-      ...(input.personAt ? { personAt: input.personAt } : {}),
+      ...(input.personAt ? { personAt: input.personAt } : {}), ...(input.carry ? { carry: input.carry } : {}),
       terminalChanges: new TerminalChanges(input.home), log,
       ...(input.programKeys ? { programKeys: input.programKeys } : {}),
     })));

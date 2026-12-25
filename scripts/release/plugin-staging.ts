@@ -616,6 +616,16 @@ function runCommand(command: readonly string[], cwd: string): void {
   if (r.status !== 0) throw new Error(`${command.join(" ")} failed (${r.status ?? r.signal})`);
 }
 
+/** Builds a program of the plugin's own into its folder, which holds nothing else and is made again whole; returns the folder. */
+export function buildProgram(unitDir: string, p: ProgramDecl, run: (command: readonly string[], cwd: string) => void = runCommand): string {
+  const folder = dirname(p.out);
+  rmSync(join(unitDir, ...folder.split("/")), { recursive: true, force: true });
+  mkdirSync(join(unitDir, ...folder.split("/")), { recursive: true });
+  run(programCommand(p), unitDir);
+  if (!existsSync(join(unitDir, ...p.out.split("/")))) throw new Error(`${p.out}: the build made no program there`);
+  return folder;
+}
+
 /** What a top-level plugin folder's build files declare for `target`, without making anything. */
 export function declaredFor(dir: string, target: ShipTarget): { base: string; fetches: FetchDecl[]; ciArtifacts: CiArtifactDecl[]; helper?: HelperBuildDecl; part?: PartDecl; programs?: ProgramDecl[] }[] {
   const out: { base: string; fetches: FetchDecl[]; ciArtifacts: CiArtifactDecl[]; helper?: HelperBuildDecl; part?: PartDecl; programs?: ProgramDecl[] }[] = [];
@@ -670,12 +680,8 @@ export async function stagePluginArtifacts(dir: string, target: ShipTarget, o: S
       if (!existsSync(join(unitDir, ...unit.part.source.split("/")))) throw new Error(`${unit.base}${BUILD_FILE}: part.${target}.source, ${unit.part.source}, isn't there`);
     }
     for (const p of unit.programs ?? []) {
-      const folder = dirname(p.out);
       o.log?.(`build ${unit.base}${p.out} from ${p.source}`);
-      rmSync(join(unitDir, ...folder.split("/")), { recursive: true, force: true });
-      mkdirSync(join(unitDir, ...folder.split("/")), { recursive: true });
-      (o.run ?? runCommand)(programCommand(p), unitDir);
-      if (!existsSync(join(unitDir, ...p.out.split("/")))) throw new Error(`${unit.base}${p.out}: the build made no program there`);
+      const folder = buildProgram(unitDir, p, o.run);
       if (!staged.some((s) => s.folder === `${unit.base}${folder}`)) staged.push({ folder: `${unit.base}${folder}`, kind: "build" });
       executables.push(declaredExecutable(`${unit.base}${p.out}`, {}));
     }

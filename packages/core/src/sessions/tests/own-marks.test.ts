@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
-import { FakeClock } from "../../contracts/fakes/clock";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { DurableSessionHost, PINS_MAX } from "../durable-host";
 import type { SessionDriver, TurnControl } from "../../contracts/session-host";
@@ -13,12 +13,13 @@ import { markUnread } from "../unread";
 let home: string | undefined;
 afterEach(() => { if (home !== undefined) rmSync(home, { recursive: true, force: true }); home = undefined; });
 
-test("the marks of a session show in its view, last a restart, and go again; a bot's conversation takes none", () => {
+test("the marks of a session show in its view, last a restart, and go again; a bot's conversation takes none", async () => {
   home = mkdtempSync(join(tmpdir(), "moss-marks-"));
   const open = () => new DurableSessionHost({ home: home!, clock: new FakeClock(), computer: "Studio" } as never);
   let host = open();
   host.open({ id: "s_code", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
   host.open({ id: "s_bot", kind: "bot", bot: "pip", computer: "Studio" }, new FakeSessionDriver());
+  await flush();
   const seen: SessionView[] = [];
   host.watch((v) => { seen.push(v); });
   host.organize("s_code", { unread: true });
@@ -35,6 +36,21 @@ test("the marks of a session show in its view, last a restart, and go again; a b
   expect(() => host.setOwn("s_bot", { awake: true })).toThrow("Choose a coding session");
 });
 
+test("what the person said no to, and the proposal that waits for them, are the session's over a restart; a branch has the no's alone", () => {
+  home = mkdtempSync(join(tmpdir(), "moss-marks-"));
+  const open = () => new DurableSessionHost({ home: home!, clock: new FakeClock(), computer: "Studio" } as never);
+  let host = open();
+  host.open({ id: "s_code", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+  for (const key of ["a", "b", "a"]) host.refuseSuggestion("s_code", key);
+  host.setSuggestion("s_code", { key: "c", plugin: "mcp-c" });
+  host = open();
+  expect([host.refusedSuggestions("s_code"), host.suggestion("s_code"), host.suggestedBy("mcp-c")]).toEqual([["b", "a"], { key: "c", plugin: "mcp-c" }, ["s_code"]]);
+  host.duplicate("s_code", "s_branch", "Branch", { upTo: 0 });
+  expect([host.refusedSuggestions("s_branch"), host.suggestedBy("mcp-c")]).toEqual([["b", "a"], ["s_code"]]);
+  host.setSuggestion("s_code", undefined);
+  expect(open().suggestedBy("mcp-c")).toEqual([]);
+});
+
 test("a session is unread once its turn ended, and read again when the person writes in it; a member another session started never is", async () => {
   home = mkdtempSync(join(tmpdir(), "moss-marks-"));
   const host = new DurableSessionHost({ home, clock: new FakeClock(), computer: "Studio" } as never);
@@ -44,7 +60,7 @@ test("a session is unread once its turn ended, and read again when the person wr
   const driver = () => ({ canFold: false, turn: async () => ({ reason: "end_turn", text: "done" }), interrupt: async () => undefined, release: async () => undefined }) as never;
   host.open({ id: "s_code", kind: "coding", computer: "Studio" }, driver());
   host.open({ id: "s_member", kind: "coding", computer: "Studio", startedBy: { kind: "session", session: "s_code" } } as never, driver());
-  const say = async (id: string, m: string) => { await host.sendUser(id, { text: "go", device: "d", clientMessageId: m, sentAt: 1 }); for (let i = 0; i < 50 && host.get(id)?.status !== "idle"; i++) await Bun.sleep(5); };
+  const say = async (id: string, m: string) => { await host.sendUser(id, { text: "go", device: "d", clientMessageId: m, sentAt: 1 }); for (let i = 0; i < 50 && host.get(id)?.status !== "idle"; i++) await Bun.sleep(5); await host.settled(id); };
   await say("s_code", "m1"); await say("s_code", "m2");
   expect([seen, host.get("s_code")?.unread]).toEqual([[true, false, true], true]);
   await say("s_member", "m3");

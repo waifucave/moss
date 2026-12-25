@@ -6,7 +6,7 @@
     "id": "card_engine0000",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_Xonu_jxXsrKh",
+    "session": "agent_4g_NWURE3hPZ",
     "bot": "alpha",
     "ownedBy": [
      "alpha"
@@ -54,7 +54,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-jJwkOK/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-d2xJFe/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -84,12 +84,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Download"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -103,6 +103,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Download Claude Code's adapter?",
+     "line": "Alpha wants to download the code from npm that Claude Code needs, and run it.",
+     "acts": [
+      "source"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -161,7 +166,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-jJwkOK/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-d2xJFe/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -199,7 +204,7 @@
     "id": "card_engine0001",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_1s4PxDmH-fbF",
+    "session": "agent_fgMuNeleOIgS",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
@@ -285,7 +290,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -304,6 +309,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Start an agent?",
+     "line": "A session of yours wants to download code from npm and start an agent with it, without a sandbox.",
+     "acts": [
+      "source"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -419,7 +429,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.answerKey.rotate",
-     "params": "ccbfda21218a2f7f5935d0311697d5f561de95a26af878bd35491821e2d0adb4"
+     "params": "2632853b014addb2ae8ce56e1a279d341c7156fcbf5825a4a45554c08db384c1"
     },
     "fields": {
      "title": {
@@ -435,11 +445,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "d59e 8ebb 8bdb a0a5 b60d 663c d411 ac3a"
+        "value": "f174 e1ba f965 a55d 7897 b6e5 616f fe42"
        },
        {
         "label": "New key",
-        "value": "1fb8 b833 64be 3002 4dd3 2d25 adfe 5bc8"
+        "value": "4962 aab6 9b6a 4521 8240 85aa 537e 457e"
        },
        {
         "label": "Kept in",
@@ -487,11 +497,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "d59e 8ebb 8bdb a0a5 b60d 663c d411 ac3a"
+        "value": "f174 e1ba f965 a55d 7897 b6e5 616f fe42"
        },
        {
         "label": "New key",
-        "value": "1fb8 b833 64be 3002 4dd3 2d25 adfe 5bc8"
+        "value": "4962 aab6 9b6a 4521 8240 85aa 537e 457e"
        },
        {
         "label": "Kept in",
@@ -553,7 +563,7 @@
      {
       "id": "refuse",
       "kind": "deny",
-      "label": "Refuse",
+      "label": "Deny",
       "more": true
      }
     ],
@@ -568,6 +578,11 @@
      "said": [
       "computer",
       "title"
+     ],
+     "title": "Use TextEdit?",
+     "line": "Alpha wants to use this app on Studio.",
+     "acts": [
+      "reason"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -646,7 +661,7 @@
      {
       "id": "refuse",
       "kind": "deny",
-      "label": "Refuse",
+      "label": "Deny",
       "more": true
      }
     ],
@@ -660,7 +675,10 @@
      "said": [
       "computer",
       "title"
-     ]
+     ],
+     "title": "Use TextEdit?",
+     "line": "Alpha wants to use this app on Studio.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -728,7 +746,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -749,6 +767,11 @@
      "said": [
       "title",
       "what"
+     ],
+     "title": "Run a command outside the sandbox?",
+     "line": "Luna wants to run this command outside the sandbox.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -854,7 +877,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-I64eQr"
+        "value": "/tmp/run/lane-c-escape-TmAKYj"
        }
       ]
      },
@@ -884,7 +907,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -915,6 +938,11 @@
       "rule",
       "title",
       "what"
+     ],
+     "title": "Run a command?",
+     "line": "Luna's agent wants to run this command on Studio.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -977,7 +1005,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-I64eQr"
+        "value": "/tmp/run/lane-c-escape-TmAKYj"
        }
       ]
      }
@@ -1050,7 +1078,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -1070,6 +1098,11 @@
      "said": [
       "title",
       "what"
+     ],
+     "title": "Run a command outside the sandbox?",
+     "line": "Luna wants to run this command outside the sandbox.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -1189,7 +1222,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -1219,6 +1252,11 @@
       "rule",
       "title",
       "what"
+     ],
+     "title": "Run a command?",
+     "line": "A coding agent wants to run this command on Studio.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -1363,7 +1401,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -1392,6 +1430,11 @@
       "rule",
       "title",
       "what"
+     ],
+     "title": "Run a command?",
+     "line": "Cook wants to run this command on Beta.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -1494,7 +1537,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -1514,6 +1557,11 @@
       "computer",
       "title",
       "what"
+     ],
+     "title": "Run a command?",
+     "line": "Luna wants to run this command on Studio.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -1617,7 +1665,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -1647,6 +1695,11 @@
       "rule",
       "title",
       "what"
+     ],
+     "title": "Use a website?",
+     "line": "Alpha wants to click and type on example.com.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -1770,7 +1823,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -1791,6 +1844,11 @@
       "computer",
       "title",
       "what"
+     ],
+     "title": "Use a website?",
+     "line": "Alpha wants to click and type on example.com.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -1922,7 +1980,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -1955,6 +2013,14 @@
       "host",
       "rule",
       "title"
+     ],
+     "title": "Start a coding agent?",
+     "line": "Cook wants to start a coding agent with nova-ember-2 of acme, with a key of yours.",
+     "acts": [
+      "command",
+      "detail",
+      "host",
+      "source"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -2120,7 +2186,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -2151,6 +2217,13 @@
       "computer",
       "rule",
       "title"
+     ],
+     "title": "Start a coding agent?",
+     "line": "Cook wants to start a coding agent with nova-ember-2 of Acme, with a key of yours.",
+     "acts": [
+      "command",
+      "detail",
+      "source"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -2299,7 +2372,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -2329,6 +2402,11 @@
       "rule",
       "title",
       "what"
+     ],
+     "title": "Change a file?",
+     "line": "Cook wants to change this file on Beta.",
+     "acts": [
+      "paths"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -2455,7 +2533,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -2476,6 +2554,11 @@
       "computer",
       "title",
       "what"
+     ],
+     "title": "Change a file?",
+     "line": "Cook wants to change this file on Beta.",
+     "acts": [
+      "paths"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -2594,7 +2677,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -2622,6 +2705,11 @@
       "computer",
       "rule",
       "title"
+     ],
+     "title": "Use a tool?",
+     "line": "Cook wants to use add from notes on Beta.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -2770,7 +2858,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -2799,6 +2887,12 @@
       "computer",
       "rule",
       "title"
+     ],
+     "title": "Start a coding agent?",
+     "line": "Cook wants to start a coding agent.",
+     "acts": [
+      "detail",
+      "source"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -2935,7 +3029,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -2963,6 +3057,11 @@
       "computer",
       "rule",
       "title"
+     ],
+     "title": "Start OpenCode?",
+     "line": "Cook wants to start OpenCode.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -3053,7 +3152,7 @@
      },
      "paths": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-tagbwV/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-wzRg7L/x/y.txt"
      },
      "computer": {
       "type": "code",
@@ -3061,19 +3160,19 @@
      },
      "reason": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-tagbwV/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-wzRg7L/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     "options": [
      {
       "id": "once",
       "kind": "approve",
-      "label": "Just this change"
+      "label": "Just this file"
      },
      {
       "id": "folder",
       "kind": "approve",
-      "label": "Let its file tools change files in …/accept-edits-elsewhere-tagbwV/x"
+      "label": "Any file in …/accept-edits-elsewhere-wzRg7L/x"
      },
      {
       "id": "deny",
@@ -3094,6 +3193,11 @@
       "computer",
       "title",
       "what"
+     ],
+     "title": "Change a file?",
+     "line": "Luna wants to change this file on Studio.",
+     "acts": [
+      "paths"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -3128,7 +3232,7 @@
      "label": "Why",
      "value": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-tagbwV/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-wzRg7L/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     {
@@ -3136,7 +3240,7 @@
      "label": "Files",
      "value": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-tagbwV/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-wzRg7L/x/y.txt"
      }
     }
    ]
@@ -3191,6 +3295,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Create a cloud environment?",
+     "line": "This will create a cloud environment for this folder. It costs money while it exists.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -3267,7 +3376,7 @@
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Keep it"
+      "label": "Keep"
      }
     ],
     "say": {
@@ -3280,6 +3389,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Delete a cloud environment?",
+     "line": "This will delete this cloud environment and its disk, because its folder was removed.",
+     "acts": [
+      "computer"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -3369,6 +3483,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Delete a cloud environment?",
+     "line": "This will delete the second cloud environment of this folder.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -3453,6 +3572,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Two cloud environments",
+     "line": "This folder has two cloud environments. MOSS can't tell which one to keep.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -3552,6 +3676,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Sign in to a connector?",
+     "line": "Cook needs you to sign in to Notes.",
+     "acts": [
+      "source"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -3658,7 +3787,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -3688,6 +3817,11 @@
       "rule",
       "title",
       "what"
+     ],
+     "title": "Change a folder?",
+     "line": "Luna wants its commands to write in this folder.",
+     "acts": [
+      "paths"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -3829,7 +3963,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -3858,6 +3992,11 @@
       "rule",
       "title",
       "what"
+     ],
+     "title": "Change a folder?",
+     "line": "Luna wants its commands to write in your Documents folder.",
+     "acts": [
+      "paths"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -3971,7 +4110,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-oOr6P5/scratch/alpha"
+        "value": "/tmp/run/moss-d-iChXpo/scratch/alpha"
        }
       ]
      },
@@ -4001,7 +4140,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "always",
@@ -4032,6 +4171,11 @@
       "rule",
       "title",
       "what"
+     ],
+     "title": "Run a command?",
+     "line": "Alpha wants to run this command on Studio.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -4086,7 +4230,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-oOr6P5/scratch/alpha"
+        "value": "/tmp/run/moss-d-iChXpo/scratch/alpha"
        }
       ]
      }
@@ -4159,7 +4303,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -4179,6 +4323,11 @@
      "said": [
       "title",
       "what"
+     ],
+     "title": "Run a command outside the sandbox?",
+     "line": "Alpha wants to run this command outside the sandbox.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -4280,12 +4429,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Change"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -4298,6 +4447,12 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Change a bot?",
+     "line": "The bot Luna wants to change itself as listed, and give itself these instructions.",
+     "acts": [
+      "command",
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -4411,12 +4566,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Change"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -4430,6 +4585,12 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Change a bot?",
+     "line": "Cook wants to change Luna as listed, and give it these instructions.",
+     "acts": [
+      "command",
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -4539,7 +4700,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -4559,6 +4720,12 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Use your key?",
+     "line": "Cook wants to use the model its plugin chose, with your key.",
+     "acts": [
+      "command",
+      "host"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -4665,12 +4832,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Make"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -4684,6 +4851,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Make a new bot?",
+     "line": "Alpha wants to make Scout with these instructions.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -4773,7 +4945,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -4789,7 +4961,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Use your own browser?",
+     "line": "Cook wants to use your own browser tabs, with your sign-ins.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -4816,6 +4991,76 @@
    "site": "computers/ask-user.ts",
    "card": {
     "id": "card_engine0035",
+    "kind": "change",
+    "computer": "Laptop1",
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Laptop1 asks you to approve this"
+     },
+     "what": {
+      "type": "text",
+      "text": "Change an environment's level. Set this environment to \"Ask for everything\"?"
+     },
+     "computer": {
+      "type": "text",
+      "text": "Laptop1"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Allow"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "binds": {
+     "computer": "Laptop1",
+     "method": "computer.setLevel",
+     "params": "2600fe49bcb4fe2c45c8f15dec6e99411be915c009dcf90ce1eaf95d6f21a2ef"
+    },
+    "change": "computer-level",
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "What",
+     "value": {
+      "type": "text",
+      "text": "Laptop1 asks you to approve this"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Tool",
+     "value": {
+      "type": "text",
+      "text": "Change an environment's level. Set this environment to \"Ask for everything\"?"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "text",
+      "text": "Laptop1"
+     }
+    }
+   ]
+  },
+  {
+   "site": "computers/ask-user.ts",
+   "card": {
+    "id": "card_engine0036",
     "kind": "tool",
     "computer": "Laptop1",
     "session": "s_alpha",
@@ -4917,7 +5162,7 @@
   {
    "site": "computers/ask-user.ts",
    "card": {
-    "id": "card_engine0036",
+    "id": "card_engine0037",
     "kind": "tool",
     "computer": "Laptop1",
     "session": "s_alpha",
@@ -5015,7 +5260,7 @@
   {
    "site": "computers/ask-user.ts",
    "card": {
-    "id": "card_engine0037",
+    "id": "card_engine0038",
     "kind": "tool",
     "computer": "Laptop1",
     "session": "s_alpha",
@@ -5105,7 +5350,7 @@
   {
    "site": "computers/node-parts.ts",
    "card": {
-    "id": "card_engine0038",
+    "id": "card_engine0039",
     "kind": "confirm",
     "computer": "Studio",
     "origin": "user",
@@ -5154,6 +5399,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Paste several lines?",
+     "line": "This will paste these lines into the terminal, where a shell runs each one as a command.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -5199,7 +5449,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0039",
+    "id": "card_engine0040",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5241,12 +5491,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Delete"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Keep"
      }
     ],
     "say": {
@@ -5258,7 +5508,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Delete your MOSS account?",
+     "line": "This will delete your account at waifucave for good. It can't be undone.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -5309,7 +5562,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0040",
+    "id": "card_engine0041",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5353,12 +5606,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Delete"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Keep"
      }
     ],
     "say": {
@@ -5371,7 +5624,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Delete a bot?",
+     "line": "The bot Luna wants to delete Fern for good. It can't be undone.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -5428,7 +5684,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0041",
+    "id": "card_engine0042",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5458,12 +5714,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Delete"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Keep"
      }
     ],
     "say": {
@@ -5475,93 +5731,10 @@
      },
      "said": [
       "title"
-     ]
-    },
-    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
-   },
-   "drawn": [
-    {
-     "name": "title",
-     "label": "Request",
-     "value": {
-      "type": "text",
-      "text": "Delete this for good?"
-     }
-    },
-    {
-     "name": "what",
-     "label": "What it asks",
-     "value": {
-      "type": "text",
-      "text": "It can't be brought back."
-     }
-    },
-    {
-     "name": "detail",
-     "label": "Details",
-     "value": {
-      "type": "rows",
-      "rows": [
-       {
-        "label": "Name",
-        "value": "Cook"
-       }
-      ]
-     }
-    }
-   ]
-  },
-  {
-   "site": "deletion/person.ts",
-   "card": {
-    "id": "card_engine0042",
-    "kind": "change",
-    "computer": null,
-    "origin": "user",
-    "issuedAt": 1000,
-    "expiresAt": null,
-    "change": "home-erase",
-    "fields": {
-     "title": {
-      "type": "text",
-      "text": "Delete this for good?"
-     },
-     "what": {
-      "type": "text",
-      "text": "It can't be brought back."
-     },
-     "detail": {
-      "type": "rows",
-      "rows": [
-       {
-        "label": "Name",
-        "value": "Cook"
-       }
-      ]
-     }
-    },
-    "options": [
-     {
-      "id": "approve",
-      "kind": "approve",
-      "label": "Approve"
-     },
-     {
-      "id": "deny",
-      "kind": "deny",
-      "label": "Deny"
-     }
-    ],
-    "say": {
-     "ask": "Delete this for good?",
-     "labels": {
-      "title": "Request",
-      "what": "What it asks",
-      "detail": "Details"
-     },
-     "said": [
-      "title"
-     ]
+     ],
+     "title": "Delete a session?",
+     "line": "This will delete Cook for good. It can't be undone.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -5606,6 +5779,95 @@
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
+    "change": "home-erase",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Delete this for good?"
+     },
+     "what": {
+      "type": "text",
+      "text": "It can't be brought back."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Delete"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Keep"
+     }
+    ],
+    "say": {
+     "ask": "Delete this for good?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ],
+     "title": "Delete a session?",
+     "line": "This will delete Cook for good. It can't be undone.",
+     "acts": []
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Delete this for good?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "It can't be brought back."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "deletion/person.ts",
+   "card": {
+    "id": "card_engine0044",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
     "change": "session-delete",
     "fields": {
      "title": {
@@ -5630,12 +5892,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Delete"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Keep"
      }
     ],
     "say": {
@@ -5647,7 +5909,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Delete a session?",
+     "line": "This will delete Cook for good. It can't be undone.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -5686,7 +5951,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0044",
+    "id": "card_engine0045",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5703,7 +5968,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-7CkRGC/luna"
+        "value": "/tmp/run/moss-b2-dev-QfYFoo/luna"
        }
       ]
      },
@@ -5718,12 +5983,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Keep loading"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Let it end"
      }
     ],
     "say": {
@@ -5735,6 +6000,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Keep loading a plugin?",
+     "line": "This will go on running the plugin in this folder for another 24 hours.",
+     "acts": [
+      "source"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -5756,7 +6026,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-7CkRGC/luna"
+        "value": "/tmp/run/moss-b2-dev-QfYFoo/luna"
        }
       ]
      }
@@ -5776,7 +6046,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0045",
+    "id": "card_engine0046",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5791,7 +6061,7 @@
      "detail": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-fF8fCM/luna",
+       "/tmp/run/moss-b2-dev-C3UdYX/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -5800,12 +6070,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Load"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -5816,6 +6086,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Load a plugin?",
+     "line": "This will run the plugin in this folder as it is, for 24 hours.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -5835,7 +6110,7 @@
      "value": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-fF8fCM/luna",
+       "/tmp/run/moss-b2-dev-C3UdYX/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -5845,7 +6120,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0046",
+    "id": "card_engine0047",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5868,12 +6143,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Start"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "children": [
@@ -5896,7 +6171,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Start a new group?",
+     "line": "This will start a new group for your devices, with the ticked environments.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -5924,7 +6202,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0047",
+    "id": "card_engine0048",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5955,12 +6233,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Move"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -5972,6 +6250,12 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Move to a new group?",
+     "line": "Server wants to move this environment and the ticked ones into another group of devices.",
+     "acts": [
+      "detail",
+      "what"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -6012,7 +6296,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0048",
+    "id": "card_engine0049",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6048,12 +6332,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Remove"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Keep"
      }
     ],
     "say": {
@@ -6065,7 +6349,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Remove a device?",
+     "line": "Studio wants to remove Thief from your devices.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -6110,7 +6397,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0049",
+    "id": "card_engine0050",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6137,12 +6424,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Make main"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -6153,7 +6440,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Make this the main environment?",
+     "line": "This will make Studio the main environment, where your bots run.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -6185,7 +6475,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0050",
+    "id": "card_engine0051",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6223,6 +6513,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Main environment changed",
+     "line": "Studio was made the main environment from a terminal.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -6255,7 +6550,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0051",
+    "id": "card_engine0052",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6281,7 +6576,7 @@
        },
        {
         "label": "Key",
-        "value": "carry giver sled candy",
+        "value": "spew trial mocha chain",
         "name": true
        }
       ]
@@ -6291,12 +6586,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Accept"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -6308,6 +6603,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Accept a new key?",
+     "line": "MOSS on Alpha has a new key. Compare the four words with its Settings.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -6342,7 +6642,7 @@
        },
        {
         "label": "Key",
-        "value": "carry giver sled candy",
+        "value": "spew trial mocha chain",
         "name": true
        }
       ]
@@ -6353,7 +6653,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0052",
+    "id": "card_engine0053",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6376,12 +6676,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Yes, I am"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "No"
      }
     ],
     "say": {
@@ -6392,7 +6692,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Are you 18 or older?",
+     "line": "This will let plugins marked for adults be switched on here.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -6420,7 +6723,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0053",
+    "id": "card_engine0054",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6458,12 +6761,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Remove"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Keep"
      }
     ],
     "say": {
@@ -6475,7 +6778,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Remove a plugin?",
+     "line": "This will remove tarot and its saved keys and settings here.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -6522,7 +6828,7 @@
   {
    "site": "local-model/card.ts",
    "card": {
-    "id": "card_engine0054",
+    "id": "card_engine0055",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -6564,7 +6870,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Use the local model?",
+     "line": "There's no internet. LFM3-VL 2B answers until it's back.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -6590,7 +6899,7 @@
   {
    "site": "migration/old-home/offer.ts",
    "card": {
-    "id": "card_engine0055",
+    "id": "card_engine0056",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6637,7 +6946,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Bring your data over?",
+     "line": "This will copy your bots, conversations, memory and settings from an earlier app.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -6676,7 +6988,7 @@
   {
    "site": "model-retention.ts",
    "card": {
-    "id": "card_engine0056",
+    "id": "card_engine0057",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -6718,7 +7030,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Use Claude Opus 5.5?",
+     "line": "Claude Opus 5.6 needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -6744,7 +7059,7 @@
   {
    "site": "plugin-host/api/confirm.ts",
    "card": {
-    "id": "card_engine0057",
+    "id": "card_engine0058",
     "kind": "confirm",
     "computer": null,
     "pluginId": "deck",
@@ -6782,7 +7097,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -6799,6 +7114,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Answer a plugin?",
+     "line": "Deck asks you this.",
+     "acts": [
+      "what"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -6846,7 +7166,7 @@
   {
    "site": "plugin-host/api/settings.ts",
    "card": {
-    "id": "card_engine0058",
+    "id": "card_engine0059",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6879,12 +7199,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Change"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -6896,6 +7216,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Change where it sends?",
+     "line": "This will send Notes's requests to another address.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -6938,7 +7263,7 @@
   {
    "site": "plugin-host/registry-methods.ts",
    "card": {
-    "id": "card_engine0059",
+    "id": "card_engine0060",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6961,12 +7286,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Remove"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Keep"
      }
     ],
     "say": {
@@ -6977,6 +7302,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Remove a plugin index?",
+     "line": "This will remove this index. The plugins from it get no more updates.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -7005,7 +7335,7 @@
   {
    "site": "plugin-host/registry-methods.ts",
    "card": {
-    "id": "card_engine0060",
+    "id": "card_engine0061",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -7042,12 +7372,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Update"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Not now"
      }
     ],
     "say": {
@@ -7060,7 +7390,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Update a plugin?",
+     "line": "This will update Notes to 1.4.0.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -7110,37 +7443,51 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0061",
+    "id": "card_engine0062",
     "kind": "plugin-ok",
     "computer": null,
-    "pluginId": "notes",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
     "fields": {
      "title": {
       "type": "text",
-      "text": "Turn on this plugin?"
+      "text": "Connect Linear?"
      },
      "what": {
       "type": "list",
       "items": [
-       "It adds a tool: Add a note.",
-       "It reads and keeps its own data."
+       "Linear's own service. Finds, writes and updates your Linear issues, projects and comments.",
+       "If you say yes, all your bots and sessions can use its tools. You sign in at Linear next.",
+       "Its tools talk to mcp.linear.app and to no other address. Nothing of it runs on your environments."
       ]
      },
      "source": {
       "type": "text",
-      "text": "From the folder you picked"
+      "text": "The session Fix the login asked for it."
      },
      "reason": {
       "type": "rows",
       "rows": [
        {
         "label": "Wanted by",
-        "value": "The bot Luna",
+        "value": "The session Fix the login",
+        "name": true
+       },
+       {
+        "label": "What for",
+        "value": "To read the issue you named",
         "name": true
        }
+      ]
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "mcp-linear is data only: files, no code.",
+       "It adds: mcpServers.",
+       "Its components reach only mcp.linear.app.",
+       "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."
       ]
      }
     },
@@ -7148,25 +7495,31 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Connect"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
-     "ask": "Turn on this plugin?",
+     "ask": "Connect Linear?",
      "labels": {
       "title": "Request",
-      "what": "What it asks",
+      "what": "What it is",
       "source": "From",
-      "reason": "Why"
+      "reason": "Why",
+      "detail": "In technical words"
      },
      "said": [
+      "detail",
+      "source",
       "title"
-     ]
+     ],
+     "title": "Connect Linear?",
+     "line": "The session Fix the login wants to connect Linear, so all your bots and sessions can use its tools.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -7176,17 +7529,18 @@
      "label": "Request",
      "value": {
       "type": "text",
-      "text": "Turn on this plugin?"
+      "text": "Connect Linear?"
      }
     },
     {
      "name": "what",
-     "label": "What it asks",
+     "label": "What it is",
      "value": {
       "type": "list",
       "items": [
-       "It adds a tool: Add a note.",
-       "It reads and keeps its own data."
+       "Linear's own service. Finds, writes and updates your Linear issues, projects and comments.",
+       "If you say yes, all your bots and sessions can use its tools. You sign in at Linear next.",
+       "Its tools talk to mcp.linear.app and to no other address. Nothing of it runs on your environments."
       ]
      }
     },
@@ -7198,7 +7552,12 @@
       "rows": [
        {
         "label": "Wanted by",
-        "value": "The bot Luna",
+        "value": "The session Fix the login",
+        "name": true
+       },
+       {
+        "label": "What for",
+        "value": "To read the issue you named",
         "name": true
        }
       ]
@@ -7209,7 +7568,20 @@
      "label": "From",
      "value": {
       "type": "text",
-      "text": "From the folder you picked"
+      "text": "The session Fix the login asked for it."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "In technical words",
+     "value": {
+      "type": "list",
+      "items": [
+       "mcp-linear is data only: files, no code.",
+       "It adds: mcpServers.",
+       "Its components reach only mcp.linear.app.",
+       "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."
+      ]
      }
     }
    ]
@@ -7217,7 +7589,118 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0062",
+    "id": "card_engine0063",
+    "kind": "plugin-ok",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Connect Linear?"
+     },
+     "what": {
+      "type": "list",
+      "items": [
+       "Linear's own service. Finds, writes and updates your Linear issues, projects and comments.",
+       "If you say yes, all your bots and sessions can use its tools. You sign in at Linear next.",
+       "Its tools talk to mcp.linear.app and to no other address. Nothing of it runs on your environments."
+      ]
+     },
+     "source": {
+      "type": "text",
+      "text": "You added it in the app."
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "mcp-linear is data only: files, no code.",
+       "It adds: mcpServers.",
+       "Its components reach only mcp.linear.app.",
+       "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Connect"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Don't"
+     }
+    ],
+    "say": {
+     "ask": "Connect Linear?",
+     "labels": {
+      "title": "Request",
+      "what": "What it is",
+      "source": "From",
+      "detail": "In technical words"
+     },
+     "said": [
+      "detail",
+      "source",
+      "title"
+     ],
+     "title": "Connect Linear?",
+     "line": "This will connect Linear, so all your bots and sessions can use its tools.",
+     "acts": []
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Connect Linear?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it is",
+     "value": {
+      "type": "list",
+      "items": [
+       "Linear's own service. Finds, writes and updates your Linear issues, projects and comments.",
+       "If you say yes, all your bots and sessions can use its tools. You sign in at Linear next.",
+       "Its tools talk to mcp.linear.app and to no other address. Nothing of it runs on your environments."
+      ]
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "text",
+      "text": "You added it in the app."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "In technical words",
+     "value": {
+      "type": "list",
+      "items": [
+       "mcp-linear is data only: files, no code.",
+       "It adds: mcpServers.",
+       "Its components reach only mcp.linear.app.",
+       "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "registry/ok-cards.ts",
+   "card": {
+    "id": "card_engine0064",
     "kind": "plugin-ok",
     "computer": null,
     "pluginId": "pack",
@@ -7244,7 +7727,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -7273,6 +7756,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Turn on a plugin?",
+     "line": "This will turn on pack.",
+     "acts": [
+      "what"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -7309,7 +7797,7 @@
   {
    "site": "routines/engine.ts",
    "card": {
-    "id": "card_engine0063",
+    "id": "card_engine0065",
     "kind": "change",
     "computer": "Beta",
     "bot": "cook",
@@ -7353,7 +7841,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Allow"
      },
      {
       "id": "deny",
@@ -7372,7 +7860,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Let a routine do more?",
+     "line": "Cook wants Morning to run fully automatic.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -7429,7 +7920,7 @@
   {
    "site": "runtime-sdk/plugin-auth.ts",
    "card": {
-    "id": "card_engine0064",
+    "id": "card_engine0066",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -7462,12 +7953,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Sign out"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -7479,7 +7970,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Sign out of a plugin?",
+     "line": "This will sign out of Notes here and delete its saved sign-in.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -7521,7 +8015,7 @@
   {
    "site": "runtime-sdk/turn-loop/connector-tasks.ts",
    "card": {
-    "id": "card_engine0065",
+    "id": "card_engine0067",
     "kind": "elicitation",
     "computer": null,
     "session": "s_cook",
@@ -7582,6 +8076,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Open a page?",
+     "line": "Cook wants to open a page of Video studio in your browser.",
+     "acts": [
+      "host"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -7634,7 +8133,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0066",
+    "id": "card_engine0068",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -7691,12 +8190,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Change"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -7708,7 +8207,10 @@
      },
      "said": [
       "title"
-     ]
+     ],
+     "title": "Change a setting?",
+     "line": "The bot Luna wants to change Appearance to Dark.",
+     "acts": []
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -7769,7 +8271,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0067",
+    "id": "card_engine0069",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -7806,12 +8308,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Change"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't"
      }
     ],
     "say": {
@@ -7822,6 +8324,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Change a setting?",
+     "line": "Cook wants to change this setting.",
+     "acts": [
+      "detail"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -7859,7 +8366,7 @@
   {
    "site": "settings-list/secrets-tool.ts",
    "card": {
-    "id": "card_engine0068",
+    "id": "card_engine0070",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -7893,12 +8400,12 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Approve"
+      "label": "Send"
      },
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Deny"
+      "label": "Don't send"
      }
     ],
     "say": {
@@ -7910,6 +8417,11 @@
      },
      "said": [
       "title"
+     ],
+     "title": "Send a saved secret?",
+     "line": "Cook wants to send your secret mail to this address.",
+     "acts": [
+      "command"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -7949,7 +8461,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0069",
+    "id": "card_engine0071",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -7959,7 +8471,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.lost",
-     "params": "31a5f023d74a50e0d1f6d548cd76162d397aebb5335a34a1e5a988b6de202e14"
+     "params": "669e5b3dd67b5c5b589c23d62a8e98fe507e2cca0bfad9686aee69cd84919e9b"
     },
     "fields": {
      "title": {
@@ -7980,7 +8492,7 @@
        },
        {
         "label": "New key",
-        "value": "thud bleak comma brook"
+        "value": "stand clerk hut frost"
        }
       ]
      }
@@ -8029,7 +8541,7 @@
        },
        {
         "label": "New key",
-        "value": "thud bleak comma brook"
+        "value": "stand clerk hut frost"
        }
       ]
      }
@@ -8039,7 +8551,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0070",
+    "id": "card_engine0072",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8065,7 +8577,7 @@
        },
        {
         "label": "New key",
-        "value": "oil tray hub atlas"
+        "value": "churn slurp grew aloha"
        }
       ]
      }
@@ -8086,6 +8598,12 @@
      },
      "said": [
       "title"
+     ],
+     "title": "New key accepted",
+     "line": "Your terminal let MOSS use a new key on this environment.",
+     "acts": [
+      "detail",
+      "what"
      ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -8120,7 +8638,7 @@
        },
        {
         "label": "New key",
-        "value": "oil tray hub atlas"
+        "value": "churn slurp grew aloha"
        }
       ]
      }
@@ -8130,7 +8648,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0071",
+    "id": "card_engine0073",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8140,7 +8658,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.rotate",
-     "params": "b25739fcf70e7a8c1f03f8cce14708fd4b2f067ecb5e8e301ce58720c359e46b"
+     "params": "ab8d0fd9ce634cd71a62edc652821108c25c848ff90cb1eaca0748f51b9a4549"
     },
     "fields": {
      "title": {
@@ -8156,11 +8674,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "c1f1 8b1f 9bd3 df15 c22b 8552 4442 6cb8"
+        "value": "01b4 d43e 2bfc 1adb 9939 c4f5 d81d d6ff"
        },
        {
         "label": "New key",
-        "value": "3ab4 0cfe 4601 c71e b54a f4e8 678e 0566"
+        "value": "7365 891b e5c7 721e 7b7b 7ad4 cf4c 7ec6"
        },
        {
         "label": "Kept in",
@@ -8208,11 +8726,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "c1f1 8b1f 9bd3 df15 c22b 8552 4442 6cb8"
+        "value": "01b4 d43e 2bfc 1adb 9939 c4f5 d81d d6ff"
        },
        {
         "label": "New key",
-        "value": "3ab4 0cfe 4601 c71e b54a f4e8 678e 0566"
+        "value": "7365 891b e5c7 721e 7b7b 7ad4 cf4c 7ec6"
        },
        {
         "label": "Kept in",

@@ -20,7 +20,7 @@ import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/r
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
-import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { visibleOnXvfb, xServerNow } from "@waifucave/moss-app-release/xvfb-visible";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
@@ -158,6 +158,8 @@ if ((typeof __MOSS_TEST_BUILD__ === "string")) {
 // A GPU that keeps dying must not end in Chromium's "GPU process isn't usable. Goodbye.": after two unexpected GPU exits in a run the next start
 // draws in software (before `ready`); the flag clears itself (packages/app-release/src/gpu-guard.ts). Nothing is shown.
 const gpuGuard = installGpuGuard(app, nodeGpuFiles, (l) => console.log(`moss: ${l}`));
+// Told to its page and to every open window: bars are opaque while there are no graphics to blur with.
+const drawnPlain = watchDrawing(app, (plain) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send("moss:opaque", plain); });
 if (headless) {
   // Nothing on the screen and no sound: no Dock icon, no window shown, every page muted.
   app.commandLine.appendSwitch("mute-audio");
@@ -576,7 +578,8 @@ async function hardenSession(ses: Session): Promise<void> {
       ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
-      ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
+      // A connector's OK names no plugin: it has no files to review.
+      ...((card.kind === "plugin-ok" && card.pluginId !== undefined) || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
       ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
       ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
@@ -966,6 +969,7 @@ function wireBridge(): void {
   handle("moss:view", () => ({ ...engine.view(), localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current }));
   handle("moss:guide-step", (_w, a) => { guideProgress.save(a.step); });
   // The page's start: what is behind it (sync, so its first paint is the right one). Only MOSS's own page is told.
+  ipcMain.on("moss:opaque", (event) => { event.returnValue = drawnPlain(); });
   ipcMain.on("moss:material", (event) => { event.returnValue = fromPage(event) !== undefined ? windowMaterial : "none"; });
   ipcMain.on(WINDOW_PAUSED_SYNC_CHANNEL, (event) => {
     const w = BrowserWindow.fromWebContents(event.sender);

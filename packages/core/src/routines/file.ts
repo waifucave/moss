@@ -56,6 +56,8 @@ export interface RoutineFile {
   /** A coding routine's (`code-routines/`): the agent each run starts, and the folder it works in (a path of the folder tree). A bot's has neither. */
   agent?: string;
   folder?: string;
+  /** The coding session whose agent made a coding routine. */
+  madeBy?: string;
   /** Waiting for the user's review (a routine carried over from an earlier install, §12). */
   paused?: boolean;
   /** The instructions. */
@@ -151,7 +153,7 @@ export function parseRoutine(text: string, fallbackName: string): ParseResult {
       ...(offline === undefined ? {} : { offline: offline as RoutineOffline }),
       ...(model === undefined ? {} : { model: model as string }),
       ...(effort === undefined ? {} : { effort: effort as string }),
-      ...own("agent", 128), ...own("folder", 4096),
+      ...own("agent", 128), ...own("folder", 4096), ...own("madeBy", 200),
       ...(paused === true ? { paused: true } : {}),
       body,
     },
@@ -178,6 +180,7 @@ export function serializeRoutine(r: Omit<RoutineFile, "triggers"> & { triggers: 
   if (r.effort !== undefined) lines.push(`effort: ${q(r.effort)}`);
   if (r.agent !== undefined) lines.push(`agent: ${q(r.agent)}`);
   if (r.folder !== undefined) lines.push(`folder: ${q(r.folder)}`);
+  if (r.madeBy !== undefined) lines.push(`madeBy: ${q(r.madeBy)}`);
   lines.push(`missed: ${r.missed}`);
   if (r.offline !== undefined) lines.push(`offline: ${r.offline}`);
   if (r.paused === true) lines.push("paused: true");
@@ -195,6 +198,7 @@ export interface RoutinePatch {
   effort?: string | null;
   agent?: string;
   folder?: string;
+  level?: Level;
   /** null: the setting's. */
   offline?: RoutineOffline | null;
 }
@@ -245,7 +249,7 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
     } else if (at !== undefined) lines.splice(at[0], at[1] - at[0]);
   }
   // The model and effort, set or taken out in place like `paused` above.
-  for (const [key, value, max] of [["model", patch.model, 256], ["effort", patch.effort, 128], ["offline", patch.offline, 16], ["agent", patch.agent, 128], ["folder", patch.folder, 4096]] as const) {
+  for (const [key, value, max] of [["model", patch.model, 256], ["effort", patch.effort, 128], ["offline", patch.offline, 16], ["agent", patch.agent, 128], ["folder", patch.folder, 4096], ["level", patch.level, 16]] as const) {
     if (value === undefined) continue;
     const at = keyRange(lines, key);
     if (value === null) {
@@ -289,7 +293,7 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
   // What the patch didn't name reads exactly as before; what it named reads as asked.
   const n = again.routine;
   const want = {
-    id: r.id, missed: r.missed, level: r.level, timezone: r.timezone,
+    id: r.id, missed: r.missed, level: patch.level ?? r.level, madeBy: r.madeBy, timezone: r.timezone,
     model: patch.model === undefined ? r.model : patch.model === null ? undefined : patch.model.trim(),
     effort: patch.effort === undefined ? r.effort : patch.effort === null ? undefined : patch.effort.trim(),
     offline: patch.offline === undefined ? r.offline : patch.offline ?? undefined,
@@ -299,7 +303,7 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
     body: patch.instructions === undefined ? r.body : n.body,
     triggers: r.triggers.map((t) => (t.type === "schedule" && "spec" in t && patch.schedule !== undefined ? { type: "schedule", spec: patch.schedule.trim() } : triggerKey(t))),
   };
-  const got = { id: n.id, missed: n.missed, level: n.level, timezone: n.timezone, model: n.model, effort: n.effort, offline: n.offline, agent: n.agent, folder: n.folder, name: n.name, paused: n.paused === true, body: n.body, triggers: n.triggers.map(triggerKey) };
+  const got = { id: n.id, missed: n.missed, level: n.level, madeBy: n.madeBy, timezone: n.timezone, model: n.model, effort: n.effort, offline: n.offline, agent: n.agent, folder: n.folder, name: n.name, paused: n.paused === true, body: n.body, triggers: n.triggers.map(triggerKey) };
   if (patch.schedule !== undefined && !r.triggers.some((t) => t.type === "schedule")) want.triggers.unshift({ type: "schedule", spec: patch.schedule.trim() });
   if (JSON.stringify(want) !== JSON.stringify(got)) return { ok: false, reason: `the change would read as more than it says: ${editFile}` };
   if (patch.instructions !== undefined && n.body.trim() !== patch.instructions.trim()) return { ok: false, reason: `the instructions wouldn't read back as written: ${editFile}` };

@@ -19,6 +19,7 @@ import type { SessionRecord } from "../contracts/session-host";
 import type { HandedMeta } from "../sessions/durable-host";
 import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { answerHash } from "./saved-fork";
+import { startedId } from "./started-id";
 
 const M = SESSIONS_METHODS;
 const refuse = (why: string) => new ContractError("refused", why);
@@ -39,6 +40,8 @@ export interface BesidesOptions {
   host: {
     get(id: string): SessionView | undefined;
     length(id: string): number;
+    /** Once the drive holds the session's log (`DurableSessionHost.settled`). */
+    settled?(id: string): Promise<boolean>;
     history(id: string, o?: { afterSeq?: number; limit?: number }): readonly SessionRecord[];
     keptHere(id: string): boolean;
     handing(id: string): unknown;
@@ -57,9 +60,9 @@ export interface BesidesOptions {
   self(): string;
   /** A copy of a saved session of MOSS's own agent. */
   fork(from: string, at?: AnswerPoint): Promise<string>;
-  worktree: { make(root: string): Promise<{ root: string; branch: string }>; drop(w: { root: string; branch: string }): Promise<void> };
+  worktree: { /** `start`: the call's own id, one worktree each. */ make(root: string, start?: string): Promise<{ root: string; branch: string }>; drop(w: { root: string; branch: string }): Promise<void> };
   /** The folder of a session made beside a chat, `as` (`AgentManager.chatBeside`). */
-  chatFolder?(root: string, as: string, how: "side" | "branch" | { since: number }): Promise<{ root?: string; first?: string; changed?: true; drop(): Promise<void> }>;
+  chatFolder?(root: string, as: string, how: "side" | "branch" | { since: number }, again?: boolean): Promise<{ root?: string; first?: string; changed?: true; drop(): Promise<void> }>;
   /** A tree path as a folder here, for the agent's ears. */
   folder(root: string): Promise<string>;
 }
@@ -72,13 +75,25 @@ export interface Beside { id: string; view: SessionView; meta: HandedMeta }
 export class Besides {
   constructor(private readonly o: BesidesOptions) {}
 
-  async sideChat(id: string): Promise<Beside> {
-    const { view, agent, can } = this.#of(id);
-    if (can.sideChats !== true) throw refuse(`${agent.name} can't hold a side chat.`);
-    return this.#make(id, undefined, { side: true, fork: this.#spoke(id) && agent.agentSession !== undefined ? { from: agent.agentSession } : undefined, own: this.#own(agent), first: sideWords(view.title) });
+  /** What a call made here before (`startedId`): asked again after its answer was lost, it is that. */
+  async #madeBefore(once: string | undefined): Promise<Beside | undefined> {
+    const as = once === undefined ? undefined : startedId(once), view = as === undefined ? undefined : this.o.host.get(as);
+    if (view === undefined) return undefined;
+    await this.o.host.settled?.(as!);
+    return { id: as!, view, meta: this.o.host.handedMeta(as!) };
   }
 
-  async branch(id: string, o: { seq?: number; place: "folder" | "worktree" }): Promise<Beside> {
+  async sideChat(id: string, once?: string): Promise<Beside> {
+    const made = await this.#madeBefore(once);
+    if (made !== undefined) return made;
+    const { view, agent, can } = this.#of(id);
+    if (can.sideChats !== true) throw refuse(`${agent.name} can't hold a side chat.`);
+    return this.#make(id, undefined, { side: true, fork: this.#spoke(id) && agent.agentSession !== undefined ? { from: agent.agentSession } : undefined, own: this.#own(agent), first: sideWords(view.title) }, once);
+  }
+
+  async branch(id: string, o: { seq?: number; place: "folder" | "worktree" }, once?: string): Promise<Beside> {
+    const made = await this.#madeBefore(once);
+    if (made !== undefined) return made;
     const { view, agent, can } = this.#of(id);
     if (can.branches === undefined) throw refuse(`${agent.name} can't copy a conversation, so a new session can't go on from this one.`);
     if (view.chat !== undefined && o.place === "worktree") throw refuse("A chat has a folder of its own, so it can't go on in a worktree.");
@@ -88,7 +103,7 @@ export class Besides {
       if (!answer.last || !["idle", "stopped"].includes(view.status)) throw refuse(`${agent.name} can only go on from its last answer, once it has finished.`);
       if (o.place === "worktree") throw refuse(`${agent.name} goes on in the same folder only.`);
     }
-    const tree = o.place === "worktree" ? await this.o.worktree.make(view.root!) : undefined;
+    const tree = o.place === "worktree" ? await this.o.worktree.make(view.root!, once) : undefined;
     try {
       const at = can.branches === "end" ? {} : { at: answer.at };
       const { whole } = answer;
@@ -96,7 +111,7 @@ export class Besides {
       return await this.#make(id, was ? `${was.slice(0, 180)} (branch)` : undefined, {
         upTo: answer.upTo, fork: { from: agent.agentSession, ...at }, own: this.#own(agent), ...(whole === undefined ? {} : { whole }),
         ...(tree === undefined ? {} : { root: tree.root, first: treeWords(await this.o.folder(view.root!), await this.o.folder(tree.root), tree.branch) }),
-      });
+      }, once);
     } catch (err) {
       if (tree !== undefined) await this.o.worktree.drop(tree).catch(() => {});
       throw err;
@@ -104,7 +119,9 @@ export class Besides {
   }
 
   /** The chat from before the person's message at `seq` on: what they write in its place goes to the new version. */
-  async version(id: string, seq: number): Promise<Beside> {
+  async version(id: string, seq: number, once?: string): Promise<Beside> {
+    const made = await this.#madeBefore(once);
+    if (made !== undefined) return made;
     const { view, agent, can } = this.#of(id);
     if (view.chat === undefined || can.branches !== "answer") throw refuse("Only a message in a chat can be written anew.");
     if (!["idle", "stopped", "failed"].includes(view.status)) throw refuse("Write the message anew once the chat has finished its answer.");
@@ -120,16 +137,16 @@ export class Besides {
     return this.#make(id, undefined, {
       upTo: cut.upTo, fork: cut.at === undefined ? undefined : { from: agent.agentSession!, at: cut.at }, own: this.#own(agent), ...(cut.whole === undefined ? {} : { whole: cut.whole }),
       since: cut.sent, version: { root: of.chat?.version?.root ?? of.id, from: of.id, at: cut.upTo },
-    });
+    }, once);
   }
 
-  async #make(id: string, title: string | undefined, o: { side?: true; upTo?: number; root?: string; fork: SessionFork | undefined; own: boolean; whole?: AnswerPoint; first?: string; version?: ChatVersion; since?: number }): Promise<Beside> {
+  async #make(id: string, title: string | undefined, o: { side?: true; upTo?: number; root?: string; fork: SessionFork | undefined; own: boolean; whole?: AnswerPoint; first?: string; version?: ChatVersion; since?: number }, once: string | undefined): Promise<Beside> {
     const { host, manager } = this.o;
-    const as = manager.newSessionId();
+    const as = once === undefined ? manager.newSessionId() : startedId(once);
     const { fork, whole } = o;
     const saved = o.own && fork !== undefined ? await this.o.fork(fork.from, fork.at).catch((err: unknown) => { if (whole === undefined) throw err; return this.o.fork(fork.from, whole); }) : undefined;
     const { chat, root: from } = host.get(id)!;
-    const own = chat === undefined ? undefined : await this.o.chatFolder?.(from!, as, o.side === true ? "side" : o.since === undefined ? "branch" : { since: o.since });
+    const own = chat === undefined ? undefined : await this.o.chatFolder?.(from!, as, o.side === true ? "side" : o.since === undefined ? "branch" : { since: o.since }, once !== undefined);
     const root = own?.root !== undefined ? { root: own.root } : o.root === undefined ? {} : { root: o.root };
     const first = own?.first ?? o.first;
     try {
@@ -141,6 +158,7 @@ export class Besides {
       throw err;
     }
     manager.reopen(as);
+    await host.settled?.(as);
     return { id: as, view: host.get(as)!, meta: host.handedMeta(as) };
   }
 
@@ -240,14 +258,13 @@ const sideWords = (title: string | undefined) => [
 const treeWords = (was: string, now: string, branch: string) => `[The user goes on from here in a new session, and you work in a folder of your own now: ${now}, a git worktree on the branch ${branch}, made from the last commit. ${was} is the first session's, which goes on there: leave it alone. What wasn't committed there isn't here.]`;
 
 const CALLS = {
-  [M.sessionSideChat.name]: (b: Besides, raw: unknown) => b.sideChat(parsed(M.sessionSideChat, raw).id),
-  [M.sessionBranch.name]: (b: Besides, raw: unknown) => { const { id, ...o } = parsed(M.sessionBranch, raw); return o.instead === undefined ? b.branch(id, o) : b.version(id, o.instead); },
+  [M.sessionSideChat.name]: (b: Besides, raw: unknown, once?: string) => b.sideChat(parsed(M.sessionSideChat, raw).id, once),
+  [M.sessionBranch.name]: (b: Besides, raw: unknown, once?: string) => { const { id, ...o } = parsed(M.sessionBranch, raw); return o.instead === undefined ? b.branch(id, o, once) : b.version(id, o.instead, once); },
 };
 function parsed<S extends { name: string; params: z.ZodType }>(spec: S, raw: unknown): z.output<S["params"]> {
   const p = spec.params.safeParse(raw ?? {});
   if (!p.success) throw new ContractError("invalid", `${spec.name}: ${p.error.issues.map((i) => `${i.path.join(".") || "params"}: ${i.message}`).join("; ")}`);
   return p.data as z.output<S["params"]>;
 }
-export const isBesideCall = (method: string): boolean => Object.hasOwn(CALLS, method);
-/** One of the person's calls, on the computer that keeps the session. */
-export const besideCall = (b: Besides, method: string, raw: unknown): Promise<Beside> => CALLS[method]!(b, raw);
+/** One of the person's calls, on the computer that keeps the session; `once`: its own id, when it comes from another environment. */
+export const besideCall = (b: Besides, method: string, raw: unknown, once?: string): Promise<Beside> => CALLS[method]!(b, raw, once);

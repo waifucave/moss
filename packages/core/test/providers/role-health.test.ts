@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileLanded } from "../../src/file-writes";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { classifyDispatchAgentError, classifyProviderFailure, RoleHealthRegistry, recordDispatchOutcome, withProblem } from "../../src/providers/role-health";
@@ -246,11 +247,15 @@ describe("RoleHealthRegistry", () => {
     expect(reg.problemFor("pins.dream", "anything")).toBeNull();
   });
 
-  test("persists atomically — a reader never sees a torn write (no leftover .tmp file after a call)", () => {
+  test("persists atomically — a reader never sees a torn write (no leftover .tmp file after a call)", async () => {
     const home = tmpHome();
     const reg = new RoleHealthRegistry(home);
     reg.recordFailure("pins.dispatch", "openai/gpt-5.4", { reason: "rate-limited", detail: "x" });
     const path = join(home, "runtimes", "role-health.json");
+    // Read right after the call, before it is on the disk, by a registry opened on the same home.
+    expect(new RoleHealthRegistry(home).problemFor("pins.dispatch", "openai/gpt-5.4")?.reason).toBe("rate-limited");
+    await fileLanded(path);
+    expect(readdirSync(join(home, "runtimes"))).toEqual(["role-health.json"]);
     const written = JSON.parse(readFileSync(path, "utf8"));
     expect(written["pins.dispatch"].reason).toBe("rate-limited");
   });

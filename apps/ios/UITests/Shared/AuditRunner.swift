@@ -143,6 +143,8 @@ enum AuditRunner {
     static func underChrome(_ element: XCUIElementSnapshot?, in nodes: [XCUIElementSnapshot]) -> String? {
         guard let e = element else { return nil }
         guard let composer = nodes.first(where: { $0.identifier == "chrome-composer" }) else { return nil }
+        // A card over the page stands over its message field too.
+        if let card = nodes.first(where: { $0.identifier == "start-card" }), descendants(card).contains(where: { same($0, e) && $0.frame == e.frame }) { return nil }
         let header = nodes.first { headerSoftEdge[$0.identifier] != nil } ?? nodes.first { $0.elementType == .navigationBar }
         let frame = e.frame, label = e.label, type = e.elementType
         func isOwn(_ bar: XCUIElementSnapshot) -> Bool {
@@ -243,6 +245,26 @@ enum AuditRunner {
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
     }
 
+    /// The box to scroll for an element that isn't in plain view: the one that cuts it off, or the page's own when it lies behind the tabs.
+    static func hiding(_ element: XCUIElementSnapshot, within: [XCUIElementSnapshot], under bars: [XCUIElementSnapshot]) -> ScrollingBox? {
+        if let box = boxCutting(element, within: within) { return box }
+        guard let tabs = bars.first(where: { $0.identifier == "phone-tabs" }), tabs.frame.intersects(element.frame), !within.contains(where: { $0.identifier == "phone-tabs" }),
+              let box = within.first(where: { scrolls.contains($0.elementType) }) else { return nil }
+        return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
+    }
+
+    /// The part of a box that no bar lies over: what is brought there can be read. (A bar the box itself stands in lies over nothing of it.)
+    static func openPart(of box: CGRect, under bars: [XCUIElementSnapshot]) -> CGRect {
+        var low = box.minY, high = box.maxY
+        for bar in bars where bar.frame.intersects(box) && !bar.frame.insetBy(dx: -1, dy: -1).contains(box) {
+            if bar.frame.midY > box.midY { high = min(high, bar.frame.minY - (bar.identifier == "chrome-composer" ? composerFadeHeight : 0)) } else { low = max(low, bar.frame.maxY) }
+        }
+        return high > low ? CGRect(x: box.minX, y: low, width: box.width, height: high - low) : box
+    }
+    static func bars(_ root: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+        descendants(root).filter { $0.elementType == .navigationBar || ["chrome-composer", "phone-tabs"].contains($0.identifier) }
+    }
+
     /// The finger's way that brings the element wholly into the box; nil when it is larger than the box.
     static func pull(_ element: CGRect, into box: ScrollingBox) -> (from: CGPoint, by: CGVector)? {
         guard element.height <= box.frame.height + 1, element.width <= box.frame.width + 1 else { return nil }
@@ -267,13 +289,24 @@ enum AuditRunner {
 
     /// Scrolls the boxes the element stands in until it is wholly in view, as a finger would. Nil when it can't be brought there.
     static func bringIntoView(_ element: XCUIElementSnapshot, _ app: XCUIApplication) throws -> XCUIElementSnapshot? {
-        var last: CGRect?
+        var last: CGRect?, still = 0
         for _ in 0..<8 {
-            guard let found = find(element, near: last, in: try app.snapshot()) else { return nil }
+            let root = try app.snapshot()
+            guard let found = find(element, near: last, in: root) else { return nil }
             let now = found.element
-            guard let box = boxCutting(now, within: found.within) else { return now }
-            // The box didn't move: it doesn't scroll, or not that far.
-            if let last, abs(last.minX - now.frame.minX) < 1, abs(last.minY - now.frame.minY) < 1 { return nil }
+            guard let cutting = hiding(now, within: found.within, under: bars(root)) else { return now }
+            // Brought clear of the bars, by a finger that doesn't come down on one: under them it would be cut off no longer and still not be read.
+            let open = openPart(of: cutting.frame, under: bars(root))
+            let fits = now.frame.height <= open.height, box = fits ? ScrollingBox(frame: open, inner: cutting.inner) : cutting
+            // Too tall to stand clear of them all: wholly in its box is as far as it goes.
+            if !fits, boxCutting(now, within: found.within) == nil { return now }
+            // Three drags that didn't move it: it doesn't scroll, or not that far. One alone says less: it once moved nothing in a box that scrolls
+            // (run 51649771785), and the next try's drag did.
+            if let last, abs(last.minX - now.frame.minX) < 1, abs(last.minY - now.frame.minY) < 1 {
+                still += 1
+                print("IW AUDIT DRAG \(firstLine(element.label)): not moved by \(still) of 3")
+                if still == 3 { return nil }
+            } else { still = 0 }
             guard let way = pull(now.frame, into: box) else { return nil }
             last = now.frame
             let screen = app.frame.insetBy(dx: 4, dy: 4)
@@ -282,19 +315,23 @@ enum AuditRunner {
             corner.withOffset(CGVector(dx: way.from.x, dy: way.from.y))
                 .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: to.x, dy: to.y)), withVelocity: .slow, thenHoldForDuration: 0.3)
             Thread.sleep(forTimeInterval: 0.5)
+            settle(app, name: "drag", size: nil)
         }
         return nil
     }
 
-    /// Audits one screen. Returns the texts that were scrolled into view to be measured (`IW AUDIT SCROLLED` in the log).
+    /// Audits one screen. `next` is asked after each audit, with the texts whose contrast failed under a bar there: it goes to another place of the same
+    /// screen and says true, and that is audited too. Returns the texts that were scrolled into view to be measured (`IW AUDIT SCROLLED` in the log).
     @discardableResult
     static func run(bundleID: String, screen: String, size: String?, in test: XCTestCase) throws -> [String] {
         try run(bundleID: bundleID, scene: XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen }), size: size, in: test)
     }
 
     @discardableResult
-    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase) throws -> [String] {
+    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Set<String>) throws -> Bool)? = nil) throws -> [String] {
         let screen = scene.0
+        // The texts whose contrast failed under a bar, where the audit only says so.
+        var underBars: Set<String> = []
         var scrolled: [String] = []
         test.continueAfterFailure = true
         // Known entries this run matched; one that matched nothing is printed as AUDIT STALE (its fix may have worked:
@@ -354,6 +391,7 @@ enum AuditRunner {
                 let element = firstLine(snapshot?.label)
                 if let bar = underChrome(snapshot, in: elements) {
                     print("AUDIT UNDER CHROME \(bar) \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero))")
+                    underBars.insert(element)
                     return nil
                 }
                 // Behind an open side panel the page is out of use: veiled, untouchable and not read out, so it isn't in the
@@ -426,53 +464,59 @@ enum AuditRunner {
                 }
                 return failures
             }
-            let failedOnce = try contrasts(types, evidence: true)
-            if !failedOnce.isEmpty {
+            while true {
+                let failedOnce = try contrasts(types, evidence: true)
+                if !failedOnce.isEmpty {
+                    settle(app, name: name, size: size)
+                    elements = descendants(try app.snapshot())
+                    let second = try contrasts(.contrast, evidence: false)
+                    let once = Set(failedOnce.map(\.name)), twice = second.filter { once.contains($0.name) }
+                    // Only a text that FAILED where it was cut off is scrolled, so they stay few. A pale one whose place below the edge is plain ground
+                    // gives the audit nothing to fail and is not found: green doesn't say that every text further down was measured.
+                    // A text its scrolling box cuts off was measured where it would go on, over whatever stands there; one behind the tabs, through them. It is brought wholly
+                    // into view, where a person reads it, and measured there: it must pass. Every other one fails here.
+                    let root = try app.snapshot()
+                    let cut = twice.filter { f in f.snapshot.flatMap { find($0, in: root) }.map { hiding($0.element, within: $0.within, under: bars(root)) != nil } ?? false }
+                    let red = Set(twice.filter { f in !cut.contains { $0.isSame(as: f) } }.map(\.name))
+                    let header = elements.first { ["bot-top", "session-top"].contains($0.identifier) }?.frame, wide = size == nil ? "default" : "largest"
+                    if !red.isEmpty { printScreen("\(name)-\(wide)", header: header) }
+                    for element in red.sorted() {
+                        XCTFail("Contrast failed twice on \(name), \(size ?? "default"): \(element)")
+                    }
+                    for (n, f) in cut.enumerated() {
+                        guard let snapshot = f.snapshot else { continue }
+                        scrolled.append(f.name)
+                        guard let there = try bringIntoView(snapshot, app) else {
+                            print("IW AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) (frame \(snapshot.frame)) can't be brought wholly into view")
+                            printScreen("\(name)-\(wide)-scrolled\(n)", header: header)
+                            XCTFail("Contrast failed twice on \(name), \(size ?? "default"), and the text can't be brought wholly into view: \(f.name)")
+                            continue
+                        }
+                        settle(app, name: name, size: size)
+                        let now = try app.snapshot()
+                        elements = descendants(now)
+                        // Whatever is wholly in view now and fails is a text a person can't read, the scrolled one or one beside it.
+                        // The descriptions are asked for too. That does not keep the system's contrast check from not coming back at times (iOS 27): it
+                        // happened with them and without them, and the audit then fails by its own error.
+                        let bad = Set(try contrasts([.contrast, .sufficientElementDescription], evidence: false).filter { g in
+                            guard let s = g.snapshot, let found = find(s, in: now) else { return true }
+                            return same(s, there) || hiding(found.element, within: found.within, under: bars(now)) == nil
+                        }.map(\.name)).subtracting(red)
+                        print("IW AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) from \(snapshot.frame) to \(there.frame): \(bad.isEmpty ? "readable there" : "failed there")")
+                        if !bad.isEmpty { printScreen("\(name)-\(wide)-scrolled\(n)", header: header) }
+                        for element in bad.sorted() { XCTFail("Contrast failed on \(name), \(size ?? "default"), scrolled into view: \(element)") }
+                    }
+                    for element in Set(second.map(\.name)).subtracting(once).sorted() {
+                        print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the second pass only)")
+                    }
+                    for element in once.subtracting(twice.map(\.name)).sorted() {
+                        print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the first pass only)")
+                    }
+                }
+                guard let next, try next(app, underBars) else { break }
+                underBars = []
                 settle(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
-                let second = try contrasts(.contrast, evidence: false)
-                let once = Set(failedOnce.map(\.name)), twice = second.filter { once.contains($0.name) }
-                // Only a text that FAILED where it was cut off is scrolled, so they stay few. A pale one whose place below the edge is plain ground
-                // gives the audit nothing to fail and is not found: green doesn't say that every text further down was measured.
-                // A text its scrolling box cuts off was measured where it would go on, over whatever stands there. It is brought wholly
-                // into view, where a person reads it, and measured there: it must pass. Every other one fails here.
-                let root = try app.snapshot()
-                let cut = twice.filter { f in f.snapshot.flatMap { find($0, in: root) }.map { boxCutting($0.element, within: $0.within) != nil } ?? false }
-                let red = Set(twice.filter { f in !cut.contains { $0.isSame(as: f) } }.map(\.name))
-                let header = elements.first { ["bot-top", "session-top"].contains($0.identifier) }?.frame, wide = size == nil ? "default" : "largest"
-                if !red.isEmpty { printScreen("\(name)-\(wide)", header: header) }
-                for element in red.sorted() {
-                    XCTFail("Contrast failed twice on \(name), \(size ?? "default"): \(element)")
-                }
-                for (n, f) in cut.enumerated() {
-                    guard let snapshot = f.snapshot else { continue }
-                    scrolled.append(f.name)
-                    guard let there = try bringIntoView(snapshot, app) else {
-                        print("IW AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) (frame \(snapshot.frame)) can't be brought wholly into view")
-                        printScreen("\(name)-\(wide)-scrolled\(n)", header: header)
-                        XCTFail("Contrast failed twice on \(name), \(size ?? "default"), and the text can't be brought wholly into view: \(f.name)")
-                        continue
-                    }
-                    settle(app, name: name, size: size)
-                    let now = try app.snapshot()
-                    elements = descendants(now)
-                    // Whatever is wholly in view now and fails is a text a person can't read, the scrolled one or one beside it.
-                    // The descriptions are asked for too. That does not keep the system's contrast check from not coming back at times (iOS 27): it
-                    // happened with them and without them, and the audit then fails by its own error.
-                    let bad = Set(try contrasts([.contrast, .sufficientElementDescription], evidence: false).filter { g in
-                        guard let s = g.snapshot, let found = find(s, in: now) else { return true }
-                        return same(s, there) || boxCutting(found.element, within: found.within) == nil
-                    }.map(\.name)).subtracting(red)
-                    print("IW AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) from \(snapshot.frame) to \(there.frame): \(bad.isEmpty ? "readable there" : "failed there")")
-                    if !bad.isEmpty { printScreen("\(name)-\(wide)-scrolled\(n)", header: header) }
-                    for element in bad.sorted() { XCTFail("Contrast failed on \(name), \(size ?? "default"), scrolled into view: \(element)") }
-                }
-                for element in Set(second.map(\.name)).subtracting(once).sorted() {
-                    print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the second pass only)")
-                }
-                for element in once.subtracting(twice.map(\.name)).sorted() {
-                    print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the first pass only)")
-                }
             }
             // Ending the app can be slow on a loaded runner (the simulator then reports "Failed to terminate"): that one call,
             // and nothing else, sits in a non-strict expected failure. Then wait, bounded, for the process to be gone.

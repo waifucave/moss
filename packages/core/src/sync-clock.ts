@@ -22,7 +22,8 @@
 // The rest of the class "a native call that can wait on the main thread" is timed the same way, with no path: `bun:sqlite`
 // (a database's `run`/`exec`/`query`/`prepare` and its statements' `get`/`all`/`run`/`values`/`iterate`, named by the
 // database's kind, `databaseKind`, never its path; each kind's busy_timeout and journal mode said once, at its first
-// statement that isn't a PRAGMA), `Atomics.wait`, and every `bun:ffi` symbol a `dlopen` gives. Module loads are not timed
+// statement that isn't a PRAGMA), `Atomics.wait`, a `bun:ffi` `dlopen` and every symbol it gives, `Bun.which`, and what `node:os` asks the
+// system (`hostname`, `userInfo`, `networkInterfaces` …: on Windows the machine's name is read from the registry). Module loads are not timed
 // (Bun calls a plugin for an import's resolution, not around its load): each import a module resolves is handed to the watch
 // by the importing module's package name only (`packageOf`), so a block names the packages whose modules loaded in it.
 import { createRequire } from "node:module";
@@ -144,23 +145,34 @@ export function clearFrameSamples(): void {
   syncClockState().sampled.clear();
 }
 
+/** The files open by `openSync` now, by their number, so a flush or a write is told by its file as an open is. */
+const opened = new Map<unknown, string>();
+const OPENED_MAX = 512;
+
 /** One call of `orig` timed as `label` (tallied as `tallyName`): two clock reads, the frames only for a slow one. */
 function runTimed(label: string, tallyName: string, orig: Fn, self: unknown, args: ArrayLike<unknown>, sink: SyncSink, now: () => number, noPath: boolean): unknown {
   const flight = syncClockState().inFlight;
+  let arg: unknown = typeof args[0] === "number" && !noPath ? opened.get(args[0]) ?? args[0] : args[0];
   // A timed call made inside another (node's `spawn` is built on `Bun.spawn`) is the outer call's time, counted once.
+  if (label === "closeSync") { const file = opened.get(args[0]); opened.delete(args[0]); if (file !== undefined) arg = file; }
   if (flight.name !== undefined) return orig.apply(self, args as unknown[]);
   const t0 = now();
   flight.name = label;
   flight.at = t0;
   try {
-    return orig.apply(self, args as unknown[]);
+    const out = orig.apply(self, args as unknown[]);
+    if (label === "openSync" && typeof args[0] === "string") {
+      if (opened.size >= OPENED_MAX) opened.clear();
+      opened.set(out, args[0]);
+    }
+    return out;
   } finally {
     const ms = now() - t0;
     flight.name = undefined;
     // Where the call came from: read for a slow one and for the first few of each name in a totals window, so most quick
     // calls pay nothing for it.
     const where = wantsFrames(tallyName, ms) ? callerFrames(new Error().stack) : undefined;
-    sink(tallyName, label, noPath ? undefined : args[0], ms, where);
+    sink(tallyName, label, noPath ? undefined : arg, ms, where);
   }
 }
 
@@ -386,7 +398,7 @@ export function clockFfi(ffi: Record<string, unknown>, o: ClockOptions = {}): vo
   if (typeof orig !== "function" || (orig as unknown as Record<symbol, unknown>)[CLOCKED] === true) return;
   const timed = function (this: unknown): unknown {
     // eslint-disable-next-line prefer-rest-params
-    const lib = orig.apply(this, arguments as unknown as unknown[]) as { symbols?: Record<string, unknown> } | undefined;
+    const lib = runTimed("dlopen", "sync dlopen", orig, this, arguments, o.sink ?? toWatch, o.now ?? perfNow, true) as { symbols?: Record<string, unknown> } | undefined;
     const symbols = lib?.symbols;
     if (symbols !== undefined && symbols !== null) for (const k of Object.keys(symbols)) clockFunction(symbols, k, `ffi ${k}`, { ...o, noPath: true });
     return lib;
@@ -413,6 +425,9 @@ function watchModules(): void {
     },
   });
 }
+
+/** What `node:os` asks the system for, each a call that can wait. */
+export const OS_CALLS = ["hostname", "userInfo", "networkInterfaces", "cpus", "homedir", "version", "release", "uptime", "totalmem", "freemem", "loadavg"] as const;
 
 /** Installs the clock once per thread; true when this call installed it. `beforeTheProgram`: called before the program's
  *  modules loaded (sync-clock-preload.ts), so every call is timed and a block with none in it can say so. */
@@ -456,6 +471,9 @@ export function installSyncClock(o: { beforeTheProgram?: boolean } = {}): boolea
   clockFunction(Bun as unknown as Record<string, unknown>, "spawnSync", "Bun.spawnSync");
   clockFunction(Bun as unknown as Record<string, unknown>, "sleepSync", "Bun.sleepSync");
   clockFunction(Bun as unknown as Record<string, unknown>, "spawn", "Bun.spawn", { noPath: true });
+  clockFunction(Bun as unknown as Record<string, unknown>, "which", "Bun.which", { noPath: true });
+  const os = req("node:os") as Record<string, unknown>;
+  for (const k of OS_CALLS) clockFunction(os, k, `os.${k}`, { noPath: true });
   if (typeof (globalThis as { Worker?: unknown }).Worker === "function") clockConstructor(globalThis as unknown as Record<string, unknown>, "Worker", "new Worker");
   clockFunction(Atomics as unknown as Record<string, unknown>, "wait", "Atomics.wait", { noPath: true });
   try { clockSqlite(req("bun:sqlite") as Parameters<typeof clockSqlite>[0], { header }); } catch { /* no bun:sqlite here */ }

@@ -4,6 +4,8 @@
 //   line ends (`lineEnds`): without it every file of a Windows checkout reads as changed, each of its lines.
 // - `personGit`: what the person pressed (switching a branch, pushing one): their own git, with their own config and
 //   sign-ins, but never a question: no terminal, no password window. What it says goes to the caller, never to a log.
+import { gitProgram } from "../../platform/git-program";
+
 const GIT_TIMEOUT_MS = 15_000;
 const SAID_MAX = 16_000;
 
@@ -56,7 +58,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
   const own = await lineEnds(dir);
   let proc: ReturnType<typeof Bun.spawn>;
   try {
-    proc = Bun.spawn(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    proc = Bun.spawn([gitProgram(), "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
   } catch {
     return undefined;
   }
@@ -88,13 +90,13 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
 }
 
 /** The person's own git in `dir`, bounded: whether it worked, and what it said when it didn't. */
-export async function personGit(dir: string, args: string[], timeoutMs = 120_000, more: { signal?: AbortSignal; said?: (text: string) => void; env?: Record<string, string>; input?: string; maxBytes?: number } = {}): Promise<{ ok: boolean; out: string; err: string }> {
-  return run(["git", ...args], { cwd: dir, timeoutMs, ...more });
+export async function personGit(dir: string, args: string[], timeoutMs = 120_000, more: { signal?: AbortSignal; said?: (text: string) => void; env?: Record<string, string>; input?: string; maxBytes?: number; spawned?: (pid: number) => void } = {}): Promise<{ ok: boolean; out: string; err: string }> {
+  return run([gitProgram(), ...args], { cwd: dir, timeoutMs, ...more });
 }
 
 /** One program with the environment a person's tool needs, no terminal and no way to ask. `input` goes to its stdin; `said`
  *  hears what it says on stderr as it says it (its progress); `signal` ends it. A program that isn't there answers `missing`. */
-export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; input?: string; maxBytes?: number; signal?: AbortSignal; said?: (text: string) => void; /** More of its environment, over the usual. */ env?: Record<string, string> }): Promise<{ ok: boolean; out: string; err: string; missing?: boolean }> {
+export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; input?: string; maxBytes?: number; signal?: AbortSignal; said?: (text: string) => void; /** Its process, as it starts. */ spawned?: (pid: number) => void; /** More of its environment, over the usual. */ env?: Record<string, string> }): Promise<{ ok: boolean; out: string; err: string; missing?: boolean }> {
   const env: Record<string, string> = {};
   for (const k of ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "HOMEDRIVE", "HOMEPATH", "TEMP", "TMP", "PATHEXT", "COMSPEC"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
   Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", LC_ALL: "C", ...o.env });
@@ -104,6 +106,7 @@ export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; 
   } catch {
     return { ok: false, out: "", err: "", missing: true };
   }
+  o.spawned?.(proc.pid);
   const timer = setTimeout(() => proc.kill(), o.timeoutMs);
   const end = () => proc.kill();
   if (o.signal?.aborted === true) end();

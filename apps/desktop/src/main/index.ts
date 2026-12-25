@@ -52,7 +52,7 @@ import { AnswerKey, KeyRegistration, fileVault, memoryVault, safeStorageVault } 
 import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
-import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
@@ -114,6 +114,8 @@ import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
 import { micHandlers } from "./ui/microphone";
 import { LayerError, surfaceSettingHolds, UiRuntime, type SealedAskOutcome } from "./ui/runtime";
+import { HeldBy } from "./held-by";
+import { HELD_CHANNEL } from "./held-press";
 import { PluginKeys, keysMayRun, type HoldStep } from "./plugin-keys";
 import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
@@ -124,7 +126,7 @@ import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFr
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
-import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
+import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowButtons, windowColours, windowsHasAcrylic } from "./window";
 
 // First of all, before any window or daemon connection: a debugging switch on the signed app would drive its renderer
 // around the daemon's check of who connects (debug-guard.ts).
@@ -258,6 +260,7 @@ if (headless || preview || typeof __MOSS_TEST_BUILD__ === "string") {
 // unexpected GPU exits in a run the next start draws in software (`disableHardwareAcceleration`, which must run before `ready`); the flag clears
 // itself (packages/app-release/src/gpu-guard.ts). Nothing is shown.
 const gpuGuard = installGpuGuard(app, nodeGpuFiles, (l) => console.log(`[desktop] ${l}`));
+const drawnPlain = watchDrawing(app, (plain) => runtime?.setOpaque(plain));
 // A headless run, a test-marked build and the acceptance run's build play no sound: the bots' voices still play through
 // the player (its clock and counters run), muted at Chromium's output.
 const silent = headless || preview || typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string";
@@ -597,6 +600,7 @@ async function ready(): Promise<void> {
     ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && /^\d+$/.test(process.env.MOSS_TEST_SLEEP_AFTER_MS ?? "")
       ? { sleepAfterMs: Math.min(60_000, Math.max(1_000, Number(process.env.MOSS_TEST_SLEEP_AFTER_MS))) } : {}),
   });
+  runtime.setOpaque(drawnPlain());
   runtime.sessionName = (id) => sessionNames.get(id);
   runtime.botName = (id) => botNames.get(id);
   runtime.appIcon = async (computer, id) => (await pair?.client?.request<{ png?: unknown }>("settings.icon", { computer, id }, 5_000))?.png;
@@ -730,6 +734,8 @@ async function ready(): Promise<void> {
         return { ...settings, botsRun: { heldBy, paused: state === "unreachable" } };
       }
       // A local agent can wait for its normal start card, then replay a long conversation.
+      // A file that lies on another environment is got from there first.
+      if (method === "session.replyFileOpen" || method === "library.open") return client.request(method, params ?? {}, 30 * 60_000);
       if (method === "agent.listOutside" || method === "agent.adoptOutside") return client.request(method, params ?? {}, 5 * 60_000);
       // An install or an update downloads (up to 30 minutes for a large one).
       return client.request(method, params ?? {}, method === "plugin.install" || method === "plugin.update" ? 30 * 60_000 : 30_000);
@@ -912,6 +918,7 @@ async function ready(): Promise<void> {
         const went = await client.request("user.send", { to: { session }, text: note, clientMessageId: randomUUID() }, 15_000).then(() => true, (err: unknown) => { log(`card: the note for ${cardOfPress} wasn't taken (${why(err)})`); return false; });
         if (!went) return { accepted: false, again: true, reason: "Your note couldn't be sent, so nothing was answered." };
         cardNotes.drop(cardOfPress!);
+        log(`card: the note for ${cardOfPress} went with the answer`);
       }
       // lane HS: the host's proof names its program (card-answer/3).
       const out = sealed.buildAnswer(token, option_, children, senderKey, key, signedDevice ?? "", undefined, program === "host" ? "host" : undefined);
@@ -1017,7 +1024,12 @@ async function ready(): Promise<void> {
       page.send("moss:sealed-key");
       return true;
     },
-    cardNote: (cardId, text) => { if (sealed.get(cardId)?.session !== undefined) cardNotes.set(cardId, text); },
+    cardNote: (cardId, text) => {
+      const can = sealed.get(cardId)?.session !== undefined && sealed.isPending(cardId);
+      if (can) cardNotes.set(cardId, text);
+      else log(`card: a note for ${cardId} wasn't kept (the card asks no more, or no session asks it)`);
+      return can;
+    },
     readStep: async (cardId) => {
       const card = sealed.get(cardId);
       const command = (card?.fields as { command?: { code?: unknown } } | undefined)?.command?.code;
@@ -1055,8 +1067,7 @@ async function ready(): Promise<void> {
     sealedSize: (token: string, height: number) => {
       for (const [cardId, own] of fallbacks.entries()) {
         if (own.token !== token || own.win === undefined || own.win.isDestroyed()) continue;
-        const [width] = own.win.getContentSize();
-        own.win.setContentSize(width ?? FALLBACK_WIDTH, Math.min(FALLBACK_MAX_HEIGHT, Math.max(fallbackFloor(cardId), height)));
+        fitFallback(cardId, own.win, height);
       }
     },
     userSend: async (windowId, to, message, active, frameId) => {
@@ -1972,10 +1983,15 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   } catch { /* best effort */ }
   // Bind the fallback's channel to its window's main frame once the page loads (B3): a plugin can't guess the
   // window's frame ids, and a frame from another window can't answer with this token.
-  win.loadURL(url).then(() => {
+  win.loadURL(url).then(async () => {
     if (win.isDestroyed()) return;
     const main = win.webContents.mainFrame;
     sealed.bindChannel(mint.token, `m:${main.processId}:${main.routingId}`);
+    // What the page said of its height while it loaded came before its channel was bound and wasn't taken: read once now, before it shows,
+    // so a card taller than the window's first size isn't cut.
+    const tall: unknown = await win.webContents.executeJavaScript("document.documentElement.scrollHeight").catch(() => undefined);
+    if (win.isDestroyed()) return;
+    if (typeof tall === "number" && Number.isFinite(tall) && tall > 0) fitFallback(cardId, win, Math.ceil(tall));
     if (!win.isDestroyed() && offscreenPress) {
       log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is drawn offscreen for the test's press (not shown)`);
       return;
@@ -1996,6 +2012,12 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   }).catch(() => win.close());
   held.win = win;
   held.token = mint.token;
+}
+
+/** A card's own window as tall as its page says, within the range. */
+function fitFallback(cardId: string, win: BrowserWindow, height: number): void {
+  const [width] = win.getContentSize();
+  win.setContentSize(width ?? FALLBACK_WIDTH, Math.min(FALLBACK_MAX_HEIGHT, Math.max(fallbackFloor(cardId), height)));
 }
 
 /** A window a test run shows so Chromium composites it (CDP input needs a compositing window), made invisible to the
@@ -2325,6 +2347,8 @@ function makePair(): Pair {
         restack(); // lane HS (R12): the overlays come back once no card is pending here
         cardArrived.delete(parsed.data.id);
         cardPlaces.delete(parsed.data.id);
+        // What was written to go with an answer given in another place stays with the page that shows it, which says so.
+        if (cardNotes.get(parsed.data.id) !== undefined) { log(`card: ${parsed.data.id} is over and its note didn't go`); cardNotes.drop(parsed.data.id); }
         ownChangeNotifier.forget(parsed.data.id);
         replacer.forget(parsed.data.id);
         windowDraws.delete(parsed.data.id);
@@ -3028,6 +3052,9 @@ function syncAppearance(): void {
   nativeMark("before syncAppearance");
   const raw = process.platform === "darwin" || process.platform === "win32" ? systemPreferences.getAccentColor() : "";
   runtime?.setAppearance(nativeTheme.shouldUseDarkColors ? "dark" : "light", raw === "" ? undefined : systemAccentFromOs(raw));
+  // The window's own buttons keep the colour they were given: a window that was open when the look changed is told the new one.
+  const buttons = windowButtons({ platform: process.platform, acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()), wayland: session_ === "wayland", ...windowColours(nativeTheme.shouldUseDarkColors) });
+  if (buttons !== undefined) for (const win of appWindows()) win.setTitleBarOverlay(buttons);
   nativeMark("after syncAppearance");
 }
 
@@ -3134,8 +3161,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: previewBanner !== undefined ? `${identity.productName} · ${previewBanner}` : devCopyTitle(identity.productName, devCopy),
     dark,
-    solid: dark ? "#262626" : "#ECECEC",
-    symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    ...windowColours(dark),
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
@@ -3282,8 +3308,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: sessionWindowTitle(undefined, identity.productName),
     dark,
-    solid: dark ? "#262626" : "#ECECEC",
-    symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    ...windowColours(dark),
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
@@ -4222,6 +4247,21 @@ ipcMain.on("moss:press-seen", (event) => {
   // press's own mouse-down never came through `before-mouse-event`, or was spent or late): window id only.
   if (!taken && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")) log(`press: a pointerdown was reported in window ${win.id} with no press to take it`);
 });
+// The person took hold of something in a frame of a window, or in the browser's view over it, or let go: the window's shell moves nothing meanwhile.
+// A document that goes meanwhile says no end: it is let go here (held-by.ts).
+const heldBy = new HeldBy((window, held) => runtime.rootPartMessage(window, { type: "command", name: "panel-held", args: { held: held ? "yes" : "no" } }));
+/** The window these contents stand in: its own page, or a view that lies over it now. */
+const windowShowing = (wc: Electron.WebContents) => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && (w.webContents === wc || w.contentView.children.some((v) => "webContents" in v && v.webContents === wc)));
+ipcMain.on(HELD_CHANNEL, (event, held: unknown) => {
+  const who = `${event.processId}:${event.frameId}`, frame = event.senderFrame, win = windowShowing(event.sender);
+  if (held !== true || frame === null || win === undefined) { heldBy.gone(who); return; }
+  const { processId, frameToken, osProcessId } = frame, wc = event.sender;
+  heldBy.said(who, win.id, true, () => {
+    const now = webFrameMain.fromFrameToken(processId, frameToken);
+    // (Electron tells of no subframe's process that ended: the process is asked. It throws when there is none.)
+    return now !== null && !now.detached && process.kill(osProcessId, 0) && windowShowing(wc) === win;
+  });
+});
 // The preload's synchronous ask, from a frame's capture-phase keydown: whether that key-down is the window's held key binding's
 // (its down or a repeat), which the page must not get. Main's `before-input-event` already ran for that same event.
 ipcMain.on("moss:held-key", (event, a: { key?: unknown; code?: unknown }) => {
@@ -4532,6 +4572,7 @@ function watchWindow(win: BrowserWindow): void {
     // A frame that navigated is a document of its own from now on (the review's S2): its old record must not serve it.
     keys.forget(`${frameProcessId}:${frameRoutingId}`);
     sends.forgetFrame(`${frameProcessId}:${frameRoutingId}`);
+    heldBy.gone(`${frameProcessId}:${frameRoutingId}`);
   });
   win.webContents.on("render-process-gone", () => {
     // A renderer gone takes its frames' records with it; its new render starts empty.
@@ -4768,9 +4809,10 @@ async function smoke(): Promise<void> {
     insetTop: getComputedStyle(document.documentElement).getPropertyValue("--moss-frame-inset-top").trim(),
     sheets: document.querySelectorAll("style[data-moss-sheet]").length,
     themed: getComputedStyle(document.documentElement).textRendering,
+    bar: (() => { const w = document.querySelector(".cl-window"), b = w?.querySelector(".cl-window__bar"); return b ? { opaque: w.dataset.opaque === "true", blur: getComputedStyle(b).backdropFilter } : undefined; })(),
     text: (document.body.innerText || "").slice(0, location.protocol === "moss-core:" ? 2000 : 600),
   }))()`;
-  type Probe = { mediaDragOver: boolean; origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; rendered: boolean; accent: string; insetTop: string; sheets: number; themed: string; text: string };
+  type Probe = { mediaDragOver: boolean; origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; rendered: boolean; accent: string; insetTop: string; sheets: number; themed: string; bar?: { opaque: boolean; blur: string }; text: string };
   type Probed = Probe & { url: string; osPid: number };
   const probeWindow = async (w: BrowserWindow): Promise<Probed[]> => {
     const out: Probed[] = [];
@@ -5363,6 +5405,8 @@ async function smoke(): Promise<void> {
     pair: pair.state.kind,
     appearance: nativeTheme.shouldUseDarkColors ? "dark" : "light",
     safeMode: runtime.safeMode,
+    // How Chromium puts the windows together ("enabled", or "disabled_software" without graphics).
+    drawing: app.getGPUFeatureStatus().gpu_compositing,
     material: runtime ? (process.platform === "darwin" ? "vibrancy" : process.platform === "win32" ? (windowsHasAcrylic(osRelease()) ? "acrylic" : "none") : "none") : "none",
     frames: frames.map((f) => ({ ...f, sandboxed: metrics.find((m) => m.pid === f.osPid)?.sandboxed ?? null })),
     mounts: runtime.stats(),

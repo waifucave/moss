@@ -229,6 +229,43 @@ class ViewModelTest {
         assertTrue(s.groups.isEmpty())
     }
 
+    /** Another environment starts it with its own agents and folders, a chat as well, and says itself why it can't. */
+    @Test fun anotherEnvironmentIsAskedAndAnswersForItself() = runTest {
+        val c = fake()
+        val m = NewSessionModel(c, "Studio")
+        m.load()
+        m.move("Workstation")
+        assertEquals(listOf(null, "Workstation"), c.asked)
+        assertTrue(m.folders.all { it.startsWith("home/Workstation/") })
+        m.typedFolder = "~/project"
+        m.start()
+        assertEquals("home/Workstation/project", c.started.last().root)
+        m.begin(true)
+        m.start()
+        assertEquals("Workstation" to true, c.started.last().computer to c.started.last().chat)
+        c.startRefusal = "Workstation can't be reached now."
+        assertNull(m.start())
+        assertEquals("Workstation can't be reached now.", m.errorText)
+        m.move("Studio")
+        assertNull(m.environment); assertNull(m.errorText); assertNull(c.asked.last())
+    }
+
+    /** Started on an environment that can't be reached now: said as it is, not as an error, and what was started is kept instead of started again. */
+    @Test fun aStartOnAnEnvironmentThatIsAwayIsSaidAndKept() = runTest {
+        val c = fake()
+        val m = NewSessionModel(c, "Studio")
+        m.load()
+        m.prompt = "Fix the login"
+        c.startAway = "Laptop can't be reached now, and your session was started there. It is in your list when it is back."
+        assertNull(m.start())
+        assertNull(m.errorText)
+        assertEquals(c.startAway, m.note)
+        assertNotNull(m.made)
+        assertEquals("Fix the login", m.prompt)
+        m.noted()
+        assertNull(m.note); assertNull(m.made)
+    }
+
     @Test fun newSessionPreselectsLastUsedAndStarts() = runTest {
         val c = fake()
         val m = NewSessionModel(c, "Studio")
@@ -505,10 +542,10 @@ class ViewModelTest {
         m.stageFile("Site backup.zip", 60_000_000) { read = true; null }
         assertFalse(read)
         assertTrue(m.stagedFiles.isEmpty()); assertTrue(c.stagedFiles.isEmpty())
-        assertEquals("That file is too big. The limit is 50 MB.", m.errorText)
+        assertEquals("That file is too big. The limit is 52.4 MB.", m.errorText)
         // The engine refuses too when the size it was told was wrong.
         m.stageFile("tiny.bin", 10) { ByteArray((FakeEngineClient.FILE_LIMIT + 1).toInt()) }
-        assertEquals("That file is too big. The limit is 50 MB.", m.errorText)
+        assertEquals("That file is too big. The limit is 52.4 MB.", m.errorText)
     }
 
     @Test fun newBotPreselectsTheDefaultModelAndOpensTheBot() = runTest {

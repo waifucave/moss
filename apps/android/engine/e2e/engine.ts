@@ -27,6 +27,7 @@
 //                                home (answers once it is up): the keep-alive timing (KeepAliveTimingTest)
 //   /phones                      the phones the engine has paired: [{id, app}]
 //   /late?what=card|bot&ms=N     the next card answer or bot made is done at once and answered N ms late
+//   /laptop                      a second environment of the person's, Laptop, started and paired with this one
 //   /counts                      the person's messages in the test bot's and coding session, the sessions, the bots
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,6 +53,9 @@ const { SystemClock } = await import(join(core, "src/clock/system-clock"));
 const { catalogPointDecl } = await import(join(repo, "packages/plugin-sdk/src/catalogs/index"));
 const { decode, encode } = await import(join(core, "src/links/codec"));
 const { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS } = await import(Bun.resolveSync("@waifucave/moss-protocol", core));
+
+const { startLaptop } = await import(join(repo, "apps/ios/EngineTests/harness/laptop"));
+const { chatAgent } = await import(join(repo, "apps/ios/EngineTests/harness/chat-agent"));
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -122,7 +126,15 @@ type App = { request(method: string, params?: unknown): Promise<Record<string, u
 let daemon: any;
 let app: App;
 
+/** The app's answers to `app.ping`: two of them further apart than a real engine waits are said, so a hang isn't taken for a slow runner. */
+let answered = 0;
+const pinged = (): void => {
+  const t = Date.now(), apart = t - answered;
+  if (answered !== 0 && apart > 15_000) console.log(`[engine] SLOW PING: ${(apart / 1_000).toFixed(1)} s from one answer to app.ping to the next, until ${new Date(t).toISOString()}; a real engine ends its app after 15 s`);
+  answered = t;
+};
 async function connectApp(): Promise<App> {
+  answered = 0;
   const decoder = new LineDecoder();
   const pending = new Map<number, (m: Record<string, unknown>) => void>();
   let next = 1;
@@ -131,6 +143,7 @@ async function connectApp(): Promise<App> {
       for (const l of decoder.push(chunk)) {
         const m = JSON.parse(l) as Record<string, unknown>;
         // The engine's own requests to its app (`app.ping`): answered, or it takes the app for gone.
+        if (m.method === "app.ping") pinged();
         if (typeof m.method === "string" && m.id !== undefined) writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: {} }));
         else if (typeof m.id === "number") { pending.get(m.id)?.(m); pending.delete(m.id); }
       }
@@ -151,11 +164,14 @@ async function connectApp(): Promise<App> {
   return conn;
 }
 
-const fakeAgent = (id = "fake-agent") => new FakeAgentBackend({ id, clock: new SystemClock(), script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
+const fakeAgent = () => new FakeAgentBackend({ id: "fake-agent", clock: new SystemClock(), script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
 
 async function boot(): Promise<void> {
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
+    // The runner stands still for seconds at a time while a simulator or an emulator starts, and this harness with it: a real engine's 15 s would end
+    // it, with nobody here to start it again. (That limit is held by packages/core/test/ipc/moss-connections.test.ts; an answer later than it is said.)
+    heartbeatTimeoutMs: 60_000,
     links: {
       binary: BIN, sidecar: { relay: RELAY, n0Lookup: false, bind: `127.0.0.1:${LINK_PORT}` }, handshake: null, publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "linux" },
@@ -169,7 +185,7 @@ async function boot(): Promise<void> {
         composerModels: async () => ({ models: [] }) },
       // A scripted agent backend for the sessions `/agentcoding` starts (the engine's own agent manager runs them, so a session has
       // its own approval level and `session.setLevel` is the real door); the bots and `/coding` keep the echo driver.
-      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ fakeAgent("moss-code")] },
+      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ chatAgent({ home, clock: new SystemClock() })] },
     },
   });
   await daemon.mossParts.ready;
@@ -283,6 +299,7 @@ async function raiseCard(target: { bot?: string; session?: string }, invented = 
   return cardId;
 }
 
+let laptop: { stop(): Promise<void> } | undefined;
 let halted = false;
 async function halt(): Promise<void> {
   if (halted) return;
@@ -350,6 +367,14 @@ Bun.serve({
           if (!d) return new Response("no such card", { status: 404 });
           return json({ decision: await Promise.race([d, Bun.sleep(60_000).then(() => "timeout")]) });
         }
+        case "/laptop":
+          laptop ??= await startLaptop({ port: CONTROL_PORT + 10, log, begin: () => ok("device.pair.begin", { ttlMs: 10 * 60_000 }), confirm: async (pairingId: string) => {
+            let w: string[] | undefined;
+            await until("Laptop's words", () => (w = newWords()) !== undefined);
+            const r = await ok<{ applied: boolean; card?: string }>("device.pair.confirm", { pairingId, words: w });
+            if (!r.applied && r.card) await answerHere(r.card, "approve");
+          } });
+          return json({ ok: true });
         case "/restart": await restart(); return json({ ok: true });
         case "/halt": await halt(); return json({ ok: true });
         case "/resume": {
@@ -396,6 +421,7 @@ Bun.serve({
 log(`control ready on ${CONTROL_PORT}; link on ${LINK_PORT}`);
 
 async function stop(): Promise<void> {
+  await laptop?.stop();
   app.close();
   await daemon.stop();
   rmSync(root, { recursive: true, force: true });

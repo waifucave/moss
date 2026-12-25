@@ -16,6 +16,7 @@ const LEAVES = [
   ".cl-turns__prompt", ".cl-turns__answer",
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
   ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-call__detail", ".cl-conv-call__path",
+  ".cl-conv-left-note__words", // The person's own words of a note that didn't go: text alone, in a card of the window's own that has no sealed frame.
 
   ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
   ".cl-conv-file[data-small]", // A Markdown file's small picture on its card in the library: a file's text, outside any conversation, never a frame.
@@ -55,6 +56,12 @@ describe("the conversation stylesheet", () => {
     expect(has(".cl-conv-ui__choice:has(input:focus-visible)", "outline-style", "solid")).toBe(true);
     expect(has(".cl-conv-ui__choice:has(:checked)", "background", "var(--cl-conv-ui-wash)")).toBe(true);
     expect(has(".cl-conv-ui__button:disabled", "cursor", "default")).toBe(true);
+  });
+
+  test("a code block is as wide as its longest line and at most as wide as the words, and scrolls a longer one inside", () => {
+    const props = (selector: string) => Object.fromEntries(parseCss(css).filter((r) => r.prelude === selector).flatMap((r) => r.declarations.map((d) => [d.property, d.value])));
+    expect(props(".cl-conv-code")).toMatchObject({ width: "fit-content", "max-width": "100%", "box-sizing": "border-box" });
+    expect(props(".cl-conv-code__pre")["overflow-x"]).toBe("auto");
   });
 
   test("a measured overflow beside the tool chevron keeps its mask without an animation", () => {

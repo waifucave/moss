@@ -4,33 +4,50 @@
 // * **It lives here**, or the call is about this device: its handler runs.
 // * **It lives on another of the person's environments**: the call goes there as it is, and that environment's own handler runs it, with that
 //   environment's checks (`actHere`, sessions/kept-there.ts). The handler here never runs, and doesn't know.
+// * **It is of the library's kept files**: they lie on the main environment, so the call goes there.
 // * **It is a list**: every environment that can be asked now is asked for its own, and the answers are one list (`JOINED`). The others are named in
 //   it (`away`), so what is missing is said, never left out in silence.
 //
 // Which calls those are is said once, in the protocol (`LIVES`, packages/protocol/src/lives.ts): a new call needs a line there, and
 // nothing here; a new list, how two answers of it are joined.
 // Only the person's own call is carried: a plugin's, a bot's or a paired computer's runs here, under its own rules.
-import { AGENTS_METHODS, carried, MOSS_METHODS, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { AGENTS_METHODS, carried, LIVES, MOSS_METHODS, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { OlderPlace } from "../agents/older-place";
+import { startedId } from "../agents/started-id";
 import { ContractError } from "../contracts/common";
-import { toMethodError } from "../rpc/handler";
+import { toMethodError, type MethodContext } from "../rpc/handler";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 import { offersFromThere } from "../sessions/composer-offers";
 import type { KeptAct, KeptThere } from "../sessions/kept-there";
 
 const M = SESSIONS_METHODS, A = AGENTS_METHODS;
 type User = Extract<Caller, { kind: "user" }>;
+/** What the engine says of a start it makes for an agent (`MethodContext`). */
+type With = Pick<MethodContext, "by" | "named">;
 type There = Pick<KeptThere, "acts" | "act" | "settled" | "others" | "linked">;
 
 export interface OneDoorOptions {
   /** Which of the person's environments keeps a session, once the sessions are up. */
   there(): There | undefined;
   phoneMay?: PhoneMay;
+  /** Whether this environment lists a session. */
+  listed?(id: string): boolean;
+  /** The other environment that is the main one, where the library's files lie; undefined when it is this one. */
+  library?(): string | undefined;
   /** Whether a bot's routine runs here (routines/engine.ts). */
   routineHere?(id: string): boolean;
+  /** The environment a word names: its name, or its device's id. */
+  environment?(word: string): string | undefined;
   /** The other environment a project's main agent is on (projects/service.ts). */
   projectAt?(id: string): string | undefined;
+  /** Where a call about a session goes, where that isn't simply the environment that keeps it (`keeper`). */
+  where?: Readonly<Record<string, (id: string, keeper: string | undefined) => string | undefined>>;
+  /** What this environment says with a call that goes to another. */
+  along?: Readonly<Record<string, (caller: User) => Record<string, unknown>>>;
+  /** What is left to do here once a call was done on `computer`; what it returns is the answer then. */
+  done?: Readonly<Record<string, (d: { computer: string; params: Record<string, unknown>; answer: unknown; caller: User } & With) => Promise<unknown> | unknown>>;
   /** Where the routines each environment last listed are kept, so they are shown while it is off (spec §8.5). */
   routines?: { read(): unknown; write(lists: LastLists): void };
   /** How long an environment is waited for in a list. */
@@ -38,6 +55,7 @@ export interface OneDoorOptions {
   log?(line: string): void;
 }
 
+const UNHEARD_MAX = 50;
 /** An environment whose link is up and that doesn't answer in this time is named as away: a list is looked at while a person waits. */
 const LIST_MS = 5_000;
 
@@ -96,26 +114,46 @@ export class OneDoor {
     return this.#last = Object.fromEntries(Object.entries(KEPT).map(([method, k]) => [method, z.record(z.string(), k.shape).safeParse((read as LastLists | undefined)?.[method]).data ?? {}]));
   }
 
+  /** What makes something there and got no answer, by what was asked, with the id it went under. */
+  readonly #unheard = new Map<string, string>();
+  /** The id a call that makes something goes under: a new one, but for the same words pressed again after that environment couldn't be reached. What they
+   *  made is found there under it, if they had arrived (`startedId`). Once it is listed here the person has it, and the same words are a new one. */
+  #once(what: string): string {
+    const had = this.#unheard.get(what);
+    this.#unheard.delete(what);
+    return had === undefined || this.o.listed?.(startedId(had)) === true ? randomBytes(12).toString("hex") : had;
+  }
+
   /** `here` runs the call's own handler on this environment. */
-  async through(method: string, params: unknown, caller: Caller, here: () => Promise<unknown> | unknown): Promise<unknown> {
+  async through(method: string, params: unknown, caller: Caller, here: () => Promise<unknown> | unknown, more: With = {}): Promise<unknown> {
+    // What only a paired phone may do is asked before anything else, wherever the thing is.
+    const { paired } = LIVES.get(method) ?? {};
+    if (paired !== undefined && caller.kind === "user") { try { requirePairedPhone(caller, this.o.phoneMay, paired); } catch (err) { throw toMethodError(err); } }
     const lives = caller.kind === "user" ? carried(method) : undefined, there = this.o.there();
-    if (caller.kind !== "user" || lives === undefined || there === undefined) return here();
+    // (`first`: that handler comes to the door itself, `KeptThere.act`.)
+    if (caller.kind !== "user" || lives === undefined || lives.first !== undefined || there === undefined) return here();
     if (lives.all === true) return this.#all(there, method, params, caller, here);
-    const id = (params as Record<string, unknown> | undefined)?.[lives.key];
-    const keeper = typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === id.toLowerCase())
+    const id = lives.key === undefined ? undefined : (params as Record<string, unknown> | undefined)?.[lives.key];
+    let keeper = lives.of === "library" ? this.o.library?.() : typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === (this.o.environment?.(id) ?? id).toLowerCase())
       : lives.of === "routine" ? await this.#routineAt(there, id) : lives.of === "project" ? await this.#projectAt(there, id) : await this.#sessionAt(there, id);
+    if (typeof id === "string" && this.o.where?.[method] !== undefined) keeper = this.o.where[method]!(id, keeper);
     if (keeper === undefined) return here();
+    let shown: unknown;
+    const what = lives.once === true ? JSON.stringify([keeper, method, params, caller.device ?? null, more]) : undefined, once = what === undefined ? undefined : this.#once(what);
     try {
-      // A phone is told what it may do by its own pages; that environment holds it to the same.
-      if (lives.paired !== undefined) requirePairedPhone(caller, this.o.phoneMay, lives.paired);
-      const answer = await there.act(keeper, asked(method, params, caller), lives.of);
-      return SHOWN[method]?.(answer, caller, this.o.phoneMay) ?? answer;
+      const answer = await there.act(keeper, { ...asked(method, this.o.along?.[method] === undefined ? params : { ...(params as object), ...this.o.along[method]!(caller) }, caller, more), ...(once === undefined ? {} : { once }) }, lives.of);
+      shown = SHOWN[method]?.(answer, caller, this.o.phoneMay) ?? answer;
     } catch (err) {
       // Away or older: what is known here. A refusal is that environment's answer, and stands.
       const older = err instanceof OlderPlace;
+      if (what !== undefined && err instanceof ContractError && err.code === "computer_offline") {
+        this.#unheard.set(what, once!);
+        while (this.#unheard.size > UNHEARD_MAX) this.#unheard.delete(this.#unheard.keys().next().value!);
+      }
       if ((lives.elseHere === true && (older || !(err instanceof ContractError && err.code === "refused"))) || (lives.older !== undefined && older)) return here();
       throw toMethodError(err);
     }
+    try { return await this.o.done?.[method]?.({ computer: keeper, params: (params ?? {}) as Record<string, unknown>, answer: shown, caller, ...more }) ?? shown; } catch (err) { throw toMethodError(err); }
   }
 
   async #sessionAt(there: There, id: string): Promise<string | undefined> {
@@ -176,10 +214,11 @@ export class OneDoor {
 
 const PHONES = ["ios", "android", "web"] as const;
 /** The call as it goes there: a phone's says which phone, for that environment's own record of it. */
-export const asked = (method: string, params: unknown, caller: User): KeptAct => {
+export const asked = (method: string, params: unknown, caller: User, { by, named }: With = {}): KeptAct => {
   const client = PHONES.find((c) => c === caller.client);
   return {
     method, params: (params ?? {}) as Record<string, unknown>, ...(isPhoneCaller(caller) ? { phone: true as const } : {}),
     ...(isPhoneCaller(caller) && client !== undefined && caller.device !== undefined ? { by: { device: caller.device, client } } : {}),
+    ...(by === undefined ? {} : { startedBy: by }), ...(named === undefined ? {} : { named }),
   };
 };

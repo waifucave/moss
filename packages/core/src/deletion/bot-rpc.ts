@@ -14,6 +14,7 @@ import { tombstoneBot, tombstoneConversation, tombstoneSessions } from "./tombst
 import { journalSessionDeletion, LeftBehind, removeSessionFiles, removeWhatIsLeft, type SessionFileDeps } from "./session-files";
 import { agentSessionsOf, placedOf } from "./agent-sessions";
 import { orderThere, settleThere, type PlacedDeps } from "./placed";
+import { nameInLine } from "../approvals/title-name";
 
 export interface BotDeletionMethodsDeps {
   home: string;
@@ -34,7 +35,8 @@ export interface BotDeletionMethodsDeps {
 }
 
 export async function deleteBot(deps: BotDeletionMethodsDeps, id: string): Promise<void> {
-  const as = (ids: string[]) => ids.map((s) => ({ id: s, bot: id, kind: "bot" }));
+  // (Its main conversation is always among them: with it goes the bot's scratch folder.)
+  const as = (ids: string[]) => [...new Set([mainSessionIdFor(id), ...ids])].map((s) => ({ id: s, bot: id, kind: "bot" }));
   const at = deps.now?.() ?? Date.now();
   // Before anything goes: sync never brings back its memory or its sessions; its main conversation's id is reused by a
   // bot made again with this id, so there only what was written before now is refused.
@@ -69,6 +71,8 @@ export function botDeletionMethods(deps: BotDeletionMethodsDeps): Record<string,
         card: {
           change: "bot-delete",
           title: left === undefined ? "Delete this bot?" : "Some of its files couldn't be deleted. Try again?",
+          asks: left === undefined ? "Delete a bot?" : "Try again?",
+          ...(left === undefined ? { does: `delete ${nameInLine(name) ?? "this bot"} for good. It can't be undone` } : {}),
           yes: "Delete",
           what: left === undefined ? "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead." : left.message,
           rows: [

@@ -55,8 +55,9 @@ import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
 import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
-import { deleteKeptHere, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
+import { deleteKeptHere, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
+import type { HeldSteps } from "../platform/rename-retry";
 import { clearLeftBehind, finishSessionDeletions } from "../deletion/session-files";
 import { removeSavedSession } from "../deletion/agent-sessions";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
@@ -71,7 +72,7 @@ function deletionCards(approvals: { request?: ApprovalBroker["request"]; watch?:
 
 /** What a deleted session's files need beyond the home: the runtime's own files of it, by the saved session's id. */
 function deletionFiles(home: string) {
-  return { deleteRuntimeTranscript: (id: string) => removeSavedSession(home, id) };
+  return { deleteRuntimeTranscript: (id: string, held?: HeldSteps) => removeSavedSession(home, id, held) };
 }
 
 /** Lane K's side of the bot side's hooks (`AgentManager.sessionHooks()`). */
@@ -169,6 +170,8 @@ export interface BotSideOptions {
   homeReads?: SessionsMethodsDeps["homeReads"];
   /** The reply-file door's re-check (`session.replyFile`): why THIS session may not read a listed file now. */
   replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
+  /** The library's kept files (`sessions/kept-files/`). */
+  keptFiles?: SessionsMethodsDeps["keptFiles"];
   /** The person's session icons, the one store the daemon also gives the settings sync. */
   icons?: DurableSessionHostOptions["icons"];
   /** What the person says about their projects, the one store the daemon also gives its sync. */
@@ -216,9 +219,11 @@ export interface BotSide {
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
-  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone" | "placed"> }): Record<string, MethodHandler>;
+  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there" | "sentThere">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone" | "placed" | "putAway"> }): Record<string, MethodHandler>;
   /** The person deleted a session this computer keeps, on another of theirs (`deleteKeptHere`). */
   deleteKept(id: string): Promise<{ ok: true }>;
+  /** Lets go of this environment's copies of sessions another one keeps (`PutAway`). */
+  letGoOfCopies(ids: readonly string[]): Promise<void>;
   /** Starts the bots (`BotService.start`). */
   start(): Promise<void>;
   /** Detaches everything, leaving it dormant on disk (a shutdown). */
@@ -562,7 +567,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     tools: (sessionId) => {
       const defs = botToolDefs({ host, bots, limiter, ...(hooks === undefined ? {} : { agents: hooks.agents }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
-      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(routineToolDef(routineTool, { bot }));
+      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(routineToolDef(routineTool, { bot, level: () => bots.runLevel(sessionId) }));
       // The plugin workshop's tools: a bot's own sessions (its conversation and side threads), never an agent's.
       if (o.workshop !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") {
         const shop = workshopToolDefs(o.workshop, { bot, sessionId });
@@ -598,6 +603,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       }
       return defs;
     },
+    letGoOfCopies: async (ids) => { if (deletion !== undefined) await letGoOfCopies(deletion, ids); },
     deleteKept: async (id) => { if (deletion === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment."); return deleteKeptHere(deletion, id); },
     methods: (deps) => {
       const sessions = sessionsMethods({
@@ -611,12 +617,13 @@ export function createBotSide(o: BotSideOptions): BotSide {
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
         ...(deps.stageLimits === undefined ? {} : { stageLimits: deps.stageLimits }),
-        ...(deps.there === undefined ? {} : { there: deps.there }),
+        ...(deps.there === undefined ? {} : { there: deps.there }), ...(deps.sentThere === undefined ? {} : { sentThere: deps.sentThere }),
         // Only what the folder tree calls `home/<Computer>/` (to name a file). Nothing is written there: the folder a phone's files for a
         // coding session go in is beside MOSS's own home (`receivedRootOf`), so a throwaway home never writes the person's real one.
         userHome: o.userHome ?? homedir(),
         ...(o.homeReads ? { homeReads: o.homeReads } : {}),
         ...(o.replyRefusal === undefined ? {} : { replyRefusal: o.replyRefusal }),
+        ...(o.keptFiles === undefined ? {} : { keptFiles: o.keptFiles }),
         onClose: (stop) => void closers.push(stop),
       });
       return {

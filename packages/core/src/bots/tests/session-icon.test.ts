@@ -31,6 +31,7 @@ async function setup() {
   const clock = new FakeClock();
   const b = await boot({ home, clock, plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
   b.host.open({ id: "c_one", kind: "coding", computer: "Studio", title: "One" }, new FakeSessionDriver());
+  await flush();
   const methods = sessionsMethods({ home, computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000" });
   const call = async <S extends MethodSpec>(spec: S, params: unknown, caller: Caller = theApp, ctx: Partial<MethodContext> = {}): Promise<z.output<S["result"]>> =>
     spec.result.parse(await methods[spec.name]!(params, { caller, ...ctx })) as z.output<S["result"]>;
@@ -59,6 +60,18 @@ test("a phone organizes code sessions, the app sees the changes and can restore 
   for (const caller of [aBot, aPlugin]) await s.fails(M.sessionOrganize, { id, edit: { pinned: true } }, caller);
   await s.fails(M.sessionOrganize, { id: "b_alpha", edit: { archived: true } }, thePhone);
   await s.fails(M.sessionOrganize, { id, edit: { title: "   " } }, thePhone);
+  s.off();
+});
+
+test("a phone sees where a code session was put: under another one, and at the top level again", async () => {
+  const s = await setup();
+  s.b.host.open({ id: "c_two", kind: "coding", computer: "Studio", title: "Two" }, new FakeSessionDriver());
+  await flush();
+  for (const under of ["c_two", null]) {
+    await s.call(M.sessionOrganize, { id: "c_one", edit: { under } });
+    expect((await s.call(M.sessionList, {}, thePhone)).sessions.find((v) => v.id === "c_one")).toMatchObject({ under });
+    expect(s.events.at(-1)).toMatchObject({ type: "session_changed", session: { id: "c_one", under } });
+  }
   s.off();
 });
 
@@ -175,7 +188,9 @@ describe("session.setIcon", () => {
     const desk = await boot({ home: tempDir(), clock: s.clock, computer: "Desk", plugins: [] });
     const driver = new FakeSessionDriver();
     desk.host.open({ id: "c_desk2", kind: "coding", computer: "Desk", title: "Desk two" }, driver);
+    await flush();
     s.b.host.ingest(desk.host.get("c_desk2")!, desk.host.history("c_desk2"), { from: "devdesk0000000000000", late: false });
+    await flush();
     const got: WireEvent[] = [];
     const stream = { send: (e: WireEvent) => got.push(e), follows: new Map<string, Unsubscribe>() };
     await s.call(M.sessionAttach, { id: "c_desk2" }, thePhone, { stream });

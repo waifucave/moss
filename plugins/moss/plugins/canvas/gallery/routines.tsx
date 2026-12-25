@@ -19,7 +19,7 @@ const RUNS: RoutineRunView[] = [
 const sample = (id: string, name: string, schedule: string, root: string, more: Partial<CodeRoutineView> = {}): CodeRoutineView => ({ id, name, schedule, computer: "Studio", root: `home/Studio/code/${root}`, backend: "moss-code", state: "active", ...more });
 export const SAMPLE_ROUTINES: readonly CodeRoutineView[] = [
   sample("r_packages1", "Keep the packages fresh", "0 9 * * *", "web-app", { nextRunAt: at(24, 9), running: "agent_now", needsYou: true, needsYouSince: at(23, 9, 12), last: RUNS[1]! }),
-  sample("r_flaky0001", "Find flaky tests", "0 * * * *", "api-server", { nextRunAt: at(23, 16), last: run("r_flaky0001", 23, 14, "failed", "The run failed.") }),
+  sample("r_flaky0001", "Find flaky tests", "0 * * * *", "api-server", { level: "ask-risky", madeBy: { session: "agent_tests", title: "Mend the tests" }, nextRunAt: at(23, 16), last: run("r_flaky0001", 23, 14, "failed", "The run failed.") }),
   sample("r_links0001", "Check the links in the docs", "0 8 * * 1", "docs-site", { computer: "Laptop", root: "home/Laptop/code/docs-site", nextRunAt: at(28, 8), last: run("r_links0001", 21, 8, "done", "Every link works.") }),
   sample("r_notes0001", "Write the week's release notes", "30 16 * * 5", "web-app", { state: "paused", last: run("r_notes0001", 18, 16, "done", "Wrote the notes.") }),
   sample("r_backup001", "Copy the photo index", "0 2 * * *", "photos", { computer: "Workshop PC", root: "home/Workshop PC/photos", offline: true, last: run("r_backup001", 21, 2, "done", "Copied.") }),

@@ -1297,6 +1297,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
@@ -1334,6 +1339,11 @@
         "type": "object",
         "properties": {
           "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "computer": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128
@@ -1646,7 +1656,7 @@
       }
     },
     "browser.watchable": {
-      "doc": "This computer's tabs another of the person's devices may watch, read-only.",
+      "doc": "The tabs of this environment, or of another one (`computer`), that another of the person's devices may watch, read-only.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
@@ -1657,7 +1667,13 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1827,6 +1843,10 @@
               ],
               "additionalProperties": false
             }
+          },
+          "computer": {
+            "type": "string",
+            "maxLength": 128
           }
         },
         "required": [
@@ -1878,6 +1898,15 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 64
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "relayed": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [

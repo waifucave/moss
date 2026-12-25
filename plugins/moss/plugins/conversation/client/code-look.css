@@ -32,6 +32,11 @@
   margin-top: 8px;
 }
 
+/* Right under its card, nearer (34 to its middle). */
+.cl-conv__unit[data-unit="question"]:has(.cl-conv-ask) + .cl-conv-working[data-phase="asks"] {
+  margin-top: -1px;
+}
+
 /* A reply's row of small buttons keeps its own room, most of it out of the gap that follows. */
 .cl-conv__unit[data-final] {
   margin-bottom: -11px;
@@ -812,6 +817,7 @@ button.cl-conv-working__beside:hover {
 
 /* A code block: hardly lifted from the page, its language in grey, no line under it. */
 .cl-conv__column .cl-conv-code {
+  max-width: calc(100% + 2 * var(--cl-text-inset));
   margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
   border: none;
   border-radius: var(--moss-radius-medium);
@@ -1262,6 +1268,42 @@ button.cl-conv-working__beside:hover {
   padding: 4px 10px;
 }
 
+/* A session the agent proposes: a question's own ground and width, its name, the task as it would be said, and where. */
+.cl-conv-proposal__title {
+  margin: 0;
+  padding: 0 10px 4px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-proposal__task {
+  position: relative;
+  padding: 0 10px;
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-conv-proposal__task .cl-conv-cut__fade {
+  background: linear-gradient(to bottom, transparent, var(--moss-composer-background));
+}
+
+.cl-conv-proposal__task p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-proposal__where {
+  /* (The foot stands 2 further out than the text over it.) */
+  padding-inline-start: 2px;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-proposal__aside {
+  margin: 0;
+  padding-inline: var(--cl-text-inset);
+  color: var(--moss-color-text-muted);
+}
+
 /* The permission card: on the page's own ground in a quiet frame, its question on a strip of its own at the top, 48 high as in the reference. The
    stack's measures (styles.css: what folds, when, and how tall) count the strip. A card folded to one line has none. */
 .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
@@ -1283,6 +1325,58 @@ button.cl-conv-working__beside:hover {
   padding: 14px 16px;
   border-radius: calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) 0 0;
   background: var(--moss-color-raised);
+}
+
+/* A note that didn't go, where its card stood: the permission card's frame, its question on the strip, the words as what it is about, and the
+   shared row of answers. A long note scrolls in its own box, so the answers stay in sight. */
+.cl-conv-left-note {
+  overflow: hidden;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+}
+
+.cl-conv-left-note__ask {
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--moss-color-raised);
+}
+
+.cl-conv-left-note__words {
+  max-height: 9lh;
+  margin: 0;
+  padding: 12px 16px 8px;
+  overflow-y: auto;
+  animation: cl-fade-below linear both;
+  animation-timeline: scroll(self block);
+  color: var(--moss-color-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-left-note__answers {
+  padding: 8px 16px 14px;
+}
+
+/* While more of the note is below, its last lines fade; read to its end it is whole. Words that fit have no scroll, so no fade. */
+@keyframes cl-fade-below {
+  0%, 90% {
+    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 2lh), transparent);
+    mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 2lh), transparent);
+  }
+
+  100% {
+    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) 100%, transparent);
+    mask-image: linear-gradient(to bottom, var(--moss-color-text) 100%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-conv .cl-conv-left-note__words {
+    animation: cl-fade-below linear both !important;
+    animation-timeline: scroll(self block) !important;
+  }
 }
 
 /* A card that asks no question has no strip: an empty one says nothing. */

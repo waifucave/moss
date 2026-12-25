@@ -38,10 +38,21 @@ import type { PromptPicture } from "./acp/session";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
+import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
+import { ROUTINES, routinesCall, type RoutinesCall } from "./bridge/routines";
+import { SETTINGS, settingsCall } from "./bridge/settings";
+import type { SessionWatches } from "../sessions/session-watches";
+import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
+import { WORKSPACE, workspaceCall, type WorkspaceHere } from "./bridge/workspace";
+import { REPORTS, SESSIONS, STARTED_AT_ONCE, sessionsCall, type SessionBegin, type SessionStart, type SessionsCall } from "./bridge/sessions";
+import { TERMINAL, terminalCall } from "./bridge/terminal";
+import type { AgentTerminals } from "../computers/agent-terminals";
+import type { TerminalTabs } from "../computers/terminal-tabs";
 import type { MossExecTools } from "../contracts/exec-tools";
 import type { AgentRoutingFactory } from "./moss-code/routing";
 import { attachedInstruction, instructionDoorOf, needsGroupDescription, withInstructionInDescriptions } from "./bridge/attached";
-import { MOSS_CODE_ID } from "./moss-code/backend";
+import { codeSessionSandbox, MOSS_CODE_ID } from "./moss-code/backend";
+import { isLocalModel } from "../local-model/address";
 import { newSessionShellMode, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
@@ -55,14 +66,14 @@ import { botChildSandboxSettings } from "./bot-child";
 import { fileToolRefusal } from "./file-tool-fence";
 import { toTrash } from "./trash";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
-import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
+import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin, type ToolDisplay } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
-import { prepareMemberFiles, projectRootsOffLoop } from "../runtime-sdk/project-keys";
+import { prepareMemberFiles, ProjectKeysRefusal, projectRootsOffLoop } from "../runtime-sdk/project-keys";
 import { RESUMABLE_STOP_REASONS, type SessionSpec, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
 import type { Tree } from "../contracts/tree";
 import type { AcpStartSpec, AgentWire } from "./backend";
@@ -76,7 +87,7 @@ import { exposureOf, listChangeModeOf } from "./exposure";
 import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import type { Told } from "../notify/core-updates";
-import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, bridgeInstructions, isBridgeOwnTool, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
+import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, bridgeInstructions, isBridgeOwnTool, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
@@ -84,7 +95,9 @@ import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBack
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
 import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlots, type SendSlots } from "./bridge/messenger";
-import type { ExchangeDepths } from "../sessions/exchange-depth";
+import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
+import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
+import type { SessionProposals } from "../sessions/proposals";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
@@ -96,12 +109,13 @@ import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
 import { FolderPoints } from "../sessions/work/points";
 import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, noteAgentSession, noteOpener, removeAgentRecord, removeBegan, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
-import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript";
+import { redactDeep, AgentTranscript, thereIn, type AgentRecordFile } from "./transcript";
+import type { StartAgentThere } from "./hand-over";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
 import { sessionKept } from "../runtime-sdk/session-kept";
-import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, MEMORY_GONE_EMPTY, NOT_OPENED_AGAIN, NOT_STARTED, placeTaken } from "./heard";
+import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, MEMORY_GONE_EMPTY, NOT_OPENED_AGAIN, NOT_STARTED, goesAlone, placeTaken, unreadInputs } from "./heard";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
 import { homeTreePath, sessionScratchDir } from "../bots/paths";
@@ -111,9 +125,10 @@ import { agentCheckContext } from "./plugin-reach";
 import { remoteReadsFolder, rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { writable } from "./sandbox/writers";
 import { UNCLASSIFIED_TOOL_KIND, stallLimitFor } from "../contracts/agent-backend";
-import { titleWithName } from "../approvals/title-name";
+import { nameInLine, titleWithName } from "../approvals/title-name";
 import { AGENT_TITLES } from "../approvals/card-words";
 import { spokenLine } from "../talks/spoken-line";
+import { verbs } from "../approvals/verbs";
 
 const realOf = (read: () => string): string | undefined => { try { return read(); } catch { return undefined; } };
 const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
@@ -122,6 +137,9 @@ const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "dar
 /** The in-process backend's id (`IN_PROCESS_BACKEND_ID`, subagent-backend.ts): its delegations run the plugins' hooks
  *  in their own runtime. Named here, not imported, so the manager doesn't load the embedded runtime's modules. */
 export const HOOKED_IN_RUNTIME_BACKEND = "moss";
+
+/** The page reader on a session's bridge (the web plugin's): under its own server's name, and MOSS's own once the runtime lets it be. */
+const WEB_FETCH = ["web__WebFetch", "moss__WebFetch"];
 
 export interface AgentManagerOptions {
   /** The MOSS home: transcripts go under `<home>/bots/<bot>/agents/`. */
@@ -163,9 +181,35 @@ export interface AgentManagerOptions {
   clock: Clock;
   pluginTools?: BridgeToolSource;
   /** `Glossary` on the bridge: the plugins' skills, agent definitions and tools in the session's scope. */
-  glossary?: (sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts) => Promise<GlossaryAnswer>;
+  glossary?: (sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts, own?: readonly BridgeToolDef[]) => Promise<GlossaryAnswer>;
   /** `NotifyPerson`: which sessions may tell the person something, and the way it goes (`notify/core-updates.ts`). Without it none is offered it. */
   tellPerson?: { may(view: Told): boolean; say(sessionId: string, text: string): string };
+  /** `Terminal`: the terminal tabs beside a session, and a tab's folder as a path of this disk (undefined: not here, or not to be named). Without it none is offered it. */
+  /** `Panel`: what a session's agent asks to have shown beside its conversation, and a path of this disk as the window names it. Without it none is offered it. */
+  panel?: {
+    show(session: string, what: PanelShow): void; treePath(real: string): string | undefined;
+    /** The site of a page that MOSS or the person keeps closed to web reading (`WebFetch` refuses it too), for a session in `root`. */
+    closedSite?(url: string, root: string): string | undefined;
+  };
+  /** `Sessions` and `Routines`: one of their calls, done as the person's own (through the one door between their environments). Without it neither is offered. */
+  sessionCalls?(call: SessionsCall | RoutinesCall, params: Record<string, unknown>): Promise<unknown>;
+  /** `Sessions` starting one: the person's own `agent.start`, for that session (`by`), without its first message. */
+  sessionStart?(params: SessionStart, by: StartedFor): Promise<{ session: string }>;
+  /** The sessions agents propose to the person (`sessions/proposals.ts`). */
+  proposals?(): Pick<SessionProposals, "of" | "propose"> | undefined;
+  /** `Workspace`: what this environment gives it of what stands around the code. Without it none is offered it. */
+  workspace?(): WorkspaceHere;
+  /** `Sessions`, watch: once those the engine keeps them with are up (`sessions/session-watches.ts`). */
+  sessionWatches?(): Pick<SessionWatches, "watch" | "unwatch"> | undefined;
+  /** `Settings`: the default bot's own tools for them, for this session and what started its turn. Without it none is offered it. */
+  settings?(session: string, turn: SessionTurn): readonly CoreToolDef[];
+  terminals?: {
+    tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined>;
+    /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
+    agent?: Pick<AgentTerminals, "open" | "stop" | "close">; treePath?(real: string): string | undefined;
+  };
+  /** `Suggest` (`registry/suggest.ts`), for the sessions `tellPerson.may` names. Without it none is offered it. */
+  suggest?: (sessionId: string, input: unknown) => Promise<{ text: string; isError: boolean }>;
   /** The user's OKs for agents with no admitted sandbox (sandbox/oks.ts): `FileAgentOks` in the daemon. */
   oks?: AgentOks;
   /** The plugins' skills, agent definitions and hooks per session (B-M2's registry); none until then. */
@@ -287,11 +331,15 @@ export interface AgentSessionHooks {
 
 /** Who asks for an agent: a bot from one of its sessions, or the user (a coding session, `moss code`). */
 export type AgentCaller =
-  | { kind: "project"; session: string }
+  /** `there`: its main session runs on another of the person's environments, and is this project's. */
+  | { kind: "project"; session: string; there?: { id: string; name: string } }
   | { kind: "bot"; bot: string; session: string; origin: TurnOrigin; level?: Level }
   | { kind: "user"; device: string; sentAt?: number; clientMessageId: string }
   /** A run of the person's own coding routine (`code-routines/`): the folder is the one the person chose. */
   | { kind: "routine"; routine: string; name: string };
+
+/** The session whose agent starts one (`Sessions`), and the level it works at: the new one is never above it. */
+export interface StartedFor { session: string; atMost: Level }
 
 /** Whether a bot's new agent came up. `theirs`: it didn't by the person's own act (stopped, a download they declined). */
 export type AgentCameUp = { up: true } | { up: false; why: string; theirs: boolean };
@@ -299,6 +347,8 @@ export interface StartedAgent { sessionId: string; transcript: string; /** A bot
 
 export interface AgentRequest {
   caller: AgentCaller;
+  /** A coding routine's run: the level it never works above (`CodeRoutineView.level`). */
+  atMost?: Level;
   projectName?: string;
   /** What the person says about that project, and its icon. */
   project?: ProjectDetails & { icon?: string };
@@ -318,9 +368,15 @@ export interface AgentRequest {
   /** The plugin agent definition it starts from, as the core read it from the registry (never the bot's words): its
    *  start record and its session row name it (`SessionView.definition`, `<plugin>:<id>`). */
   definition?: { pluginId: string; id: string };
+  /** Another session's agent starts it, by the person's own call: it counts as that one's (`startedBy`). */
+  by?: StartedFor;
   /** A person started a coding session from a desktop or phone that draws OpenUI Lang.
    *  Bot agents and terminal starts omit this section. */
   visual?: boolean;
+  /** Its id, from the start's own (started-id.ts): a session here that has it is the one this start made before. */
+  id?: string;
+  /** How deep in a chain of messages between sessions its task is, as the environment that asks counts it (exchange-depth.ts). */
+  depth?: number;
 }
 
 /** What one adapter ask came to: `stop` set, the start ends there with that line (a combined card's no). */
@@ -334,7 +390,12 @@ type ListingStart = Pick<Entry, "backend" | "root" | "computer" | "sandboxHeld">
 /** What a session's context is counted by, of one that runs or was stopped. */
 type AtRest = Pick<Entry, "id" | "backend" | "daemon" | "bot" | "model" | "said" | "peer">;
 
-interface Entry {
+/** The turn a session is in: who started it, and with what. */
+export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
+
+interface Entry extends ReadState {
+  /** What started its turn. */
+  began?: TurnInput;
   /** What fills its context, as its agent last said it. */
   said?: SessionContextFill;
   importHistory?: OutsideHistory;
@@ -429,7 +490,10 @@ export interface PeerHostedAgent {
 }
 
 /** An agent this computer's bot placed on another computer (A's side of remote.ts): its session is in this host. */
-export interface RemoteAgentEntry {
+/** Whether an agent has read all that was sent to its session (`#withUnread`); not known until the session's record was looked through once. */
+interface ReadState { allRead?: boolean }
+
+export interface RemoteAgentEntry extends ReadState {
   id: string;
   computer: string;
   device: string;
@@ -580,7 +644,7 @@ export class AgentManager {
     return {
       ...(off.length === 0 ? {} : { off }),
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
-      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()),
+      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()), onDemand: this.#onDemand(e),
     };
   }
 
@@ -698,10 +762,10 @@ export class AgentManager {
 
   /** Refuses a root a bot (or a project's main agent) named that no agent of its may have (`botRootRefusal`): the folder as named
    *  against the home as written, and where it really is against the home as it really is. */
-  async #checkNamedRoot(root: string, rootPath: string, caller: "bot" | "project", bot: string | undefined): Promise<void> {
+  async #checkNamedRoot(root: string, rootPath: string, caller: "bot" | "project" | "session", bot: string | undefined): Promise<void> {
     if (this.#ownRoot(rootPath, bot) !== undefined) return;
     const why = await botRootRefusalOnDiskAsync(this.#rootAsAsked(root), this.#o.userHome, hostOsOf());
-    if (why !== undefined) throw new ContractError("refused", `${caller === "bot" ? "an agent a bot starts" : "a project member"} works in a folder of your own inside your home; ${root.slice(0, 200)} ${why}`);
+    if (why !== undefined) throw new ContractError("refused", `${caller === "bot" ? "an agent a bot starts" : caller === "session" ? "a session an agent starts" : "a project member"} works in a folder of your own inside your home; ${root.slice(0, 200)} ${why}`);
   }
 
   /** What an agent may reach, from this computer's fence: the MOSS home (but its root, when that is its bot's own work folder),
@@ -772,6 +836,7 @@ export class AgentManager {
       else await mkdir(folder, { recursive: true, mode: 0o700 });
       return await realpath(folder);
     } catch (err) {
+      if (err instanceof ProjectKeysRefusal) throw err; // The start would only wait for the same again.
       this.#o.log?.(`[agents] ${e.id}: no memory folder: ${err instanceof Error ? err.message : String(err)}`);
       return undefined;
     }
@@ -924,10 +989,14 @@ export class AgentManager {
     return root;
   }
 
+  /** The agents that list the conversations they had outside MOSS. */
+  outsideBackends() {
+    return this.#o.backends().filter(b => b.userStartable !== false && b.quirks.placement === "local" && b.quirks.sessions.list && b.quirks.sessions.load.supported && b.listExternal !== undefined);
+  }
+
   async listOutside(backendId: string) {
-    const backend = this.#o.backends().find(b => b.id === backendId && b.userStartable !== false);
-    if (!backend || backend.quirks.placement !== "local" || !backend.quirks.sessions.list || !backend.quirks.sessions.load.supported ||
-        !backend.listExternal) {
+    const backend = this.outsideBackends().find(b => b.id === backendId);
+    if (!backend?.listExternal) {
       throw new ContractError("refused", "This agent cannot list saved sessions.");
     }
     const sessionId = "listing_" + randomUUID();
@@ -982,18 +1051,49 @@ export class AgentManager {
   }
 
   async start(req: AgentRequest): Promise<StartedAgent> {
-    return this.#start(req);
+    const started = await this.#madeBefore(req) ?? await this.#start(req, undefined, req.id);
+    if (req.caller.kind === "bot") this.#showIn(req.caller.session, req, started);
+    return started;
   }
 
-  /** Whether a session just opened comes up: its agent is running, or its first turn ended without it. Watched from before that turn. */
+  /** The card of an agent a bot started, in the conversation that started it, once it is up. One that didn't come up leaves nothing there:
+   *  its bot is told. */
+  #showIn(session: string, req: AgentRequest, started: StartedAgent): void {
+    const show = (): void => {
+      const v = this.#o.host.get(started.sessionId);
+      const title = (v?.title ?? req.title)?.trim();
+      const folder = this.#o.tree.resolve(req.root);
+      const computer = v?.computer ?? req.computer ?? (folder.area === "home" ? folder.computer : this.#o.computer);
+      try {
+        (this.#o.host as Partial<Pick<DurableSessionHost, "recordCore">>).recordCore?.(session, { type: "agent_opened", agent: started.sessionId, backend: req.backend, computer, ...(title ? { title: title.slice(0, 200).toWellFormed() } : {}) });
+      } catch { /* the conversation is gone */ }
+    };
+    if (started.up === undefined) show();
+    else void started.up.then((u) => { if (u.up) show(); }, () => undefined);
+  }
+
+  /** The session this start made before, with what is left of the start: the engine may have ended before the person's first words were in it. */
+  async #madeBefore(req: Pick<AgentRequest, "id" | "caller" | "prompt">): Promise<StartedAgent | undefined> {
+    const { id, caller, prompt } = req;
+    const made = id === undefined ? undefined : this.#o.host.get(id);
+    if (made === undefined || caller.kind !== "user") return undefined;
+    // (Under the same message id: one that is there already is not said twice.)
+    if (prompt.length > 0) await this.#o.host.sendUser(made.id, { text: prompt, device: caller.device, clientMessageId: caller.clientMessageId, sentAt: caller.sentAt ?? this.#o.clock.now() });
+    return { sessionId: made.id, transcript: new AgentTranscript(this.#o.home, made.id, undefined).treeWirePath };
+  }
+
+  /** Whether a session just opened comes up: its agent is running, or its first turn ended without it. What it said before counts too. */
   #cameUp(id: string): Promise<AgentCameUp> {
     return new Promise((resolve) => {
-      const off = this.#o.host.subscribe(id, (r) => {
+      const look = (r: unknown): void => {
         const e = r as { type: string; event?: { type?: string }; end?: { reason?: string; text?: string } };
         if (e.type === "driver" && e.event?.type === "agent_started") done({ up: true });
         else if (e.type === "turn_ended") done({ up: false, why: e.end?.text ?? "it stopped before it began", theirs: e.end?.reason !== "failed" || e.end.text?.includes(ADAPTER_DECLINED) === true });
-      });
+      };
+      const off = this.#o.host.subscribe(id, look);
       const done = (r: AgentCameUp): void => { queueMicrotask(off); resolve(r); };
+      // (One started on another environment may be up already.)
+      for (const r of this.#o.host.history(id, { limit: 200 })) look(r);
     });
   }
 
@@ -1002,8 +1102,10 @@ export class AgentManager {
   async startChat(req: Omit<AgentRequest, "root" | "computer" | "backend" | "chat" | "definition" | "projectName">): Promise<StartedAgent> {
     if (req.caller.kind !== "user") throw new ContractError("refused", "Only a person starts a chat.");
     const userHome = this.#o.userHome ?? homedir();
-    const id = this.newSessionId();
-    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, id);
+    const before = await this.#madeBefore(req);
+    if (before !== undefined) return before;
+    const id = req.id ?? this.newSessionId();
+    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, id, req.id !== undefined);
     try {
       const root = homeTreePath({ userHome: await realpath(userHome), computer: this.#o.computer, dir: folder });
       if (root === undefined) throw new ContractError("refused", "This environment has no place for a chat's folder.");
@@ -1016,10 +1118,10 @@ export class AgentManager {
 
   /** The folder of a session made beside a chat (beside.ts), `root` the chat's: a branch works in a copy of it, and what a side chat is sent
    *  lies in one of its own. */
-  async chatBeside(root: string, as: string, how: "side" | "branch" | { since: number }): Promise<{ root?: string; first?: string; changed?: true; drop(): Promise<void> }> {
+  async chatBeside(root: string, as: string, how: "side" | "branch" | { since: number }, again = false): Promise<{ root?: string; first?: string; changed?: true; drop(): Promise<void> }> {
     const userHome = this.#o.userHome ?? homedir();
     const was = await this.startRoot(root);
-    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, as);
+    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, as, again);
     const drop = () => rm(folder, { recursive: true, force: true });
     if (how === "side") return { drop };
     try {
@@ -1053,17 +1155,18 @@ export class AgentManager {
     }
     const lead = req.caller.kind === "project" ? this.#o.host.get(req.caller.session) : undefined;
     if (req.projectName !== undefined && (req.caller.kind !== "user" || !canOrchestrate(backend))) throw new ContractError("refused", "Choose an agent that accepts project tools.");
-    if (req.caller.kind === "project" && (!projectLead(lead) || backend.userStartable === false || lead.computer !== computer)) throw new ContractError("refused", "Choose a coding agent on the project environment.");
+    const leadsThere = req.caller.kind === "project" ? req.caller.there : undefined;
+    if (req.caller.kind === "project" && (backend.userStartable === false || (leadsThere === undefined && (!projectLead(lead) || lead.computer !== computer)))) throw new ContractError("refused", "Choose a coding agent on the project environment.");
     const rootPath = await this.#rootPathAsync(req.root, req.caller.kind === "bot" ? req.caller.bot : undefined);
     if (outside && (rootPath !== outside.cwd || backend.pluginId !== outside.pluginId || backend.userStartable === false)) {
       throw new ContractError("refused", "The agent or its folder changed.");
     }
     // A root a bot names (model text) holds to `botRootRefusal`: a folder of the user's own, never their whole home.
-    if (req.caller.kind === "bot" || req.caller.kind === "project") await this.#checkNamedRoot(req.root, rootPath, req.caller.kind, req.caller.kind === "bot" ? req.caller.bot : undefined);
+    if (req.caller.kind === "bot" || req.caller.kind === "project" || req.by !== undefined) await this.#checkNamedRoot(req.root, rootPath, req.caller.kind === "user" || req.caller.kind === "routine" ? "session" : req.caller.kind, req.caller.kind === "bot" ? req.caller.bot : undefined);
 
     const id = named ?? this.newSessionId();
     const chat = req.chat === true ? { chat: true as const } : {};
-    const project = req.projectName === undefined ? lead?.project : { id, name: req.projectName };
+    const project = req.projectName === undefined ? leadsThere ?? lead?.project : { id, name: req.projectName };
     // Written before its main agent starts, which reads the goal, the folders and the instructions from it.
     if (project?.id === id && this.#o.host.projects !== undefined) {
       const now = this.#o.clock.now(), { icon, ...about } = req.project ?? {};
@@ -1094,11 +1197,12 @@ export class AgentManager {
     const shellMode = req.chat === true ? undefined : backend.id === MOSS_CODE_ID || this.#o.group !== undefined ? (this.#o.shellMode === undefined ? undefined : newSessionShellMode(this.#o.shellMode())) : undefined;
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     // Only a coding session has its own level; a bot's agent follows its bot and its computer, as ever.
-    const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
+    const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by?.atMost ?? req.atMost) : undefined;
     const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(project ? { project } : {}),
-      ...(lead ? { startedBy: { kind: "session" as const, session: lead.id } } : {}),
+      ...(req.caller.kind === "project" ? { startedBy: { kind: "session" as const, session: req.caller.session } } : {}),
+      ...(req.by === undefined ? {} : { startedBy: { kind: "session" as const, session: req.by.session }, reports: true as const }),
       ...(req.caller.kind === "routine" ? { startedBy: { kind: "routine" as const, routine: req.caller.routine } } : {}),
       ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }),
       ...(req.title === undefined ? {} : { title: req.title }),
@@ -1114,7 +1218,7 @@ export class AgentManager {
       try {
         await entry.driver.loadOutside();
         this.#o.host.open(spec, entry.driver);
-        this.#o.host.importCodingHistory!(id, req.caller.device, redactDeep(history.messages, [entry.token]));
+        await this.#o.host.importCodingHistory!(id, req.caller.device, redactDeep(history.messages, [entry.token]));
         return { sessionId: id, transcript: transcript.treeWirePath };
       } catch (err) {
         await entry.driver.stop();
@@ -1132,8 +1236,8 @@ export class AgentManager {
     const up = req.caller.kind === "bot" ? this.#cameUp(id) : undefined;
     try {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
-      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
-      else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
+      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: req.depth ?? this.#spawnDepth(req.caller.session) });
+      else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: req.depth ?? this.#spawnDepth(req.caller.session) });
       else if (req.caller.kind === "routine") await this.#o.host.deliver(id, { from: "routine", routine: req.caller.routine, name: req.caller.name, sideThread: id, text: req.prompt });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
       // The person opened a coding session and has typed nothing: the agent starts now, while they write, so the first
@@ -1150,6 +1254,23 @@ export class AgentManager {
 
   /** `Agent` on another computer (remote.ts): that computer opens the agent first, checking its backend and root, so a
    *  refusal reaches the bot at once; then the session opens here, as for a local agent. */
+  /** Starts a bot's agent on another environment, which keeps it (`HandOver.startAgentThere`); set once this one can ask others. */
+  startsThere(start: StartAgentThere | undefined): void { this.#agentThere = start; }
+  #agentThere: StartAgentThere | undefined;
+
+  /** An agent of a bot or a project on another environment: a session of that one, which this one follows. It gets its task with its start, and reports as
+   *  every session does. Undefined where that environment's MOSS is older: the agent is then this one's, run there (remote.ts). */
+  async #startThere(req: AgentRequest, caller: Extract<AgentCaller, { kind: "bot" | "project" }>, project: { id: string; name: string } | undefined, computer: string): Promise<StartedAgent | undefined> {
+    const id = await this.#agentThere?.(computer, {
+      backend: req.backend, root: req.root, session: caller.session, task: req.prompt, depth: this.#spawnDepth(caller.session),
+      ...(caller.kind === "bot" ? { bot: caller.bot, ...(caller.level === undefined ? {} : { level: caller.level }) } : { project: { id: project!.id, name: project!.name } }),
+      ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...(req.title === undefined ? {} : { title: req.title.slice(0, 120) }), ...(req.definition === undefined ? {} : { definition: req.definition }),
+    });
+    if (id === undefined) return undefined;
+    const bot = caller.kind === "bot" ? caller.bot : undefined;
+    return { sessionId: id, transcript: thereIn(this.#o.host.get(id)?.computer ?? computer, new AgentTranscript(this.#o.home, id, bot, undefined, { prepared: true }).treeWirePath), ...(bot === undefined ? {} : { up: this.#cameUp(id) }) };
+  }
+
   async #startRemote(req: AgentRequest, computer: string): Promise<StartedAgent> {
     const lead = req.caller.kind === "project" ? this.#o.host.get(req.caller.session) : undefined;
     if (req.caller.kind === "project" && (!projectLead(lead) || lead.computer !== this.#o.computer)) {
@@ -1163,6 +1284,7 @@ export class AgentManager {
     if (loc.area !== "home" || loc.computer !== computer) {
       throw new ContractError("refused", `an agent on ${computer} works in a folder of ${computer}'s home (home/${computer}/…)`);
     }
+    if (req.caller.kind !== "user") { const made = await this.#startThere(req, req.caller, lead?.project, computer); if (made !== undefined) return made; }
     const id = this.newSessionId();
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;
     const parent = req.caller.kind === "bot" ? req.caller.session : undefined;
@@ -1173,7 +1295,7 @@ export class AgentManager {
     const visual = req.visual === true && req.caller.kind === "user" ? { visual: true as const } : {};
     // A coding session's own approval level starts as its computer's now; that computer, which judges the agent's requests, is told.
     // A bot's agent has none.
-    const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
+    const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by?.atMost ?? req.atMost) : undefined;
     const chosen = startLevel !== undefined && (LEVELS as readonly string[]).includes(startLevel) ? (startLevel as Level) : undefined;
     const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(lead ? { projectMember: true } : {}), ...(level === undefined ? {} : { level }), ...(chosen === undefined ? {} : { chosen }), ...definition, ...visual };
     const record: AgentRecordFile = {
@@ -1197,6 +1319,7 @@ export class AgentManager {
     const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: req.backend, root: req.root, ...who,
       ...(lead?.project ? { project: lead.project, startedBy: { kind: "session" as const, session: lead.id } } : {}),
+      ...(req.by === undefined ? {} : { startedBy: { kind: "session" as const, session: req.by.session }, reports: true as const }),
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
       ...(startLevel === undefined ? {} : { level: startLevel }),
@@ -1231,7 +1354,7 @@ export class AgentManager {
       transcript: new AgentTranscript(this.#o.home, id, daemon.bot, undefined, { prepared: preparing }),
       record, daemon,
       driver: undefined as unknown as RemoteAgentEntry["driver"],
-      promptOf: (input) => promptOf(input, (id) => this.#o.host.get(id)?.title),
+      promptOf: (input) => this.#withUnread(id, r, input, (i) => promptOf(i, (s) => this.#o.host.get(s)?.title)),
       started: (agentSessionId) => {
         if (r.daemon.agentSessionId === agentSessionId) return;
         const { heard: _of, gaveUp: _older, ...before } = r.daemon;
@@ -1360,8 +1483,8 @@ export class AgentManager {
   handedRecord(id: string): HandedRecord | undefined {
     const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (read.kind !== "ok") return undefined;
-    const { backend, pluginId, definition, visual, bridge, startedAt, agentSessionId } = read.record;
-    return { backend, startedAt, ...(pluginId === undefined ? {} : { pluginId }), ...(definition === undefined ? {} : { definition }), ...(visual === undefined ? {} : { visual }), ...(bridge === undefined ? {} : { bridge }), ...(agentSessionId === undefined ? {} : { agentSessionId }) };
+    const { backend, pluginId, definition, visual, bridge, startedAt, agentSessionId, projectMember, rootWas } = read.record;
+    return { backend, startedAt, ...(projectMember === undefined ? {} : { projectMember }), ...(rootWas === undefined ? {} : { rootWas }), ...(pluginId === undefined ? {} : { pluginId }), ...(definition === undefined ? {} : { definition }), ...(visual === undefined ? {} : { visual }), ...(bridge === undefined ? {} : { bridge }), ...(agentSessionId === undefined ? {} : { agentSessionId }) };
   }
 
   /** A session comes to this computer to stay: its agent must be one this computer has, and its folder one it may work in. Then
@@ -1800,6 +1923,7 @@ export class AgentManager {
         // The loop brake's depth of this turn (agents/bridge/messenger.ts): the host sets it too as the turn starts (the same store
         // when `depths` is the host's), so this only matters to a manager given no host store.
         this.#messenger.turnStarted(id, input);
+        entry.began = input;
         entry.toldNotOpened = entry.notOpened === true;
         entry.notOpened = false;
         this.#o.turnStarted?.(id, input, origin);
@@ -1815,7 +1939,8 @@ export class AgentManager {
         if (root !== undefined) await this.points?.keep(id, root, this.#personText(entry, input) ?? "");
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
         const command = this.#isCommand(entry, input);
-        const asked = there ?? await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), command ? undefined : deviceLineOf(this.#o, id, input));
+        const own = (i: TurnInput, line?: string) => promptOf(i, (s) => this.#o.host.get(s)?.title, (path) => this.#hostPathOf(path), line);
+        const asked = there ?? await this.#withUnread(id, entry, input, (i) => own(i, i !== input || command ? undefined : deviceLineOf(this.#o, id, i)));
         // Only for what the agent began on its own: what follows waits for the next message.
         if (input.from === "task" && input.task === LATE_RESULT_TASK) return asked;
         const prompt = entry.daemon.first === undefined ? asked : { ...asked, text: `${entry.daemon.first}\n\n${asked.text}` };
@@ -2151,6 +2276,8 @@ export class AgentManager {
       origin: e.driver.currentOrigin() ?? "agent",
       computers: [e.computer],
       effect: "other",
+      words: { title: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Download ${n}'s adapter?`, "Download an agent's adapter?"), does: `download the code from npm that ${nameInLine(name) ?? "an agent"} needs, and run it`, acts: ["source"] },
+      options: verbs("Download"),
       fields: {
         // The agent's name comes from a plugin or a registry entry, so it is a row of its own (a name), never a word of the engine's sentence.
         title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Download ${n}'s adapter?`, "Download an agent's adapter from npm?") },
@@ -2199,6 +2326,7 @@ export class AgentManager {
       origin: e.driver.currentOrigin() ?? "agent",
       computers: [e.computer],
       effect: "other",
+      words: { title: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Start ${n}?`, "Start an agent?"), does: `download code from npm and start ${nameInLine(name) ?? "an agent"} with it${facts.sandboxed ? "" : ", without a sandbox"}`, acts: ["source"] },
       fields: {
         title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Start ${n}?`, "Start an agent with code downloaded from npm?") },
         what: { type: "text", text: `The agent below needs an adapter that MOSS doesn't have yet. If you say yes, MOSS downloads the package named below from npm (code from npm that MOSS will run, not MOSS's own) and starts the agent${facts.sandboxed ? "" : " without a sandbox"}. ${risk}While it runs, it could read MOSS's logins and approve its own cards.${facts.sandboxed || !this.#readRulesHeld() ? "" : " It is not held to your read rules either: it can read a file you ruled out. Once started, the bot can keep sending it requests while it runs."} Nothing is downloaded unless you say yes, and nothing is started.` },
@@ -2258,6 +2386,9 @@ export class AgentManager {
     } catch (err) {
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${reattach === undefined ? "didn't start" : "couldn't open its saved session"}: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500)}`);
       const own = (e.backend as { inProcess?: boolean }).inProcess === true;
+      e.allRead = false;
+      // Its folder's roots, that no thread answered for in time (the reason is in the log): the saved session, if there is one, wasn't touched.
+      if (err instanceof ProjectKeysRefusal) throw new ContractError("failed", reattach === undefined ? NOT_STARTED : NOT_OPENED_AGAIN, { waited: true });
       if (!failedToOpen(err)) throw err;
       // MOSS's own agent: a plain sentence, the runtime's reason is in the log. Another maker's says itself what is wrong with it.
       if (reattach === undefined || this.#reattachOf(e, reattach.agentSessionId) === undefined) throw own && reattach === undefined ? new ContractError("failed", NOT_STARTED) : err;
@@ -2305,7 +2436,7 @@ export class AgentManager {
     const coordinating = projectLead(this.#o.host.get(e.id));
     const spec: AcpStartSpec = {
       // Only a bridge carrying plugin tools can start a background child.
-      ...(e.background && view.tools.some((t) => !isBridgeOwnTool(t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
+      ...(e.background && view.tools.some((t) => !this.#ownTool(e, t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
       ...(coordinating ? { coordinating: true } : {}),
       ...(e.memory === undefined ? {} : { memory: e.memory }),
       ...(e.chat === true ? { chat: await this.#chatPlaces(e) } : {}),
@@ -2321,7 +2452,7 @@ export class AgentManager {
       // same text on every start, so the agent's cached prefix holds (a system-prompt append, or the first message's preamble).
       // The essentials, with (for a harness whose door is the system prompt) what an attached session does; Codex's goes in its own
       // session config (`attachedInstruction`), and a harness with no door has it in the group's description (`#bridgeView`).
-      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(this.#withStyle(e, door)(withCodeAnswers(coordinating ? view.instructions : e.chat === true ? chatInstructions({ serverName: e.serverName, folder: e.rootPath, os: hostOsOf(), added: this.#foldersOf(e) }) : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true))),
+      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(this.#withStyle(e, door)(withCodeAnswers(coordinating ? view.instructions : e.chat === true ? chatInstructions({ serverName: e.serverName, folder: e.rootPath, os: hostOsOf(), added: this.#foldersOf(e) }) : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName, window: this.#windowTools(e).length > 0 }), e.bot === undefined && e.daemon.visual === true))),
       ...(attachedText !== undefined && door === "codex-config" ? { attachedInstruction: attachedText } : {}),
       bridge: {
         name: e.serverName,
@@ -2440,6 +2571,10 @@ export class AgentManager {
       origin: e.driver?.currentOrigin() ?? "agent",
       computers: [e.computer],
       effect: "other",
+      words: {
+        title: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => sandboxed ? `Start an untested ${n}?` : `Start ${n} without a sandbox?`, sandboxed ? "Start an untested agent?" : "Start an agent without a sandbox?"),
+        does: sandboxed ? `start a version of ${nameInLine(name) ?? "an agent"} that MOSS hasn't tested` : `start ${nameInLine(name) ?? "an agent"} without a sandbox MOSS can count on`, acts: nameInLine(name) === undefined ? ["source"] : [],
+      },
       fields: {
         // The agent's name stands in the title only where it may (`titleWithName`: MOSS's own and its bundled plugins'); it is
         // always a row of its own, marked as a name.
@@ -2522,7 +2657,7 @@ export class AgentManager {
     // The plugins' tool.before hooks, before the broker (best effort: see the header). A plugin's tool on the bridge
     // meets them where it runs (plugin-reach.ts), under its own name, so not here a second time.
     const pluginOnBridge = raw.mcp !== undefined && raw.mcp.server === e.serverName && e.bridgeTools.includes(raw.mcp.tool)
-      && !isBridgeOwnTool(raw.mcp.tool);
+      && !this.#ownTool(e, raw.mcp.tool);
     if (this.#o.hooks !== undefined && e.backend.id !== HOOKED_IN_RUNTIME_BACKEND && !pluginOnBridge) {
       const reject = (): AgentPermissionAnswer => {
         const r = raw.options.find((o) => o.kind === "reject_once");
@@ -2598,6 +2733,8 @@ export class AgentManager {
       // there would answer the bot's own calls too. Without a rule key the card offers no "always".
       ...(e.bot !== undefined || ruleKeyOf(e.backend.id, ask) === undefined ? {} : { ruleKey: ruleKeyOf(e.backend.id, ask)! }),
       fields: cardFields(e, ask),
+      // What the agent says its command is for: the card's sentence, which says whose word it is.
+      ...(effect === "execute" ? { words: { described: { text: (ask.rawInput as { description?: unknown } | undefined)?.description } } } : {}),
       agent: {
         backend: e.backend.id,
         toolCallId: ask.toolCallId,
@@ -3210,6 +3347,10 @@ export class AgentManager {
           if (typeof message !== "string" || message.trim() === "") return { content: [{ type: "text", text: "NotifyPerson needs a message." }], isError: true };
           return { content: [{ type: "text", text: this.#o.tellPerson!.say(id, message) }], isError: false };
         }
+        if (c.tool === SUGGEST.name && this.#mayTell(e) && this.#o.suggest !== undefined) {
+          const r = await this.#o.suggest(id, c.input);
+          return { content: [{ type: "text", text: r.text }], isError: r.isError };
+        }
         const lead = this.#o.host.get(id);
         if (projectLead(lead) && !checkTools.has(c.tool)) {
           // A MOSS lead keeps its listed plugin tools on their normal judged path, including
@@ -3219,6 +3360,99 @@ export class AgentManager {
           }
         }
         const signal = e.driver.currentSignal();
+        if (this.#windowTools(e).some((t) => t.name === c.tool)) {
+          const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }) => {
+            const level = this.#routineLevelOf(e);
+            return source.judge?.(this.#facts(e), {
+              computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
+            }, { ...call, callId: c.callId, as: c.tool });
+          };
+          // As the session's own Read of that place: the same check, the same rules.
+          const mayRead = async (at: string) => (await judged({ served: "Read", input: { file_path: at } })) ?? { allowed: true as const };
+          const agentTabs = this.#o.terminals?.agent;
+          const folder = this.#o.terminals?.treePath?.(e.rootPath);
+          const r: { text: string; isError: boolean; display?: ToolDisplay } = c.tool === SESSIONS.name
+            ? await sessionsCall(c.input, {
+              self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params),
+              proposed: () => this.#o.proposals?.()?.of(e.id) ?? [],
+              ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => (off === true ? w.unwatch(e.id, session) : w.watch(e.id, session)) }))(this.#o.sessionWatches?.()),
+              propose: async (p, task) => {
+                const start = this.#startOf(e, p), at = this.#o.proposals?.();
+                if ("refused" in start) return start;
+                return at === undefined ? { refused: "Sessions can't be proposed here." } : at.propose(e.id, { ...start, title: p.title! }, task);
+              },
+              ...(this.#o.sessionStart === undefined ? {} : {
+                begin: async (p, task) => {
+                  const depth = this.#messenger.depthOf(e.id);
+                  if (depth + 1 > EXCHANGE_DEPTH_LIMIT) return { refused: brakeRefusal(depth) };
+                  if ((this.#o.host.get(e.id)?.waiting?.children ?? 0) >= STARTED_AT_ONCE) return { refused: `${STARTED_AT_ONCE} sessions you started are still at work. Start another once one is done.` };
+                  const start = this.#startOf(e, p);
+                  if ("refused" in start) return start;
+                  // By the level, as its own acts; with nothing to judge it, none begins.
+                  const v = (await judged({ served: `mcp__moss__${SESSIONS.name}`, input: { task }, startsSession: { folder: start.root, agent: start.backend, ...(p.model === undefined ? {} : { model: p.model }) } }))
+                    ?? { allowed: false as const, message: "The start was refused: this environment has no approvals to judge it." };
+                  if (!v.allowed) return { refused: v.message };
+                  const { session } = await this.#o.sessionStart!(start, { session: e.id, atMost: this.#levelOf(e) });
+                  // The task is this session's own message, never the person's.
+                  const said = await this.#send(e.id, `${task}\n\n${REPORTS}`, session).then(() => undefined, (err: unknown) => (err instanceof Error ? err.message : String(err)));
+                  // (A MOSS there from before this starts it as the person's, and tells nobody.)
+                  const silent = this.#o.host.get(session)?.startedBy?.kind !== "session";
+                  return { session, ...(silent ? { silent: true as const } : {}), ...(said === undefined ? {} : { unsaid: said }) };
+                },
+              }),
+            })
+            : c.tool === WORKSPACE.name
+            ? await workspaceCall(c.input, {
+              self: e.id, root: e.rootPath, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", here: this.#o.workspace!(), mayRead,
+              // By the level, as its own acts; with nothing to judge it, none goes.
+              mayRemove: async (paths) => (await judged({ served: `mcp__moss__${WORKSPACE.name}`, input: { remove: [...paths] }, removesWorktrees: paths }))
+                ?? { allowed: false, message: "Nothing was removed: this environment has no approvals to judge it." },
+            })
+            : c.tool === ROUTINES.name
+            ? await routinesCall(c.input, {
+              readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", backend: e.backend.id, root: this.#o.host.get(e.id)?.root ?? `home/${e.computer}`,
+              ask: (call, params) => this.#o.sessionCalls!(call, params), by: { session: e.id, atMost: this.#routineLevelOf(e) ?? this.#levelOf(e) },
+              // By the level, as its own acts; with nothing to judge it, none is made.
+              may: async (instructions, makesRoutine) => (await judged({ served: `mcp__moss__${ROUTINES.name}`, input: { instructions }, makesRoutine }))
+                ?? { allowed: false, message: "The routine was refused: this environment has no approvals to judge it." },
+            })
+            : c.tool === SETTINGS.name
+            ? await settingsCall(c.input, {
+              readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ...(signal ? { signal } : {}),
+              tools: this.#o.settings!(e.id, this.#turnOf(e)),
+            })
+            : c.tool === PANEL.name
+            ? await panelCall(c.input, {
+              root: e.rootPath, mayRead, show: (what) => this.#o.panel!.show(e.id, what), treePath: (real) => this.#o.panel!.treePath(real),
+              look: async (real) => { try { return (await stat(real)).isFile() ? "file" : "folder"; } catch { return "gone"; } },
+              // As the session's own WebFetch of that address: with no such tool here, or nothing to judge it, none is opened.
+              mayOpen: async (url) => {
+                const fetches = (await source.tools(id, this.#facts(e))).find((t) => WEB_FETCH.includes(t.name))?.name;
+                if (fetches === undefined) return { allowed: false, message: "This session has no access to web pages, so none was opened." };
+                const site = this.#o.panel!.closedSite?.(url, e.rootPath);
+                if (site !== undefined) return { allowed: false, message: `${site} is on the list of domains MOSS never opens for an agent.` };
+                return (await judged({ served: `mcp__${fetches}`, input: { url } })) ?? { allowed: false, message: "The page was refused: this environment has no approvals to judge it." };
+              },
+            })
+            : await terminalCall(this.#o.terminals!.tabs, e.id, c.input, {
+              ...(agentTabs === undefined ? {} : {
+                own: {
+                  terminals: agentTabs, cwd: e.rootPath, ...(folder === undefined ? {} : { folder }),
+                  // Its own shell command, judged as one; outside its sandbox, as one in the person's shell. With nothing to judge it, none runs.
+                  mayRun: async (command, outside) => (await judged({ served: hostOsOf() === "windows" ? "PowerShell" : "Bash", input: { command }, ...(outside ? { outsideTab: { cwd: e.rootPath } } : {}) }))
+                    ?? { allowed: false as const, message: "The terminal was refused: this environment has no approvals to judge it." },
+                  opened: (tab) => this.#o.panel?.show(e.id, { what: "terminal", tab }),
+                },
+              }),
+              signal: signal ?? e.gone.signal,
+              mayRead: async (folder) => {
+                const at = folder === undefined ? e.rootPath : await this.#o.terminals!.folder(folder);
+                return at === undefined ? { allowed: false, message: "That tab was opened in another environment's folder; its rules can't be checked here, so it wasn't read." } : mayRead(at);
+              },
+            });
+          if (r.display !== undefined) e.shows.put(c.tool, c.input, r.display);
+          return { content: [{ type: "text", text: r.text }], isError: r.isError };
+        }
         const group = this.#groupFor(e);
         if (group !== undefined && group.has(c.tool)) {
           const input = (typeof c.input === "object" && c.input !== null ? c.input : {}) as Record<string, unknown>;
@@ -3274,6 +3508,24 @@ export class AgentManager {
     return this.#o.tellPerson !== undefined && e.bot === undefined && e.peer === undefined && view !== undefined && this.#o.tellPerson.may(view);
   }
 
+  /** The tools for the window beside the conversation and for the person's list of sessions, each loaded when it is needed: for one of the person's coding sessions, here, with its
+   *  folder. (A bot has no such window.) */
+  #turnOf(e: Entry): SessionTurn { return { origin: () => e.driver.currentOrigin() ?? "agent", ...(e.began === undefined ? {} : { started: e.began }) }; }
+
+  #windowTools(e: Entry): readonly BridgeToolDef[] {
+    if (e.bot !== undefined || e.peer !== undefined || e.chat === true || projectLead(this.#o.host.get(e.id))) return [];
+    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined ? [] : [ROUTINES])];
+  }
+
+  /** Whether the bridge serves this tool itself for the session, always there or on demand: never a plugin's. */
+  #ownTool(e: Entry, name: string): boolean { return isBridgeOwnTool(name) || this.#onDemand(e).some((t) => t.name === name); }
+
+  /** The bridge's own tools this session has on demand: `Suggest` and the window's. The one list of them: the session's facts carry it, so the
+   *  bridge's list, its `Glossary` and the runtime's loading all go by it. */
+  #onDemand(e: Entry): readonly BridgeToolDef[] {
+    return [...(this.#o.suggest !== undefined && this.#mayTell(e) && !projectLead(this.#o.host.get(e.id)) ? [SUGGEST] : []), ...this.#windowTools(e)];
+  }
+
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and
    *  the instructions. The one place that list is made: `bridge.tools` and a session's start both read it. */
   async #bridgeView(e: Entry | undefined, id = e?.id ?? ""): Promise<{ tools: BridgeToolDef[]; instructions: string }> {
@@ -3292,10 +3544,10 @@ export class AgentManager {
     const plugin = await source.tools(id, facts).catch(() => []);
     e?.shows.listed(plugin);
     const own = await source.instructions?.(id, facts).catch(() => "");
-    const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX });
+    const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, window: e !== undefined && this.#windowTools(e).length > 0 });
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
-    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(group?.defs() ?? []), ...plugin];
+    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(facts?.onDemand ?? []).filter((t) => !waitsToLoad(t, facts)), ...(group?.defs() ?? []), ...plugin];
     let instructions = own ? `${essentials}\n\n${own}` : essentials;
     // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
     // tools' descriptions and the server's instructions (`bridge/attached.ts`).
@@ -3369,10 +3621,18 @@ export class AgentManager {
     if (e === undefined || e.peer !== undefined || e.chat === true) return undefined;
     const fence = this.#fenceOf(e);
     if (e.bot === undefined) {
-      return botSandbox({ filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [e.rootPath], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] } });
+      // Its notes' folder is open to it as to its Bash (which on Windows keeps the whole home closed, and never opens it to the local model).
+      return codeSessionSandbox(fence, e.rootPath, e.backend.id === MOSS_CODE_ID && hostOsOf() !== "windows" && !isLocalModel(e.model ?? "") ? e.memory : undefined);
     }
     const real = (p: string): string => { try { return realpathSync.native(p); } catch { return p; } };
     return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#levelOf(e), ...(this.#o.pathFolders === undefined ? {} : { pathFolders: this.#o.pathFolders }) }));
+  }
+
+  /** The folders a session works in, its own and the ones added to it: write roots of their own for its commands, as its Bash has them. On Linux
+   *  what the sandbox's look for denied files doesn't reach is hidden, but never such a root: without them, a session in a full `/tmp` has no folder. */
+  execRootsOf(sessionId: string): string[] {
+    const e = this.#entries.get(sessionId);
+    return e === undefined || e.peer !== undefined || e.chat === true ? [] : [e.rootPath, ...this.#foldersOf(e)];
   }
 
   /** The person picks a computer for a harness session (MOSS Code's computer choice): the same state the model's `attach_environment` sets. */
@@ -3512,9 +3772,24 @@ export class AgentManager {
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
   }
 
-  /** The conversation as this computer keeps it (`keptConversation`). */
+  /** The conversation as this computer keeps it (`keptConversation`), without what no agent has read: that goes with the next prompt. */
   keptOf(id: string, after?: string): string | undefined {
-    try { return keptConversation(this.#o.host.history(id), after); } catch { return undefined; }
+    try {
+      const records = this.#o.host.history(id), unread = new Set<unknown>(unreadInputs(records));
+      return keptConversation(unread.size === 0 ? records : records.filter((r) => r.type !== "input" || !unread.has(r.input)), after);
+    } catch { return undefined; }
+  }
+
+  /** The prompt of `input`, and before it what was sent while the agent couldn't be started, with its pictures. The environment that keeps the
+   *  session makes the prompt, wherever the agent runs, so an agent on another one gets the same. */
+  async #withUnread(id: string, e: ReadState, input: TurnInput, promptFor: (input: TurnInput) => Promise<{ text: string; images?: PromptPicture[] }>): Promise<{ text: string; images?: PromptPicture[] }> {
+    const asked = await promptFor(input);
+    if (e.allRead === true || goesAlone(input)) return asked;
+    let missed: ReturnType<typeof unreadInputs>;
+    try { missed = unreadInputs(this.#o.host.history(id), input); } catch { return asked; }
+    // (Looked at again at the next prompt otherwise: this one may not reach the agent either.)
+    if (missed.length === 0) e.allRead = true;
+    return missed.length === 0 ? asked : withEarlier(asked, await Promise.all(missed.map(promptFor)));
   }
 
   /** What an agent run here for another computer is owed of the conversation, asked of that one before the next prompt. */
@@ -3544,6 +3819,18 @@ export class AgentManager {
     const named = (names: string[]) => names.slice(0, 5).join(", ") + (names.length > 5 ? `, and ${names.length - 5} more` : "");
     const what = [...(added.length > 0 ? [`new: ${named(added)}`] : []), ...(removed.length > 0 ? [`gone: ${named(removed)}`] : [])].join("; ");
     return `MOSS's plugin tools changed${what ? ` (${what})` : ""}. This agent doesn't take a change of tools in a running session, so it keeps the list it started with until its next session. A tool that has gone is refused if it calls it.`;
+  }
+
+  /** What a session's agent named for one it starts or proposes: its own folder, agent, model and effort where it named none. */
+  #startOf(e: Entry, p: SessionBegin): SessionStart | { refused: string } {
+    const root = p.folder === undefined ? e.root : p.folder.startsWith("home/") ? p.folder : isAbsolute(p.folder) ? this.#o.panel?.treePath(p.folder) : undefined;
+    const computer = /^home\/([^/]+)(?:\/|$)/.exec(root ?? "")?.[1];
+    if (root === undefined || computer === undefined) return { refused: "Name the folder by its whole path, or as home/<environment>/… for one of another environment." };
+    const mine = p.agent === undefined || p.agent === e.backend.id ? this.#o.host.get(e.id) : undefined;
+    const model = p.model ?? mine?.model, effort = p.effort ?? (p.model === undefined ? mine?.effort : undefined);
+    return {
+      backend: p.agent ?? e.backend.id, computer, root, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }), ...(p.worktree ? { worktree: {} } : {}), ...(p.title === undefined ? {} : { title: p.title }),
+    };
   }
 
   /** The depth an agent a bot starts begins at: the starting session's own depth + 1 (its first prompt is that session's message),
@@ -3597,6 +3884,11 @@ export class AgentManager {
     if ("refused" in r) throw new ContractError("refused", r.refused);
     return { said: `Sent to ${r.delivered}: ${deliveryOutcome(r.disposition, r.waitingFor, r.waitingForBackend)}.` };
   }
+}
+
+/** The level a coding session begins at: its environment's, and never above that of the session whose agent starts it, or made the routine it is a run of. */
+function startsAt(own: Level | undefined, atMost: Level | undefined): Level | undefined {
+  return atMost === undefined ? own : peerLevel(atMost, own ?? "read-only");
 }
 
 const EFFECTS: Record<string, ActionEffect> = {
@@ -3679,6 +3971,34 @@ const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "imag
 
 /** What a session input says to the agent: a message from its bot is its next prompt as written (§9.3); another session's is
  *  framed as that session's (`titleOf` gives its title), never as the user's words (§9.5). */
+/** What goes along of messages the agent hasn't read, the newest first to have room: pictures and words. */
+const EARLIER_PICTURES = 20, EARLIER_PICTURE_CHARS = 16 * 1024 * 1024, EARLIER_CHARS = 60_000;
+
+/** `asked` with the messages before it that no agent read. Each message counts its pictures from 1, so the earlier ones' get numbers after this one's. */
+export function withEarlier(asked: { text: string; images?: PromptPicture[] }, earlier: readonly { text: string; images?: PromptPicture[] }[]): { text: string; images?: PromptPicture[] } {
+  let next = Math.max(0, ...(asked.images ?? []).map((i) => i.n ?? 0), ...[...asked.text.matchAll(/\[Image #(\d+)/g)].map((m) => Number(m[1])));
+  let room = EARLIER_CHARS, pictureRoom = EARLIER_PICTURE_CHARS, left = 0;
+  const said: string[] = [], pictures: PromptPicture[] = [];
+  for (const m of [...earlier].reverse()) {
+    if (left > 0 || (room -= m.text.length) < 0) { left++; continue; }
+    const as = new Map<string, number>();
+    const numbered = (n: string): number => as.get(n) ?? (as.set(n, ++next), next);
+    let text = m.text.replace(/\[Image #(\d+)/g, (_, n: string) => `[Image #${numbered(n)}`);
+    for (const picture of m.images ?? []) {
+      const n = numbered(String(picture.n ?? `at ${pictures.length}`));
+      if (pictures.length === EARLIER_PICTURES || picture.data.length > pictureRoom) text += `\n[Image #${n} is too much to send again with this message; ask for it if you need it.]`;
+      else {
+        pictureRoom -= picture.data.length;
+        pictures.push({ ...picture, n });
+      }
+    }
+    said.unshift(text);
+  }
+  const head = `You couldn't be started when ${earlier.length === 1 ? "this message came, so nobody has read it" : "these messages came, so nobody has read them"} yet:${left === 0 ? "" : ` (${left} before ${earlier.length - left === 1 ? "it" : "them"} left out for length; ask the person what ${left === 1 ? "it" : "they"} said if you need it)`}`;
+  const images = [...pictures, ...(asked.images ?? [])];
+  return { ...asked, text: [head, ...said, "And now:", asked.text].join("\n\n"), ...(images.length === 0 ? {} : { images }) };
+}
+
 export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string): Promise<{ text: string; images?: PromptPicture[] }> {
   switch (input.from) {
     case "user": {

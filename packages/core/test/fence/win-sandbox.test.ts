@@ -1,7 +1,7 @@
 // Windows Bash under the fence (lane C, C-M2 part 2): the sandbox command's pure half —
 // launcher args, status parsing, the per-launch allow/deny plan and the reset plan. No Windows needed.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launcherDigestLater, launcherProblemLater } from "../../src/fence/windows-launcher";
@@ -107,8 +107,8 @@ describe("the pinned launcher", () => {
   });
 
   test("the launcher has Authenticode digest pins for x64 and arm64", () => {
-    expect(SRT_WIN_PINS.x64).toBe("9d3e4ab1b12967d1b0a18da16992414f33165005e714d694cb187c5d470f5cfe"); // re-measured 2026-12-04 with patches 0001-0013 (run 47414034505) (windows-launcher.ts)
-    expect(SRT_WIN_PINS.arm64).toBe("aa9d481f7ec9b522c5d053c42d2cf4eaa0a438fdd6f997a0a4c214421eae7f14"); // measured natively on windows-11-arm, 2026-12-04 (run 47414034505)
+    expect(SRT_WIN_PINS.x64).toBe("837b3375cd1d665cf84c8e2ff2cab848b47fe7c7084ad3d189570e86a375307c"); // re-measured 2026-12-24 with patches 0001-0014 (run 51621202461) (windows-launcher.ts)
+    expect(SRT_WIN_PINS.arm64).toBe("a6a47e937fda18e29fb047a8380bbcada988cf513b453d17228af58a18939038"); // measured natively on windows-11-arm, 2026-12-24 (run 51621202461)
   });
 
   test("a missing launcher is missing, and only the exact digest pins", () => {
@@ -735,6 +735,11 @@ describe("the launch session protocol (ruling 1)", () => {
     expect(a).toEqual(["s", "exec", "--quiet", "--user", "moss-sb-a-1", "--write-restricted-token",
       "--deny-read", "dr", "--deny-write", "dw", "--write-root", "w", "--env", "HOME=h", "--", "bash"]);
   });
+  test("the launcher passes its input on only for a run whose input is kept open", () => {
+    const o = { launcher: "s", shell: ["bash"], denyRead: [], denyWrite: [], env: {}, writeRoots: [], user: "moss-sb-a-1" };
+    expect(execArgs({ ...o, forwardStdin: true })).toEqual(["s", "exec", "--quiet", "--forward-stdin", "--user", "moss-sb-a-1", "--write-restricted-token", "--", "bash"]);
+    expect(execArgs(o)).not.toContain("--forward-stdin");
+  });
   test("a session ends with revoke then forget/restore", () => {
     expect(sessionRevokeArgs({ launcher: "s", sid, holderPid: 7 })).toEqual(
       ["s", "acl", "revoke", "--holder-pid", "7", "--sandbox-user-sid", sid]);
@@ -1257,4 +1262,31 @@ describe("setup's work on one account's profile (Repair beside bots' commands)",
     expect(answer).toEqual({ ok: false, reason: "a command, or the reset after one, still has the account" });
     expect([w.steps, w.clock]).toEqual([[], 180_000]);
   });
+});
+
+describe.skipIf(process.platform !== "win32")("an account's lock on Windows", () => {
+  for (const closeBeside of [true, false]) test(`it is free for the next at once when it is let go of, and its file's handles are closed (${closeBeside ? "beside the main thread" : "here"})`, async () => {
+    const { createWindowsLockStore } = await import("../../src/fence/win-sandbox");
+    const dir = mkdtempSync(join(tmpdir(), "moss-lease-"));
+    const file = join(dir, "1.lock");
+    const store = createWindowsLockStore(dir, { poolState: true, closeBeside });
+    for (let i = 0; i < 300; i++) {
+      const held = store.tryLock(file);
+      expect(held).not.toBeNull();
+      expect(store.tryLock(file)).toBeNull();
+      held!.release();
+      held!.release();
+    }
+    const later = await store.tryLockLater!(file);
+    expect(later).not.toBeNull();
+    later!.release();
+    store.tryLock(file)!.release();
+    // While a handle on it is open the file can't be deleted (it is shared for reading and writing alone).
+    const till = Date.now() + 10_000;
+    for (;;) {
+      try { rmSync(file); break; } catch (e) { if (Date.now() > till) throw e; await Bun.sleep(50); }
+    }
+    expect(existsSync(file)).toBe(false);
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
 });

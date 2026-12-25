@@ -105,7 +105,7 @@ describe("a push ends the lane's older ordinary runs", () => {
   test("an own run and a quick iPhone run of an older head are ended, one in progress too; what was started on purpose for a head is not", () => {
     expect(endedByPush(runs, cur).map((r) => r.id)).toEqual([1, 2]);
   });
-  test("main, lane-int (the twice-daily run's branch) and the merge queue: nothing is ended and nothing is asked", () => {
+  test("main, lane-int (the all-day run's branch) and the merge queue: nothing is ended and nothing is asked", () => {
     for (const ref of ["main", "lane-int/moss", "gh-readonly-queue/main/pr-4-abc"]) {
       expect([ref, endedByPush(runs, { ...cur, ref })]).toEqual([ref, []]);
       const calls: string[][] = [];
@@ -135,7 +135,12 @@ describe("a push ends the lane's older ordinary runs", () => {
   });
 });
 
-describe("the workflow a lane's own run covers", () => {
+describe("the workflows a lane's own run covers", () => {
+  test("the local model's: a lane that changed what it tests has it run, and one that only took in the tip (its own diff is without it) has not", () => {
+    for (const f of ["packages/core/src/local-model/pictures.ts", "scripts/ci/local-model-e2e.ts", ".github/workflows/local-model.yml"]) expect(coveredFor([f])).toEqual(["local-model.yml"]);
+    expect(coveredFor(["packages/core/src/sessions/reply-files.ts", "scripts/ci/plan.ts"])).toEqual([]);
+  });
+
   test("a diff that touches its merge-queue paths dispatches it once per head; one that does not, does not", () => {
     expect(coveredFor(["packaging/linux/after-install.sh"])).toEqual(["local-ports-apparmor.yml"]);
     expect(coveredFor(["bun.lock"])).toEqual(["local-ports-apparmor.yml"]);

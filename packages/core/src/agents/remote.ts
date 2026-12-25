@@ -2,6 +2,10 @@
 // the agent's ACP process there and streams its events back to the bot"; plan §4 K-M3, with lane J's link). A bot on
 // one computer (A, the computer running it) delegates to an agent on another (B):
 //
+// This is the way to an environment whose MOSS is older, and of the agents that were started by it. Any other agent is a session of the environment
+// it runs on, which A follows (hand-over.ts `beginAgent`): a lost link neither holds nor ends it, its report waits for the link, and the pause is
+// that environment's own switch, which is one on all of the person's environments (bots/gate.ts `syncedPause`).
+//
 // * **The session lives on A.** A's host keeps the agent's session with a `RemoteAgentDriver`, so the task
 //   notification, `ListAgents`, `TaskStop`, `SendMessage` into the bot, the live tab and the model picker work as for a
 //   local agent. A writes the transcript under its own `bots/<bot>/agents/` (§6.5: it resolves to the computer running
@@ -144,6 +148,7 @@ const TurnEndSchema = z.object({
   text: z.string().max(4 * 1024 * 1024).optional(),
   usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(), contextTokens: z.number().int().nonnegative().optional() }).optional(),
   failure: SessionFailureSchema.optional(),
+  unread: z.literal(true).optional(),
 });
 const TurnEndedParams = z.object({ id: AgentId, turn: z.number().int().positive(), end: TurnEndSchema, ...Run, ...Fence });
 const TurnStateReply = z.discriminatedUnion("state", [
@@ -1501,6 +1506,7 @@ export class RemoteAgentDriver implements SessionDriver {
     this.#clearGrace();
     // An interrupt still being tried for it is moot once it ended.
     if (this.#interrupting === turn) this.#interrupting = undefined;
+    if (end.reason === "failed") this.#e.allRead = false;
     a.resolve(end);
   }
 

@@ -467,6 +467,22 @@ fn a_side_chat_names_the_session_it_stands_beside() {
 }
 
 #[test]
+fn a_session_says_where_the_person_put_it() {
+    let row = |more: Value| {
+        let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle", "parent": "c_lead" });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let r = engine::session_row(&v).unwrap();
+        (r.placed, r.under)
+    };
+    assert_eq!(row(json!({ "under": "c_two" })), (true, Some("c_two".to_string())));
+    // At the top level.
+    assert_eq!(row(json!({ "under": null })), (true, None));
+    // Never moved, or by an older engine, and one this core can't read: it stands where it came from.
+    assert_eq!(row(json!({})), (false, None));
+    assert_eq!(row(json!({ "under": "not an id" })), (false, None));
+}
+
+#[test]
 fn a_session_says_how_far_the_person_has_seen_it() {
     let row = |more: Value| {
         let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });
@@ -489,6 +505,21 @@ fn a_chat_is_told_from_a_session_in_a_folder() {
     assert!(row(json!({ "chat": {} })));
     assert!(!row(json!({})));
     assert!(!row(json!({ "chat": null })));
+}
+
+/// Another version of a chat names the first one, the one it is from and the place they part at; what isn't whole leaves a chat of its own.
+#[test]
+fn a_chats_version_says_where_it_comes_from() {
+    let row = |version: Value| {
+        engine::session_row(&json!({ "id": "chat2", "kind": "coding", "computer": "Studio", "status": "idle", "startedAt": 1, "updatedAt": 2, "chat": { "version": version } })).unwrap()
+    };
+    let v = row(json!({ "root": "chat1", "from": "chat1", "at": 6, "files": true })).version.unwrap();
+    assert_eq!((v.root.as_str(), v.from.as_str(), v.at, v.files), ("chat1", "chat1", 6, true));
+    assert!(!row(json!({ "root": "chat1", "from": "chat1", "at": 6 })).version.unwrap().files);
+    for bad in [json!(null), json!({}), json!({ "root": "chat1", "from": "chat1", "at": -1 }), json!({ "root": "../x", "from": "chat1", "at": 6 })] {
+        let r = row(bad);
+        assert!(r.chat && r.version.is_none());
+    }
 }
 
 #[test]

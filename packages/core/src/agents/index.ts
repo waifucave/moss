@@ -167,6 +167,21 @@ export interface AgentsOptions {
   deviceLine?: AgentManagerOptions["deviceLine"];
   /** An agent's own notice to the person (the manager's `tellPerson`). */
   tellPerson?: AgentManagerOptions["tellPerson"];
+  /** The terminal tabs beside a session (the manager's `terminals`). */
+  terminals?: AgentManagerOptions["terminals"];
+  /** What `Panel` reaches the window by (the manager's `panel`). */
+  panel?: AgentManagerOptions["panel"];
+  /** What `Sessions` asks the engine for (the manager's `sessionCalls`). */
+  sessionCalls?: AgentManagerOptions["sessionCalls"];
+  /** And its start of one (the manager's `sessionStart`). */
+  sessionStart?: AgentManagerOptions["sessionStart"];
+  proposals?: AgentManagerOptions["proposals"];
+  /** And what its `Workspace` reaches here. */
+  workspace?: AgentManagerOptions["workspace"];
+  settings?: AgentManagerOptions["settings"];
+  sessionWatches?: AgentManagerOptions["sessionWatches"];
+  /** `Suggest`, for the same sessions. */
+  suggest?: AgentManagerOptions["suggest"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -265,6 +280,15 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
     ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
+    ...(o.sessionCalls ? { sessionCalls: o.sessionCalls } : {}),
+    ...(o.sessionStart ? { sessionStart: o.sessionStart } : {}),
+    ...(o.proposals ? { proposals: o.proposals } : {}),
+    ...(o.workspace ? { workspace: o.workspace } : {}),
+    ...(o.settings ? { settings: o.settings } : {}),
+    ...(o.sessionWatches ? { sessionWatches: o.sessionWatches } : {}),
+    ...(o.terminals ? { terminals: o.terminals } : {}),
+    ...(o.panel ? { panel: o.panel } : {}),
+    ...(o.suggest ? { suggest: o.suggest } : {}),
     ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {

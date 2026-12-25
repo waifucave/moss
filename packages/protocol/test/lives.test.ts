@@ -1,6 +1,6 @@
 // Every call a person can make says where its thing lives (src/lives.ts), so none is left out of the one door by forgetting it.
 import { describe, expect, test } from "bun:test";
-import { carried, LIVES, LIVES_NAMES, MOSS_METHODS, OTHER_WAYS } from "../src/index";
+import { carried, LIVES, LIVES_NAMES, MOSS_METHODS, BY_ITS_PLACE, ON_EVERY_ONE, OTHER_WAYS } from "../src/index";
 
 const PERSON = ["app", "cli", "remote", "layer"];
 const persons = [...MOSS_METHODS.values()].filter((m) => m.direction === "to-daemon" && m.roles.some((r) => PERSON.includes(r)));
@@ -25,27 +25,24 @@ describe("where a call's thing lives", () => {
   // The ways beside the door, by how many calls each still has: a number here goes down, and a way goes with its last one.
   test("no call takes a way beside the door that isn't counted here", () => {
     const n: Record<string, number> = {};
-    for (const l of LIVES.values()) { const way = l.by ?? l.older; if (way !== undefined) n[way] = (n[way] ?? 0) + 1; }
+    const every: Record<string, number> = {};
+    for (const l of LIVES.values()) { const way = l.by ?? l.older; if (way !== undefined) { const at = way in ON_EVERY_ONE || way in BY_ITS_PLACE ? every : n; at[way] = (at[way] ?? 0) + 1; } }
+    // (What every environment has itself, and what is found by its place, is no way beside the door, and stays.)
+    expect(every).toEqual({ copy: 18, told: 65, tree: 22, files: 3, page: 10 });
     expect(Object.keys(n).sort()).toEqual(Object.keys(OTHER_WAYS).sort());
     expect(n).toMatchInlineSnapshot(`
       {
-        "cards": 5,
-        "copy": 11,
+        "cards": 3,
         "end": 1,
-        "files": 6,
-        "library": 9,
-        "live": 20,
-        "main": 2,
-        "message": 2,
-        "move": 7,
-        "nothing": 7,
-        "settings": 10,
+        "gone": 1,
+        "live": 7,
+        "message": 1,
+        "put": 4,
+        "settings": 6,
         "start": 9,
-        "told": 65,
-        "tree": 22,
         "work": 18,
       }
     `);
-    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(59);
+    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(106);
   });
 });

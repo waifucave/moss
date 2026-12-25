@@ -37,13 +37,13 @@ struct RoundButton: View {
 }
 
 /// A first screen's list under the system's navigation bar. For pictures and tests (`-scrollTo <row id>`, a Debug launch
-/// argument; nil in every real run): a moment after the list opens, that row is put at the top.
+/// argument; nil in every real run): that row is put at the top as soon as the list has it, and again once the list stands.
 struct LaunchScroll: ViewModifier {
     @Environment(\.conversationScrollTo) private var scrollTo
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
             content
-                .task(id: scrollTo) { if let id = scrollTo { try? await Task.sleep(for: .seconds(2.5)); proxy.scrollTo(id, anchor: .top) } }
+                .task(id: scrollTo) { if let id = scrollTo { for wait in [0.2, 0.3, 0.5, 1.5] { try? await Task.sleep(for: .seconds(wait)); proxy.scrollTo(id, anchor: .top) } } }
         }
     }
 }

@@ -37,8 +37,26 @@ public final class NewSessionModel {
     public var model: String? { didSet { applyEffortDefault() } }
     public var effort: String?
     var firstMessage = ""
+    /// Another environment than the one this phone is linked to: it starts what is begun, with its own agents, models and folders.
     var environment: String?
-    /// A chat is begun, with MOSS's own agent on the environment this phone is linked to, not a session in a folder.
+    /// The one it starts on, by name.
+    private var place: String { environment ?? (computer.isEmpty ? "your environment" : computer) }
+    /// The person chose the environment.
+    func move(to name: String?) async {
+        let next = name == computer ? nil : name
+        guard next != environment, !starting, pendingID == nil else { return }
+        environment = next
+        errorText = nil; typedFolder = ""; pickedFolder = nil
+        await load()
+    }
+    /// A new session in this one's folder, on its environment, or a new chat there.
+    func beside(_ row: SessionRow, linked: String?) async {
+        begin(chat: row.chat)
+        environment = row.computer == linked ? nil : row.computer
+        if !row.chat { typedFolder = ""; pickedFolder = row.root }
+        await load()
+    }
+    /// A chat is begun, with MOSS's own agent, not a session in a folder.
     public private(set) var chat = false
     /// The agent chosen before the chat, for a session again.
     @ObservationIgnored private var agentBefore: String?
@@ -65,6 +83,10 @@ public final class NewSessionModel {
     }
     var permission: PermissionLevel?
     var pendingID: String?
+    /// It was started on an environment that can't be reached now: what the person is told. It opens once it is in the list.
+    public private(set) var note: String?
+    /// The person has read it: what they wrote stays.
+    func noted() { note = nil; pendingID = nil }
     var opening = false
     func levelFailed() {
         errorText = "The session was created but the level couldn’t be applied. Your message hasn’t been sent."
@@ -113,12 +135,17 @@ public final class NewSessionModel {
 
     public func load() async {
         loading = true
+        let there = environment
         do {
-            let listed = try await client.backends()
+            let listed = try await client.backends(on: there)
             let all = creatingProject ? listed.filter(\.canOrchestrate) : listed
-            recent = try await client.recentStart()
+            let last = try await client.recentStart()
+            // Another environment was chosen meanwhile: its own reading goes on.
+            guard there == environment else { return }
+            recent = last
             backends = all
-            folders = creatingProject ? recent.roots.filter { $0.hasPrefix("home/\(computer)/") } : recent.roots
+            let own = creatingProject ? computer : there
+            folders = own.map { own in recent.roots.filter { $0.hasPrefix("home/\(own)/") } } ?? recent.roots
             pickedFolder = pickedFolder ?? folders.first
             // The person's pick while it is listed, else the last used agent, else the first one.
             let ids = all.map(\.id)
@@ -128,16 +155,16 @@ public final class NewSessionModel {
             let keep = start == backend
             internalChange = true; backend = start; internalChange = false
             if !start.isEmpty { await loadOptions(keep: keep) }
-        } catch { loadFailed = true }
-        loading = false
+        } catch { if there == environment { loadFailed = true } }
+        if there == environment { loading = false }
     }
 
     private func loadOptions(keep: Bool = false) async {
-        let requested = backend
+        let requested = backend, there = environment
         if !keep { options = nil; model = nil; effort = nil }
         do {
-            let o = try await client.startOptions(backend: backend)
-            guard requested == backend else { return }
+            let o = try await client.startOptions(backend: backend, on: there)
+            guard requested == backend, there == environment else { return }
             let picked = model.flatMap { id in o.models.first { $0.id == id } }
             let previous = effort
             options = o
@@ -145,7 +172,7 @@ public final class NewSessionModel {
             model = picked?.id ?? mine?.model.flatMap { m in o.models.contains { $0.id == m } ? m : nil } ?? o.defaultModel ?? o.models.first?.id
             let candidate = picked != nil ? previous : mine?.effort ?? o.defaultEffort
             effort = candidate.flatMap { e in efforts.contains(e) ? e : nil } ?? options?.models.first { $0.id == model }?.defaultEffort
-        } catch { if requested == backend { loadFailed = true } }
+        } catch { if requested == backend, there == environment { loadFailed = true } }
     }
 
     private func applyEffortDefault() {
@@ -160,11 +187,11 @@ public final class NewSessionModel {
         starting = true; defer { starting = false }
         do {
             if chat {
-                let id = try await client.startSession(StartRequest(backend: backend, computer: computer, root: "", model: model, effort: effort, chat: true))
+                let id = try await client.startSession(StartRequest(backend: backend, computer: environment ?? computer, root: "", model: model, effort: effort, chat: true))
                 errorText = nil
                 return id
             }
-            let path = creatingProject && !folder.hasPrefix("home/") ? "home/\(computer)/" + folder : folder
+            let path = Self.path(folder, on: creatingProject ? computer : environment)
             let id = try await client.startSession(StartRequest(backend: backend, computer: creatingProject ? computer : (environment ?? computer),
                                                             root: path, model: model, effort: effort, projectName: creatingProject ? cleanName : nil))
             errorText = nil
@@ -174,11 +201,22 @@ public final class NewSessionModel {
         } catch is MayHaveReached {
             errorText = creatingProject ? "Check Projects before trying again. The environment did not confirm the start." : "Your environment didn't answer, so the \(chat ? "chat" : "session") may have started. Check your \(chat ? "chats" : "sessions") before trying again."
         } catch StartError.notInstalled {
-            errorText = "That agent isn't installed on \(computer)."
+            errorText = "That agent isn't installed on \(place)."
+        } catch let refused as EnvironmentRefused {
+            errorText = refused.words
+        } catch let made as StartedElsewhere {
+            errorText = nil; note = made.words; pendingID = made.session
         } catch {
-            errorText = creatingProject ? "Couldn’t start the project. Check the folder and the connected environment." : "Can't reach your environment. Nothing was started."
+            errorText = creatingProject ? "Couldn’t start the project. Check the folder and the connected environment."
+                : "Can't reach \(place). Nothing was started."
         }
         return nil
+    }
+
+    /// The folder as the environment names it: one typed without its place is in that environment's home.
+    static func path(_ folder: String, on place: String?) -> String {
+        guard let place, !folder.hasPrefix("home/"), !folder.hasPrefix("/") else { return folder }
+        return "home/\(place)/" + (folder.hasPrefix("~/") ? String(folder.dropFirst(2)) : folder)
     }
 }
 

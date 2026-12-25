@@ -6,10 +6,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { useFill } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { forgetUnsent } from "../client/unsent";
 import { ComposerEntry, type ComposerEntryProps, type HandedPart, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); forgetUnsent(); });
 
 const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effort: "medium", userLayer: [], state: "idle", computer: "Studio", mainSession: "s_alpha" };
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
@@ -40,10 +41,11 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
   };
   const approvals = fakeApprovals();
   const sends: { to: unknown; message: unknown }[] = [];
+  const watching: ((v: SessionView) => void)[] = [];
   const api = fakeApi({
     ...(opts.settings === undefined ? {} : { settings: opts.settings }),
     // The session as the core holds it (`sessions.get`): its model is what a pick last set.
-    sessions: { list: async () => [s], get: async () => (held === ALPHA && s.kind !== "bot" ? s : { ...s, model: held.model, ...(held.effort !== undefined ? { effort: held.effort } : {}) }), watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
+    sessions: { list: async () => [s], get: async () => (held === ALPHA && s.kind !== "bot" ? s : { ...s, model: held.model, ...(held.effort !== undefined ? { effort: held.effort } : {}) }), watch: (l: (v: SessionView) => void) => { watching.push(l); return () => { watching.splice(watching.indexOf(l), 1); }; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
     computers: { list: async () => opts.computers ?? [STUDIO], watch: (l) => { opts.onComputers?.(l as () => void); return () => undefined; } },
     ...(opts.files ? { files: fakeFiles(opts.files) } : {}),
   });
@@ -61,13 +63,30 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
     component: () => opts.component,
     ...(opts.tokens ? { tokens: () => opts.tokens! } : {}),
   });
-  render(
+  const drawn = (id: string) => (
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.task ? { task: true as const } : {}), ...(opts.fill ? { fill: opts.fill } : {}), ...(opts.lead ? { lead: true } : {}), ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}), ...(opts.onHanded ? { onHanded: opts.onHanded } : {}) }} />
-    </TestLayer>,
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: id, ...(opts.task ? { task: true as const } : {}), ...(opts.fill ? { fill: opts.fill } : {}), ...(opts.lead ? { lead: true } : {}), ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}), ...(opts.onHanded ? { onHanded: opts.onHanded } : {}) }} />
+    </TestLayer>
   );
+  const { rerender } = render(drawn(s.id));
   await act(() => settle());
-  return { core, approvals, sends, host };
+  return {
+    core, approvals, sends, host,
+    /** The session as the engine says it now. */
+    changed: (v: SessionView) => { for (const l of [...watching]) l(v); },
+    /** The window goes to another session, in the same box. */
+    goTo: (id: string) => rerender(drawn(id)),
+  };
+}
+
+/** The window loads anew: what the parts here hold stands ready in the document that leaves, beside this one. */
+function loadsAnew(): () => void {
+  const held = new Map([...((globalThis as { __mossCarried?: Map<string, () => unknown> }).__mossCarried ?? [])].map(([name, give]) => { const is = give(); return [name, () => is] as const; }));
+  // The new document begins with none of the old one's memory.
+  forgetUnsent();
+  const real = Object.getOwnPropertyDescriptor(window, "parent");
+  Object.defineProperty(window, "parent", { configurable: true, value: { length: 1, 0: { __mossLeaving: "the old one", __mossCarried: held } } });
+  return () => { if (real !== undefined) Object.defineProperty(window, "parent", real); else delete (window as { parent?: unknown }).parent; };
 }
 
 describe("what the person might write next", () => {
@@ -989,6 +1008,55 @@ describe("the composer entry", () => {
       expect([memory.length, screen.queryByRole("dialog")]).toEqual([1, null]);
     });
 
+    test("a card opened before the number is there has its parts too, once it is", async () => {
+      const { all, did } = contextCore({ tokens: 650_500, fill: FILL });
+      let answered = false;
+      const read = all!["session.context"]!;
+      const { changed } = await mount({ ...CODING, status: "prompting" }, { commands: [], calls: { ...all, "session.context": (p: unknown) => (answered ? read(p as never) : { reported: false }) } });
+      fireEvent.click(screen.getByRole("button", { name: "Context" }));
+      expect(rows()).toEqual([]);
+      answered = true;
+      await tick(() => changed({ ...CODING, status: "idle" }));
+      expect(did.at(-1)!.params).toEqual({ id: "code-1", parts: true });
+      expect(rows()[0]![0]).toBe("Messages569.9K81.4%");
+      expect(rows()).toHaveLength(3);
+    });
+
+    test("going to another session leaves nothing of the last one's on the card: its number and sizes come with its own read", async () => {
+      const { all } = contextCore({ tokens: 650_500, fill: FILL });
+      const [read, offers] = [all!["session.context"]!, all!["session.offers"]!];
+      let answer!: () => void;
+      const busy = new Promise<void>((done) => { answer = done; });
+      const small = { limit: 200_000, room: 16_000 };
+      const { goTo, core } = await mount(CODING, { commands: [], calls: {
+        ...all,
+        "session.context": async (p: { id: string }) => { if (p.id === "code-1") return read(p as never); await busy; return { used: 0.2, tokens: 43_300, window: 200_000, place: small, measured: true, at: Date.now() }; },
+        "session.offers": async (p: { id: string }) => { if (p.id === "code-1") return offers(p as never); await busy; return { joins: true, compacts: true, commands: [], waiting: [], compactAt: { size: null, auto: small, sizes: [{ limit: 80_000, room: 16_000 }] } }; },
+      } });
+      expect(screen.getByRole("button", { name: "Context: 93% used" })).toBeTruthy();
+      await tick(() => goTo("code-2"));
+      expect(document.querySelector(".cl-composer__meter")).toBeNull();
+      await tick(answer);
+      fireEvent.click(screen.getByRole("button", { name: "Context: 22% used" }));
+      expect(card().querySelector(".cl-composer__context-line")!.textContent).toBe("22% used43.3K / 200K");
+      fireEvent.click(screen.getByRole("button", { name: "Auto-compact at Auto" }));
+      expect(screen.getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["Auto", "80K"]);
+      expect(core.calls.filter((c) => c.method === "session.context").at(-1)!.params).toEqual({ id: "code-2", parts: true });
+    });
+
+    test("a conversation being made short is that session's: the next one's card has its own Compact session", async () => {
+      const { all, did } = contextCore({ tokens: 650_500, fill: FILL, compact: () => new Promise(() => undefined) });
+      const { goTo } = await mount(CODING, { commands: [], calls: all });
+      fireEvent.click(screen.getByRole("button", { name: "Context: 93% used" }));
+      await tick(() => { fireEvent.click(within(card()).getByRole("button", { name: "Compact session" })); });
+      expect(card().querySelector(".cl-composer__context-foot")!.textContent).toBe("Compacting\u2026Compact session");
+      await tick(() => goTo("code-2"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Context: 93% used" }));
+      await tick(() => { fireEvent.click(within(card()).getByRole("button", { name: "Compact session" })); });
+      expect(did.filter((d) => d.method === "compact").map((d) => d.params)).toEqual([{ id: "code-1" }, { id: "code-2" }]);
+    });
+
     test("before a session's first answer the size can be chosen, and no number is made up", async () => {
       const { all, did } = contextCore({ tokens: 0, size: null });
       await mount(CODING, { commands: [], calls: { ...all, "session.context": () => ({ reported: false }) } });
@@ -1160,7 +1228,12 @@ describe("the composer entry", () => {
         fireEvent.click(screen.getByRole("button", { name: "Remove one.png" }));
         await act(() => settle());
         expect([made.length, back]).toEqual([2, [made[0]!]]);
+        // The box goes (another page): the picture stays with its session, for when the person is back.
         cleanup();
+        expect(back).toEqual([made[0]!]);
+        await mount();
+        expect(document.querySelector<HTMLImageElement>(".cl-composer__attachment img")!.getAttribute("src")).toBe(made[1]!);
+        fireEvent.click(screen.getByRole("button", { name: "Remove two.png" }));
         expect(back).toEqual(made);
       } finally { URL.createObjectURL = real.make; URL.revokeObjectURL = real.give; }
     });
@@ -1328,6 +1401,8 @@ describe("the composer entry", () => {
   test("the draft outlives a reload of the window's document (a plugin with its own layer installed), per conversation", async () => {
     sessionStorage.clear();
     await mount(session({}));
+    // The box is one that takes keys on while the window loads anew.
+    expect(screen.getByRole("textbox", { name: "Message to Alpha" }).getAttribute("data-moss-types-on")).toBe("message:s_alpha");
     fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "half a thought" } });
     await act(() => settle());
     // The document goes with no unmount (a reload runs no cleanup): the window's session storage as it was.
@@ -1342,6 +1417,26 @@ describe("the composer entry", () => {
     restore();
     await mount(session({ id: "s_other" }));
     expect((screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  test("the files attached are there again when the window's document loads anew, as the bytes they are, and ride the send; another conversation has none", async () => {
+    await mount(session({ kind: "coding", bot: undefined }));
+    const field = () => document.querySelector<HTMLTextAreaElement>(".cl-composer textarea")!;
+    fireEvent.paste(field(), { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" }), new File(["notes"], "notes.txt", { type: "text/plain" })], types: ["Files"], getData: () => "" } });
+    await act(() => settle());
+    const undo = loadsAnew();
+    try {
+      cleanup();
+      const { sends } = await mount(session({ kind: "coding", bot: undefined }));
+      expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => e.getAttribute("title")).sort()).toEqual(["notes.txt", "shot.png"]);
+      fireEvent.change(field(), { target: { value: "look" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(sends).toMatchObject([{ message: { text: "look", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80, 78, 71]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] } }]);
+      cleanup();
+      await mount(session({ id: "s_other", kind: "coding", bot: undefined }));
+      expect(document.querySelector(".cl-composer__attachment")).toBeNull();
+    } finally { undo(); }
   });
 
   test("asked by the session's own menu, the level's menu opens under the box, once the level can be changed", async () => {

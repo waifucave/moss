@@ -141,11 +141,23 @@ data class ChatReplyFile(
     val n: Int,
     val name: String,
     val picture: Boolean,
-    /** `ok`, `too_large` or `unchecked`, as the engine recorded it. */
+    /** `ok`, `too_large` or `unchecked`, as the engine recorded it; `attached`: the person's own. */
     val state: String,
     val size: Long? = null,
     val preview: String? = null,
+    /** Its id in the library, when the library keeps it ([KeptFile]). */
+    val file: String? = null,
 )
+
+/** Whether a file of a conversation can be opened now (`library.files`). */
+data class KeptFile(val id: String, val state: State, /** Where it lies; an older MOSS says it only of one that is away. */ val on: String? = null, val size: Long? = null) {
+    /** `away`: only on [on], which is off. `deleted`: from the library, by the person. `none`: not kept, so it is opened as ever. */
+    enum class State { ready, away, deleted, none }
+}
+
+/** The person's words without the places of what they attached (`[File #1]`): the cards under them show those. */
+val ChatMessage.wordsAlone: String get() =
+    if (role != MessageRole.user || files.isEmpty()) text else text.replace(Regex("[ \\t]*\\[(?:Image|File) #[0-9]{1,3}]"), "").trim()
 
 /** One message of a conversation, already read out of the session's events by the client. */
 data class ChatMessage(
@@ -325,16 +337,25 @@ data class SessionRow(
     val codingProject: CodingProject? = null,
     /** A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions. */
     val sideOf: String? = null,
+    /** The person put it somewhere in their list: under the session [under] names, or at the top level with none. Else it stands where it came from. */
+    val placed: Boolean = false,
+    val under: String? = null,
     /** The last of its events the person has seen, on any device: what came after it is new. `null`: never opened, or an older environment. */
     val seen: Long? = null,
     /** A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats. */
     val chat: Boolean = false,
+    /** Another version of a chat, from a message the person wrote anew. */
+    val version: ChatVersion? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
     /** What stands beside its environment: its folder, or that it is a chat. */
     val place: String get() = if (chat) "Chat" else project
     val isProjectLead: Boolean get() = codingProject?.id == id
+    /** The session it stands under: where the person put it, else the one it came from. */
+    val standsUnder: String? get() = if (placed) under else parent
+    /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
+    val isListed: Boolean get() = bot == null && (parent == null || placed)
     val motion: SessionMotion get() = sessionMotion(status, waiting)
     /** The working folder's last component, independent of membership in a named project. A chat has none. */
     val project: String get() = root.takeUnless { chat }?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
@@ -410,6 +431,8 @@ data class Card(
      *  (`AccessCard`). */
     val access: String? = null,
     val accessRow: String? = null,
+    /** The environment that takes the answer, while it can't be reached. */
+    val away: String? = null,
 ) {
     /**
      * Why this card can't be approved here, in one line, or null. Only a card that is broken: no answer to give, an answer or a box
@@ -464,6 +487,8 @@ data class PairedHost(
     val deviceName: String,
     val lastSeen: Long? = null,
     val isActive: Boolean = false,
+    /** One of the person's environments this phone has by one pairing with any of them: it leaves them all, never one. */
+    val joined: Boolean = false,
 )
 
 /** What a scanned code starts: the id of the pairing and the four words both screens show. */
@@ -494,6 +519,8 @@ sealed class EngineEvent {
     data object SecretPromptsChanged : EngineEvent()
     data object AnswerFinished : EngineEvent()
     data object DirectoryChanged : EngineEvent()
+    /** The environments this phone has changed: one came in or went, or has another name. */
+    data object HostsChanged : EngineEvent()
     data class SessionLink(val from: String, val to: String) : EngineEvent()
     data class Activity(val row: BotActivity) : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
@@ -586,6 +613,10 @@ enum class StartError {
     notInstalled,
 }
 class StartException(val error: StartError) : Exception(error.name)
+/** An environment said why it didn't do it, in words for the person. */
+class EnvironmentRefused(val words: String) : Exception(words)
+/** Started on an environment that can't be reached now, so it can't be opened yet; `words`: what the person is told. */
+class StartedElsewhere(val session: String, val words: String) : Exception(words)
 
 // Composer
 
@@ -786,12 +817,13 @@ data class NewBotOptions(val models: List<ModelChoice>, val defaultModel: String
 /** The engine refused something and said why in words meant for the person (a bot over the day's limit, for one). */
 class EngineRefusal(message: String) : Exception(message)
 
-/** "1.2 MB", "50 MB", "840 KB": a size as the chip and the refusal say it (the engine's limits are in binary units). */
+/** "840 KB", "1.2 MB", "1.24 GB": a size as the iPhone and a Mac write it, in thousands. */
 fun byteCount(bytes: Long): String {
-    if (bytes < 1024) return "$bytes bytes"
+    if (bytes < 1000) return "$bytes bytes"
     val units = listOf("KB", "MB", "GB")
-    var v = bytes / 1024.0; var u = 0
-    while (v >= 1024 && u < units.size - 1) { v /= 1024; u++ }
-    val n = if (v < 10) String.format(java.util.Locale.US, "%.1f", v).removeSuffix(".0") else Math.round(v).toString()
-    return "$n ${units[u]}"
+    // (Rounded up to a thousand it is one of the next: 999,960 bytes are 1 MB.)
+    var v = bytes / 1000.0; var u = 0
+    while (u < units.size - 1 && String.format(java.util.Locale.US, "%.${u}f", v).toDouble() >= 1000) { v /= 1000; u++ }
+    val n = String.format(java.util.Locale.US, "%.${u}f", v)
+    return "${if (u == 0) n else n.trimEnd('0').trimEnd('.')} ${units[u]}"
 }

@@ -29,6 +29,19 @@ final class RoutineTests: XCTestCase {
         XCTAssertFalse(RoutineSchedule.at(hour: 9, minute: 0, days: []).complete)
     }
 
+    func testAnEnvironmentThatIsOffIsNamedUnderTheList() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        let all = await loaded(fake)
+        XCTAssertNil(all.away)
+        await fake.setRoutinesAway(["Laptop"])
+        let one = await loaded(fake)
+        XCTAssertEqual(one.away, "Laptop is off. Its routines aren't shown here.")
+        XCTAssertEqual(one.routines?.count, 2)
+        await fake.setRoutinesAway(["Laptop", "Server"])
+        let two = await loaded(fake)
+        XCTAssertEqual(two.away, "Laptop and Server are off. Their routines aren't shown here.")
+    }
+
     func testRunPauseAndResumeAreTheEnginesOwnCalls() async {
         let fake = FakeEngineClient(scenario: .quiet)
         let m = await loaded(fake)

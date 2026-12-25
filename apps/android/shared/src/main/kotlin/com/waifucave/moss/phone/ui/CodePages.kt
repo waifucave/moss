@@ -45,7 +45,7 @@ private enum class StartSheet { Place, Model, Environment, Level, Confirm }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, client: EngineClient, open: () -> Unit, start: () -> Unit, openUnsent: () -> Unit,
-                      pending: Boolean, starting: Boolean, newProject: () -> Unit) {
+                      pending: Boolean, starting: Boolean, newProject: () -> Unit, noted: () -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
@@ -60,6 +60,9 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
     fun show(next: StartSheet) { dictation.end(); focusManager.clearFocus(); sheet = next }
     val ready = !model.loading && !model.loadFailed
     StartSheets(model, sessions, client, sheet) { sheet = it }
+    var others by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(client) { others = try { client.codeDirectory().environments.map { it.name } } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() } }
+    val choosesPlace = (others + sessions.sessions.map { it.computer }).any { it != model.hostName }
     Scaffold(containerColor = c.background, topBar = {
         CenterAlignedTopAppBar(modifier = Modifier.softTop(),
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
@@ -70,10 +73,12 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
             .dismissOnDown { focusManager.clearFocus() }, horizontalAlignment = Alignment.CenterHorizontally) {
             model.errorText?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-error")) }
-            if (pending && !starting) {
+            model.note?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-note")) }
+            if (model.note != null && sessions.sessions.none { it.id == model.made }) TextButton(onClick = noted) { Text("OK") }
+            else if (pending && !starting) {
                 TextButton(onClick = start) { Text(if (model.chat) "Open created chat" else "Open created session") }
                 if (model.errorText != null) TextButton(onClick = openUnsent) { Text("Open without sending") }
-            } else if (ready) StartPills(model) { show(it) }
+            } else if (ready) StartPills(model, choosesPlace) { show(it) }
             ComposerFrame(false, field = { modifier ->
                 Box(modifier, contentAlignment = Alignment.CenterStart) {
                     if (model.prompt.isEmpty()) FadingText(dictationHint(dictation, if (model.chat) "Ask or tell me anything" else "Message"), MossType.body, c.secondary, Modifier.fillMaxWidth(),
@@ -110,13 +115,18 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
 
 /** The choices over the box: a chat or the folder, the agent or the model, the environment and the level. */
 @Composable
-private fun StartPills(model: NewSessionModel, show: (StartSheet) -> Unit) {
+private fun StartPills(model: NewSessionModel, choosesPlace: Boolean, show: (StartSheet) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val fits = Modifier.weight(1f, fill = false)
         if (model.chat) {
             StartPill(MossIcon.Chat, "Chat", "Chat", "start-in") { show(StartSheet.Place) }
             val words = listOfNotNull(model.modelChoices.firstOrNull { it.id == model.model }?.name, model.effort?.let { ModelGroup.shown(it) }).joinToString(" ")
             Box(Modifier.weight(1f)) { if (words.isNotEmpty()) StartPill(MossIcon.Chip, words, "Model, $words", "start-model") { show(StartSheet.Model) } }
+            // Which environment it is on is a choice only where there is more than one.
+            if (choosesPlace) {
+                val place = model.environment ?: model.hostName
+                StartPill(MossIcon.Monitor, place, "Environment, $place", "start-environment", fits) { show(StartSheet.Environment) }
+            }
         } else {
             val folder = model.folder.trimEnd('/').substringAfterLast('/').ifEmpty { "Folder" }
             StartPill(MossIcon.Folder, folder, "Folder, " + model.folder, "start-in", fits) { show(StartSheet.Place) }
@@ -186,17 +196,19 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
             Column(block) {
                 (listOf(model.hostName) + (listed + sessions.sessions.map { it.computer }).sorted()).distinct().forEach { name ->
                     SheetRow(name, null, name == (model.environment ?: model.hostName), "start-on-$name", MossIcon.Monitor.vector) {
-                        model.environment = name.takeIf { it != model.hostName }
+                        scope.launch { model.move(name) }
                         show(null)
                     }
                 }
             }
         }
-        StartSheet.Level -> BottomSheet(PermissionLevel.SHEET_TITLE, "start-levels", { show(null) }) {
+        StartSheet.Level -> BottomSheet(null, "start-levels", { show(null) }) {
+            LevelsTop(model.chat)
             Column(block) {
                 SheetRow("Use environment settings", null, model.permission == null, "level-none", MossIcon.ShieldPlain.vector) { model.permission = null; show(null) }
                 PermissionLevel.choices(model.chat, model.permission).forEach { level ->
-                    SheetRow(level.title(model.chat), level.detail(model.chat), level == model.permission, "level-" + level.id, level.icon()) {
+                    RowLine()
+                    SheetRow(level.title(model.chat), level.detail(model.chat), level == model.permission, "level-" + level.id, level.icon(), risk = level.needsConfirmation) {
                         if (level.needsConfirmation && level != model.permission) show(StartSheet.Confirm) else { model.permission = level; show(null) }
                     }
                 }
@@ -303,9 +315,9 @@ private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: 
             when {
                 !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                 model.loadFailed && model.sessions.isEmpty() -> UnreachableNotice(null, null, { refresh(); scope.launch { model.load() } })
-                tab == PhoneTab.Environments -> Environments(model.sessions, directory, browser, pad, project, pick)
+                tab == PhoneTab.Environments -> Environments(model.rows, directory, browser, pad, project, pick)
                 else -> {
-                    val graph = remember(model.sessions, bots, directory) { canvasGraph(model.sessions, bots, directory) }
+                    val graph = remember(model.rows, bots, directory) { canvasGraph(model.rows, bots, directory) }
                     SessionCanvas(graph, browser, directory, pad, pick)
                 }
             }

@@ -14,8 +14,11 @@ import { baseName, extOf, nameKey, OPEN_MAX, type CreativeApp } from "../shared/
 import { inPlaceRefusal, looksLike, noteFor, planSave, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type PersonSave } from "./editor";
+import { systemReader } from "./reader";
+import type { Reads } from "../host/read";
 import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
 import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
+import { renamedPath } from "../shared/rename";
 
 export interface PanelView {
   /** A file of the person's own, on its own page: no other file is opened in its place. */
@@ -43,6 +46,8 @@ export interface ControllerOptions {
   view?: true;
   /** A file of the person's own outside a session: no bot's call goes to it (`Frames`). */
   aside?: true;
+  /** The document's file has another name since Rename…: where it lies now. */
+  onRenamed?: (path: string) => void;
   documentId?: string;
   api: Api;
   app: CreativeApp;
@@ -56,6 +61,9 @@ export interface ControllerOptions {
 }
 
 export const WRITE_MS = 40_000;
+/** A little longer than the engine gives a page (host/read.ts), so its own words arrive. */
+const READ_WAIT_MS = 190_000;
+const ABOUT_WAIT_MS = 60_000;
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 
@@ -162,7 +170,29 @@ export class PanelController {
     this.#push();
   }
 
+  /** The computer's own text recognition, where the PDF editor looks for it (client/reader.ts). */
+  #offerReader(): void {
+    const channel = async (): Promise<Channel> => {
+      while (this.#channel === undefined) {
+        if (this.#disposed) throw new Error("the panel closed");
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return this.#channel;
+    };
+    (globalThis as { mossReader?: unknown }).mossReader = systemReader({
+      about: async () => ((await (await channel()).request({ op: "read-about" }, undefined, { timeoutMs: ABOUT_WAIT_MS })).msg as { reads?: Reads | null }).reads ?? undefined,
+      read: async (id, picture, language) => {
+        const a = (await (await channel()).request({ op: "read-page", id, ...(language !== undefined ? { language } : {}) }, picture, { timeoutMs: READ_WAIT_MS })).msg as { lines?: unknown };
+        if (typeof a.lines !== "string") throw new Error("the page could not be read");
+        return a.lines;
+      },
+      stop: (id) => void this.#channel?.send({ op: "read-stop", id }).catch(() => undefined),
+    }, typeof navigator === "undefined" ? {} : { locale: navigator.language });
+  }
+
   async init(): Promise<void> {
+    // A file only shown has no channel to MOSS, so nothing could read a page for it.
+    if (this.#o.app.id === "pdfcraft" && this.#o.view !== true) this.#offerReader();
     if (this.#o.view !== true) void this.#connect();
     if (this.#o.bundle) {
       const build = await this.#o.bundle().catch(() => undefined);
@@ -380,6 +410,29 @@ export class PanelController {
     this.#sheet?.(yes);
   }
 
+  /** Rename…: the document's own file gets another name, in its folder; what is open stays as it is, unsaved changes too. Only for a file opened from
+   *  MOSS's folders: one picked with Open… or Save as… is known here by its permission only. */
+  async rename(typed: string): Promise<boolean> {
+    return this.#serial(async () => {
+      const t = this.view.target;
+      const ch = this.#channel;
+      if (t?.path === undefined) return false;
+      try {
+        const to = renamedPath(t.path, typed);
+        if (to === t.path) return true;
+        if (ch === undefined) throw new Error("the Creative plugin isn't connected; try again in a moment");
+        await ch.request({ op: "rename", from: t.path, to }, undefined, { timeoutMs: 30_000 });
+        this.#o.editor.renamed(baseName(to));
+        this.#update({ target: t.kind === "path" ? { kind: "path", path: to } : { ...t, token: to, path: to, name: baseName(to) }, name: baseName(to), note: { text: `Renamed to ${baseName(to)}.` } });
+        this.#o.onRenamed?.(to);
+        return true;
+      } catch (e) {
+        this.#update({ note: { text: `Not renamed: ${message(e)}`, error: true } });
+        return false;
+      }
+    });
+  }
+
   async #write(to: Target, bytes: Uint8Array): Promise<void> {
     const ch = this.#channel;
     if (ch === undefined) throw new Error("the Creative plugin isn't connected; try again in a moment");
@@ -470,7 +523,8 @@ export class PanelController {
       this.#update({ busy: "Saving…" });
       const r = await this.#o.editor.copy(format, g.name);
       if (!looksLike(format, r.bytes)) throw new Error(`the editor's file isn't a .${format} file, so nothing was written`);
-      const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
+      const { path } = g as { path?: string };
+      const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true, ...(path !== undefined ? { path } : {}) };
       await this.#write(target, r.bytes);
       // An export is a copy: the document keeps its own name, file and unsaved state.
       if (apart || !this.#o.app.copies.includes(format)) {

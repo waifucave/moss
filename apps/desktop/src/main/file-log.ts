@@ -104,6 +104,7 @@ export const KEEP: RegExp[] = [
   // a plugin's client changed while its frame holds unsaved work (it keeps its document); the quit seam and the unsaved-work question's answer: ids, a count and fixed words only (no panel title, no path)
   kp(String.raw`layers: ${REF} \(${REF}\): its client changed, but it holds unsaved work; it keeps its document until it lets go`),
   kp(String.raw`layers: ${REF} holds unsaved work or an open dialog: ${REF} is placed once it lets go`),
+  kp(String.raw`layers: ${REF} loaded again, but hasn't drawn all it shows after ${N} s: it takes the window all the same`),
   kp(String.raw`test: quit seam asks for a Quit \((?:cancel|quit)\)`),
   // main's own question before "Fully automatic", answered by a test's file: a session's only (an environment's names it)
   kp(String.raw`test: main asked Set this session to Fully automatic\?`),
@@ -191,6 +192,9 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^sealed: the key for \S+$/, "sealed: the person pressed the key that allows a card"],
   [/^sealed: the key for \S+ did nothing \(.*\)$/s, "sealed: the key that allows a card did nothing"],
   [/^card: the note for \S+ wasn't taken \(.*\)$/s, "card: a note that goes with an answer wasn't taken"],
+  [/^card: the note for \S+ went with the answer$/, "card: a note went with its answer"],
+  [/^card: a note for \S+ wasn't kept \(the card asks no more, or no session asks it\)$/, "card: a note wasn't kept (the card asks no more, or no session asks it)"],
+  [/^card: \S+ is over and its note didn't go$/, "card: a card is over and its note didn't go"],
   [/^card: the session of \S+ is at [a-z-]+$/, "card: an answer raised its session's level"],
   [/^card: the session of \S+ keeps its level \(.*\)$/s, "card: an answer didn't raise its session's level"],
   [/^sealed: review opened for \S+$/, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],

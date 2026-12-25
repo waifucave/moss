@@ -6,18 +6,21 @@
 //   end of a session's record file, an outputs folder that was written to, and the environments that keep sessions of ours. The
 //   list is kept on the disk between starts (`<home>/library.json`); without the file it is made again.
 // * Names, sizes and times only: no file is copied to make the list, and one on an environment that is off stays listed.
+// * What was sent is kept on the main environment (`kept-files/`): such a file opens wherever it came from, and stays listed when its
+//   conversation is deleted, until the person deletes it here.
 import { open, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { ReplyFile, SessionId, type LibraryItem, type LibraryKind, type SessionView } from "@waifucave/moss-protocol";
+import { KeptFileId, ReplyFile, SessionId, type LibraryItem, type LibraryKind, type SessionView } from "@waifucave/moss-protocol";
 import { sessionLogPath } from "../ids";
-import { OWN, placesOf, type Moved, type Named } from "../named-files";
+import type { Kept } from "../kept-files";
+import { KEPT, OWN, placesOf, type Moved, type Named } from "../named-files";
 import { outdirPath } from "../outdir";
 import { libraryKind } from "./kinds";
 import { ownFiles } from "./own";
 
 /** A file shown in the conversation, by its place there; `path` as it is written, `on` the computer a tree path names. */
-const Shown = z.object({ seq: z.number().int().nonnegative(), n: z.number().int().positive(), name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative().optional(), path: z.string().max(4_096), on: z.string().max(200).optional() });
+const Shown = z.object({ seq: z.number().int().nonnegative(), n: z.number().int().positive(), name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative().optional(), path: z.string().max(4_096), /** The library keeps it under this id. */ file: KeptFileId.optional(), on: z.string().max(200).optional() });
 type Shown = z.infer<typeof Shown>;
 const Made = z.object({ name: z.string().min(1).max(255), at: z.number().finite(), size: z.number().int().nonnegative() });
 export type Made = z.infer<typeof Made>;
@@ -42,6 +45,8 @@ export interface LibraryDeps {
   host: { list(filter: { kind: "coding" }): SessionView[]; movedOf(id: string): readonly Moved[] | undefined; runsElsewhere(id: string): boolean };
   /** The folder of the person's own files here, and a file's tree path. */
   own?: { dir: string; said: string; pathOf(name: string): string | undefined };
+  /** The files the library keeps, and a bot's name. */
+  kept?: { list(): Promise<{ files: Kept[]; on: string; away?: true }>; botName?(id: string): string | undefined };
   /** The person's other environments. */
   others?(): string[];
   /** Whether an environment can be reached now. */
@@ -54,7 +59,7 @@ export interface LibraryDeps {
   waits?: { againMs?: number; askMs?: number; saveMs?: number; answerMs?: number };
 }
 
-interface Row { id: string; /** Absent: the person's own, on this environment. */ session?: string; on?: string; name: string; low: string; kind: LibraryKind; at: number; size?: number; shown?: Shown }
+interface Row { id: string; /** Absent: the person's own, on this environment. */ session?: string; on?: string; name: string; low: string; kind: LibraryKind; at: number; size?: number; shown?: Shown; kept?: { ids: string[]; attached: boolean; bot?: string } }
 type Sort = "newest" | "oldest" | "name";
 export interface ListAsk { query?: string; kinds?: LibraryKind[]; from?: "sessions" | "own"; sort?: Sort; session?: string; project?: string; computer?: string; limit?: number; cursor?: string }
 
@@ -88,6 +93,7 @@ export function namedBy(id: string): { session: string; name: Named } | undefine
   if (shown !== null) return { session: shown[1]!, name: { seq: Number(shown[2]), n: Number(shown[3]) } };
   const own = /^p\.([^/\\]{1,200})\/([^/\\]+)$/s.exec(id);
   if (own !== null) return { session: OWN, name: { own: own[2]!, on: own[1]! } };
+  if (/^k\.file_[0-9a-f]{32}$/.test(id)) return { session: KEPT, name: { kept: id.slice(2) } };
   const made = /^o\.([A-Za-z0-9_-]+)\.([^/\\]+)$/s.exec(id);
   return made === null ? undefined : { session: made[1]!, name: { output: made[2]! } };
 }
@@ -102,6 +108,9 @@ export class Library {
   readonly #asked = new Map<string, number>();
   /** The person's own files, by environment. */
   readonly #own = new Map<string, Made[]>();
+  /** What the library keeps, and the environment it lies on. */
+  #kept: { files: Kept[]; on: string; away?: true } | undefined;
+  #keptAt = -Infinity;
   #rows: Row[] | undefined;
   #busy: Promise<void> | undefined;
   #at = -Infinity;
@@ -124,11 +133,13 @@ export class Library {
     let more = false, last: Row | undefined;
     for (const r of rows) {
       const v = r.session === undefined ? undefined : views.get(r.session);
+      // (Of one session: what it made, not what the person sent it.)
+      if (r.kept?.attached === true && q.session !== undefined) continue;
       if (r.session === undefined ? q.session !== undefined || q.project !== undefined : v === undefined) continue;
-      if (q.from !== undefined && (q.from === "own") !== (r.session === undefined)) continue;
+      if (q.from !== undefined && (q.from === "own") !== (r.session === undefined && r.kept === undefined)) continue;
       if ((kinds !== undefined && !kinds.has(r.kind)) || (q.session !== undefined && r.session !== q.session) || (q.project !== undefined && v?.project?.id !== q.project)) continue;
       if (!words.every((w) => r.low.includes(w)) || (from !== undefined && by(r, from) <= 0)) continue;
-      const places = v === undefined ? [r.on!] : this.#places(v, r);
+      const places = [...(r.kept === undefined || this.#kept === undefined ? [] : [this.#kept.on]), ...(v === undefined ? (r.on === undefined ? [] : [r.on]) : r.kept?.attached === true ? [] : this.#places(v, r))];
       const reached = places.find((c) => same(c, this.o.self()) || this.o.up(c)), computer = reached ?? places[0]!;
       if (q.computer !== undefined && !same(q.computer, computer)) continue;
       if (items.length === limit) { more = true; break; }
@@ -136,6 +147,7 @@ export class Library {
       last = r;
       items.push({
         id: r.id, name: r.name, kind: r.kind, at: Math.max(0, Math.round(r.at)), ...(r.size === undefined ? {} : { size: r.size }), computer, ...(r.session === undefined ? {} : { session: r.session }), ...this.#ownOf(r),
+        ...(r.kept === undefined ? {} : { kept: { files: r.kept.ids, ...(r.kept.attached ? { attached: true as const } : {}), ...(r.kept.bot === undefined ? {} : { bot: r.kept.bot }) } }),
         ...(v?.title?.trim() ? { title: v.title.trim().slice(0, 400) } : {}), ...(v?.chat === undefined ? {} : { chat: true as const }), ...(v?.project === undefined ? {} : { project: { id: v.project.id, name: v.project.name } }), ...(off ? { off: true as const } : {}),
       });
     }
@@ -144,7 +156,7 @@ export class Library {
 
   #ownOf(r: Row): Pick<LibraryItem, "own"> {
     const { own } = this.o;
-    if (r.on === undefined || own === undefined) return {};
+    if (r.on === undefined || r.kept !== undefined || own === undefined) return {};
     const path = same(r.on, this.o.self()) ? own.pathOf(r.name) : undefined;
     return { own: { folder: own.said, ...(path === undefined ? {} : { path }) } };
   }
@@ -168,7 +180,10 @@ export class Library {
   /** A listed file's name, from its id. */
   nameOf(id: string): string | undefined { return this.#sorted().find((r) => r.id === id)?.name; }
 
-  /** The person deleted a session: nothing of it stays in the list. */
+  /** What the library keeps changed here: read again with the next look. */
+  keptChanged(): void { this.#keptAt = -Infinity; this.#at = -Infinity; }
+
+  /** The person deleted a session: of it stays only what the library keeps. */
   forget(id: string): void { if (this.#known.delete(id)) this.#changed(); }
 
   /** Brings the list up to date; two asks at a time are one. */
@@ -189,6 +204,13 @@ export class Library {
     const there = new Set(views.map((v) => v.id));
     for (const id of [...this.#known.keys()]) if (!there.has(id)) this.forget(id);
     if (this.o.own !== undefined) this.#ownAt(this.o.self(), await ownFiles(this.o.own.dir));
+    if (this.o.kept !== undefined && this.#now() - this.#keptAt >= (this.o.waits?.askMs ?? 30_000)) {
+      this.#keptAt = this.#now();
+      const got = await this.o.kept.list();
+      // While the main environment is off, what it last said stands.
+      this.#kept = got.away === true && this.#kept !== undefined ? { ...this.#kept, files: [...new Map([...this.#kept.files, ...got.files].map((f) => [f.id, f])).values()] } : got;
+      this.#rows = undefined;
+    }
     const away = new Map<string, string[]>();
     const others = this.o.others?.() ?? [];
     // An environment that isn't the person's any more.
@@ -311,7 +333,7 @@ export class Library {
       const path = f.data?.written ?? f.data?.treePath;
       if (!f.success || path === undefined || f.data.state === "missing" || f.data.state === "refused") continue;
       const on = f.data.treePath === undefined ? undefined : /^(?:home|disk)\/([^/]+)/.exec(f.data.treePath)?.[1];
-      const s = Shown.safeParse({ seq: r.seq, n: f.data.n, name: f.data.name, at: r.ts, path, ...(f.data.size === undefined ? {} : { size: f.data.size }), ...(on === undefined ? {} : { on }) });
+      const s = Shown.safeParse({ seq: r.seq, n: f.data.n, name: f.data.name, at: r.ts, path, ...(f.data.size === undefined ? {} : { size: f.data.size }), ...(f.data.file === undefined ? {} : { file: f.data.file }), ...(on === undefined ? {} : { on }) });
       if (!s.success) continue;
       // Shown again: the last time counts.
       const was = k.shown.findIndex((x) => x.path === s.data.path);
@@ -343,8 +365,26 @@ export class Library {
       for (const m of outputs) row(outputId(id, m.name), id, m);
       for (const s of k.shown) if (s.seq >= (from.get(id) ?? 0) && !made.has(s.path.replace(/\\/g, "/").split("/").slice(-3).map((p) => `/${p}`).join(""))) row(`s.${id}.${s.seq}.${s.n}`, id, s, s);
     }
+    this.#withKept(rows);
     for (const [on, files] of this.#own) for (const f of files) rows.push({ id: ownId(on, f.name), on, name: f.name, low: f.name.toLowerCase(), kind: libraryKind(f.name), at: f.at, size: f.size });
     return this.#rows = rows.sort(order);
+  }
+
+  /** What the library keeps: with the row it is shown as, or a row of its own (a bot's, the person's, one whose conversation is gone). */
+  #withKept(rows: Row[]): void {
+    if (this.#kept === undefined) return;
+    const shown = new Map(rows.flatMap((r) => (r.shown?.file === undefined ? [] : [[r.shown.file, r] as const])));
+    const views = new Set(this.o.host.list({ kind: "coding" }).map((v) => v.id)), groups = new Map<string, Row>();
+    for (const k of [...this.#kept.files].sort((a, b) => b.at - a.at)) {
+      const key = `${k.session ?? ""} ${k.sha} ${k.by} ${k.name}`, one = groups.get(key);
+      if (one !== undefined) { if (one.kept!.ids.length < 200) one.kept!.ids.push(k.id); continue; }
+      const bot = k.bot === undefined ? undefined : this.o.kept?.botName?.(k.bot);
+      const kept = { ids: [k.id], attached: k.by === "person", ...(bot === undefined ? {} : { bot }) };
+      let r = shown.get(k.id);
+      if (r !== undefined) r.kept = kept;
+      else rows.push(r = { id: `k.${k.id}`, on: this.#kept.on, ...(k.session !== undefined && views.has(k.session) ? { session: k.session } : {}), name: k.name, low: k.name.toLowerCase(), kind: libraryKind(k.name), at: k.at, size: k.size, kept });
+      groups.set(key, r);
+    }
   }
 
   #changed(): void { this.#rows = undefined; this.#save(); }

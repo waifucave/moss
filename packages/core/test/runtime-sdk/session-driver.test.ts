@@ -1,3 +1,4 @@
+import { runtimeGit } from "../../src/platform/git-program";
 import { HostCodeExecutionService } from "../../src/runtime-sdk/host-code-broker";
 // P8b Task 16 (fix round 1) — the DRIVER TABLE over real 8a records, a real session store and
 // hub, the real router (in-memory directory), and a FAKE `moss` peer (no child process).
@@ -258,6 +259,7 @@ describe("createMossSessionDrivers — the table", () => {
       expect(t.records.get(sid)?.backendSessionId).toBe(session.backendSessionId);
       expect(t.queries).toHaveLength(1);
       expect(t.q().options.sessionId).toBe(session.backendSessionId);
+      expect((t.q().options as { gitProgram?: string }).gitProgram).toBe(runtimeGit().gitProgram);
       expect(t.tracked).toEqual([sid]);
       await session.end();
     } finally { t.close(); }

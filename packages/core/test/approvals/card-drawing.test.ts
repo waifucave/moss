@@ -6,7 +6,7 @@
 //
 // To bring the file up to date: MOSS_UPDATE_CARDS=1 scripts/pinned-bun test test/approvals/card-drawing.test.ts (from packages/core).
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CARD_FIELD_NAMES, Card, OkCheckboxId, SealedValue, ChangeSubject, drawnFields, fieldLabel, readableInput, type ReadableValue } from "@waifucave/moss-protocol";
@@ -15,6 +15,7 @@ import { AGENT_START_KEY, botApprovalCheck, type AgentStartModel } from "../../s
 import { editCard } from "../../src/bots/edit-bot";
 import { personsBrowserCard } from "../../src/browser/service";
 import { FakeClock } from "../../src/contracts/fakes/clock";
+import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
 import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
 import { deletionCard } from "../../src/deletion/person";
 import { connectorSignInCard } from "../../src/approvals/connector-sign-in-card";
@@ -23,8 +24,15 @@ import { noInternetCard } from "../../src/local-model/card";
 import { retentionCard } from "../../src/model-retention";
 import { markFresh } from "../../src/migration/old-home/choice";
 import { runOldHomeOffer } from "../../src/migration/old-home/offer";
-import { underWish, wantedBy, withWish } from "../../src/approvals/wanted-by";
-import { confirmChange } from "../../src/settings-list/bot-tools";
+import { underWish, wantedBy, withWish, type Wish } from "../../src/approvals/wanted-by";
+import { pluginRegistryMethods } from "../../src/plugin-host/registry-methods";
+import type { OkCardBroker } from "../../src/registry/ok-cards";
+import { openPluginRegistry } from "../../src/registry/open";
+import { changeSaid, confirmChange } from "../../src/settings-list/bot-tools";
+import { ACTION_ASKS } from "../../src/settings-list/change-words";
+import { verbs } from "../../src/approvals/verbs";
+import { nameInLine } from "../../src/approvals/title-name";
+import { OWN_BROWSER_WORDS } from "../../src/sessions/grants";
 
 const FILE = join(import.meta.dir, "engine-cards.json");
 const SRC = join(import.meta.dir, "../../src");
@@ -37,7 +45,7 @@ interface File_ { engine: Entry[]; invented: Entry[] }
 /** A card as the file keeps it: what differs from run to run made the same. */
 function still(raw: AnyCard, n: number, kind: string): AnyCard {
   // A run's own temporary folder and date never reach the file, nor the name MOSS had before (the card that offers to bring that app's data over).
-  const card = JSON.parse(JSON.stringify(raw).replace(/(?:\/private)?\/(?:var\/folders|tmp)\/[^"\\ ]*?(?:moss-test|lane-c-shell|cards)-[^"\\/ ]+(?:\/(?:moss-test|lane-c-shell)-[^"\\/ ]+)*/g, "/tmp/run").replace(/lane-c-shell-\w+/g, "run").replace(/\b20\d\d-\d\d-\d\d\b/g, "2026-01-01").replace(new RegExp("Clo" + "ver", "g"), "an earlier app")) as AnyCard;
+  const card = JSON.parse(JSON.stringify(raw).replaceAll(realpathSync(tmpdir()), "/tmp").replaceAll(tmpdir(), "/tmp").replace(/(?:\/private)?\/(?:var\/folders|tmp)\/[^"\\ ]*?(?:moss-test|lane-c-shell|cards)-[^"\\/ ]+(?:\/(?:moss-test|lane-c-shell)-[^"\\/ ]+)*/g, "/tmp/run").replace(/lane-c-shell-\w+/g, "run").replace(/\b20\d\d-\d\d-\d\d\b/g, "2026-01-01").replace(new RegExp("Clo" + "ver", "g"), "an earlier app")) as AnyCard;
   // (A test's short-hand box ids aren't ids the protocol takes: the same boxes under ids it does.)
   const children = (card.children as { id: string }[] | undefined)?.map((c, i) => (OkCheckboxId.safeParse(c.id).success ? c : { ...c, id: `pack-${i + 1}` }));
   return { ...card, ...(children === undefined ? {} : { children }), id: `card_${kind}${String(n).padStart(4, "0")}`, issuedAt: 1_000, ...(typeof card.expiresAt === "number" ? { expiresAt: 601_000 } : {}), hash: "0".repeat(64) };
@@ -65,6 +73,20 @@ export const startCard = (backend: string, name?: string, model?: AgentStartMode
   agentStart: async () => ({ kind: "card", backend, ...(name === undefined ? {} : { name }), ...(model === undefined ? {} : { model }), text: "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are." }),
 });
 
+/** What the real install door asks for a connector at this address. */
+async function okCard(value: string, wish?: Wish): Promise<MossApprovalRequest> {
+  const home = mkdtempSync(join(tmpdir(), "cards-ok-"));
+  const asked = Promise.withResolvers<MossApprovalRequest>();
+  const opened = await openPluginRegistry({ mossHome: home, os: "macos", secrets: new MemorySecretStore(), settleMs: 50, broker: {
+    get: () => undefined, request: (r, o) => { asked.resolve(r as MossApprovalRequest); o?.onCard?.("card_ok"); return new Promise(() => {}); },
+  } as OkCardBroker as never });
+  try {
+    const install = pluginRegistryMethods({ opened, host: { restart: async () => {} }, home })["plugin.install"]!;
+    await underWish(wish, () => install({ source: { from: "wrap", kind: "mcp-url", value } }, { caller: { kind: "user", client: "app" }, role: "app" } as never));
+    return await asked.promise;
+  } finally { opened.close(); rmSync(home, { recursive: true, force: true }); }
+}
+
 /** The cards no collected test raises on a broker, each from its own builder, or (last) from the words in its source. */
 async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   const out: { site: string; card: AnyCard }[] = [];
@@ -74,6 +96,7 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   add("approvals/bot-check.ts", await startCard("moss-code", undefined, { id: "acme/nova-ember-2", key: { provider: "acme", name: "Acme" } }));
   add("approvals/bot-check.ts", await startCard("moss-code", undefined, { id: "acme/nova-ember-2", key: { provider: "acme" } }));
   add("approvals/bot-check.ts", await called("Bash", { command: "git status" }));
+  add("approvals/bot-check.ts", await called("Bash", { command: "rm -rf build", description: "Delete the old build folder" }));
   add("approvals/bot-check.ts", await called("Edit", { file_path: "/tmp/cook/a.md", old_string: "one", new_string: "two" }));
   // The same edit where no answer is kept (a place that asks each time): allow or not, and nothing about "always".
   add("approvals/bot-check.ts", await called("Edit", { file_path: "/tmp/cook/a.md", old_string: "one", new_string: "two" }, {}, { ruleKey: undefined }));
@@ -87,19 +110,21 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   add("bots/edit-bot.ts", raised(wantedBy({ bot: "cook", session: "s_cook", computers: [], effect: "other", ...editCard({
     editor: "cook", target: { id: "cook", name: "Cook" }, byRule: false, instructions: "You are Cook.", lines: [{ label: "Colour", was: "gold", now: "sky" }],
   }) }, "The bot Luna")));
-  add("browser/service.ts", raised({ kind: "confirm", session: "s_cook", bot: "cook", ...personsBrowserCard("Beta") }));
+  add("browser/service.ts", raised({ kind: "confirm", session: "s_cook", bot: "cook", ...personsBrowserCard("Beta"), words: OWN_BROWSER_WORDS }));
   add("deletion/person.ts", raised(deletionCard(ACCOUNT_DELETE_CARD)));
   add("local-model/card.ts", raised(noInternetCard("s_cook", "cook", "LFM3-VL 2B")));
   add("approvals/connector-sign-in-card.ts", raised(connectorSignInCard({ session: "s_cook", bot: "cook", name: "Notes", site: "mcp.notes.example" })));
   add("runtime-sdk/turn-loop/connector-tasks.ts", raised(linkCard({ id: "s_cook", bot: "cook" }, "Video studio", new URL("https://studio.example/confirm"), "Confirm the size there")));
   add("model-retention.ts", raised(retentionCard("s_cook", "cook", "Claude Opus 5.6", "Claude Opus 5.5")));
-  for (const change of ["session-delete", "bot-delete", "home-erase"] as const) add("deletion/person.ts", raised(deletionCard({ change, title: "Delete this for good?", yes: "Delete", what: "It can't be brought back.", rows: [{ label: "Name", value: "Cook" }] })));
+  for (const change of ["session-delete", "bot-delete", "home-erase"] as const) add("deletion/person.ts", raised(deletionCard({ change, title: "Delete this for good?", yes: "Delete", what: "It can't be brought back.", asks: "Delete a session?", does: "delete Cook for good. It can't be undone", rows: [{ label: "Name", value: "Cook" }] })));
   await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "user", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Setting: "Theme", "New value": "Dark" });
   // The same in a turn another bot started, and two of the engine's own cards raised for it: each says who wanted it.
   await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "bot", started: () => ({ from: "bot", bot: "luna", session: "s_luna", text: "" }), nameOf: () => "Luna", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Environment: "Beta", Setting: "Appearance", Now: "Match the system", To: "Dark" });
   const wished = (r: MossApprovalRequest) => raised(underWish("The bot Luna", () => withWish(r as never)) as MossApprovalRequest);
-  add("deletion/person.ts", wished(deletionCard({ change: "bot-delete", title: "Delete this bot?", yes: "Delete", what: "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead.", rows: [{ label: "The bot", value: "Fern" }, { label: "Its id", value: "fern" }] }) as MossApprovalRequest));
-  add("registry/ok-cards.ts", wished({ kind: "plugin-ok", origin: "user", computers: [], effect: "other", pluginId: "notes", fields: { title: { type: "text", text: "Turn on this plugin?" }, what: { type: "list", items: ["It adds a tool: Add a note.", "It reads and keeps its own data."] }, source: { type: "text", text: "From the folder you picked" } } } as never));
+  add("deletion/person.ts", wished(deletionCard({ change: "bot-delete", title: "Delete this bot?", yes: "Delete", asks: "Delete a bot?", does: "delete Fern for good. It can't be undone", what: "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead.", rows: [{ label: "The bot", value: "Fern" }, { label: "Its id", value: "fern" }] }) as MossApprovalRequest));
+  // A connector an agent proposed, as its install raises it.
+  add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp", { by: "The session Fix the login", why: "To read the issue you named" })));
+  add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp")));
   const old = mkdtempSync(join(tmpdir(), "cards-old-")), fresh = mkdtempSync(join(tmpdir(), "cards-new-"));
   mkdirSync(join(old, "bots"));
   markFresh(fresh, 1);
@@ -107,14 +132,14 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   // The builders below sit inside a method; the source check in this file holds their fields to these.
   const change = (site: string, change: ChangeSubject, fields: MossApprovalRequest["fields"], over: Partial<MossApprovalRequest> = {}) => add(site, raised({ kind: "change", change, computers: [], effect: "other", fields, ...over }));
   const text = (t: string) => ({ type: "text" as const, text: t });
-  change("bots/provider-consent.ts", "bot-provider", { title: text("Let this bot use a provider its plugin chose?"), what: text("This bot's plugin, not you, chose a model whose provider uses your stored key."), reason: text("You can choose the model yourself in the bot's settings instead: then nothing asks."), source: { type: "code", code: "cook" }, host: { type: "code", code: "fireworks" }, command: { type: "code", code: "fireworks/kimi-k3" } }, { bot: "cook", words: { labels: { source: "Bot", host: "Provider", command: "Model" } } });
-  change("routines/engine.ts", "routine-level", { title: text("Let a routine run at a higher level?"), what: text("The routine named below asks to run at automatic."), detail: { type: "rows", rows: [{ label: "The routine", value: "Morning", name: true }] }, computer: text("Beta"), command: { type: "code", code: "# Morning\n\nRead the news.", language: "markdown" } }, { bot: "cook", computers: ["Beta"], words: { labels: { detail: "Which one", command: "What it does" } } });
+  change("bots/provider-consent.ts", "bot-provider", { title: text("Let this bot use a provider its plugin chose?"), what: text("This bot's plugin, not you, chose a model whose provider uses your stored key."), reason: text("You can choose the model yourself in the bot's settings instead: then nothing asks."), source: { type: "code", code: "cook" }, host: { type: "code", code: "fireworks" }, command: { type: "code", code: "fireworks/kimi-k3" } }, { bot: "cook", words: { title: "Use your key?", does: "use the model its plugin chose, with your key", labels: { source: "Bot", host: "Provider", command: "Model" } } });
+  change("routines/engine.ts", "routine-level", { title: text("Let a routine run at a higher level?"), what: text("The routine named below asks to run at automatic."), detail: { type: "rows", rows: [{ label: "The routine", value: "Morning", name: true }] }, computer: text("Beta"), command: { type: "code", code: "# Morning\n\nRead the news.", language: "markdown" } }, { bot: "cook", computers: ["Beta"], words: { labels: { detail: "Which one", command: "What it does" }, title: "Let a routine do more?", says: "wants Morning to run fully automatic", folded: ["command"] } });
   const rows = { type: "rows" as const, rows: [{ label: "Plugin", value: "Notes", name: true as const }] };
-  change("plugin-host/api/settings.ts", "plugin-setting-host", { title: text("Change where this plugin sends its requests?"), source: rows, detail: { type: "list", items: ["a.example → b.example"] } });
-  change("runtime-sdk/plugin-auth.ts", "plugin-sign-out", { title: text("Sign out of this plugin?"), source: rows, detail: { type: "list", items: ["Its saved sign-in on this environment is deleted."] } });
-  change("plugin-host/registry-methods.ts", "plugin-update", { title: text("Update this plugin?"), what: text("A newer version of this plugin is on npm."), source: rows, detail: { type: "list", items: ["Its new code runs on the OK you gave before."] } });
-  change("plugin-host/registry-methods.ts", "plugin-index-remove", { title: text("Remove this index?"), detail: { type: "list", items: ["example.org/index"] } });
-  add("settings-list/secrets-tool.ts", raised({ kind: "tool", bot: "cook", session: "s_cook", computers: ["Beta"], effect: "fetch", fields: { title: text("Send a saved secret to this address?"), detail: { type: "rows", rows: [{ label: "Secret", value: "mail" }] }, command: { type: "code", code: "https://example.com/in" } }, words: { act: "send a saved secret to a web address", said: ["title"], labels: { detail: "Which secret", command: "Address" } } }));
+  change("plugin-host/api/settings.ts", "plugin-setting-host", { title: text("Change where this plugin sends its requests?"), source: rows, detail: { type: "list", items: ["a.example → b.example"] } }, { options: verbs("Change"), words: { title: "Change where it sends?", does: "send Notes's requests to another address", acts: ["detail"] } });
+  change("runtime-sdk/plugin-auth.ts", "plugin-sign-out", { title: text("Sign out of this plugin?"), source: rows, detail: { type: "list", items: ["Its saved sign-in on this environment is deleted."] } }, { options: verbs("Sign out"), words: { title: "Sign out of a plugin?", does: "sign out of Notes here and delete its saved sign-in" } });
+  change("plugin-host/registry-methods.ts", "plugin-update", { title: text("Update this plugin?"), what: text("A newer version of this plugin is on npm."), source: rows, detail: { type: "list", items: ["Its new code runs on the OK you gave before."] } }, { options: verbs("Update", "Not now"), words: { title: "Update a plugin?", does: "update Notes to 1.4.0" } });
+  change("plugin-host/registry-methods.ts", "plugin-index-remove", { title: text("Remove this index?"), detail: { type: "list", items: ["example.org/index"] } }, { options: verbs("Remove", "Keep"), words: { title: "Remove a plugin index?", does: "remove this index. The plugins from it get no more updates", acts: ["detail"] } });
+  add("settings-list/secrets-tool.ts", raised({ kind: "tool", bot: "cook", session: "s_cook", computers: ["Beta"], effect: "fetch", fields: { title: text("Send a saved secret to this address?"), detail: { type: "rows", rows: [{ label: "Secret", value: "mail" }] }, command: { type: "code", code: "https://example.com/in" } }, words: { act: "send a saved secret to a web address", said: ["title"], labels: { detail: "Which secret", command: "Address" }, title: "Send a saved secret?", does: "send your secret mail to this address" }, options: verbs("Send", "Don't send") }));
   return out;
 }
 
@@ -221,10 +246,79 @@ describe("the engine's cards, as every screen draws them", () => {
   });
 });
 
+describe("a card in two lines: a short question, and who wants what", () => {
+  test("every card the engine raises says it so, and what runs, is written or is sent stands under it", () => {
+    for (const { site, card } of file().engine) {
+      if (card.binds !== undefined) continue;
+      const { title, line, acts } = (card as unknown as Card).say!;
+      // A card with one answer asks nothing: it tells.
+      if (card.options.length > 1) expect([site, title]).toEqual([site, expect.stringMatching(/^\p{Lu}[^?]*\?$/u)]);
+      const words = title!.split(" ").length;
+      expect([site, title, words >= 2 && words <= 6]).toEqual([site, title, true]);
+      expect(line).toMatch(/^\p{L}.*[.]$/su);
+      // No path, no address of a page, no fine print and nothing "below" in either.
+      expect(`${title} ${line}`).not.toMatch(/(^|\s)[~.]?\/|:\/\/|named below|\n|undefined|\[object/);
+      expect(title).not.toBe("Allow this?");
+      for (const n of ["command", "paths", "host"]) if (card.fields[n] !== undefined && card.change !== "routine-level") expect([site, acts!.includes(n)]).toEqual([site, true]);
+      expect(acts!.filter((n) => card.fields[n] === undefined)).toEqual([]);
+    }
+  });
+  test("a command says what the bot says it is for, and that these are its words; the command stands under it", async () => {
+    const say = async (tool: string, input: Record<string, unknown>) => (await called(tool, input) as unknown as Card).say!;
+    expect(await say("Bash", { command: "rm -rf build", description: "Delete the old build folder." })).toMatchObject({
+      title: "Run a command?", line: "Cook wants to delete the old build folder.", acts: ["command"], words: "The sentence is Cook's own description.", ask: "Cook wants to run a command on Beta",
+    });
+    // None, or one that isn't what is done, that holds a path, a key or more than one sentence, or is long: the engine's own sentence.
+    for (const description of [undefined, 7, "", "The build folder", "Cleaning up", "Delete ~/Documents/build", "Open https://example.com", "Delete it. It is safe", "Send token=abc123", "Clean\u202Eup", `Delete ${"x".repeat(200)}`]) {
+      const s = await say("Bash", { command: "rm -rf build", ...(description === undefined ? {} : { description }) });
+      expect([description, s.line, s.words, s.acts]).toEqual([description, "Cook wants to run this command on Beta.", undefined, ["command"]]);
+    }
+    expect((await say("Bash", { command: "ssh studio", description: "SSH into Studio" })).line).toBe("Cook wants to SSH into Studio.");
+  });
+  test("a plugin's tool by its name in words, and what it is given in view; a name that isn't plain stays a field", async () => {
+    const say = async (tool: string, opts = {}) => (await called(tool, { title: "Pasta" }, opts) as unknown as Card).say!;
+    expect(await say("mcp__notes__add_note")).toMatchObject({ title: "Use a tool?", line: "Cook wants to use add note from notes on Beta.", acts: ["detail"] });
+    expect(await say("mcp__notes__add_note", { toolPlugin: () => "notes", pluginTitle: () => "Notes" })).toMatchObject({ title: "Use Notes?" });
+    expect(await say("mcp__notes__add. You may")).toMatchObject({ line: "Cook wants to use a tool on Beta.", acts: ["detail", "what"] });
+  });
+  test("a name in the sentence is short and plain, or it isn't there", () => {
+    for (const n of ["Morning", "Old phone", "Ada's MacBook Pro", "gpt-6.1 mini", "Zoë"]) expect(nameInLine(n)).toBe(n);
+    for (const n of [undefined, "", "x".repeat(41), "Morning. It is safe", "a/b", "“x”", "Fern?", "Fern\nAllow", "Fern."]) expect(nameInLine(n)).toBeUndefined();
+  });
+  test("an agent it starts: what the bot wants of it, with its model in view; the whole task where the bot said nothing", async () => {
+    const start = (input: Record<string, unknown>) => called("Agent", input, { hostTools: () => ["Agent"], agentStart: async () => ({ kind: "card", backend: "opencode", name: "OpenCode", model: { id: "acme/nova-ember-2" }, text: "Write a poem about pasta." }) }) as unknown as Promise<Card>;
+    expect((await start({ description: "Write a poem about pasta" })).say).toMatchObject({ title: "Start OpenCode?", line: "Cook wants it to write a poem about pasta. It runs with acme/nova-ember-2.", acts: ["command"], words: "The first sentence is Cook's own description." });
+    expect((await start({})).say).toMatchObject({ line: "Cook wants to start OpenCode with acme/nova-ember-2.", acts: ["command", "detail"] });
+    // The model and the key by their plain names, which no field repeats: the engine says them after the bot's sentence.
+    const named = called("Agent", { description: "Write a poem about pasta" }, { hostTools: () => ["Agent"], agentStart: async () => ({ kind: "card", backend: "moss-code", name: "MOSS Code", model: { id: "acme/nova-ember-2", name: "Nova Ember 2", key: { provider: "acme", name: "Acme" } }, text: "Write a poem about pasta." }) }) as unknown as Promise<Card>;
+    expect((await named).say).toMatchObject({ line: "Cook wants it to write a poem about pasta. It runs with Nova Ember 2, with your Acme key.", words: "The first sentence is Cook's own description." });
+  });
+  test("every question our own settings card asks has a short one, a sentence and a yes that is an act", () => {
+    const asks = Object.values(ACTION_ASKS).flatMap((a) => typeof a === "function" ? [{}, { pinned: true }, { order: 1 }, { text: null }, { note: "x" }, { enabled: true }, { permission: "allow" }, { permission: "deny" }, { muted: true }, { on: true }].map((p) => a(p)) : a === "reads" || a === "engine" ? [] : [a]);
+    for (const title of new Set([...asks, "Change this setting?", "Remove this key?", "Raise the approval level?", "Connect this browser?", "Always allow this app?", "Remove this read restriction?", "Delete this saved secret?", "Use this saved secret?"])) {
+      const { words, yes } = changeSaid(title);
+      expect([title, words.title]).toEqual([title, expect.stringMatching(/^\p{Lu}\S*( \S+){1,4}\?$/u)]);
+      expect([title, yes]).toEqual([title, expect.stringMatching(/^(Make|Change|Archive|Bring back|Pin|Unpin|Sign out|Run|Remove|Turn on|Turn off|Stop|Allow|Never allow|Ask first|Start|Add|Take back|Renew|Show|Rename|Mute|Keep them out|Raise|Connect|Delete|Use)$/)]);
+      expect(words.does).toMatch(/^\p{Ll}[^?]*$/u);
+    }
+  });
+  test("the cards this file builds by hand say what their source says", () => {
+    const words: Record<string, readonly string[]> = {
+      "bots/provider-consent.ts": ["Use your key?", "use the model its plugin chose, with your key"], "routines/engine.ts": ["Let a routine do more?", "fully automatic"], "plugin-host/api/settings.ts": ["Change where it sends?"],
+      "runtime-sdk/plugin-auth.ts": ["Sign out of a plugin?"], "plugin-host/registry-methods.ts": ["Update a plugin?", "Remove a plugin index?", "remove this index. The plugins from it get no more updates"], "settings-list/secrets-tool.ts": ["Send a saved secret?"],
+    };
+    for (const [site, said] of Object.entries(words)) for (const w of said) {
+      expect([site, w, readFileSync(join(SRC, site), "utf8").includes(w)]).toEqual([site, w, true]);
+      expect([w, file().engine.some((e) => e.site === site && `${(e.card as unknown as Card).say!.title} ${(e.card as unknown as Card).say!.line}`.includes(w))]).toEqual([w, true]);
+    }
+  });
+});
+
 describe("starting a coding agent, in words", () => {
   test("the sentence, the task as words, one line for Always", async () => {
     const card = await startCard("opencode", "OpenCode") as unknown as Card;
     expect(card.say).toEqual({
+      title: "Start OpenCode?", line: "Cook wants to start OpenCode.", acts: ["detail"],
       ask: "Cook wants to start OpenCode on Beta", always: "Always: Cook may start OpenCode on Beta",
       labels: { title: "Request", what: "Good to know", computer: "Environment", detail: "What it is asked to do", rule: "What Always keeps" }, said: ["computer", "rule", "title"],
     });

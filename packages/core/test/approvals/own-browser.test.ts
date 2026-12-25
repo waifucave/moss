@@ -15,20 +15,25 @@ afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true
 const temp = () => { const d = mkdtempSync(join(tmpdir(), "moss-own-")); temps.push(d); return d; };
 const PROGRAM = { bun: "/Applications/MOSS.app/daemon/moss-plugin-bun", script: "/opt/sky/runtime/src/browser/native-host.mjs", socket: "/home/data/browser.sock" };
 const CHROME = "com.google.Chrome";
+/** The person's registry in memory: its keys and their default values. */
+function keys(...there: string[]) {
+  const at = new Map<string, string>(there.map((k) => [k, ""]));
+  return { at, has: (k: string) => at.has(k), set: (k: string, text: string) => { at.set(k, text); return true; }, remove: (k: string) => { at.delete(k); } };
+}
 
 function world(o: Partial<OwnBrowserOptions> & { browsers?: string[] } = {}) {
   const home = temp(), mossHome = join(home, ".moss");
   const platform = o.platform ?? "darwin";
   const under = platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config");
   for (const b of o.browsers ?? ["Google/Chrome", "Microsoft Edge"]) mkdirSync(join(under, b), { recursive: true });
-  const opened: string[][] = [], ran: string[][] = [], asked: unknown[] = [], changes: boolean[] = [];
+  const opened: string[][] = [], asked: unknown[] = [], changes: boolean[] = [];
   const own = new OwnBrowser({
     stage: "published", platform, home, mossHome, store: fileOwnBrowserStore(mossHome), program: async () => PROGRAM,
-    run: async (argv) => { ran.push(argv); return 0; }, open: (argv) => void opened.push(argv), connected: (yes) => void changes.push(yes), ...o,
+    registry: keys(), open: (argv) => void opened.push(argv), connected: (yes) => void changes.push(yes), ...o,
   });
   const ask = async (_method: string, params: Record<string, unknown>) => { asked.push(params); return { version: 1, open: params.open, connected: false, extension: null, browser: null }; };
   const manifest = (dir: string) => join(under, dir, "NativeMessagingHosts", `${HOST_NAME}.json`);
-  return { own, home, mossHome, opened, ran, asked, ask, changes, manifest };
+  return { own, home, mossHome, opened, asked, ask, changes, manifest };
 }
 const OPEN = { open: true, connected: false, extension: null, browser: null };
 const CLOSED = { ...OPEN, open: false };
@@ -56,12 +61,29 @@ describe("connecting the person's own browser", () => {
     expect(await w.own.state()).toMatchObject({ on: true, connected: false });
   });
 
+  test("OpenSky doesn't run until it is needed: the press starts it, and one that ended is started again", async () => {
+    let woken = 0;
+    const w: ReturnType<typeof world> = world({ wake: async () => { woken++; w.own.heard(CLOSED, w.ask); } });
+    expect([w.own.on, woken]).toEqual([false, 0]);
+    await w.own.connect(CHROME);
+    expect([w.own.on, woken, (w.asked.at(-1) as { open: boolean }).open]).toEqual([true, 1, true]);
+    w.own.heard({ ...OPEN, connected: true }, w.ask);
+    await w.own.connect(CHROME);
+    expect(woken).toBe(1);
+    w.own.gone();
+    expect([w.own.connected, w.changes]).toEqual([false, [true, false]]);
+    await w.own.connect(CHROME);
+    expect(woken).toBe(2);
+    await w.own.disconnect();
+    expect(w.own.on).toBe(false);
+  });
+
   test("after a new start of the engine or of OpenSky it is still connected, and the file names this build", async () => {
     const w = world();
     await w.own.connect(CHROME);
     const later = new OwnBrowser({
       stage: "published", platform: "darwin", home: w.home, mossHome: w.mossHome, store: fileOwnBrowserStore(w.mossHome), program: async () => ({ ...PROGRAM, bun: "/new/moss-plugin-bun" }),
-      run: async () => 0, open: () => { throw new Error("no page is opened by itself"); }, connected: (yes) => void w.changes.push(yes),
+      registry: keys(), open: () => { throw new Error("no page is opened by itself"); }, connected: (yes) => void w.changes.push(yes),
     });
     await later.start();
     expect(readFileSync(w.own.launcher, "utf8")).toContain("'/new/moss-plugin-bun'");
@@ -92,6 +114,18 @@ describe("connecting the person's own browser", () => {
     const text = launcherText({ bun: "C:\\MOSS\\moss-plugin-bun.exe", script: "C:\\sky\\src\\browser\\native-host.mjs", socket: "C:\\data\\browser.sock" }, "win32");
     expect(text).toContain('set "OPENSKY_BROWSER_SOCKET=C:\\data\\browser.sock"\r\n');
     expect(text).toContain('"C:\\MOSS\\moss-plugin-bun.exe" --no-install --no-env-file "C:\\sky\\src\\browser\\native-host.mjs" %*');
+  });
+
+  test("Windows: which browsers are here is read from the person's registry keys", async () => {
+    const edge = "Software\\Microsoft\\Edge", brave = "Software\\BraveSoftware\\Brave-Browser";
+    const none = world({ platform: "win32" });
+    expect(await none.own.state()).toBeUndefined();
+    await expect(none.own.connect()).rejects.toThrow("There is no Chrome, Edge or Brave");
+
+    const registry = keys(brave, edge);
+    const w = world({ platform: "win32", registry });
+    expect((await w.own.here()).map((b) => b.key)).toEqual(["edge", "brave"]);
+    expect(await w.own.state()).toMatchObject({ browser: { key: "edge" }, on: false });
   });
 
   test("the browsers it knows, by the id of an app on each system", () => {
@@ -137,6 +171,8 @@ describe("the cards that lead there", () => {
     await w.press("connect");
     expect(w.seen()).toEqual(["Add OpenSky for Chrome", "Google Chrome shows its page now. Everything goes on by itself once it is added.", ["Show the page again", "Use MOSS's browser"], ["Not now"]]);
     await w.press("page");
+    // (The page is opened beside the answer to the press.)
+    for (let i = 0; i < 400 && w.opened.length < 2; i++) await Bun.sleep(5);
     expect(w.opened.length).toBe(2);
     w.choice.connected();
     expect(w.told).toEqual([expect.stringMatching(/^Google Chrome is connected now\..*cua\.browsers\.get\("extension"\)/)]);

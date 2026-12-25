@@ -14,12 +14,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { PROBLEMS } from "./reason.mjs";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
 import { checkReadBack } from "./read-back.mjs";
 import { captureToolMotion } from "./tool-motion.mjs";
-import { actOf, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
+import { actOf, checkCross, checkCrossAtRest, checkFloat, checkHandle, checkNoteStays, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
 if (!siteArg || !outArg) {
@@ -201,7 +202,12 @@ async function checkLayers(page, id) {
           // From the last line of its words (their last child that takes room) to the buttons: 24 px, as measured in the look reference (the card's 8 px gap and the button row's 16 px).
           const last = [...body.children].reverse().find((k) => k.getBoundingClientRect().height > 0);
           const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 24;
-          if (Math.abs(gap - 24) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (24 in the look reference)`);
+          // With the person's note between them: 16 px over the note and 12 under it (styles.css `.cl-conv-approval__note`).
+          const note = unit.querySelector(".cl-conv-approval__note")?.getBoundingClientRect();
+          if (note !== undefined && last) {
+            const over = note.top - last.getBoundingClientRect().bottom, under = row.getBoundingClientRect().top - note.bottom;
+            if (Math.abs(over - 16) > 2 || Math.abs(under - 12) > 2) failures.push(`a card's note has ${over.toFixed(1)} px over it and ${under.toFixed(1)} under it (16 and 12)`);
+          } else if (Math.abs(gap - 24) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (24 in the look reference)`);
           if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a mark (data-more)");
           const bs = getComputedStyle(body);
           if (/^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderTopColor) || /^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderBottomColor)) failures.push(`a card whose words fit shows a hairline on its words' box (${bs.borderTopColor}, ${bs.borderBottomColor})`);
@@ -606,6 +612,9 @@ async function checkBarBacking(page, id, keep) {
 const BAR_TRACE = 20;
 /** The most that change may step between two pixels side by side, of 255. */
 const BAR_STEP = 3;
+/** How many windows' bars are read at once. Two keep a runner's four processors nearly busy (87%); three fill them and take as long, and a
+ *  picture may then not come in time. */
+const BARS_AT_ONCE = 2;
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
  *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button
@@ -724,22 +733,24 @@ async function checkTitleRow(page, id, theme) {
     const scale = area.width / (row.offsetWidth || 1);
     let from = row.closest(".cl-sidebar").getBoundingClientRect().left + start * scale, free = 0;
     // The bell's place (`.cl-bell__button`, the app's `#moss-notices`): it stands there at every width of the sidebar, waiting or not.
-    const bell = { left: from + 98 * scale, right: from + 126 * scale };
+    const bell = { left: from + 90 * scale, right: from + 118 * scale };
     const under = buttons.filter((b) => b.right > bell.left && b.left < bell.right).length;
+    const near = Math.min(Infinity, ...buttons.filter((b) => b.left >= bell.right).map((b) => b.left - bell.right));
     // What is free lies before a button, or between the last one and the bell's place (else the row's end).
     const last = Math.max(...buttons.map((b) => b.right));
     free = Math.max(0, Math.min(area.right, last <= bell.left ? bell.left : area.right) - Math.max(from, last));
     for (const b of buttons) { free = Math.max(free, b.left - from); from = Math.max(from, b.right); }
     return {
-      under, width: Math.round(area.width / scale), free: Math.round(free / scale), past: Math.round((from - area.right) / scale), over: Math.round(Math.min(...buttons.map((b) => Math.min(b.top - area.top, area.bottom - b.bottom))) / scale),
+      under, near: near === Infinity ? undefined : Math.round(near / scale), width: Math.round(area.width / scale), free: Math.round(free / scale), past: Math.round((from - area.right) / scale), over: Math.round(Math.min(...buttons.map((b) => Math.min(b.top - area.top, area.bottom - b.bottom))) / scale),
       region: region(row), holds: [...row.querySelectorAll("*")].filter((e) => e.closest("button") === null && region(e) === "no-drag").map((e) => e.className),
     };
   }, id);
   if (r === undefined) return [];
   const at = `${theme}/${id}: the sidebar's first row (${r.width} px)`;
   return [
-    ...(r.free < 40 ? [`${at} leaves ${r.free} px between its buttons to take hold of the window by, 40 at least`] : []), ...(r.past > 0 ? [`${at}: a button goes ${r.past} px past it`] : []),
+    ...(r.free < 32 ? [`${at} leaves ${r.free} px between its buttons to take hold of the window by, 32 at least`] : []), ...(r.past > 0 ? [`${at}: a button goes ${r.past} px past it`] : []),
     ...(r.under > 0 ? [`${at}: ${r.under} of its buttons in the bell's place`] : []),
+    ...(r.near !== undefined && r.near < 8 ? [`${at}: a button ${r.near} px after the bell's place, 8 at least`] : []),
     ...(r.over < 6 ? [`${at} leaves ${r.over} px above or below a button`] : []), ...(r.region !== "drag" || r.holds.length > 0 ? [`${at} doesn't drag the window by ${r.holds.join(", ") || "itself"}`] : []),
   ];
 }
@@ -1125,6 +1136,14 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         // All of the window on the page, so that what opens in it (and takes the keyboard) moves nothing under the clip.
         await frame.evaluate((e) => e.scrollIntoView({ block: "center" }));
         const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
+        const cross = act.kind === "hover" && /cl-tab__close$/.test(act.target);
+        const rest = cross ? await checkCrossAtRest(page, id, act.target) : [];
+        if (id === "screen/look-note-open-1512") {
+          const p = await checkNoteStays(page, id, act.target);
+          for (const x of p) problems.push(`${theme}/${id}: ${x}`);
+          if (p.length === 0) console.log(`  ${theme}/${id}: the note has the cursor from its first frame and stays where it was drawn`);
+          await page.keyboard.press("Escape");
+        }
         done = await perform(page, id, act);
         if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
         if (act.kind === "tab") {
@@ -1147,9 +1166,9 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         if (before !== undefined) {
           const after = await pillBoxes(page, id);
           if (JSON.stringify(after) !== JSON.stringify(before)) problems.push(`${theme}/${id}: a hover moved the tabs (${before.join(" ")} -> ${after.join(" ")})`);
-          const p = await checkFloat(page, id);
+          const p = cross ? [...rest, ...await checkCross(page, id, act.target, done)] : await checkFloat(page, id);
           for (const x of p) problems.push(`${theme}/${id}: ${x}`);
-          if (p.length === 0) console.log(`  ${theme}/${id}: the hovered tab floats over its neighbours, which kept their boxes`);
+          if (p.length === 0) console.log(`  ${theme}/${id}: ${cross ? "the tab's cross came under the pointer, and the tabs and their names kept their boxes" : "the hovered tab floats over its neighbours, which kept their boxes"}`);
         }
         if (act.target === ".cl-panel-tabs__new") {
           const menu = page.locator(`[data-story="${id}"] [data-new-tab-menu]`).first();
@@ -1391,19 +1410,26 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
 }
 await browser.close();
 
-// The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
+// The top bar, in its own pass: the same windows once more, drawn through the graphics path, one shown at a time.
+/** Mesa's software graphics, not the SwiftShader the browser brings: of a window that stands still, SwiftShader now and then draws one frame with a tenth
+ *  of the sharp page over a blur that is right (12-24, screen/card-long-1024: 39 of 3,392 photographs, always the same wrong one, and the next frame right
+ *  again; Mesa 0 of 3,976, Windows' own software graphics 0 of 2,404). The next frame is right, so it is the drawing program's fault, not the window's. */
+const MESA = process.platform === "linux";
 if (bars.length > 0) {
-  // `run-all-compositor-stages-before-draw`: a frame is put on the screen, and so photographed, only when every stage of it is done; none is shown with
-  // a part of the one before. `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and
-  // every frame is drawn whole.
-  const drawing = { args: ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
+  // `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and every frame is drawn whole.
+  // Without `run-all-compositor-stages-before-draw`, which stood here from 12-23 to 12-24: with it a frame waits for each of its stages for as long as it
+  // takes, which is meant for a browser whose every frame is asked for by the caller. Here, now and then a new browser's stages waited for each other and it
+  // never drew again (its page still answered, no frame came in 90 s, the drawing process idle), and the photograph with it.
+  const drawing = { args: ["--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", ...(MESA ? ["--use-angle=gl-egl"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]), "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
   /** One window in a page and a drawing process of its own, as the app draws it. */
   const alone = async (graphics, theme, id) => {
     const real = await openGallery(id, "windows", graphics);
     await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
     // The bar is read bare, over its whole length: what stands in it covers what lies beneath, and the rim of a tab's small round mark is smoothed a
     // little differently from one drawing to the next (four pixels, up to 24 of 255, hundreds of pixels from the line), which says nothing about the bar.
-    await real.addStyleTag({ content: ".cl-window__bar * { visibility: hidden !important; }" });
+    // The line that says a request waits lies over the bar while a window is over the window (over-waits.css): it is no part of the bar either, and the
+    // same smoothing of its dot's rim was once read as the bar letting 24 through (12-24, settings-waits-1440).
+    await real.addStyleTag({ content: ".cl-window__bar *, .cl-over-waits, .cl-over-waits * { visibility: hidden !important; }" });
     // Every photograph paints the whole view, in software, and only the bar's 45 px are read: a lower view shows the same bar with room to spare round
     // it (the windows keep their own sizes) and paints a third of it. At the full 1100 the pass took four to six of a leg's 18 minutes.
     await real.setViewportSize({ width: 1600, height: 360 });
@@ -1412,10 +1438,22 @@ if (bars.length > 0) {
     return real;
   };
   const barsFrom = Date.now();
+  // A browser that found no Mesa draws without any graphics and says nothing: then the bar is not what a person sees.
+  if (MESA) {
+    const asked = await chromium.launch(drawing), page = await asked.newPage();
+    const driver = await page.evaluate(() => { const gl = document.createElement("canvas").getContext("webgl"), of = gl?.getExtension("WEBGL_debug_renderer_info"); return of ? String(gl.getParameter(of.UNMASKED_RENDERER_WEBGL)) : "none"; });
+    await asked.close();
+    console.log(`BAR_DRAWN_BY ${driver}`);
+    if (!/mesa|llvmpipe/i.test(driver)) problems.push(`the top bar is drawn by ${driver}, not by Mesa: libegl1, libgl1-mesa-dri, libegl-mesa0 and libgles2 are needed (scripts/ci/playwright-deps.sh)`);
+  }
   /** The appearances in which the bar without its blur was seen to fail the check, as it must. */
   const seen = new Set();
-  for (const theme of themes) {
-    for (const [, id] of bars.filter(([t]) => t === theme)) {
+  // Several at a time: each window has a page and a drawing process of its own and waits for its own pictures to stand still, so what is drawn
+  // beside it can't change what is read. (One after another this pass was more than half of a leg.)
+  const waiting = [...bars];
+  const reader = async () => {
+    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+      const [theme, id] = next;
       const graphics = await chromium.launch(drawing);
       try {
         const real = await alone(graphics, theme, id);
@@ -1454,6 +1492,29 @@ if (bars.length > 0) {
         await graphics.close();
       }
     }
+  };
+  await Promise.all(Array.from({ length: BARS_AT_ONCE }, reader));
+  // Drawn without any graphics (a machine that has none, or after its drawing program kept ending) a blur lets a tenth of the sharp page through, always: the app
+  // says so to its windows, and their bars are opaque. One window of each appearance here, as the app draws it then.
+  for (const theme of new Set(bars.map(([t]) => t))) {
+    // (The first window whose frosted bar shows the line there: with one that shows nothing either way, nothing would be proved.)
+    let done = false;
+    for (const [, id] of bars.filter(([t]) => t === theme)) {
+      if (done) break;
+      const plain = await chromium.launch({ args: ["--disable-gpu"] });
+      try {
+      const real = await alone(plain, theme, id), frosted = await checkBarBacking(real, id);
+        if (!frosted.has || frosted.worst < 8) continue;
+        done = true;
+        await real.evaluate(() => { for (const w of document.querySelectorAll(".cl-window")) w.dataset.opaque = "true"; });
+        const opaque = await checkBarBacking(real, id);
+        console.log(`BAR_PLAIN ${theme}/${id}: without graphics a line under the bar changes ${frosted.worst} of 255 by steps of ${frosted.step} while it is frosted, ${opaque.worst} as the app draws it then`);
+        if (opaque.worst > 0) problems.push(`${theme}/${id}: drawn without graphics, what lies under the bar shows through it (${opaque.worst} of 255 at ${opaque.most})`);
+      } finally { await plain.close(); }
+    }
+    if (!done) problems.push(`${theme}: no window's frosted bar showed the line without graphics, so the opaque bar's check proved nothing`);
+  }
+  for (const theme of themes) {
     if (!seen.has(theme) && bars.some(([t]) => t === theme)) problems.push(`${theme}: no window showed the line under its bar, so the bar's check proved nothing`);
   }
   console.log(`the bar's pass: ${bars.length} windows in ${((Date.now() - barsFrom) / 60000).toFixed(1)} minutes`);
@@ -1463,6 +1524,7 @@ if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, 
 
 for (const id of broken) problems.push(`story failed to render: ${id}`);
 if (problems.length > 0) {
+  console.error(`${PROBLEMS} ${problems.length}`);
   for (const p of problems) console.error(p);
   process.exit(1);
 }

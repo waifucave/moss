@@ -232,6 +232,35 @@ impl PartialEq for CardView {
     }
 }
 
+/// So much of a file one answer carries: a phone's link takes no more at once.
+const FILE_PIECE: u64 = 512 * 1024;
+
+/// One piece of a file that is fetched. `size`: the whole file's; `next`: where the next piece begins, none after the last.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FilePiece {
+    pub size: u64,
+    pub bytes: Vec<u8>,
+    pub next: Option<u64>,
+}
+
+/// What `session.replyFile` or `library.read` answered for `offset`: whole and in its place, or refused.
+pub fn file_piece(r: &Value, offset: u64) -> Result<FilePiece, CoreError> {
+    use base64::Engine;
+    // (The library says in words why it doesn't hand a file out.)
+    if let Some(why) = r.get("why").and_then(Value::as_str) {
+        return Err(CoreError::refused(crate::engine::said(why)));
+    }
+    let size = r.get("size").and_then(Value::as_u64).ok_or_else(|| CoreError::protocol("a file's piece came without its size"))?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(r.get("dataBase64").and_then(Value::as_str).unwrap_or_default())
+        .map_err(|_| CoreError::protocol("a file's piece isn't base64"))?;
+    let end = offset + bytes.len() as u64;
+    if end > size || (end < size && bytes.is_empty()) {
+        return Err(CoreError::protocol("a file's piece doesn't fit the file"));
+    }
+    Ok(FilePiece { size, bytes, next: (end < size).then_some(end) })
+}
+
 /// A file staged for a session's next message (`session.stageFile`): name it in `send_message`'s `files` by `path`.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StagedFile {
@@ -1550,44 +1579,11 @@ impl Inner {
         Ok(StagedFile { computers_name: computers_words(given, 256), path })
     }
 
-    /// Fetches a file a reply listed (`session.replyFile`), in chunks: the entry at `seq`/`n` in this session's
-    /// log, at most 64 MiB. Only a file such an entry lists; the computer checks it again.
-    async fn reply_file(self: &Arc<Self>, session: &str, seq: u64, n: u32) -> Result<Vec<u8>, CoreError> {
-        use base64::Engine;
-        const MAX: u64 = 64 * 1024 * 1024;
-        let mut out: Vec<u8> = Vec::new();
-        let mut offset: u64 = 0;
-        let mut size: Option<u64> = None;
-        loop {
-            let r = self.call("session.replyFile", json!({ "id": session, "seq": seq, "n": n, "offset": offset })).await?;
-            let total = r.get("size").and_then(Value::as_u64).ok_or_else(|| CoreError::protocol("session.replyFile answered no size"))?;
-            if total > MAX {
-                return Err(CoreError::refused("that file is too large to fetch"));
-            }
-            if let Some(was) = size {
-                if was != total {
-                    return Err(CoreError::protocol("the file changed size while it was fetched"));
-                }
-            }
-            size = Some(total);
-            let chunk = r.get("dataBase64").and_then(Value::as_str).unwrap_or_default();
-            let bytes = base64::engine::general_purpose::STANDARD.decode(chunk).map_err(|_| CoreError::protocol("session.replyFile answered bytes that are not base64"))?;
-            out.extend_from_slice(&bytes);
-            if out.len() as u64 > total {
-                return Err(CoreError::protocol("session.replyFile answered more bytes than the file has"));
-            }
-            let next = r.get("offset").and_then(Value::as_u64).unwrap_or(offset + bytes.len() as u64);
-            if r.get("done").and_then(Value::as_bool) == Some(true) || next >= total {
-                if out.len() as u64 != total {
-                    return Err(CoreError::protocol("session.replyFile ended before every byte arrived"));
-                }
-                return Ok(out);
-            }
-            if bytes.is_empty() || next <= offset {
-                return Err(CoreError::protocol("session.replyFile didn't move forward"));
-            }
-            offset = next;
-        }
+    /// One piece of a file, from `offset` on; what it is written onto is the app's, so no file is ever held here whole.
+    async fn piece(self: &Arc<Self>, method: &'static str, mut named: Value, offset: u64) -> Result<FilePiece, CoreError> {
+        named["offset"] = json!(offset);
+        let r = self.call(method, named).await?;
+        file_piece(&r, offset)
     }
 
     /// Sends a picture for a session's next message in chunks (`session.stagePicture`).
@@ -1703,13 +1699,40 @@ impl Connection {
 
     /// Sends a picture for the session's next message (`session.stagePicture`, in 512 KiB chunks; `media_type` as
     /// `image/png`); name it in `send_message`'s `images` by the returned path.
-    /// Fetches a file a reply listed (`session.replyFile`, in chunks): the entry at `seq`/`n` in this session's
-    /// log. Only a file such an entry lists; the computer checks it again when it is fetched.
-    pub async fn reply_file(&self, session: String, seq: u64, n: u32) -> Result<Vec<u8>, CoreError> {
+    /// A piece of a file a reply listed (`session.replyFile`): the entry at `seq`/`n` in this session's log. Only a file such an entry lists; the
+    /// environment checks it again at each.
+    pub async fn reply_file_piece(&self, session: String, seq: u64, n: u32, offset: u64) -> Result<FilePiece, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.reply_file(&session, seq, n).await }).await
+        crate::runtime::spawn(async move { inner.piece("session.replyFile", json!({ "id": session, "seq": seq, "n": n }), offset).await }).await
     }
 
+    /// A piece of what the person attached to their own message at `seq`, by its id in the library.
+    pub async fn attached_file_piece(&self, session: String, seq: u64, file: String, offset: u64) -> Result<FilePiece, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.piece("session.replyFile", json!({ "id": session, "seq": seq, "file": file }), offset).await }).await
+    }
+
+    /// A piece of a file of the library's list (`library.read`), by its id there.
+    pub async fn library_piece(&self, id: String, offset: u64) -> Result<FilePiece, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.piece("library.read", json!({ "id": id, "whole": true, "piece": FILE_PIECE }), offset).await }).await
+    }
+
+    pub async fn library_list(&self, query: String, cursor: Option<String>) -> Result<crate::engine::LibraryPage, CoreError> {
+        typed!(self, |i| crate::engine::library_list(&*i, &query, cursor.as_deref()))
+    }
+
+    pub async fn library_space(&self) -> Result<crate::engine::LibrarySpace, CoreError> {
+        typed!(self, |i| crate::engine::library_space(&*i))
+    }
+
+    /// Deletes files the library keeps, on every environment, by their ids there.
+    pub async fn library_remove(&self, files: Vec<String>) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::library_remove(&*i, files))
+    }
+
+    /// Sends a picture for the session's next message (`session.stagePicture`, in 512 KiB chunks; `media_type` as
+    /// `image/png`); name it in `send_message`'s `images` by the returned path.
     pub async fn stage_image(&self, session: String, media_type: String, data: Vec<u8>) -> Result<String, CoreError> {
         let inner = self.inner.clone();
         crate::runtime::spawn(async move { inner.stage_picture(&session, &media_type, &data).await }).await
@@ -1811,6 +1834,46 @@ impl Connection {
     pub async fn notices_dismiss(&self, id: Option<String>) -> Result<u32, CoreError> {
         typed!(self, |i| crate::engine::notices_dismiss(&*i, id))
     }
+    /// The person's environments, asked of this one (`device.environments`) and proven by their signed statements (`group.rs`): the ones that belong are
+    /// in `paired_computers` from then on, the ones that are out are not. Ask again when `device_changed` or `device_removed` comes. When this
+    /// environment, or this phone, turns out to be out, the link ends as removed.
+    pub async fn read_environments(&self) -> Result<crate::group::GroupChange, CoreError> {
+        typed!(self, |i| async move {
+            let answer = i.call("device.environments", json!({})).await?;
+            let (storage, me, asked) = (i.storage.clone(), i.identity.id.clone(), i.computer.clone());
+            let change = tokio::task::spawn_blocking(move || crate::group::take_in(&storage, &me, &asked, &answer)).await.map_err(|_| CoreError::storage("the environments could not be read"))??;
+            if change.self_out || change.gone.contains(&i.computer.id) {
+                i.emit(ConnEvent::Revoked);
+                i.close();
+            }
+            Ok(change)
+        })
+    }
+    /// Tells this environment that another of the phone's keys is this phone too (`device.samePhone`), so its person sees one phone and removes it whole.
+    /// False: it doesn't know that key yet; say it again when `device_changed` comes.
+    pub async fn say_same_phone(&self, other: crate::group::SamePhone) -> Result<bool, CoreError> {
+        typed!(self, |i| async move {
+            match i.call("device.samePhone", json!({ "publicKey": other.public_key, "sig": other.sig })).await {
+                Ok(_) => Ok(true),
+                Err(CoreError::Rpc { code: -32004, .. }) => Ok(false),
+                Err(e) => Err(e),
+            }
+        })
+    }
+    /// Tells this environment which of its entries this phone had before it was paired anew (`device.replacesPhone`), in the words of the key it had, so
+    /// its person sees the phone once. What the environment took, doesn't know or refuses is dropped; an older MOSS hears it another time.
+    pub async fn say_replaced(&self) -> Result<(), CoreError> {
+        typed!(self, |i| async move {
+            for said in crate::group::replaced(&i.storage, &i.computer.id)? {
+                match i.call("device.replacesPhone", json!({ "publicKey": said.public_key, "sig": said.sig })).await {
+                    Ok(_) | Err(CoreError::Rpc { code: -32004 | -32600 | -32602, .. }) => crate::group::drop_replaced(&i.storage, &i.computer.id, Some(&said))?,
+                    Err(CoreError::Rpc { code: -32601, .. }) => return Ok(()),
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(())
+        })
+    }
     /// The features the paired environment named in `protocol.hello` (for example `"settings.list"`).
     pub fn features(&self) -> Vec<String> {
         self.inner
@@ -1873,8 +1936,12 @@ impl Connection {
     pub async fn card_outcome(&self, id: String) -> Result<crate::engine::CardOutcome, CoreError> {
         typed!(self, |i| crate::engine::card_outcome(&*i, &id))
     }
-    pub async fn backends(&self) -> Result<Vec<crate::engine::AgentBackend>, CoreError> {
-        typed!(self, |i| crate::engine::backends(&*i))
+    pub async fn backends(&self, computer: Option<String>) -> Result<Vec<crate::engine::AgentBackend>, CoreError> {
+        typed!(self, |i| crate::engine::backends(&*i, computer))
+    }
+    /// Whether files of a conversation can be opened now, by the ids their entries carry (at most 40 are asked). An older MOSS has no such call.
+    pub async fn library_files(&self, ids: Vec<String>) -> Result<Vec<crate::engine::KeptFile>, CoreError> {
+        typed!(self, |i| crate::engine::library_files(&*i, ids))
     }
     pub async fn start_options(&self, backend: String, computer: Option<String>) -> Result<crate::engine::BackendOptions, CoreError> {
         typed!(self, |i| crate::engine::start_options(&*i, &backend, computer))
@@ -1883,11 +1950,11 @@ impl Connection {
         typed!(self, |i| crate::engine::recent_start(&*i))
     }
     /// `agent.start`: the new session's id.
-    pub async fn start_session(&self, request: crate::engine::StartRequest) -> Result<String, CoreError> {
+    pub async fn start_session(&self, request: crate::engine::StartRequest) -> Result<crate::engine::StartedSession, CoreError> {
         typed!(self, |i| crate::engine::start_session(&*i, request))
     }
 
-    pub async fn start_project(&self, request: crate::engine::StartRequest, name: String) -> Result<String, CoreError> {
+    pub async fn start_project(&self, request: crate::engine::StartRequest, name: String) -> Result<crate::engine::StartedSession, CoreError> {
         typed!(self, |i| crate::engine::start_project(&*i, request, &name))
     }
 
@@ -1923,39 +1990,40 @@ impl Connection {
         self.inner.phone.send(&json)
     }
 
-    /// `browser.watchable`: the tabs on this computer the person may watch from here, read-only.
-    pub async fn watchable(&self) -> Result<Vec<crate::engine::WatchableTab>, CoreError> {
-        typed!(self, |i| crate::engine::watchable(&*i))
+    /// `browser.watchable`: the tabs of an environment the person may watch from here, read-only. `on`: its name; None: the one this phone is linked to.
+    /// The same of every call below with `on`: another one's pages and screen come through the one this phone is linked to.
+    pub async fn watchable(&self, on: Option<String>) -> Result<Vec<crate::engine::WatchableTab>, CoreError> {
+        typed!(self, |i| crate::engine::watchable(&*i, on.as_deref()))
     }
     /// Starts watching a tab (`browser.stream`; H.264 or JPEG, never VP8) and waits for the computer's stream. Take its
     /// frames with `TabWatch::next_frame` and acknowledge each; `stop` it when done. One watch per tab at a time.
     /// `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
-    pub async fn watch_tab(&self, tab: String, max_kbps: Option<u32>) -> Result<Arc<TabWatch>, CoreError> {
+    pub async fn watch_tab(&self, tab: String, max_kbps: Option<u32>, on: Option<String>) -> Result<Arc<TabWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_tab(&tab, max_kbps, false).await }).await
+        crate::runtime::spawn(async move { inner.watch_tab(&tab, max_kbps, false, on).await }).await
     }
     /// The same as whole pictures, never video: for a phone that has no decoder for the video.
-    pub async fn watch_tab_pictures(&self, tab: String) -> Result<Arc<TabWatch>, CoreError> {
+    pub async fn watch_tab_pictures(&self, tab: String, on: Option<String>) -> Result<Arc<TabWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_tab(&tab, None, true).await }).await
+        crate::runtime::spawn(async move { inner.watch_tab(&tab, None, true, on).await }).await
     }
 
-    /// `screen.displays`: this computer's displays the person may watch and drive from here, and why the list is empty
+    /// `screen.displays`: an environment's displays the person may watch and drive from here, and why the list is empty
     /// when it is empty for a reason.
-    pub async fn screen_displays(&self) -> Result<crate::engine::ScreenDisplays, CoreError> {
-        typed!(self, |i| crate::engine::screen_displays(&*i))
+    pub async fn screen_displays(&self, on: Option<String>) -> Result<crate::engine::ScreenDisplays, CoreError> {
+        typed!(self, |i| crate::engine::screen_displays(&*i, on.as_deref()))
     }
     /// Starts watching a display (`screen.watch`) and waits for the computer's stream, then opens the control stream.
     /// Take its frames with `ScreenWatch::next_frame` and acknowledge each; drive it with `send_input`; `stop` it when done.
     /// One watch per display at a time. `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
-    pub async fn watch_screen(&self, display: u32, max_kbps: Option<u32>) -> Result<Arc<ScreenWatch>, CoreError> {
+    pub async fn watch_screen(&self, display: u32, max_kbps: Option<u32>, on: Option<String>) -> Result<Arc<ScreenWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_screen(display, max_kbps, false).await }).await
+        crate::runtime::spawn(async move { inner.watch_screen(display, max_kbps, false, on).await }).await
     }
     /// The same as whole pictures (about one a second), never video: for a phone that has no decoder for the video.
-    pub async fn watch_screen_pictures(&self, display: u32) -> Result<Arc<ScreenWatch>, CoreError> {
+    pub async fn watch_screen_pictures(&self, display: u32, on: Option<String>) -> Result<Arc<ScreenWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_screen(display, None, true).await }).await
+        crate::runtime::spawn(async move { inner.watch_screen(display, None, true, on).await }).await
     }
 
     /// The link's state now (`next_event` tells each change).

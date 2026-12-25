@@ -12,6 +12,7 @@
 import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { UsageRow, UsageSource } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -107,6 +108,9 @@ export class UsageLedger {
   /** This file's own id, part of every row's id. */
   readonly database: string;
   readonly #db: Database;
+  readonly #wal: string;
+  #flushing: Promise<void> | undefined;
+  #again = false;
   readonly #day: Intl.DateTimeFormat;
   /** Who hears that rows were added (`watch`), with the earliest `at` among them. */
   readonly #watchers = new Set<(since: number) => void>();
@@ -118,6 +122,10 @@ export class UsageLedger {
     this.#db = new Database(opts.path, { create: true });
     this.#db.exec("PRAGMA journal_mode = WAL");
     this.#db.exec("PRAGMA busy_timeout = 5000");
+    // A commit waits for no drive (a slow one held the engine for seconds at a turn's end): what it wrote is flushed right after, beside the
+    // main thread (`#flushSoon`). A power cut between the two takes a turn's rows and its cursor together, and it is counted again from its log.
+    this.#db.exec("PRAGMA synchronous = NORMAL");
+    this.#wal = `${opts.path}-wal`;
     const version = (this.#db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
     if (version > LEDGER_SCHEMA_VERSION) throw new Error(`the usage ledger at ${opts.path} is from a newer MOSS (schema ${version})`);
     this.#db.exec(`
@@ -146,6 +154,23 @@ export class UsageLedger {
 
   close(): void {
     this.#db.close();
+  }
+
+  /** Resolves once the drive holds all that was added so far (or can't be asked). */
+  async flushed(): Promise<void> { while (this.#flushing !== undefined) await this.#flushing; }
+
+  /** The write-ahead file flushed to the drive. (Never the database's own: closing a second handle of that one would let go of SQLite's locks.) */
+  #flushSoon(): void {
+    if (this.#flushing !== undefined) { this.#again = true; return; }
+    this.#flushing = (async () => {
+      do {
+        this.#again = false;
+        try {
+          const f = await open(this.#wal, "r+");
+          try { await f.sync(); } finally { await f.close(); }
+        } catch { /* closed meanwhile, or the drive refuses: the next start counts from the log what isn't here */ }
+      } while (this.#again);
+    })().finally(() => { this.#flushing = undefined; });
   }
 
   /** Adds rows, skipping any already counted, and moves the cursor of each session given, in one transaction. Returns the
@@ -179,6 +204,7 @@ export class UsageLedger {
         this.#db.query("INSERT INTO cursors (session, seq, ts) VALUES ($s, $q, $t) ON CONFLICT(session) DO UPDATE SET seq = excluded.seq, ts = excluded.ts").run({ $s: cursor.session, $q: cursor.seq, $t: cursor.ts });
       }
     })();
+    this.#flushSoon();
     if (added.length > 0) {
       const since = added.reduce((min, r) => Math.min(min, r.at), Infinity);
       for (const fn of [...this.#watchers]) {

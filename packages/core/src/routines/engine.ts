@@ -39,6 +39,12 @@ import { readOwnFile } from "../bots/own-file";
 import { parseRoutine, patchRoutine, routineFileName, routineHash, triggerSummary, withId, withPaused, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
 import { isLate, untrusted, WEBHOOK_LATE_MS } from "../../../../plugins/moss/plugins/trigger-webhook/src/webhook";
+import { nameInLine } from "../approvals/title-name";
+
+/** How a routine runs at a level, in its card's sentence. */
+const LEVEL_RUNS: Record<Level, string> = {
+  "read-only": "only reading", ask: "and ask before everything", "ask-risky": "and ask only before risky actions", "accept-edits": "and change files without asking", automatic: "fully automatic",
+};
 
 export { untrusted, WEBHOOK_LATE_MS };
 
@@ -172,6 +178,9 @@ export interface RoutineEngineOptions {
   pluginTriggers?: {
     arm(type: string, routine: string, fields: Record<string, unknown>): Promise<void>;
     disarm(type: string, routine: string): Promise<void>;
+    /** A schedule or a webhook, which this engine keeps itself: an enabled routine here uses that type, or no longer does. The plugin that adds the
+     *  type runs only while one does; no fire waits for it. */
+    uses?(type: string, routine: string, on: boolean): void;
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */
   watchFiles?: boolean;
@@ -179,6 +188,8 @@ export interface RoutineEngineOptions {
   places?: { files: string; state: string };
   /** Why a file that reads as a routine isn't one of these; undefined: it is. */
   refuse?(routine: RoutineFile): string | undefined;
+  /** A file's level only ever lowers its runs' (the coding routines): one above the computer's waits for no OK, and none can be given. */
+  levelOnlyLowers?: true;
   /** Hears that a routine's time came while its run was going (`passedOver`). */
   passed?(id: string): void;
   /** Tells the engine when the computer wakes from sleep: it calls `onWake` then, and `start` subscribes to it (the
@@ -693,7 +704,7 @@ export class RoutineEngine {
     if (!this.#o.bots.has(f.bot)) return "bot-removed";
     if (f.routine.paused) return "paused";
     const want = f.routine.level;
-    if (want !== undefined && levelAbove(want, this.#o.computerLevel()) && !this.#hasOk(f, want)) return "waiting-for-ok";
+    if (this.#o.levelOnlyLowers !== true && want !== undefined && levelAbove(want, this.#o.computerLevel()) && !this.#hasOk(f, want)) return "waiting-for-ok";
     return "active";
   }
 
@@ -702,7 +713,7 @@ export class RoutineEngine {
     const want = f.routine.level;
     if (want === undefined) return computer;
     if (!levelAbove(want, computer)) return want;
-    return this.#hasOk(f, want) ? want : computer;
+    return this.#o.levelOnlyLowers !== true && this.#hasOk(f, want) ? want : computer;
   }
 
   #oksFile(): string {
@@ -743,7 +754,7 @@ export class RoutineEngine {
           computer: { type: "text", text: this.#o.computer },
           command: { type: "code", code: l.routine.body.slice(0, 64_000), language: "markdown" },
         },
-        words: { labels: { detail: "Which one", command: "What it does" } },
+        words: { labels: { detail: "Which one", command: "What it does" }, title: "Let a routine do more?", says: `wants ${nameInLine(l.routine.name) ?? "a routine"} to run ${LEVEL_RUNS[level]}`, folded: ["command"], acts: nameInLine(l.routine.name) === undefined ? ["detail"] : [] },
       });
       if (!decision.allowed || decision.by !== "card") return;
       const oks = this.#oks();
@@ -773,6 +784,7 @@ export class RoutineEngine {
     let onTime = false;
     let next: number | undefined;
     for (const [i, t] of l.routine.triggers.entries()) {
+      if (!wake && (t.type === "schedule" || t.type === "webhook")) this.#o.pluginTriggers?.uses?.(t.type, l.routine.id, true);
       if (t.type === "schedule" && "parsed" in t) {
         const key = triggerKey(l.routine.id, i);
         const last = this.#state.fires[key];
@@ -843,7 +855,8 @@ export class RoutineEngine {
     for (const t of l.timers) this.#o.clock.clearTimeout(t);
     l.timers = [];
     for (const t of l.routine.triggers) {
-      if (t.type !== "schedule" && t.type !== "webhook") void this.#o.pluginTriggers?.disarm(t.type, l.routine.id).catch(() => {});
+      if (t.type === "schedule" || t.type === "webhook") this.#o.pluginTriggers?.uses?.(t.type, l.routine.id, false);
+      else void this.#o.pluginTriggers?.disarm(t.type, l.routine.id).catch(() => {});
     }
   }
 

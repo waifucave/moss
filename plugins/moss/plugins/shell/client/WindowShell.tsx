@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { useLayerMessage, useMountContext, useSessionWindows, useShellReport, useWindowDrag } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
+import { Held } from "./held";
 import type { ScreenShown } from "./Shell";
 import { Shell, type AskedPanel, type ShellProps, type ShellRoute } from "./Shell";
 
@@ -26,6 +27,7 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   const [tabKey, setTabKey] = useState<ShellProps["tabKey"]>(undefined);
   const [project, setProject] = useState<{ model?: string; effort?: string }>();
   const [escape, setEscape] = useState(0);
+  const [held] = useState(() => new Held());
   const [asked, setAsked] = useState<ShellProps["asked"]>(undefined);
   const go = (route: ShellRoute, panel?: AskedPanel) => setAsked((a) => ({ n: (a?.n ?? 0) + 1, route, ...(panel !== undefined ? { panel } : {}) }));
   useLayerMessage((m) => {
@@ -42,6 +44,8 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
     }
     // Escape pressed in a browser page of the panel (its keys never reach this document): the shell may put the split back.
     if (m.name === "panel-escape") { setEscape((n) => n + 1); return; }
+    // (No state: a press draws nothing anew.)
+    if (m.name === "panel-held") { held.set(args.held === "yes"); return; }
     if (m.name === "open-settings") {
       go({ route: "settings", params: { ...(args.section !== undefined ? { section: args.section } : {}), ...(args.item !== undefined ? { item: args.item } : {}) } });
     }
@@ -57,6 +61,6 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   // Sessions in windows of their own: which are (the app says), and the asks about them. A session window's own session is the
   // `session` prop the app gives `app.root` in that window.
   const windows = useSessionWindows();
-  const shell: ShellProps = { ...props, ...(project ? { firstChoice: project, clearFirstChoice: () => setProject(undefined) } : {}), elsewhere: windows.elsewhere, notices: windows.notices, floating: windows.floating, ...(windows.waiting !== undefined ? { waiting: windows.waiting } : {}), onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(asked !== undefined ? { asked } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
+  const shell: ShellProps = { ...props, ...(project ? { firstChoice: project, clearFirstChoice: () => setProject(undefined) } : {}), elsewhere: windows.elsewhere, notices: windows.notices, floating: windows.floating, ...(windows.waiting !== undefined ? { waiting: windows.waiting } : {}), onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), held, report, provides, translucent: ctx.material !== "none", ...(ctx.opaque === true ? { opaque: true } : {}), ...(asked !== undefined ? { asked } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
   return <Shell props={shell} tokens={tokens} entry={entry} />;
 }

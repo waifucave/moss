@@ -278,6 +278,10 @@ class SessionsListModel(private val client: EngineClient) {
     val beside: SideChats by derivedStateOf { SideChats(listed) }
     /** The sessions, with no side chat among them: one is its session's ([beside]). A session whose side chat needs the person says so. */
     val sessions: List<SessionRow> by derivedStateOf { beside.speakFor(listed) }
+    /** The session on the screen: of a chat's versions, that one stands in the lists. */
+    var shown by mutableStateOf<String?>(null)
+    /** As every list shows them: a chat's versions are one chat. */
+    val rows: List<SessionRow> by derivedStateOf { ChatVersions.oneOfEach(sessions, shown) }
     /** The side chat to show once its session is on the screen: a notification or a card led to it. */
     var openingSideChat by mutableStateOf<String?>(null)
     /** A side chat's conversation, read and answered as any session's. */
@@ -297,7 +301,7 @@ class SessionsListModel(private val client: EngineClient) {
     /** Groups ordered by their newest session; sessions inside newest first. Archived sessions and bots' own threads stay out. */
     val groups: List<SessionGroup>
         get() {
-            val visible = sessions.filter { it.archived != true && it.bot == null && it.parent == null }
+            val visible = rows.filter { it.archived != true && it.isListed }
             return visible.groupBy { it.project }
                 .map { (k, v) -> SessionGroup(k.ifEmpty { "No folder" }, v.sortedByDescending { it.updatedAt }) }
                 .sortedWith(compareByDescending<SessionGroup> { it.sessions.firstOrNull()?.updatedAt ?: 0 }.thenBy { it.project })
@@ -320,6 +324,10 @@ class SessionsListModel(private val client: EngineClient) {
         load()
     }
 
+    /** Moves a session to another environment. */
+    fun moving(row: SessionRow) = MoveModel(row, client)
+    /** The folders a session works in beside its own. */
+    fun folders(row: SessionRow) = FoldersModel(row, client)
     suspend fun changes(id: String) = client.sessionChanges(id)
     suspend fun options(id: String) = client.sessionOptions(id)
     suspend fun setOption(id: String, change: SessionOption) = client.setSessionOption(id, change)

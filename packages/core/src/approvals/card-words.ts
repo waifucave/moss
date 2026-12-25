@@ -7,9 +7,15 @@
 // A sentence holds MOSS's own words, the bot's name as the person sees it, an environment's name, and names a builder vouches for
 // (`act`). A path, a command, a web address a model chose or a tool's name from a plugin never becomes a word of it: those are drawn
 // as fields (one exception: the model a coding agent starts on, by its id where it has no plain name; title-name.ts `idInSentence`).
+//
+// The same card in two lines, for MOSS's own screens (`title`, `line`, `acts`, `words`): a short question, then who asks and what will
+// happen. The sentence may name what somebody else named, and say what a bot says its own call is for, by the rules of title-name.ts;
+// what will really run, be written or be sent stands open under it from its field (`acts`), whatever the sentence says.
 import { CARD_FIELD_LABELS, humanLabel, type Card, type CardSay, type SealedValue } from "@waifucave/moss-protocol";
 import type { ActionEffect } from "../contracts/approval-broker";
 import { plainOf, shownCode } from "./strings";
+import { describedAct, nameInLine } from "./title-name";
+import { WANTED_BY } from "./wanted-by";
 
 /** What a requester says of its own card, beyond its fields. */
 export interface CardWords {
@@ -27,6 +33,24 @@ export interface CardWords {
   always?: string;
   /** What the "always" answer lets happen, after "<who> may " and before "on <environment>" ("start OpenCode"). */
   may?: string;
+  /** The short question ("Delete a bot?"): the engine's own words, a name only as `titleWithName` lets one in. */
+  title?: string;
+  /** The one sentence, after "<who> wants to ", or after "This will " where the person began it themselves ("delete Fern for good. It
+   *  can't be undone"). A name in it has passed `nameInLine`. */
+  does?: string;
+  /** The same where "wants to" doesn't fit, after who asks ("wants Morning to run fully automatic"). */
+  says?: string;
+  /** The whole sentence, where nobody asks ("There's no internet."). */
+  line?: string;
+  /** What the asker wrote of its own call: the sentence where it can be one (`describedAct`). `it`: what is asked of an agent it starts, and
+   *  `runs`, the engine's own sentence after it, of what that agent runs with. */
+  described?: { text: unknown; it?: true; runs?: string };
+  /** The fields that stand open under the sentence, beside the command, the files and the address, which always do. */
+  acts?: readonly string[];
+  /** Fields that needn't stand open, though they are the command, the files or the address. */
+  folded?: readonly string[];
+  /** Who wanted it, by the name the person knows, when it is neither the bot nor the session that raised it. */
+  by?: string;
 }
 
 /** The titles of a bot's tool card and of a coding agent's, by what the call does: the engine's fixed words, which the sentence says
@@ -48,6 +72,19 @@ const ACTS: Record<ActionEffect, readonly [one: string, many: string]> = {
   read: ["read a file", "read files"], search: ["search", "search files"], think: ["plan", "plan"], fetch: ["read a web page", "read web pages"],
   edit: ["change a file", "change files"], move: ["move a file", "move files"], delete: ["delete a file", "delete files"],
   execute: ["run a command", "run a command"], screen: ["use the screen", "use the screen"], purchase: ["buy something", "buy something"], other: ["use a tool", "use a tool"],
+};
+
+/** A bot's tool card and an agent's as a short question, by what the call does: for one file, and for more. */
+const ASKED: Record<ActionEffect, readonly [one: string, many: string]> = {
+  read: ["Read a file?", "Read files?"], search: ["Search a folder?", "Search your files?"], think: ["Make a plan?", "Make a plan?"], fetch: ["Read a web page?", "Read web pages?"],
+  edit: ["Change a file?", "Change files?"], move: ["Move a file?", "Move files?"], delete: ["Delete a file?", "Delete files?"],
+  execute: ["Run a command?", "Run a command?"], screen: ["Use the screen?", "Use the screen?"], purchase: ["Buy something?", "Buy something?"], other: ["Use a tool?", "Use a tool?"],
+};
+/** What it wants to do, where the thing itself stands under the sentence. */
+const DOES: Record<ActionEffect, readonly [one: string, many: string]> = {
+  read: ["read this file", "read these files"], search: ["search this folder", "search these folders"], think: ["make a plan", "make a plan"], fetch: ["read this web page", "read these web pages"],
+  edit: ["change this file", "change these files"], move: ["move this file", "move these files"], delete: ["delete this file", "delete these files"],
+  execute: ["run this command", "run this command"], screen: ["use the screen", "use the screen"], purchase: ["buy this", "buy this"], other: ["use a tool", "use a tool"],
 };
 
 const textOf = (v: SealedValue | undefined): string | undefined => (v?.type === "text" ? v.text : v?.type === "code" ? v.code : undefined);
@@ -113,6 +150,63 @@ function labelOf(name: string, v: SealedValue, i: CardWordsInput): string {
   return CARD_FIELD_LABELS[name] ?? humanLabel(name);
 }
 
+/** The fields that say who wanted the card (`wantedBy`). */
+const saysWho = (f: CardWordsInput["card"]["fields"]): string[] =>
+  Object.entries(f).filter(([, v]) => v?.type === "rows" && v.rows.some((r) => r.label === WANTED_BY)).map(([n]) => n);
+
+/** A plugin's or a server's tool by its two names, in words ("add note from notes"); undefined where either isn't plain. */
+function wireTool(what: string | undefined): string | undefined {
+  const m = /^mcp__(.+?)__(.+)$/.exec(what ?? "");
+  const [server, tool] = [m?.[1], m?.[2]].map((x) => nameInLine(x?.replace(/[_-]+/g, " ")));
+  return server === undefined || tool === undefined ? undefined : `${tool} from ${server}`;
+}
+
+/** The card in two lines, and what stands open under them. */
+function twoLines(i: CardWordsInput): Pick<CardSay, "title" | "line" | "acts" | "words"> {
+  const f = i.card.fields, w = i.words ?? {};
+  const has = (n: string): boolean => (f as Record<string, unknown>)[n] !== undefined;
+  const tool = i.card.kind === "tool" || i.card.kind === "agent-permission";
+  const open = new Set<string>(w.acts ?? []);
+  for (const n of ["command", "paths", "host"]) if (has(n) && w.folded?.includes(n) !== true) open.add(n);
+  const by = w.by === undefined ? undefined : nameInLine(plainOf(w.by));
+  // Who wanted it stands open where the sentence can't say it.
+  if (by === undefined) for (const n of saysWho(f)) open.add(n);
+  const asks = by ?? (i.bot === undefined && i.session === undefined && !tool ? undefined : whoOf(i));
+  const wants = (does: string): string => (asks === undefined ? `This will ${does}.` : `${asks} wants to ${does}.`);
+  const on = onOf(i.computers);
+  const many = i.paths !== undefined && i.paths.length > 1 ? 1 : 0;
+  const what = textOf(f.what);
+  const browser = what?.startsWith(BROWSER_WHAT) === true ? what.slice(BROWSER_WHAT.length) : undefined;
+  const title = w.title ?? (browser !== undefined ? "Use a website?" : tool ? ASKED[i.effect][many] : shortQuestion(textOf(f.title)));
+  const described = describedAct(w.described?.text);
+  let line: string;
+  if (described !== undefined) line = `${asks ?? "MOSS"} wants ${w.described!.it === true ? "it " : ""}to ${described}.${w.described!.runs === undefined ? "" : ` ${w.described!.runs}`}`;
+  else if (w.line !== undefined) line = w.line;
+  else if (w.says !== undefined) line = `${asks ?? "MOSS"} ${w.says}.`;
+  else if (w.does !== undefined) line = wants(w.does);
+  else if (browser !== undefined) line = wants(browser);
+  else if (tool) {
+    const wire = wireTool(what);
+    const thing = has("command") || has("paths");
+    if (i.effect === "other" && !thing && wire === undefined && f.what?.type === "code") open.add("what");
+    line = wants(`${wire !== undefined && !thing ? `use ${wire}` : thing || i.effect === "fetch" || i.effect === "think" ? DOES[i.effect][many] : ACTS[i.effect][1]}${on}`);
+  } else {
+    // A card this file has no words for: its own sentence, and everything it carries in view.
+    line = what ?? textOf(f.title) ?? "MOSS needs your answer.";
+    for (const n of Object.keys(f)) if (n !== "title" && n !== "what" && n !== "rule") open.add(n);
+  }
+  // What a tool is given is what it does, where no command, file or address says it. (A start's sentence is of the task itself, which its
+  // maker opens where nothing was said of it.)
+  if (tool && w.described?.it !== true && !["command", "paths", "host"].some((n) => open.has(n))) if (has("detail")) open.add("detail");
+  return {
+    title: cap(shownCode(title), 200), line: cap(shownCode(line), 1000), acts: [...open].filter(has).sort(),
+    ...(described === undefined ? {} : { words: cap(`The ${w.described!.runs === undefined ? "" : "first "}sentence is ${ownOf(i, asks)} own description.`, 300) }),
+  };
+}
+const ownOf = (i: CardWordsInput, asks: string | undefined): string => (asks === undefined ? "its asker's" : `${asks.replace(/^A coding/, "the coding").replace(/^A session of yours$/, "the session")}'s`);
+/** A title as a question of a few words, or the plainest there is. */
+const shortQuestion = (title: string | undefined): string => (title !== undefined && /\?$/.test(title) && title.split(/\s+/).length <= 6 ? title : "Allow this?");
+
 /** The card in words. */
 export function cardSay(i: CardWordsInput): CardSay {
   const f = i.card.fields;
@@ -141,5 +235,8 @@ export function cardSay(i: CardWordsInput): CardSay {
   const rule = i.card.options.some((o) => o.remember === "always") ? alwaysLine(i) : undefined;
   if (rule !== undefined) said.add("rule");
   const always = i.words?.always !== undefined ? cap(i.words.always, 1000) : rule;
-  return { ask: cap(shownCode(ask), 1000), labels, ...(always === undefined ? {} : { always: shownCode(always) }), said: [...said].filter((n) => (f as Record<string, unknown>)[n] !== undefined).sort() };
+  return {
+    ask: cap(shownCode(ask), 1000), labels, ...(always === undefined ? {} : { always: shownCode(always) }), said: [...said].filter((n) => (f as Record<string, unknown>)[n] !== undefined).sort(),
+    ...twoLines(i),
+  };
 }

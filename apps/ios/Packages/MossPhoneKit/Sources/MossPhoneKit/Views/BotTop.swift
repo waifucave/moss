@@ -22,6 +22,8 @@ struct SessionControls {
     var cards: CardsModel?
     /// A panel a typed command opens.
     var opens: (ConversationModel.BoxPanel) -> Void = { _ in }
+    /// Moves the session to another environment.
+    var client: EngineClient?
 }
 
 extension EnvironmentValues {
@@ -122,6 +124,8 @@ struct BotTopBar: View {
 /// Register the actual glass surfaces with the scroll view underneath them.
 @MainActor
 final class TranscriptEdges {
+    /// Where fingers come down on the conversation and lift.
+    let touches = TouchWatch()
     let top = UIScrollEdgeElementContainerInteraction()
     let bottom = UIScrollEdgeElementContainerInteraction()
     init() {

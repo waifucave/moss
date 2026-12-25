@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -82,6 +83,60 @@ suspend fun eventually(what: String, ms: Long = 60_000, cond: suspend () -> Bool
 class MossEndToEndTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val TAG = "MossE2E"
+
+    /** A chat on the real engine: a folder given and taken back, a message written anew beside what was said, and the chat moved to another
+     *  environment, where it goes on. */
+    private suspend fun chatGoesFurther(client: CoreEngineClient) {
+        suspend fun row(id: String) = runCatching { client.sessions().firstOrNull { it.id == id } }.getOrNull()
+        suspend fun said(id: String) = runCatching { client.history(id, null, 60).messages }.getOrDefault(emptyList()).filter { it.role == MessageRole.user || it.role == MessageRole.agent }
+        suspend fun say(text: String, id: String) {
+            val answers = said(id).count { it.role == MessageRole.agent }
+            client.send(id, text, java.util.UUID.randomUUID().toString())
+            eventually("an answer to $text") { said(id).count { it.role == MessageRole.agent } > answers && row(id)?.status == SessionStatus.idle }
+        }
+        val id = client.startSession(StartRequest("moss-code", "Studio", "", chat = true))
+        eventually("the chat in the list") { row(id)?.chat == true }
+        say("First question", id)
+
+        val folder = "home/Studio/project1"
+        client.act(id, BoxAct.Folder(folder, true))
+        assertEquals(listOf(folder), client.messageBox(id).folders)
+        client.act(id, BoxAct.Folder(folder, false))
+        assertEquals(emptyList<String>(), client.messageBox(id).folders)
+        assertTrue("there is no such folder", runCatching { client.act(id, BoxAct.Folder("home/Studio/nowhere", true)) }.exceptionOrNull() is EnvironmentRefused)
+        Log.i(TAG, "a folder was given and taken back, and one that isn't there refused")
+
+        say("Second question", id)
+        val second = said(id).last { it.role == MessageRole.user }
+        assertEquals("Second question", second.text)
+        val at = EarlierShown.seqOfMessage(second.id)!!
+        val version = client.act(id, BoxAct.Anew(at))!!
+        eventually("the version in the list") { row(version)?.version?.from == id }
+        assertTrue("what both have ends before the message", row(version)!!.version!!.at <= at)
+        val before = said(version).map { it.text }
+        assertEquals("First question", before.first())
+        assertFalse("it has the conversation up to that message", "Second question" in before)
+        say("Second question, said better", version)
+        val first = said(id).map { it.text }
+        assertTrue("the chat it was written anew from stays as it was", "Second question" in first && "Second question, said better" !in first)
+        Log.i(TAG, "a message was written anew in a version of its own")
+
+        Runner.text("/laptop")
+        eventually("Laptop among the environments") { client.codeDirectory().environments.any { it.name == "Laptop" && it.state == "online" } }
+        eventually("Laptop's agents") { runCatching { client.backends("Laptop") }.getOrDefault(emptyList()).any { it.id == "moss-code" } }
+        val there = client.startSession(StartRequest("moss-code", "Laptop", "", chat = true))
+        eventually("a chat begun on Laptop") { row(there)?.computer == "Laptop" }
+
+        client.move(version, MoveAct.Begin("Laptop", false))
+        eventually("ready to move", 90_000) { client.moveStand(version)?.state == MoveStand.State.ready }
+        client.move(version, MoveAct.Go(emptyList()))
+        eventually("moved", 120_000) { client.moveStand(version)?.state == MoveStand.State.done }
+        eventually("the chat on Laptop") { row(version)?.computer == "Laptop" }
+        val moved = said(version).map { it.text }
+        assertTrue("$moved", "First question" in moved && "Second question, said better" in moved)
+        say("And on Laptop", version)
+        Log.i(TAG, "the chat went to Laptop with what was said, and goes on there")
+    }
 
     @Test
     fun pairsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
@@ -183,6 +238,29 @@ class MossEndToEndTest {
             assertTrue("sent with attachments: ${conv.errorText}", conv.send())
             eventually("the reply to the attachments") { conv.messages.any { it.role == MessageRole.bot && it.text.startsWith("Echo: with a picture and a file") } }
             Log.i(TAG, "a picture and a file went with a message")
+            // Their cards get them back from the library, once.
+            eventually("both cards") { conv.messages.any { m -> m.role == MessageRole.user && m.files.count { it.file != null } == 2 } }
+            val sent = conv.messages.last { it.role == MessageRole.user && it.files.size == 2 }
+            assertEquals(listOf(true, false), sent.files.map { it.picture })
+            assertEquals("note.txt", sent.files[1].name)
+            eventually("the library has both") { client.keptFiles(sent.files.mapNotNull { it.file }).all { it.state == com.waifucave.moss.phone.model.KeptFile.State.ready && it.on != null } }
+            val dir = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "reply-files")
+            val got = conv.fetchReplyFile(sent.files[1], sent, dir)
+            assertEquals("hello from the phone\n", got?.readText())
+            assertEquals(got, conv.fetchReplyFile(sent.files[1], sent, dir))
+            assertArrayEquals(png, conv.fetchReplyFile(sent.files[0], sent, dir)?.readBytes())
+            Log.i(TAG, "both came back from the library")
+            // Every file of the person's in one list: found by its name, opened from there, deleted once for every device.
+            eventually("the library lists it") { client.library("note", null).items.any { sent.files[1].file in it.kept } }
+            val listed = client.library("note", null).items.first { sent.files[1].file in it.kept }
+            assertEquals("note.txt", listed.name)
+            assertTrue(client.librarySpace().bytes > 0)
+            val piece = client.filePiece(com.waifucave.moss.phone.model.FileAt.Library(listed.id), 6)
+            assertEquals("from the phone\n", piece.bytes.decodeToString())
+            assertEquals(null, piece.next)
+            client.removeFromLibrary(listed.kept)
+            eventually("deleted") { client.keptFiles(listed.kept).all { it.state == com.waifucave.moss.phone.model.KeptFile.State.deleted } }
+            Log.i(TAG, "the library listed it, gave a piece of it and deleted it")
 
             // A new bot from the phone (`bot.create`), then in the list.
             val newBot = NewBotModel(client)
@@ -335,6 +413,8 @@ class MossEndToEndTest {
             assertEquals(ConnectionState.Connected, client.connectionState())
             Log.i(TAG, "survived the restart")
             listening.cancel(); cardsListening.cancel()
+
+            chatGoesFurther(client)
 
             // Unpairing leaves nothing of the pairing or of this phone's identity in the store.
             val settings = SettingsModel(client, "test")

@@ -1,0 +1,28 @@
+// What a phone can't do, and why (src/abilities.ts): every call a person makes at a computer is a phone's too, or stands there with its reason.
+import { expect, test } from "bun:test";
+import { carried, LIVES, MOSS_METHODS, PHONE_LACKS, PHONE_LACKS_NAMES } from "../src/index";
+
+const atComputers = [...LIVES].filter(([n, l]) => l.of !== "here" && MOSS_METHODS.get(n)!.roles.some((r) => r === "app" || r === "cli"));
+const phones = (n: string) => MOSS_METHODS.get(n)!.roles.includes("remote");
+
+test("a call a phone can't make has its reason, once, and one it can make has none", () => {
+  expect(atComputers.map(([n]) => n).filter((n) => !phones(n)).sort()).toEqual([...PHONE_LACKS_NAMES].sort());
+  expect(PHONE_LACKS_NAMES.filter((n, i) => PHONE_LACKS_NAMES.indexOf(n) !== i)).toEqual([]);
+});
+
+test("of what goes through the one door, only what a phone lacks the means for is kept from it", () => {
+  expect(PHONE_LACKS.later.calls.split(" ").filter((n) => carried(n) !== undefined)).toEqual([]);
+  expect([...LIVES.keys()].filter((n) => carried(n) !== undefined && !phones(n))).toEqual(["terminal.join", "session.putFile", "session.delete", "routine.webhookKey", "plugin.logs"]);
+});
+
+test("what a phone does where it changes or starts something is held to its being paired", () => {
+  // Read, or changed as from any linked phone before (its model, its level, a stop): no more is asked of them than was.
+  const open = [...LIVES].filter(([n, l]) => l.writes === true && l.paired === undefined && phones(n)).map(([n]) => n);
+  expect(open).toMatchInlineSnapshot(`
+    [
+      "session.switchBranch",
+      "session.createPr",
+      "session.stageImage",
+    ]
+  `);
+});

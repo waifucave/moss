@@ -43,6 +43,7 @@ import { notOnLinux, onLinux, onUnfencedOs } from "./not-on-linux";
 import { readPng } from "./ui-steps";
 import type { Status } from "./steps";
 import { SCENE_PANEL_STEP, sceneRow } from "./scene-step";
+import { typesOn } from "./types-on";
 
 export const CANVAS_START_STEP = "the start page: on a fresh home it is the bundled canvas plugin's (the shell's own new-session page, the fallback when no plugin fills `start`, shows nowhere), its + panel drawing each agent's mark (MOSS's own agent the Shards mark, the nine agent plugins theirs, a one-colour glyph drawn in its agent's colour); with the canvas switched off and no plugin filling `start`, the shell's own new-session page, a mark on each agent row, starts a session and the sidebar's New session leads back to it; with the canvas switched off and a plugin's `main` entry keyed `start` installed, that entry is the start page, drawing the same marks and, for an agent with none, the first letter on a colour";
 export const CANVAS_START_SESSION_STEP = "a start through the app's door from the start page's button: a model, an effort, a recent folder (a token, never a path) and a first message; the window opens the new session's tab, the engine says it runs on that model and effort, the first message is the user's own, and agent.recent then offers that agent, model, effort and folder";
@@ -61,10 +62,10 @@ export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "
   launchDir: string;
   home: string;
   requests(): readonly { toolResult?: { images?: number } }[];
-  /** Installs the fixture plugin (`fixtures/acceptance-canvas`) and answers its OK card, over the run's client. */
-  installFixture(c: MossClient, cdp: Cdp, appLog: string): Promise<void>;
+  /** Installs a fixture plugin (`fixtures/acceptance-canvas`, or the one named) and answers its OK card, over the run's client. */
+  installFixture(c: MossClient, cdp: Cdp, appLog: string, id?: string): Promise<void>;
   /** Removes it again (its card answered), so the bundled canvas is the start page for lane CP's rows. */
-  removeFixture(c: MossClient, cdp: Cdp, appLog: string): Promise<void>;
+  removeFixture(c: MossClient, cdp: Cdp, appLog: string, id?: string): Promise<void>;
   /** The model a session may be started on (signed in by the run's dummy key), and the one the engine defaults to. */
   keyedModel: string;
   /** run.ts's `pressInHerTab`: a card pressed with her tab open (her conversation's buttons, else the island's or the fallback
@@ -215,6 +216,123 @@ function checkMarks(s: Ctx, where: string, marks: MarkRow[]): string {
   return `${marks.length} agent rows with marks (${marks.map((m) => `${m.id}:${m.kind}`).join(", ")})`;
 }
 
+/** The plugins switched on later while somebody types, each with a line in the status bar, are put in and switched off again first: the window loads anew for a
+ *  layer it doesn't know, and one that loads while a plugin is off doesn't know that one's. No card of theirs comes then, to take the keyboard from the person. */
+const TYPED_LINES = ["acceptance-line-typed", "acceptance-line-box"] as const;
+
+/** What a box has: its words, the selection, whether it has the focus, and the files attached (`remove`: the buttons that take one away). */
+const boxHas = (field: string, remove: string) => `(() => { const f = document.querySelector(${JSON.stringify(field)}); return JSON.stringify([f?.value, f?.selectionStart, f?.selectionEnd, document.activeElement === f, [...document.querySelectorAll(${JSON.stringify(remove)})].map((b) => b.getAttribute("aria-label"))]); })()`;
+const NOTES = "Remove acceptance-notes.txt";
+
+/** Words typed into a box, a file pasted, and a piece of the words selected. */
+async function beginIn(s: Ctx, page: Doc, field: string, remove: string, words: string, from: number, to: number): Promise<void> {
+  await page.click(field);
+  await s.cdp.send("Input.insertText", { text: words }, await page.session());
+  await page.eval(`(() => {
+    const field = document.querySelector(${JSON.stringify(field)});
+    const files = new DataTransfer();
+    files.items.add(new File(["notes"], "acceptance-notes.txt", { type: "text/plain" }));
+    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true }));
+    field.setSelectionRange(${from}, ${to});
+    return true;
+  })()`);
+  await page.waitFor("the words and the file in the box", `${boxHas(field, remove)} === ${JSON.stringify(JSON.stringify([words, from, to, true, [NOTES]]))}`, 10_000);
+}
+
+/** The box in a window that loaded anew for `line`, once it has what is wanted. */
+async function boxAnew(s: Ctx, old: string, line: string, field: string, remove: string, wanted: string, what: string): Promise<Doc> {
+  let last = "";
+  return s.x.until(what, 60_000, async () => {
+    if (await anyDoc(s, `iframe[data-moss-layer="${line}"]`) === undefined) return undefined;
+    const d = await anyDoc(s, field);
+    if (d === undefined || (await d.session()) === old) return undefined;
+    last = await d.eval<string>(boxHas(field, remove));
+    return last === wanted ? d : undefined;
+  }, 400).catch((err: unknown) => s.x.fail(`${err instanceof Error ? err.message : String(err)}: the box has ${last}, not ${wanted}`));
+}
+
+/** Whether the window is really shown here (CI's Linux): somebody can type in it as a person does (types-on.ts). */
+const typesHere = (): boolean => process.platform === "linux" && process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1";
+
+/** `line` is switched on while somebody types over the selection: all of it arrives, in order and once, with the cursor behind it; the file stays. */
+async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remove: string, words: string, from: number, to: number): Promise<{ page: Doc; typed: string }> {
+  const old = await page.session();
+  await s.cdp.send("Page.bringToFront", {}, s.cdp.mainPage()!);
+  const typist = typesOn(s.cdp);
+  // Meanwhile the status bar stays one thin row, in the window that stands and in the new one: the line that comes never lifts what is above it.
+  let over = false, tallest = 0;
+  const bar = (async () => {
+    for (; !over; await sleep(30)) for (const d of await s.cdp.documents().catch(() => [])) {
+      const h = await s.cdp.evaluate(d.session, "document.querySelector('.cl-window__status')?.getBoundingClientRect().height ?? 0").catch(() => 0);
+      if (typeof h === "number") tallest = Math.max(tallest, h);
+    }
+  })();
+  await sleep(800);
+  await s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
+  await s.x.until(`a window that loaded anew for ${line}`, 60_000, async () => {
+    if (await anyDoc(s, `iframe[data-moss-layer="${line}"]`) === undefined) return undefined;
+    const d = await anyDoc(s, field);
+    return d !== undefined && (await d.session()) !== old ? true : undefined;
+  }, 200);
+  await sleep(1_000);
+  const typed = await typist.stop();
+  over = true;
+  await bar;
+  if (tallest > 40) s.x.fail(`the status bar was ${Math.round(tallest)} px tall while the window loaded anew for ${line}`);
+  const at = from + typed.length;
+  return { typed, page: await boxAnew(s, old, line, field, remove, JSON.stringify([`${words.slice(0, from)}${typed}${words.slice(to)}`, at, at, true, [NOTES]]), `all ${typed.length} characters typed while the window loaded anew`) };
+}
+
+/** The box left empty for the rows after. */
+async function emptyBox(s: Ctx, page: Doc, field: string, remove: string): Promise<void> {
+  await page.click(remove);
+  await page.eval(`(() => { const f = document.querySelector(${JSON.stringify(field)}); f.focus(); f.select(); return true; })()`);
+  for (const type of ["keyDown", "keyUp"]) await s.cdp.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, await page.session());
+  await page.waitFor("the box empty again", `document.querySelector(${JSON.stringify(field)}).value === "" && document.querySelector(${JSON.stringify(remove)}) === null`, 10_000);
+}
+
+/** Words, a selection in them and a file attached on the start page: a plugin with a line in the status bar is put in, the window loads anew, and all three are
+ *  there again; then another is switched on while the person types on. */
+async function startPageKeeps(s: Ctx): Promise<string> {
+  const WORDS = "Half a task that isn't sent", FIELD = ".cv-start__field", REMOVE = ".cv-start__remove", log = s.apps[0]!.log;
+  const withoutLine = (line: string) => s.x.until(`the start page without ${line}`, 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="${line}"]`)) === undefined && (await anyDoc(s, FIELD)) !== undefined ? true : undefined, 400);
+  for (const line of TYPED_LINES) {
+    await s.x.installFixture(s.c, s.cdp, log, line);
+    await waitDoc(s, `${line}'s line`, `iframe[data-moss-layer="${line}"]`, 60_000);
+    await s.c.request("plugin.setEnabled", { id: line, enabled: false }, 60_000);
+    await withoutLine(line);
+  }
+  const page = await waitDoc(s, "the new session page", FIELD, 30_000);
+  await beginIn(s, page, FIELD, REMOVE, WORDS, 7, 11);
+  const old = await page.session();
+  await s.x.installFixture(s.c, s.cdp, log, "acceptance-line-start");
+  let anew = await boxAnew(s, old, "acceptance-line-start", FIELD, REMOVE, JSON.stringify([WORDS, 7, 11, true, [NOTES]]), "the start page in a window that loaded anew, with its words, their selection and the file");
+  let typed = "";
+  if (typesHere()) ({ page: anew, typed } = await typeThrough(s, anew, "acceptance-line-typed", FIELD, REMOVE, WORDS, 7, 11));
+  await emptyBox(s, anew, FIELD, REMOVE);
+  // Taking them out loads no window anew: their frames go, and the page stands.
+  for (const line of ["acceptance-line-start", "acceptance-line-typed"]) { await s.x.removeFixture(s.c, s.cdp, log, line); await withoutLine(line); }
+  return typed === "" ? "words, selection and attached file were there again in a window that loaded anew" : `words, selection and attached file were there again in a window that loaded anew, and ${typed.length} characters typed while the next one loaded all arrived in order`;
+}
+
+/** The same in a session's message box, in the tab that shows. */
+async function messageBoxKeeps(s: Ctx): Promise<string> {
+  const WORDS = "Half a message that isn't sent", FIELD = ".cl-composer textarea", REMOVE = `.cl-composer [aria-label="${NOTES}"]`, line = "acceptance-line-box";
+  const page = await waitDoc(s, "the session's message box", FIELD, 30_000);
+  await beginIn(s, page, FIELD, REMOVE, WORDS, 7, 14);
+  const old = await page.session();
+  let anew: Doc, typed = "";
+  if (typesHere()) ({ page: anew, typed } = await typeThrough(s, page, line, FIELD, REMOVE, WORDS, 7, 14));
+  else {
+    await s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
+    anew = await boxAnew(s, old, line, FIELD, REMOVE, JSON.stringify([WORDS, 7, 14, true, [NOTES]]), "the message box in a window that loaded anew, with its words, their selection and the file");
+  }
+  await emptyBox(s, anew, FIELD, REMOVE);
+  await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, line);
+  await s.x.until(`the session without ${line}`, 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="${line}"]`)) === undefined ? true : undefined, 400);
+  return typed === "" ? "the message box's words, selection and file were there again in a window that loaded anew" : `${typed.length} characters typed into the message box while the window loaded anew all arrived in order, with the file`;
+}
+
 async function startRow(s: Ctx): Promise<string> {
   // A fresh home: the bundled canvas is the start page; the shell's own new-session page (the fallback) shows nowhere.
   const canvas = await waitDoc(s, "the canvas start page", "section.cv", 90_000);
@@ -232,6 +350,7 @@ async function startRow(s: Ctx): Promise<string> {
   await list.click(".cl-sidebar__action", "New session");
   await waitDoc(s, "the new session page", ".cv-start__field", 30_000);
   if (await anyDoc(s, "section.cv") !== undefined) s.x.fail("the canvas shows beside the new session page");
+  const keeps = await startPageKeeps(s);
   await toStart("the start tab");
   await waitDoc(s, "the canvas again", "section.cv", 30_000);
   // The canvas switched off (the real plugin.setEnabled) and no other plugin filling `start`: the shell's own new-session
@@ -245,11 +364,22 @@ async function startRow(s: Ctx): Promise<string> {
   await shellPage.waitFor("the shell page's agent rows", "document.querySelectorAll('.cl-new-session__agent [data-agent-mark]').length >= 9", 60_000);
   const shellNote = checkMarks(s, "the shell's new-session page", await marksIn(shellPage, ".cl-new-session__agent", "r.querySelector('input').value"));
   const before = new Set((await s.c.request<{ sessions: SessionView[] }>("session.list", {})).sessions.map((v) => v.id));
+  const oldDocument = await shellPage.session();
   await shellPage.click(".cl-new-session__recent-folder", "shell-work");
-  await shellPage.click(".cl-new-session__start");
+  await shellPage.waitFor("the folder chosen", "document.querySelector('.cl-new-session__folder-name')?.textContent === 'shell-work'", 10_000);
+  // A plugin with a line in the status bar is put in meanwhile: the window loads anew for it, and what was chosen is there again.
+  await s.x.installFixture(s.c, s.cdp, s.apps[0]!.log, "acceptance-line");
+  const anew = await s.x.until("the shell's page in a window that loaded anew", 60_000, async () => {
+    if (await anyDoc(s, `iframe[data-moss-layer="acceptance-line"]`) === undefined) return undefined;
+    const d = await anyDoc(s, ".cl-new-session__agent");
+    return d !== undefined && (await d.session()) !== oldDocument ? d : undefined;
+  }, 400);
+  await anew.waitFor("the folder chosen before the window loaded anew", "document.querySelector('.cl-new-session__folder-name')?.textContent === 'shell-work'", 10_000);
+  await anew.click(".cl-new-session__start");
   const started = await s.x.until("the session the shell's page started", 60_000, async () => (await s.c.request<{ sessions: SessionView[] }>("session.list", {})).sessions.find((v) => !before.has(v.id) && v.kind === "coding"), 400);
   if (!(started.root ?? "").endsWith("/shell-work")) s.x.fail(`the shell page's session is in ${started.root}, not shell-work`);
   await waitDoc(s, "the shell page's session's tab", ".cl-agent-tab", 60_000);
+  await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, "acceptance-line");
   // The sidebar's New session: with the canvas plugin off, the shell's own page again.
   const side = await waitDoc(s, "the sidebar's New session", ".cl-sidebar__action", 30_000);
   await side.click(".cl-sidebar__action", "New session");
@@ -270,7 +400,7 @@ async function startRow(s: Ctx): Promise<string> {
   // A bot's face drawn by BotFace in MOSS Code (its own drawing of the same name, as MOSS draws hers: a canvas).
   const face = await page.eval<boolean>("!!document.querySelector('[data-canvas-bot-face] canvas')");
   if (!face) s.x.fail("BotFace drew no face in MOSS Code");
-  return `a fresh home: the canvas is the start page and the shell's own page shows nowhere, its + panel ${canvasNote}; the sidebar's New session opened the new session page and the start tab led back to the canvas; the canvas switched off: the shell's own new-session page, ${shellNote}, started ${started.id} in shell-work and the sidebar's New session came back to it; the fixture plugin's start entry installed: it is the start page, ${pluginNote}; an agent with no icon is the letter mark; BotFace drew a face${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
+  return `a fresh home: the canvas is the start page and the shell's own page shows nowhere, its + panel ${canvasNote}; the sidebar's New session opened the new session page, whose ${keeps}, and the start tab led back to the canvas; the canvas switched off: the shell's own new-session page, ${shellNote}, started ${started.id} in shell-work and the sidebar's New session came back to it; the fixture plugin's start entry installed: it is the start page, ${pluginNote}; an agent with no icon is the letter mark; BotFace drew a face${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
 }
 
 /** A render of the window in light and dark (a picture, never a check). */
@@ -317,7 +447,8 @@ async function sessionRow(s: Ctx): Promise<string> {
   const recent = await c.request<{ backend?: string; model?: string; effort?: string; roots: { root: string }[] }>("agent.recent", {});
   if (recent.backend !== "moss-code" || recent.model !== wantModel.id || (wantEffort !== undefined && recent.effort !== wantEffort) || recent.roots[0]?.root !== `home/${computer}/canvas-work`) x.fail(`agent.recent doesn't offer the start: ${JSON.stringify(recent)}`);
   if (JSON.stringify(recent).includes(x.userHome)) x.fail("agent.recent carries an absolute path");
-  return `the page's Start (model ${wantModel.id}, effort ${wantEffort ?? "none"}, a recent-folder token, a first message) started ${made.id} on ${detail.model} at ${detail.effort ?? "no effort"} in canvas-work; the window opened its tab; the first message arrived as the user's (${history.type}); agent.recent: ${recent.backend} ${recent.model} ${recent.effort ?? ""}, folders ${recent.roots.length}`;
+  const box = await messageBoxKeeps(s);
+  return `${box}; the page's Start (model ${wantModel.id}, effort ${wantEffort ?? "none"}, a recent-folder token, a first message) started ${made.id} on ${detail.model} at ${detail.effort ?? "no effort"} in canvas-work; the window opened its tab; the first message arrived as the user's (${history.type}); agent.recent: ${recent.backend} ${recent.model} ${recent.effort ?? ""}, folders ${recent.roots.length}`;
 }
 
 /** Press the fixed first tab while this exact session is selected. */
@@ -421,6 +552,11 @@ async function canvasMaterial(s: Ctx, canvas: Doc, reduced: boolean) {
   if (reduced && (state.bar !== "none" || !state.side.startsWith("rgb("))) s.x.fail("reduced transparency must give the sidebar a solid fill and turn off the bar blur");
 }
 
+/** The window's own buttons where the system draws them over the page: the width of the page, and where the free part of its title bar ends. */
+async function windowButtons(s: Ctx): Promise<{ page: number; free: number | null; window: number }> {
+  return rootDoc(s).eval(`(() => { const o = navigator.windowControlsOverlay, r = o?.visible ? o.getTitlebarAreaRect() : null; return { page: innerWidth, free: r === null ? null : r.x + r.width, window: outerWidth }; })()`);
+}
+
 async function plusRow(s: Ctx, cp: CpState): Promise<string> {
   const { x, c } = s;
   const canvas = await canvasDoc(s);
@@ -434,18 +570,24 @@ async function plusRow(s: Ctx, cp: CpState): Promise<string> {
   await canvasMaterial(s, canvas, false);
   // One bar: the window's own, its title the canvas's count of sessions, a plain + at its right end named New session; the canvas has no
   // bar of its own, no zoom buttons and no Fit, and runs up under the window's bar (frosted).
-  const bar = await canvas.eval<{ bars: number; title: boolean; plus: { name: string | null; tip: string | null; text: string; right: number; barRight: number } | null; line: string | null; zoom: number; under: number | null; frost: string }>(`(() => {
+  const bar = await canvas.eval<{ bars: number; title: boolean; plus: { name: string | null; tip: string | null; text: string; right: number; barRight: number; kept: number } | null; line: string | null; zoom: number; under: number | null; frost: string }>(`(() => {
     const bar = document.querySelector('.cl-window__bar'); const plus = bar?.querySelector('.cv-plus'); const line = bar?.querySelector('.cv-barline [role=status]');
     const cv = document.querySelector('section.cv'); const main = document.querySelector('.cl-window__main');
     return { bars: document.querySelectorAll('.cl-window__bar, .cv-bar').length, title: !!bar?.querySelector('.cl-window__title'),
-      plus: plus ? { name: plus.getAttribute('aria-label'), tip: plus.getAttribute('title'), text: plus.textContent.trim(), right: plus.getBoundingClientRect().right, barRight: bar.getBoundingClientRect().right } : null,
+      plus: plus ? { name: plus.getAttribute('aria-label'), tip: plus.getAttribute('title'), text: plus.textContent.trim(), right: plus.getBoundingClientRect().right, barRight: bar.getBoundingClientRect().right, kept: parseFloat(getComputedStyle(bar).getPropertyValue('--cl-safe-right')) || 0 } : null,
       line: line ? line.textContent : null, zoom: [...document.querySelectorAll('button')].filter((b) => /zoom|^fit/i.test(b.getAttribute('aria-label') || b.textContent.trim())).length,
       under: cv && main ? Math.round(cv.getBoundingClientRect().top - main.getBoundingClientRect().top) : null, frost: bar ? getComputedStyle(bar).backdropFilter : '' }; })()`);
   if (bar.bars !== 1) x.fail(`the start page has ${bar.bars} bars, not one`);
   if (bar.title) x.fail("the window's bar still shows the shell's own title on the canvas");
   if (bar.plus === null) x.fail("no + on the window's bar");
   if (bar.plus!.name !== "New session" || bar.plus!.tip !== "New session" || bar.plus!.text !== "") x.fail(`the bar's + isn't a plain + named New session: ${JSON.stringify(bar.plus)}`);
-  if (bar.plus!.barRight - bar.plus!.right > 24) x.fail(`the bar's + isn't at its right end (${Math.round(bar.plus!.barRight - bar.plus!.right)} px from it)`);
+  // Its right end is the window's edge on a Mac, and the window's own buttons where the system draws them over the page (Windows, Linux).
+  const buttons = await windowButtons(s);
+  const { barRight, right, kept } = bar.plus!;
+  console.log(`CODE_BAR ${JSON.stringify({ barRight, right, kept, ...buttons })}`);
+  // (Three buttons of 46. The page's own width can be a pretended one here, after the pictures, so the room kept may be more; never less.)
+  if (process.platform === "win32" && (buttons.free === null || kept < 130)) x.fail(`the bar keeps ${Math.round(kept)} px free for the window's own buttons, which are drawn over it (${JSON.stringify(buttons)})`);
+  if (barRight - kept - right > 24 || right > barRight - kept) x.fail(`the bar's + isn't at its right end (${Math.round(barRight - right)} px from the window's edge, where ${Math.round(kept)} are kept for the window's own buttons)`);
   if (bar.line === null || !/^(No sessions|\d+ sessions?)$/.test(bar.line)) x.fail(`the bar's line isn't the canvas's count: ${JSON.stringify(bar.line)}`);
   if (bar.zoom !== 0) x.fail(`${bar.zoom} zoom or Fit buttons still show`);
   if (bar.under !== 0) x.fail(`the canvas starts ${bar.under} px below the main column's top, not under the bar`);

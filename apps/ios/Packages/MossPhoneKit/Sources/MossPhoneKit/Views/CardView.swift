@@ -4,6 +4,38 @@ import SwiftUI
 ///
 /// Known or not, a card is drawn from what it holds (`Card.read`): every field under a heading, every answer a button. The engine's own
 /// words (`Card.say`) come first; without them this phone's. Only a broken card offers no approval, and says what is wrong.
+/// Before the answers: the environment that takes them can't be reached now.
+struct CardAway: View {
+    let card: Card
+    var body: some View {
+        if let away = card.away {
+            Label("\(away) can’t be reached now. You can answer once it is back.", moss: .timeout)
+                .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("card-away")
+        }
+    }
+}
+
+/// Where a session waits for an answer this phone can't give: its environment's MOSS is too old to hand the card on.
+struct AnswerThere: View {
+    let environment: String
+    var body: some View {
+        Label("Answer this on \(environment).", moss: .hand)
+            .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6).accessibilityIdentifier("answer-there")
+    }
+
+    /// The environment to name for this session, if its card can only be answered there.
+    static func place(of row: SessionRow?, linked: String?, cards: [Card]) -> String? {
+        guard let row, let linked, row.computer != linked, (row.needsYou?.cards ?? 0) > 0, !cards.contains(where: { $0.session == row.id }) else { return nil }
+        return row.computer
+    }
+}
+
+extension EnvironmentValues {
+    /// The environment this phone is linked to.
+    @Entry var linkedEnvironment: String? = nil
+}
+
 public struct CardView: View {
     let card: Card
     let busy: Bool
@@ -102,6 +134,7 @@ public struct CardView: View {
                         .buttonStyle(.bordered).tint(.primary)
                 }
             } else {
+                CardAway(card: card)
                 if let broken = card.broken {
                     // Broken data: what is wrong, and a no, so nobody keeps waiting on it.
                     Label("This card can’t be approved. \(broken)", moss: .alert)
@@ -140,10 +173,10 @@ public struct CardView: View {
                             Text(Sealed.visible(option.label)).frame(maxWidth: .infinity)
                                 .foregroundStyle(primary ? CardPalette.reply(accent, .ink) : quiet ? Theme.subtle : Color.primary)
                         }
-                        .modifier(CardButtonLook(filled: primary))
+                        .modifier(CardButtonLook(filled: primary, rests: card.away != nil))
                         .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
                         .controlSize(.regular)
-                        .disabled(busy || !ready(option) || (!quiet && unopened > 0))
+                        .disabled(busy || card.away != nil || !ready(option) || (!quiet && unopened > 0))
                         .accessibilityLabel(option.rememberAlways ? "\(option.label), and remember" : option.label)
                         .accessibilityHint(option.kind == .approve ? "Approves this request" : quiet ? "Refuses this request" : "Answers this request")
                         // What "Always" keeps belongs to that answer: one plain line right under it.
@@ -364,8 +397,10 @@ public struct CardsScreen: View {
                 // In the order they came: a new card joins at the end and never moves the list under the person's finger.
                 ForEach(model.cards.filter { only == nil || $0.id == only }) { card in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(who(card)).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, 6)
-                            .accessibilityAddTraits(.isHeader)
+                        if let over = card.bot == nil && card.session == nil ? model.place(of: card) : who(card) {
+                            Text(over).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, 6)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         CardView(card: card, in: model, accent: accent(card))
                     }
                 }
@@ -389,7 +424,10 @@ public struct CardsScreen: View {
 /// The look of one card button: filled for the one primary approval of a card that has two plain approvals, outlined otherwise.
 struct CardButtonLook: ViewModifier {
     let filled: Bool
-    @ViewBuilder func body(content: Content) -> some View {
+    /// The environment that takes the answer can't be reached: the button is there and rests until it is back.
+    var rests = false
+    func body(content: Content) -> some View { look(content).opacity(rests ? 0.45 : 1) }
+    @ViewBuilder private func look(_ content: Content) -> some View {
         if filled { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }
     }
 }

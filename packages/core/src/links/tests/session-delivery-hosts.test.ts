@@ -23,6 +23,7 @@ import { readdirSync } from "node:fs";
 import { projectRecords } from "../../sessions/wire";
 import { botToolDefs } from "../../bots/tools";
 import { makeLinkCluster } from "../testing";
+import { mountMessageDoor } from "./message-door";
 import { BrowserService } from "../../browser";
 import { ownerTold, tabGivenBackText, tabHandback, tabTakenText } from "../../browser/handback";
 import { VisitingSessions } from "../../browser/visitors";
@@ -84,7 +85,8 @@ async function computers<N extends Name>(names: readonly N[], o: { runner?: Name
     // The person's own message from this computer's app, and the door other computers' relays of it come in by (as the daemon's peer role does).
     const methods = sessionsMethods({ home, computer: name, bots: b.bots, host: b.host, clock, localDevice: dev.id });
     const peer = peerSessionMethods({ bots: b.bots, host: b.host, clock: wall, devices: dev.registry });
-    // The link's door for the relay of the person's message, as the daemon mounts it (daemon-parts.ts).
+    // The doors for the person's message, as the daemon mounts them (daemon-parts.ts): the one door, but on an older MOSS, and the older one's own.
+    if (doors === "both") stops.push(mountMessageDoor({ name, host: b.host, methods: peer, dev }));
     stops.push(mountPeerUserMessageDoor(dev.transport, dev.registry, peer));
     return { ...b, dev, outbox, home, methods, peer };
   };
@@ -142,6 +144,35 @@ describe("a session's message to a session another environment runs", () => {
     expect(w.laptop.outbox.waiting).toBe(0);
     await w.laptop.host.stop("c_project1", "stopped");
     expect(w.studio.host.get("c_project1")?.status).toBe("stopped");
+  });
+
+  test("a session Laptop runs for one on Studio answers it there by itself, once, whatever the leases; Studio stopped it meanwhile, it finds the answer once it is open again", async () => {
+    const lone = (self: string) => new MainLease({ self, clock: wall, scope: () => undefined });
+    const lease = { Studio: lone("Studio"), Laptop: lone("Laptop") };
+    await lease.Studio.acquire({ byUser: true });
+    const w = await computers(["Studio", "Laptop"], { runner: "Studio", lease });
+    const child = new FakeSessionDriver();
+    w.laptop.host.open({ id: "c_child01", kind: "coding", computer: "Laptop", backend: "fake", startedBy: { kind: "session", session: "c_project1" }, reports: true }, child);
+    const follow = (from: typeof w.laptop, to: typeof w.studio, id: string) => to.host.ingest(from.host.get(id)!, from.host.history(id, { afterSeq: (to.host.get(id) === undefined ? 0 : to.host.head(id)) - 1 }), { from: from.dev.id, late: false });
+    follow(w.laptop, w.studio, "c_child01");
+    const told = () => w.studio.host.history("c_project1").flatMap((x) => (x.type === "input" && x.input.from === "task-notification" ? [[x.input.agent, x.input.text]] : []));
+    const ask = async (text: string) => { await w.studio.host.deliver("c_child01", { from: "session", session: "c_project1", text, depth: 1 }); await until(() => child.turns.at(-1)?.input !== undefined && (child.turns.at(-1)!.input as { text: string }).text === text); };
+    await ask("Draw the harbour.");
+    child.end({ text: "The harbour is drawn." });
+    await until(() => told().length > 0);
+    expect(told()).toEqual([["c_child01", "The harbour is drawn."]]);
+    // Stopped on Studio, and Laptop knows it.
+    await ask("And the boats.");
+    await w.studio.host.stop("c_project1");
+    follow(w.studio, w.laptop, "c_project1");
+    child.end({ text: "Three boats." });
+    await Bun.sleep(300);
+    expect([told().length, w.laptop.outbox.waiting]).toEqual([1, 0]);
+    w.studio.host.reopenStopped("c_project1", new FakeSessionDriver());
+    await w.studio.host.settled("c_project1");
+    follow(w.studio, w.laptop, "c_project1");
+    await until(() => told().length > 1);
+    expect(told().slice(1)).toEqual([["c_child01", "Three boats."]]);
   });
 
   test("a bot's message from an earlier lease still waits for its environment to catch up, to a coding session too", async () => {

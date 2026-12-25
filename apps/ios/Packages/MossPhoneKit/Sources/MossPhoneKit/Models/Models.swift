@@ -138,12 +138,22 @@ public struct ChatReplyFile: Hashable, Sendable {
     public var n: Int
     public var name: String
     public var picture: Bool
-    /// `ok`, `too_large` or `unchecked`, as the engine recorded it.
+    /// `ok`, `too_large` or `unchecked`, as the engine recorded it; `attached`: the person's own.
     public var state: String
     public var size: Int64?
     public var preview: String?
-    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil) {
-        self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    /// Its id in the library, when the library keeps it (`KeptFile`).
+    public var file: String?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil) {
+        self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    }
+}
+
+public extension ChatMessage {
+    /// The person's words without the places of what they attached (`[File #1]`): the cards under them show those.
+    var wordsAlone: String {
+        guard role == .user, !files.isEmpty else { return text }
+        return text.replacingOccurrences(of: #"[ \t]*\[(?:Image|File) #[0-9]{1,3}\]"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -277,12 +287,17 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var failure: String?
     /// A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions.
     public var sideOf: String?
+    /// The person put it somewhere in their list: under the session `under` names, or at the top level with none. Else it stands where it came from.
+    public var placed: Bool?
+    public var under: String?
     /// The last of its events the person has seen, on any device: what came after it is new. `nil`: never opened, or an older environment.
     public var seen: Int64?
     /// A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats.
     public var chat: Bool { get { chatMark == true } set { chatMark = newValue ? true : nil } }
     /// Absent on every other session, so a row that says nothing of chats is read as before.
     private var chatMark: Bool?
+    /// Another version of a chat, from a message the person wrote anew.
+    public var version: ChatVersion?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
@@ -293,15 +308,19 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
                 needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil,
-                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, seen: Int64? = nil, chat: Bool = false) {
+                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, placed: Bool? = nil, under: String? = nil, seen: Int64? = nil, chat: Bool = false, version: ChatVersion? = nil) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
         self.waiting = waiting; self.archived = archived; self.pinned = pinned; self.icon = icon; self.level = level
-        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.seen = seen; self.chat = chat
+        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.placed = placed; self.under = under; self.seen = seen; self.chat = chat; self.version = version
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
+    /// The session it stands under: where the person put it, else the one it came from.
+    var standsUnder: String? { placed == true ? under : parent }
+    /// Whether the lists show it: one an agent started is that session's (the map joins them) until the person gives it a place.
+    var isListed: Bool { bot == nil && (parent == nil || placed == true) }
     /// What it is called while it has no title.
     var untitled: String { chat ? "New chat" : "Untitled" }
     /// What stands beside its environment: its folder, or that it is a chat.
@@ -337,7 +356,10 @@ public struct PairedHost: Identifiable, Hashable, Sendable {
     public var isActive: Bool
     /// Whether the phone can reach it now, when the client knows (nil: not known; no mark is drawn).
     public var reachable: Bool?
-    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil) {
+    /// One of the person's environments this phone has by one pairing with any of them: it leaves them all, never one.
+    public var joined: Bool
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil, joined: Bool = false) {
+        self.joined = joined
         self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive; self.reachable = reachable
     }
 }
@@ -361,6 +383,21 @@ public struct PhoneActivity: Decodable, Hashable, Sendable {
     public let subject: Subject
     public let state: String
     public let since: Int64
+}
+
+/// What `routine.list` answers for one bot.
+public struct RoutineListing: Decodable, Sendable {
+    public var routines: [PhoneRoutine]
+    /// The environments that couldn't be asked now: their routines aren't in the list.
+    public var away: [String]?
+    public init(routines: [PhoneRoutine], away: [String]? = nil) { self.routines = routines; self.away = away }
+
+    /// The line under the list, when an environment is away.
+    static func words(_ away: [String]) -> String? {
+        guard !away.isEmpty else { return nil }
+        let names = away.map(Sealed.visible).formatted(.list(type: .and).locale(Locale(identifier: "en")))
+        return away.count == 1 ? "\(names) is off. Its routines aren't shown here." : "\(names) are off. Their routines aren't shown here."
+    }
 }
 
 public struct PhoneRoutine: Identifiable, Decodable, Sendable {
@@ -394,6 +431,8 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
 
 /// What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use).
 public enum EngineEvent: Hashable, Sendable {
+    /// The environments this phone has changed: one came in or went, or has another name.
+    case hostsChanged
     case activity(PhoneActivity)
     case answerFinished
     case botChanged(Bot)
@@ -564,6 +603,18 @@ public struct StartRequest: Hashable, Sendable {
         self.backend = backend; self.computer = computer; self.root = root; self.model = model; self.effort = effort
         self.projectName = projectName; self.chat = chat
     }
+}
+
+/// Started on an environment that can't be reached now, so it can't be opened yet; `words`: what the person is told.
+public struct StartedElsewhere: Error, Equatable, Sendable {
+    public var session: String
+    public var words: String
+    public init(session: String, words: String) { self.session = session; self.words = words }
+}
+/// An environment said why it didn't do it, in words for the person.
+public struct EnvironmentRefused: Error, Equatable, Sendable {
+    public var words: String
+    public init(words: String) { self.words = words }
 }
 
 public enum StartError: Error, Equatable, Sendable {

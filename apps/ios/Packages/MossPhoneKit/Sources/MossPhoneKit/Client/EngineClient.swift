@@ -28,7 +28,7 @@ public protocol EngineClient: AnyObject, Sendable {
     func cancelPairing(_ proposal: PairingProposal) async
 
     /// Remote viewers can read a bot's routines and current activity.
-    func routines(bot: String) async throws -> [PhoneRoutine]
+    func routines(bot: String) async throws -> RoutineListing
     func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
@@ -48,6 +48,10 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.list`.
     func sessionConnections() async throws -> [SessionConnection]
     func environmentStates() async throws -> [CodeEnvironment]
+    /// How a session's move stands; `nil` when none was begun.
+    func moveStand(session: String) async throws -> MoveStand?
+    /// A refusal comes as `EnvironmentRefused`, in the environment's words. `.copy` gives the new session's id.
+    @discardableResult func move(session: String, _ act: MoveAct) async throws -> String?
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
     func organize(session: String, edit: SessionEdit) async throws
@@ -83,8 +87,9 @@ public protocol EngineClient: AnyObject, Sendable {
 
     /// Starting a coding session (MOSS Code): `agent.backends`, `agent.options`, `agent.recent`, `agent.start`.
     /// `startSession` returns the new session's id; `sessions()` then lists it.
-    func backends() async throws -> [AgentBackend]
-    func startOptions(backend: String) async throws -> BackendOptions
+    /// `on`: another of the person's environments, which answers for itself; none: the one this phone is linked to.
+    func backends(on computer: String?) async throws -> [AgentBackend]
+    func startOptions(backend: String, on computer: String?) async throws -> BackendOptions
     func recentStart() async throws -> RecentStart
     func startSession(_ request: StartRequest) async throws -> String
     func finishProject(session: String) async throws
@@ -100,7 +105,15 @@ public protocol EngineClient: AnyObject, Sendable {
     /// A file for the next message, up to the engine's limit (`FileTooLarge` when over it). The shape follows the engine's door.
     func stageFile(session: String, name: String, data: Data) async throws -> StagedFile
     /// A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole.
-    func replyFile(session: String, seq: Int64, n: Int) async throws -> Data
+    func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
+    /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
+    func keptFiles(_ ids: [String]) async throws -> [KeptFile]
+    /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.
+    func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    /// What the kept files take, and where.
+    func librarySpace() async throws -> LibrarySpace
+    /// Deletes files the library keeps, on every environment.
+    func removeFromLibrary(_ files: [String]) async throws
     /// Making a bot from the phone: the models on offer, and the new bot (its conversation opens next).
     func newBotOptions() async throws -> NewBotOptions
     /// `instructions`: what the bot should do, in the person's words; nil when they left it empty.
@@ -113,17 +126,18 @@ public protocol EngineClient: AnyObject, Sendable {
     /// Skips a bot's open question: no answer; the bot is told it was skipped. Only the person does this.
     func skipQuestion(session: String, question: AskQuestion) async throws
 
-    /// The tabs on the computer the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws
-    /// when the computer's engine doesn't offer it (no Browser button then).
-    func watchableTabs() async throws -> [ViewableTab]
+    /// The tabs on an environment the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws
+    /// when its engine doesn't offer it (no Browser button then). `on`: another environment than the one this phone is connected to, by its name; it is shown
+    /// through that one, and never another one's in its place (`ScreenRefused` says why it can't be).
+    func watchableTabs(on: String?) async throws -> [ViewableTab]
     /// Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time.
-    func watchTab(id: String) async throws -> TabWatching
+    func watchTab(id: String, on: String?) async throws -> TabWatching
 
     /// The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when
     /// it is. Throws `ScreenNotOffered` when the computer's engine doesn't offer it.
-    func computerDisplays() async throws -> ComputerDisplays
+    func computerDisplays(on: String?) async throws -> ComputerDisplays
     /// Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time.
-    func watchScreen(display: UInt32) async throws -> ScreenWatching
+    func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching
 
     /// `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none.
     func notices() async throws -> [EngineNotice]
@@ -248,12 +262,14 @@ public extension EngineClient {
     func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }
+    func moveStand(session: String) async throws -> MoveStand? { nil }
+    func move(session: String, _ act: MoveAct) async throws -> String? { throw EnvironmentRefused(words: "That didn't work.") }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
-    func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
+    func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)
@@ -277,8 +293,13 @@ public extension EngineClient {
         try await answer(card: card, option: option, children: [])
     }
     /// A client that doesn't watch screens yet offers none.
-    func computerDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
-    func watchScreen(display: UInt32) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    func computerDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    /// Of the environment this phone is connected to.
+    func watchableTabs() async throws -> [ViewableTab] { try await watchableTabs(on: nil) }
+    func watchTab(id: String) async throws -> TabWatching { try await watchTab(id: id, on: nil) }
+    func computerDisplays() async throws -> ComputerDisplays { try await computerDisplays(on: nil) }
+    func watchScreen(display: UInt32) async throws -> ScreenWatching { try await watchScreen(display: display, on: nil) }
     /// A client that doesn't know the engine's notices has none.
     func notices() async throws -> [EngineNotice] { [] }
     func noticesSeen(id: String?) async throws {}
@@ -294,6 +315,10 @@ public extension EngineClient {
     func saveSecret(name: String, purpose: String, value: String) async throws { throw NotSaved() }
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
+    func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
+    func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
+    func librarySpace() async throws -> LibrarySpace { throw NoEngineClient.NoEngine() }
+    func removeFromLibrary(_ files: [String]) async throws { throw NoEngineClient.NoEngine() }
     func hosts() async -> [PairedHost] {
         guard let c = await pairedComputer else { return [] }
         return [PairedHost(id: c.id, name: c.name, deviceName: c.deviceName, lastSeen: c.lastSeen, isActive: true)]
@@ -306,4 +331,9 @@ public extension EngineClient {
         await unpair()
         return nil
     }
+}
+
+public extension EngineClient {
+    func backends() async throws -> [AgentBackend] { try await backends(on: nil) }
+    func startOptions(backend: String) async throws -> BackendOptions { try await startOptions(backend: backend, on: nil) }
 }

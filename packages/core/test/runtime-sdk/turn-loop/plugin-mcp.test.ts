@@ -541,6 +541,17 @@ test("an older one that says nothing to the question is spoken to in the older w
   mcp.close();
 });
 
+test("a server that is a program of its own and ends while it is listed is said to have ended, not its plugin's worker", async () => {
+  const registry = fakeRegistry([entry("acme", "files", { type: "stdio", command: "x" })], { acme: "/nonexistent" });
+  const logs: string[] = [];
+  const openMcp = async () => { let closed = false; setTimeout(() => { closed = true; }, 50); return { get closed() { return closed; }, close() { closed = true; }, onMessage: () => () => {}, send() {} }; };
+  const mcp = new PluginMcp({ registry, host: { openMcp } as never, stdio: { openMcp } as never, self: () => "Studio", computers: () => ["Studio"], log: (l) => logs.push(l) });
+  await mcp.refresh();
+  expect(logs[0]).toBe("plugin MCP acme/files: its program ended during the listing; listing again");
+  expect(logs[1]).toContain("plugin MCP acme/files: its tools couldn't be listed: ");
+  mcp.close();
+});
+
 test("an older server that ends at the question which protocol it speaks is started again and greeted the older way, and not asked again", async () => {
   const said: string[][] = [];
   const registry = fakeRegistry([entry("acme", "files", { type: "stdio", command: "x" })], { acme: "/nonexistent" });

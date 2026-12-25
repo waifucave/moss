@@ -17,4 +17,7 @@ test("an agent started below its environment's level draws the exec sandbox at i
   // Its own level was read-only all along, so the computer's level moving to read-only changes nothing it draws.
   expect(world.manager.execSandboxOf(r.sessionId)).toEqual(atAutomatic);
   expect(world.manager.execSandboxOf("no-such-session")).toBeUndefined();
+  // Its own folder is a root of its own, as for its Bash.
+  expect(world.manager.execRootsOf(r.sessionId).map((p) => p.split("/").at(-1))).toEqual(["project1"]);
+  expect(world.manager.execRootsOf("no-such-session")).toEqual([]);
 });

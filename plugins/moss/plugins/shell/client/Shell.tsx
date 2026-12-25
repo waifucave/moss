@@ -28,14 +28,14 @@ import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
-import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, OverStateContext, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useDrawing, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
 import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { PanelFloat, SessionWindowAsk, ShellAct, WaitingSession } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { FloatingNow } from "@waifucave/moss-plugin-sdk/ui";
-import { useLiveList } from "./data";
+import { KnownSessions, useLiveList } from "./data";
 import { PanelEmpty, PanelHost } from "./PanelHost";
 import { belongsIn, PanelToggles, VIEWS_BY_KIND, VIEW_ICONS } from "./PanelToggles";
 import type { PanelViewId } from "./panel-types";
@@ -53,7 +53,9 @@ import { useCloseGuard } from "./close-guard";
 import { Bell } from "./Bell";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
-import { IconApp, IconArchive, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
+import { type Held, useStill } from "./held";
+import { type Look, waitsUnder, sameRoute } from "./looks";
+import { IconApp, IconArchive, IconFindSession, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
 import * as Way from "./places";
 import { RecentFiles } from "./RecentFiles";
 import { SearchWindow } from "./SearchWindow";
@@ -117,6 +119,8 @@ export interface ShellProps {
   firstChoice?: { model?: string; effort?: string };
   /** The window has the system's own material behind it (macOS, Windows 11): the whole sidebar is glass over it. Elsewhere its ground is plain. */
   translucent?: boolean;
+  /** The app draws without graphics: the bars are opaque. */
+  opaque?: boolean;
   start?: ShellStart;
   /** An act of the window a plugin asked for through `shell.*` (main checked the capability and the user's press): applied once per `n`. */
   act?: { n: number; act: ShellAct };
@@ -130,6 +134,8 @@ export interface ShellProps {
    *  panel (`where: "panel"` for a browser page's, whose focus is in the native view), else the session strip's. */
   /** Counts the Escape presses made inside a browser page of the panel (the page's keys never reach this document). */
   panelEscape?: number;
+  /** Whether the person holds something with the pointer anywhere in the window, as the app says it. */
+  held?: Held;
   tabKey?: { n: number; chord: "new" | "close" | "next" | "prev"; where?: "panel" };
   /** A session window (`app.root`'s `session`): the one session this window is given to. Its route stays on it (Settings may open
    *  over it); its bar holds that session's tab alone; going anywhere else is the main window's. None: the main window. */
@@ -157,6 +163,8 @@ export function keptRouteOf(r: ShellRoute | null | undefined): ShellRoute | unde
 }
 
 /** The server an address is on: `http://localhost:5173`; undefined for none. */
+/** A page's address as its tab says it before the page has a title. */
+const addressName = (url: string): string => { try { const u = new URL(url); return `${u.host}${u.pathname === "/" ? "" : u.pathname}`; } catch { return url; } };
 const originOf = (url: string): string | undefined => { try { const o = new URL(url).origin; return o === "null" ? undefined : o; } catch { return undefined; } };
 const tabKey = (r: ShellRoute | undefined) => (r ? `${r.route}:${r.params.session ?? ""}` : "");
 
@@ -334,6 +342,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [keptUnder !== null && under === undefined]);
 
   const dialog = route?.route === "settings" ? route : undefined;
+  // What the person left open to look at a request that waited under it (`looks.ts`), the last one last. A page of the window's stays drawn, hidden,
+  // under the number of its place; Settings stays in the dialog's own.
+  const [looks, setLooks] = useState<readonly Look[]>([]);
+  const [place, setPlace] = useState(0);
+  const lastPlace = useRef(0);
+  const look = looks.at(-1);
+  const keptDialog = looks.find((l) => l.route.route === "settings")?.route;
   const shown = dialog ? under : route;
   const session = shown?.route === "agent" ? sessions?.find((s) => s.id === shown.params.session) : undefined;
   const kind: SessionKind | undefined = shown?.route === "agent" ? (session?.kind ?? "agent") : undefined;
@@ -366,7 +381,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
 
   const [wish, setWish] = useState<{ of: string; what: "level" | "branch"; n: number } | undefined>(undefined);
-  const navigate = (asked: ShellRoute) => {
+  /** `looking`: the session whose request the person goes to from a window over this one, which is kept for them. */
+  const navigate = (asked: ShellRoute, looking?: string) => {
     if (keptRouteOf(asked) === undefined) return;
     // What a session's menu wants done once the session is on show (`wish`) is no part of the route that is kept.
     const { wish: wished, ...params } = asked.params ?? {};
@@ -377,7 +393,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (chat?.sideOf !== undefined) {
       const home: ShellRoute = { route: "agent", params: { session: chat.sideOf } };
       setTabStates((p) => ({ ...p, [tabKey(home)]: T.openChat(tabsOf(p[tabKey(home)]), chat.id) }));
-      navigate(home);
+      navigate(home, looking);
       return;
     }
     const toSession = next.route === "agent" ? next.params.session : undefined;
@@ -399,21 +415,35 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (key !== "" && tabKey(target) !== key) {
       const heldId = viewIds.find((id) => guard.holds(elOfView(id)));
       if (heldId !== undefined) {
-        guard.request(titleOfView(heldId), elOfView(heldId), () => go(next), { leave: true });
+        guard.request(titleOfView(heldId), elOfView(heldId), () => go(next, looking), { leave: true });
         return;
       }
       // A page that edits a file of its own (the library's).
       const page = shown !== undefined && shown?.route !== "agent" ? document.querySelector(".cl-window__main") : null;
       if (guard.holds(page)) {
-        guard.request(shown!.params.title ?? S.untitled, page, () => go(next), { leave: true });
+        guard.request(shown!.params.title ?? S.untitled, page, () => go(next, looking), { leave: true });
         return;
       }
     }
-    go(next);
+    go(next, looking);
   };
-  const go = (next: ShellRoute) => {
+  const go = (next: ShellRoute, looking?: string) => {
+    if (looking !== undefined && route !== undefined) {
+      setLooks((l) => [...l, { session: looking, route, under: keptUnder, place }]);
+      if (route.route !== "agent" && route.route !== "settings") setPlace(++lastPlace.current);
+    } else if (look !== undefined && sameRoute(next, look.route)) {
+      // Asked for again: it comes back as it was left, Settings over what shows now.
+      comeBack(next.route === "settings" ? route ?? null : look.under, Object.keys(next.params).length > 0 ? next : look.route);
+      return;
+    }
     if (next.route === "settings" && route?.route !== "settings") setUnder(route ?? null);
     setRoute(next);
+  };
+  const comeBack = (over: ShellRoute | null = look!.under, to: ShellRoute = look!.route) => {
+    setLooks((l) => l.slice(0, -1));
+    setPlace(look!.place);
+    setUnder(over);
+    setRoute(to);
   };
   // The sidebar's close button on a session's tab. Only the tab shown has panels to drop: it goes to the start page, asking
   // first when one of its panels holds unsaved work (then the answer comes later, so this says "not now"). Another tab has
@@ -491,6 +521,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const [openedRequest, openRequest] = useState<string | undefined>();
   // What the composer does with its own session, for the search: its menu hands it over while it is there.
   const [composerActions, setComposerActions] = useState<readonly WindowAction[] | undefined>(undefined);
+  /** The sidebar's way to look for sessions the agents had outside MOSS, while it has one. */
+  const [findOutside, setFindOutside] = useState<{ run(): void } | undefined>(undefined);
+  const takeFinds = useCallback((run: (() => void) | undefined) => setFindOutside(run === undefined ? undefined : { run }), []);
   // The settings' rows and the look's switch come from the settings' own part, asked for with the first search or by the composer's menu.
   const [settingActions, setSettingActions] = useState<readonly WindowAction[]>([]);
   /** What the window can do as it is asked: the composer's menu reads it when it opens. */
@@ -509,7 +542,24 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // the area over it, since a hidden card cannot be answered. The split comes back while it waits and the panel fills the area again
   // once it is answered (the choice is kept in the tab's panel state). A person's own change card is drawn by Settings or the window's
   // strip, not in the conversation, so it never brings the split back.
+  // What waits in a conversation while a window lies over this one: a line over that window says so, and its press leads there.
+  const waits = useMemo(() => waitsUnder(sessions ?? [], cards, ownChange), [sessions, cards]);
+  const lookedAt = look === undefined ? undefined : sessions?.find((x) => x.id === look.session)?.sideOf ?? look.session;
+  const answered = look !== undefined && sessions !== undefined && !waits.some((w) => w.ids.includes(look.session));
+  useEffect(() => {
+    if (look === undefined || dialog !== undefined) return;
+    if (shownId === lookedAt) { if (answered && searching === undefined && !guard.asking) comeBack(); return; }
+    // The person went on to somewhere else: what they left holding nothing typed is let go; the rest comes back when they open it again.
+    if (look.route.route === "agent" || (look.route.route === "settings" && document.querySelector(".cl-window__dialog [data-unsaved]") === null)) setLooks((l) => l.slice(0, -1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [look, answered, shownId, lookedAt, dialog === undefined, searching === undefined, guard.asking]);
+  const waitsGo = useRef<() => void>(() => undefined);
+  waitsGo.current = () => { const first = waits[0]; if (first !== undefined) navigate({ route: "agent", params: { session: first.ids[0]! } }, first.ids[0]!); };
+  const first = waits[0]?.title, more = waits.length - 1, aside = looks.length;
+  const overState = useMemo(() => ({ aside, ...(first === undefined ? {} : { waits: { who: first, more, go: () => waitsGo.current() } }) }), [aside, first, more]);
   const conversationCard = cards.some((c) => !ownChange(c) && (c.session === undefined || c.session === tabSession));
+  // The split comes (and goes again) only once the person has let go of what they hold: it moves the panel's page under their pointer.
+  const cardSplits = useStill(conversationCard, props.held, tabSession ?? "");
 
   const appButtons = useSpotEntries("sidebar.app").entries;
   // A page's own line and controls on the bar (`page.bar`, keyed by route as `main` is): only from the plugin whose `main`
@@ -700,6 +750,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [tabKeyAct]);
 
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
+  const showAskNow = useRef<(person?: boolean) => void>(() => undefined);
   const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
   /** Opens a session of a project: one another environment keeps is brought here first, or the refusal says why it can't be. */
   const openOfProject = (project: string) => async (id: string) => {
@@ -762,6 +813,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // A panel that no longer fits goes with its tabs: its filler went away, or this kind of session has no place for it.
   const fits = (id: string) => (id === "session" ? filled.has(id) : filled.has(id) && (kind === undefined || belongsIn({ id }, kind)));
   const closing = kind && settled && answers.every(Boolean) ? [...(column ? ["session"] : []), ...T.kindsOpen(model)].filter((id) => !fits(id) && !(id === "side-chat" && besideAgent === undefined)) : [];
+  // A window that loads again waits for the page and the bar's buttons: which session it is, and what each panel answers.
+  useDrawing(shown === undefined || (kind !== undefined && !(settled && answers.every(Boolean))));
   useEffect(() => {
     if (closing.length > 0) {
       setNote((p) => ({ n: p.n + 1, why: "filler" }));
@@ -837,7 +890,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
                 <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string, stop?: () => void) => setInTasks({ of: tabSession!, session: of, title, ...(stop !== undefined ? { stop } : {}) }), tools: usedLast && taskShown === undefined ? tools : null, ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} fallback={empty} />
               </TasksView>
             ) : (
-              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast), ...(kind === "coding" && tabSession !== undefined ? { onPointed: (part: unknown) => handOver(tabSession, part) } : {}) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast), ...(kind === "coding" && tabSession !== undefined ? { onPointed: (part: unknown) => handOver(tabSession, part) } : {}) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) }, ...((of) => (of === undefined ? {} : { agentTab: { id: of.id, title: of.title } }))(session?.terminals?.find((x) => x.id === mine[0]!.terminal)) } : {}) }} fallback={empty} />
             ),
           };
         })
@@ -932,8 +985,75 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const openPanelTab = (id: string, o: T.OpenOptions = {}) => {
     const plugin = o.person === true ? ownById.get(id)?.pluginId : undefined;
     if (plugin !== undefined) core?.call("plugin.shown", { opened: plugin }).catch(() => undefined);
+    // What the person presses stands in front; what the agent asked for meanwhile, behind it.
+    if (o.person === true) showAskNow.current(true);
     setModel((m) => T.openTab(m, id, o));
   };
+  // What the session's agent asked to have shown beside it (`SessionView.shows`): each ask once. A closed panel stays closed, its button wearing a
+  // sign until the person opens it; in an open one it stands beside the tab they look at, wearing the same sign. The focus stays where it is.
+  const [shownAsks, setShownAsks] = useKept<Record<string, { n: number; tab?: string; on?: string }>>("shell.agentShows", {});
+  const agentTabs = session?.kind === "coding" ? (session.terminals ?? []).map((t) => t.id) : [];
+  const agentTabsKey = agentTabs.join(" ");
+  useEffect(() => {
+    if (session?.kind === "coding" && filled.has("terminal")) setModel((m) => T.agentTerminals(m, agentTabs));
+  }, [agentTabsKey, key, session?.id, filled.has("terminal")]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Brings a terminal of the agent's to the front, the panel with it. */
+  const frontTerminal = (id: string) => setModel((m) => { const all = T.agentTerminals(m, agentTabs); const tab = all.tabs.find((t) => t.terminal === id); return tab === undefined ? all : T.front(all, tab.id); });
+  const askOf = (s: SessionView | undefined) => {
+    const a = s?.kind === "coding" ? s.shows : undefined;
+    if (a === undefined || s === undefined || (shownAsks[s.id]?.n ?? 0) >= a.n) return undefined;
+    const view = a.what === "file" ? "files" : a.what === "changes" ? "diff" : a.what === "tasks" ? "tasks" : a.what === "terminal" ? "terminal" : a.what === "page" && a.url !== undefined ? "browser" : undefined;
+    return a.what === "nothing" ? { ...a, view: undefined } : view !== undefined && filled.has(view) ? { ...a, view } : undefined;
+  };
+  const agentAsk = askOf(session);
+  /** The ask that came while the panel was closed: opening the panel is to see it. */
+  const askedShut = useRef<number | undefined>(undefined);
+  if (agentAsk !== undefined && !model.shown) askedShut.current = agentAsk.n;
+  /** Shows it now, by the one rule for all of them (`agentShows`). The tab it made, if it made one, is the one it may take back. `person`: they are
+   *  bringing a tab of their own to the front. */
+  const showAsk = (person = false) => {
+    if (agentAsk === undefined || session === undefined) return;
+    const { tab: was, on } = shownAsks[session.id] ?? {};
+    const { view, path, url, n } = agentAsk;
+    if (view === undefined) {
+      setShownAsks((all) => ({ ...all, [session.id]: { n } }));
+      const page = model.tabs.find((t) => t.id === was)?.page;
+      if (page !== undefined) pages.closePage(page);
+      if (was !== undefined && model.tabs.some((t) => t.id === was)) { const left = T.closeTab(model, was); setModel(() => (left.tabs.length === 0 ? T.setShown(left, false) : left)); }
+      else if (on !== undefined) setModel((m) => T.takenBack(m, on));
+      return;
+    }
+    // A terminal closed meanwhile has nothing to show.
+    if (view === "terminal" && (agentAsk.tab === undefined || !agentTabs.includes(agentAsk.tab))) { setShownAsks((all) => ({ ...all, [session.id]: { n } })); return; }
+    const page = view !== "browser" ? undefined : Object.keys(pages.info).find((id) => pages.info[id]!.url === url && model.tabs.some((t) => t.page === id));
+    const what: T.AgentShow = {
+      kind: view, ...(page === undefined ? {} : { page }), ...(view === "browser" && url !== undefined ? { address: url } : {}),
+      ...(view === "terminal" && agentAsk.tab !== undefined ? { terminal: agentAsk.tab } : {}), ...((view === "files" || view === "diff") && path !== undefined ? { content: path } : {}),
+    };
+    const next = T.agentShows(model, what, !person && (model.front === null || askedShut.current === n));
+    // (A terminal goes with its command, not with an ask.)
+    setShownAsks((all) => ({ ...all, [session.id]: { n, ...(view !== "terminal" && (next.made || next.tab === was) ? { tab: next.tab } : { on: next.tab }) } }));
+    setModel(() => next.tabs);
+  };
+  showAskNow.current = showAsk;
+  useEffect(() => {
+    if (agentAsk === undefined || (!model.shown && agentAsk.view !== undefined)) return;
+    const busy = () => (document.activeElement?.closest(".cl-panel") ?? null) !== null;
+    // (What comes beside the tab they work in changes nothing there. What takes a tab back, or the place of the options page, waits until they leave.)
+    if (!busy() || (agentAsk.view !== undefined && model.front !== null)) { showAskNow.current(); return; }
+    const left = () => setTimeout(() => { if (!busy()) showAskNow.current(); }, 0);
+    document.addEventListener("focusout", left);
+    return () => document.removeEventListener("focusout", left);
+  }, [agentAsk?.n, session?.id, model.shown, agentAsk?.view]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What an agent wanted shown in a tab, once the person has that tab in front.
+  const inFront = model.shown ? T.frontTab(model) : undefined;
+  const toShow = inFront?.news === true ? undefined : inFront?.wants;
+  useEffect(() => {
+    if (toShow === undefined || inFront === undefined || session === undefined) return;
+    if (inFront.kind === "files") setFileAsk((a) => ({ session: session.id, path: toShow, n: (a?.n ?? 0) + 1 }));
+    if (inFront.kind === "diff") setChangesAsk((a) => ({ session: session.id, files: [toShow], file: toShow, n: (a?.n ?? 0) + 1 }));
+    setModel((m) => T.taken(m, inFront.id));
+  }, [toShow, inFront?.id, session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // The engine is told which plugins' panels the window shows: while MOSS starts, those still waiting come up first, the open panels' before the
   // ones in the list of panels once the person has opened it.
   const [listSeen, setListSeen] = useState(false);
@@ -993,9 +1113,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const typeIcon = o?.icon ?? <IconGlobe />;
     return {
       typeTitle: o?.title,
-      title: info?.title ?? said ?? nameOf(tab, o?.title ?? tab.kind),
+      title: info?.title ?? said ?? (tab.address !== undefined ? addressName(tab.address) : nameOf(tab, o?.title ?? tab.kind)),
       icon: tab.kind === "browser" ? <SiteIcon icon={info?.icon} fallback={typeIcon} /> : typeIcon,
-      ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : {}),
+      ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : tab.news === true ? { mark: <span className="cl-panel-tabs__news" role="img" aria-label={S.tabNews} title={S.tabNews} /> } : {}),
     };
   };
   const pressShortcut = (id: PanelViewId) => {
@@ -1012,7 +1132,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     return true;
   };
   // The panel fills the area right of the sidebar: kept per session tab with the tab's other panel state, ended by hiding the panel.
-  const panelFull = Boolean(kind) && model.shown && model.full === true && !conversationCard;
+  const panelFull = Boolean(kind) && model.shown && model.full === true && !cardSplits;
   // What the tab in front shows live: a page of the browser, or a screen; its sign floats it, or ends that.
   const front = T.frontTab(model);
   const livePage = front?.kind === "browser" && front.page !== undefined && (pages.info[front.page]?.url ?? "") !== "" ? front.page : undefined;
@@ -1054,6 +1174,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       quiet={session?.chat !== undefined}
       {...(VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})}
       onPanel={pressPanel}
+      news={!model.shown && agentAsk?.view !== undefined}
     />
   ) : undefined;
 
@@ -1073,7 +1194,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const projects = sessions?.flatMap((s) => !s.archived && s.project?.id === s.id ? [s.project] : []) ?? [];
   const ownNew = <NewSession key="new" projects={projects} initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />;
   const ownPage = <>{ownNew}<div className="cl-waiting-place" ref={setBelow} /></>;
-  const main = !shown ? (
+  const mainOf = (shown: ShellRoute | undefined, kept = false) => !shown ? (
     <NothingHere key="loading" title={S.loading} />
   ) : shown.route === "start" ? (
     // A plugin's entry keyed `start` is the start page, given the route's params (the session a tab's corner asks it to
@@ -1098,16 +1219,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <>
     <Spot
       key="new" name="main" spotKey="new"
-      props={{ route: "new", params: shown.params, navigate, belowRef: setBelow, ...(personName !== undefined ? { personName } : {}), ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
+      props={{ route: "new", params: shown.params, navigate, ...(kept ? {} : { belowRef: setBelow }), ...(personName !== undefined ? { personName } : {}), ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
       fallback={ownPage} stopped={ownPage}
     />
-    {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
-    {below !== null && onSide === "chat" && hasLibrary && core !== undefined && createPortal(
+    {!kept && below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
+    {!kept && below !== null && onSide === "chat" && hasLibrary && core !== undefined && createPortal(
       <RecentFiles ask={core.call as (m: string, p: unknown) => Promise<unknown>} onFile={(item) => navigate({ route: "library", params: { item, title: S.library } })} onAll={() => navigate({ route: "library", params: { title: S.library } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}), ...(kind === "coding" && filled.has("terminal") ? { terminals: agentTabs, onOpenTerminal: (id: string) => { showAskNow.current(); frontTerminal(id); } } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
+  // Each in a box of its own, so that a page left for a look keeps all it holds.
+  const main = [...looks.filter((l) => l.place !== place), undefined].map((l) => (
+    <div key={l?.place ?? place} className="cl-window__page-box" hidden={l !== undefined}>{mainOf(l === undefined ? shown : l.route, l !== undefined)}</div>
+  ));
 
   const tokens = useTokens();
   const shape = shapeOf(undefined);
@@ -1169,6 +1294,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       return o === undefined ? [] : [{ id: `panel-${id}`, name: id, title: S.openPanel(o.title), about: S.openPanelAbout(o.title), words: ["panel", "show"], icon: o.icon, ...(o.keys !== undefined ? { keys: o.keys } : {}), run: () => openPanelTab(id, { person: true }) }];
     }),
     { id: "find-session", name: "resume", title: S.findSession, about: S.findSessionAbout, keys: writtenWindowKey("search"), run: () => { if (!asksOverAll) setSearching({ kind: "session" }); } },
+    ...(findOutside === undefined ? [] : [{ id: "find-outside", name: "find-outside", title: S.findOutside, about: S.findOutsideAbout, words: ["import", "started outside"], icon: <IconFindSession />, run: () => findOutside.run() }]),
     { id: "sidebar", name: "sidebar", title: sidebarCollapsed ? S.showSidebar : S.hideSidebar, about: sidebarCollapsed ? S.showSidebarAbout : S.hideSidebarAbout, words: ["list"], icon: <IconSidebar />, run: () => setCollapsed(!sidebarCollapsed) },
     ...(props.onWindow !== undefined && pinned === undefined && shownId !== undefined ? [{ id: "own-window", name: "window", title: S.openInWindow, about: S.openInWindowAbout, icon: <IconApp />, run: () => props.onWindow?.({ op: "open", session: shownId }) }] : []),
     { id: "settings", name: "settings", title: S.settings, about: S.settingsAbout, words: ["preferences", "options"], keys: onMac() ? "\u2318," : "Ctrl+,", icon: <IconGear />, run: () => navigate({ route: "settings", params: {} }) },
@@ -1260,9 +1386,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [props.panelEscape, panelFull]);
 
   return (
+    <OverStateContext.Provider value={overState}>
+    <KnownSessions.Provider value={sessions}>
     <ShardProvider value={design} paused={dialog !== undefined || searching !== undefined}>
     <Window
       translucent={props.translucent}
+      opaque={props.opaque}
       person={person}
       panelWidth={panelWidth}
       onPanelWidth={keepPanelWidth}
@@ -1273,7 +1402,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       onSidebarWidth={setSidebarWidth}
       safeArea={safeArea}
       controlsEnd={px(tokens["frame.window.controls.end"], 0)}
-      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, side: onSide, onSide: (to: Sides["side"]) => { if (to !== shownSide) navigate(placeOn(to, sides.last, sessions)); }, onNotice: setSidebarCount, onClose: closeTab, onSearch: () => setSearching({}), ...(pinned === undefined ? { places: walkable } : {}), windows: [...new Set([...(props.elsewhere ?? []), ...(pinned !== undefined ? [pinned] : [])])], ...(props.onWindow !== undefined ? { onOpenWindow: (id: string) => props.onWindow?.(pinned === id ? { op: "focus", session: id } : { op: "open", session: id }) } : {}) }} />}
+      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, side: onSide, onSide: (to: Sides["side"]) => { if (to !== shownSide) navigate(placeOn(to, sides.last, sessions)); }, onNotice: setSidebarCount, onClose: closeTab, onSearch: () => setSearching({}), onFinds: takeFinds, ...(pinned === undefined ? { places: walkable } : {}), windows: [...new Set([...(props.elsewhere ?? []), ...(pinned !== undefined ? [pinned] : [])])], ...(props.onWindow !== undefined ? { onOpenWindow: (id: string) => props.onWindow?.(pinned === id ? { op: "focus", session: id } : { op: "open", session: id }) } : {}) }} />}
       sidebarHidden={sidebarCollapsed}
       onShowSidebar={() => setCollapsed(false)}
       {...(pinned === undefined ? { places: walkable } : {})}
@@ -1313,7 +1442,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       side={side}
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
-      dialog={dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
+      dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog }} /> : undefined}
+      dialogAside={dialog === undefined}
       cardPending={cardPending}
       onCloseDialog={closeDialog}
       status={status}
@@ -1333,5 +1463,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       </div>
     )}
     </ShardProvider>
+    </KnownSessions.Provider>
+    </OverStateContext.Provider>
   );
 }

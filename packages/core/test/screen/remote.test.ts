@@ -1,12 +1,12 @@
 // The person's own app watching another computer through its own engine (`screen.remote.*`): two engines joined by the
 // in-memory link network (A: `ScreenRemote`; B: the real `ScreenHost` behind `peer.call`, with a fake helper) and a fake app
 // view on A's end. No process, no screen, no network.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ScreenControlClip, SCREEN_FRAME_INPUT, SCREEN_REMOTE_METHODS } from "@waifucave/moss-protocol";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 import { encodeStreamFrame } from "../../src/browser/stream";
 import type { MossConn } from "../../src/ipc/moss";
-import { peerCall } from "../../src/links/peer-call";
+import { callsAsPerson, servesPerson } from "../person-there";
 import { mountScreen, type MountedScreen } from "../../src/screen";
 import { encodeScreenAck } from "../../src/screen/ack";
 import { CLIPBOARD_ASKED, ClipReader, clipBytes, clipParts, clipProblem, type Clip } from "../../src/screen/clip";
@@ -21,6 +21,9 @@ afterEach(() => {
 
 const conn = (connId: number): MossConn => ({ connId, role: "app", caller: { kind: "user", client: "app" }, features: [], clientName: "test", areas: new Set(), send() {}, notify() {}, follows: new Map() }) as unknown as MossConn;
 
+/** Studio's MOSS is an older one, which answers `peer.call` alone. */
+let older = false;
+
 function setup(o: { attachMs?: number; backlogMax?: number; clipboard?: boolean; copy?: (c: Clip) => Promise<void> } = {}) {
   const net = new FakeLinkNetwork();
   const aT = net.endpoint("A");
@@ -32,17 +35,9 @@ function setup(o: { attachMs?: number; backlogMax?: number; clipboard?: boolean;
     helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 },
     newId: (() => { let n = 0; return () => `sc_${++n}`; })(),
   });
-  // B serves `peer.call` as its door does: the verdict, then the method's own handler as the peer.
-  bT.handle("peer.call", (params, from) => peerCall({
-    computer: () => "Studio", devices: {} as never, ledger: {} as never, render: {} as never, clock: { now: () => 1_000 },
-    dispatch: async (method, p, caller) => {
-      const h = b.handlers[method];
-      if (h === undefined) throw new Error(`no ${method}`);
-      return h(p, { caller });
-    },
-  }, params, from));
+  servesPerson(bT, b.handlers, { older });
   const a = new ScreenRemote({
-    transport: aT, deviceOf: (name) => (name === "Studio" ? "B" : undefined), streamWaitMs: 300,
+    transport: aT, deviceOf: (name) => (name === "Studio" ? "B" : undefined), call: callsAsPerson(aT, (name) => (name === "Studio" ? "B" : undefined)), streamWaitMs: 300,
     ...(o.copy !== undefined ? { copy: o.copy } : {}), ...(o.attachMs !== undefined ? { attachMs: o.attachMs } : {}), ...(o.backlogMax !== undefined ? { backlogMax: o.backlogMax } : {}),
     newId: (() => { let n = 0; return () => `sr_${++n}`; })(),
   });
@@ -59,7 +54,10 @@ async function watched(s: Setup, owner = 1, args: { display?: number; window?: n
   return { answer, app };
 }
 
-describe("the app's view watches another environment's display through its own engine", () => {
+for (const way of ["", ", whose MOSS is older"]) describe(`the app's view watches another environment's display through its own engine${way}`, () => {
+  beforeAll(() => { older = way !== ""; });
+  afterAll(() => { older = false; });
+
   test("preview has no input, then take over, move and type on the same display and stop", async () => {
     const s = setup();
     const display = (await s.a.displays("Studio")).displays[0]!.id;
@@ -85,7 +83,7 @@ describe("the app's view watches another environment's display through its own e
     expect(s.b.host.sessions()).toEqual([]);
     expect(s.a.list()).toEqual([]);
   });
-  test("lists B's displays through peer.call as the person", async () => {
+  test("lists B's displays as the person", async () => {
     const s = setup();
     const out = await s.a.displays("Studio");
     expect(out.displays.map((d) => d.id)).toEqual([1, 2]);

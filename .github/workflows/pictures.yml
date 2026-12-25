@@ -6,6 +6,7 @@ name: pictures
 #   pictures · <unit>          real MOSS Code and MOSS from source over a real engine on a fresh home: the acceptance units that keep renders
 #                              (scripts/ci/acceptance-unit.ts writes them under <out>/renders): the setup guide, the canvas start
 #                              pages, the Plugins page; a red row still prints what was drawn, and its failed-step picture
+#   pictures · the README's MOSS Code  (readme_code) the gallery's `screen/readme`, light and dark, and the README's own page on GitHub
 #   pictures · galleries       (ten legs, 1 to 10 of 10) the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
 #
 # The README's MOSS pictures (`readme-*.png`, light, 1280x820, the fake engine's README world) are drawn in `pictures · moss`, each
@@ -40,6 +41,10 @@ on:
         default: ""
       galleries_only:
         description: "Only the galleries job (use with stories)"
+        type: boolean
+        default: false
+      readme_code:
+        description: "Only the README's picture of MOSS Code (assets/readme/), light and dark, drawn on a Mac"
         type: boolean
         default: false
       stories:
@@ -85,7 +90,7 @@ env:
 jobs:
   moss:
     name: pictures · moss ${{ matrix.part }}
-    if: ${{ !inputs.galleries_only && (inputs.systems == '' || inputs.systems == 'mac') }}
+    if: ${{ !inputs.readme_code && !inputs.galleries_only && (inputs.systems == '' || inputs.systems == 'mac') }}
     runs-on: macos-latest
     # Every scene in light and dark at three sizes is more than one run's twenty minutes: three share them.
     strategy:
@@ -323,7 +328,7 @@ jobs:
 
   acceptance:
     name: pictures · ${{ matrix.unit }}
-    if: ${{ !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
+    if: ${{ !inputs.readme_code && !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -386,12 +391,38 @@ jobs:
         run: |
           [ "$UNIT" != failure ] || { echo "::error::the step 'Acceptance · ${{ matrix.unit }} (for its renders)' failed"; exit 1; }
 
+  readme-code:
+    name: pictures · the README's MOSS Code
+    if: ${{ inputs.readme_code }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Draw it, and the README as GitHub shows it on this branch
+        working-directory: plugins/moss/plugins/shell
+        env:
+          MOSS_README_PAGE: https://github.com/${{ github.repository }}/tree/${{ github.sha }}
+        run: |
+          bun gallery/build.ts "$RUNNER_TEMP/site"
+          node node_modules/playwright/cli.js install chromium
+          node gallery/readme.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/readme"
+      - name: Print it
+        if: ${{ !cancelled() }}
+        run: PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/readme" readme-code
+
   # Use the same ten gallery shards as ci.yml. Each (theme, story) pair belongs to exactly one.
   # The first also renders the canvas and base theme. Each leg prints its own selection under
   # galleries-<i>of10. The stories filter only controls which finished pictures are printed.
   galleries:
     name: pictures · galleries (pretend world) ${{ matrix.shard }} of 10
-    if: ${{ !inputs.readme_only && inputs.scenes == '' }}
+    if: ${{ !inputs.readme_code && !inputs.readme_only && inputs.scenes == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     strategy:

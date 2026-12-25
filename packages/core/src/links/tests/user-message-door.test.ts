@@ -1,13 +1,14 @@
 // The person's message to a bot whose conversation runs on another computer: the sending computer relays it over the link
-// (`linkBotRelay.sendUser`) and the computer running the bot takes it at the door `mountPeerUserMessageDoor` mounts, the
-// same handler as its IPC door. Rows are ordinary: "X arrives once", "Y is refused", "Z is read as such".
-import { afterEach, describe, expect, test } from "bun:test";
+// (`linkBotRelay.sendUser`) and the computer running the bot takes it by the one door (`session.send`, sessions/kept-there.ts), or, an older
+// MOSS, at the door `mountPeerUserMessageDoor` mounts: one handler. Rows are ordinary: "X arrives once", "Y is refused", "Z is read as such".
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { SystemClock } from "../../clock/system-clock";
 import { boot, ALPHA_FOLDER, pluginFromFolder, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { mountPeerUserMessageDoor, peerSessionMethods } from "../../bots/rpc";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { ContractError, isContractError } from "../../contracts/common";
 import { linkBotRelay, mountSessionDelivery } from "../bot-relay";
+import { mountMessageDoor } from "./message-door";
 import { makeLinkCluster } from "../testing";
 
 const clock = new SystemClock();
@@ -17,6 +18,9 @@ afterEach(async () => {
   stops = [];
   removeTemps();
 });
+
+/** Studio's MOSS is an older one, which has no such door. */
+let older = false;
 
 /** Studio runs Alpha's conversation (`b_alpha`) and a coding session (`s_code`); Laptop is where the person types. */
 async function setup(opts: { updateGate?: Parameters<typeof peerSessionMethods>[0]["updateGate"]; door?: boolean } = {}) {
@@ -29,22 +33,27 @@ async function setup(opts: { updateGate?: Parameters<typeof peerSessionMethods>[
   b.host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
   const methods = peerSessionMethods({ bots: b.bots, host: b.host, clock: b.clock, devices: studio.registry, ...(opts.updateGate ? { updateGate: opts.updateGate } : {}) });
   if (opts.door !== false) stops.push(mountPeerUserMessageDoor(studio.transport, studio.registry, methods));
+  const came: string[] = [];
+  if (opts.door !== false && older === false) stops.push(mountMessageDoor({ name: "Studio", host: b.host, methods, dev: studio, came }));
   const relay = linkBotRelay({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" });
   const send = (session: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[] }) => {
     const sentAt = b.clock.now();
     return relay.sendUser("Studio", session, { message: { ...message, sentAt }, device: laptop.id, sentAt });
   };
   const userInputs = (id: string) => b.host.history(id).filter((r) => r.type === "input" && r.input.from === "user");
-  return { b, studio, laptop, relay, send, userInputs, c };
+  return { b, studio, laptop, relay, send, userInputs, c, came };
 }
 
-describe("the person's message to a bot that runs on another environment", () => {
+for (const way of ["by the one door", "to an older MOSS, at its own door"]) describe(`the person's message to a bot that runs on another environment, ${way}`, () => {
+  beforeAll(() => { older = way !== "by the one door"; });
+
   test("it is taken once at the environment running the bot, and a resend with the same id lands nothing new", async () => {
     const t = await setup();
     const first = await t.send("b_alpha", { text: "ship it", clientMessageId: "m-ship" });
     expect(first.seq).toBeGreaterThanOrEqual(0);
     const again = await t.send("b_alpha", { text: "ship it", clientMessageId: "m-ship" });
     expect(again).toEqual(first);
+    expect(t.came).toEqual(older ? [] : ["session.send", "session.send"]);
     expect(t.userInputs("b_alpha")).toHaveLength(1);
     expect(t.b.drivers.for("b_alpha").turns).toHaveLength(1);
     expect(t.userInputs("b_alpha")[0]).toMatchObject({ input: { text: "ship it", device: t.laptop.id, relayed: { by: t.laptop.id } } });
@@ -156,7 +165,8 @@ describe("the person's message to a bot that runs on another environment", () =>
       const link = {
         request: (method: string, _p: unknown, x?: { timeoutMs?: number }) => new Promise<never>((_r, reject) => {
           asked.push({ method, timeoutMs: x?.timeoutMs ?? -1 });
-          if (method === "peer.session.send") setTimeout(() => reject(new ContractError("not_found", "this environment serves no `peer.session.send`")), o.afterMs);
+          if (method === "link.agent.place") reject(new ContractError("not_found", "this environment serves no `link.agent.place`"));
+          else if (method === "peer.session.send") setTimeout(() => reject(new ContractError("not_found", "this environment serves no `peer.session.send`")), o.afterMs);
           else setTimeout(() => reject(new ContractError("timeout", "no answer")), x?.timeoutMs ?? 60_000);
         }),
       };
@@ -170,7 +180,7 @@ describe("the person's message to a bot that runs on another environment", () =>
       const err = await t.relay.sendUser("Studio", "b_alpha", { message, device: "devlaptop000000000", sentAt: 5 }).catch((e: unknown) => e);
       expect(isContractError(err, "bot_asleep")).toBe(true);
       expect(Date.now() - at).toBeLessThan(1_200);
-      const probe = t.asked.find((a) => a.method !== "peer.session.send");
+      const probe = t.asked.find((a) => a.method === "link.session.deliver");
       expect(probe).toBeDefined();
       expect(probe!.timeoutMs).toBeLessThanOrEqual(400);
     });
@@ -180,7 +190,7 @@ describe("the person's message to a bot that runs on another environment", () =>
       const err = await t.relay.sendUser("Studio", "b_alpha", { message, device: "devlaptop000000000", sentAt: 5 }).catch((e: unknown) => e);
       expect(isContractError(err, "bot_asleep")).toBe(true);
       expect((err as Error).message).toBe("can't reach Studio, the environment running the bot");
-      expect(t.asked.map((a) => a.method)).toEqual(["peer.session.send"]);
+      expect(t.asked.map((a) => a.method)).toEqual(["link.agent.place", "peer.session.send"]);
     });
   });
 });

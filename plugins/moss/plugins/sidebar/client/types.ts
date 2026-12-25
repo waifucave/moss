@@ -102,8 +102,10 @@ export interface SidebarSession {
   backend?: string;
   look?: AgentMarkProps["backend"];
   computer?: string;
-  /** It came from a session above it: how many steps in it stands. It follows the one it came from. */
+  /** It stands under a session above it: how many steps in. It follows that one. */
   depth?: number;
+  /** The person can put it under another session; `under`: the one it stands under now. */
+  nests?: { under?: string };
   /** No session: the name of a label, with the sessions that have it under it. */
   heading?: true;
   /** How much of its work its conversation shows; absent: the usual. */
@@ -133,19 +135,18 @@ export interface SidebarSession {
   talks?: true;
 }
 
-/** A project folder and the sessions in it. */
+/** A conversation an agent on this computer had outside MOSS. */
 export interface OutsideRow {
   token: string;
   title: string;
   folder: string;
   updatedAt?: number;
-  backend: string;
-  name: string;
-  computer: string;
+  /** The agent's name, where more than one has some. */
+  agent?: string;
 }
 
+/** A project folder and the sessions in it. */
 export interface SidebarProject {
-  outside?: OutsideRow[];
   /** The runs of one routine, the newest first: folded until the person looks, but for one that needs them. */
   routine?: true;
   id: string;
@@ -169,12 +170,13 @@ export interface SidebarProps {
   onNavigate: (route: SidebarRoute) => void;
   /** The code side's project folders. */
   projects?: SidebarProject[];
+  /** The conversations its agents had outside MOSS: looked for on a press, listed beside the sidebar, and one taken in by a pick. */
   discovery?: {
-    agents: { id: string; name: string }[];
-    busy: boolean;
-    note?: string;
-    list(backend: string): void;
-    open(token: string): void;
+    onFind(): void;
+    /** The open list: undefined while it is closed. `failed`: the agents that couldn't be asked. */
+    list?: { looking: boolean; rows: readonly OutsideRow[]; failed: readonly string[] };
+    onOpen(token: string): void;
+    onClose(): void;
   };
   /** Which side the window is on, and the switch at the top; none: no switch, everything in one list. */
   side?: "chat" | "code";
@@ -236,8 +238,14 @@ export interface SidebarProps {
     onWindow?: (id: string) => void;
     onOpenPr?: (id: string, url: string) => void;
     onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { label: string | null } | { archived: boolean } | { transcript: TranscriptView } | { unread: true }) => void;
+    /** Puts it under another session, or at the top level. */
+    onNest?: (id: string, under: string | null) => void;
+    /** The sessions it can stand under, the last used first. */
+    placesFor?: (id: string) => readonly { id: string; title: string; folder?: string }[];
     onCopy?: (text: string) => void;
     onDelete?: (id: string) => void;
+    /** Whether an environment isn't one of the person's any more. */
+    isOut?: (computer: string) => Promise<boolean>;
     /** Shows a session's folder on this computer. */
     onFolder?: (id: string, program?: string) => void;
     /** The programs a folder opens in here; asked for as the menu opens. */

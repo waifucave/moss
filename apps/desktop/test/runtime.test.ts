@@ -657,6 +657,13 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.sent).toEqual([]);
     s.rt.setWindowWidth(WIN, 900);
     expect(s.sent).toContainEqual({ to: to(child), m: { type: "window", narrow: false } });
+    // Drawn without graphics: every frame is told, and one that mounts then has it in its context.
+    s.sent.length = 0;
+    s.rt.setOpaque(true);
+    s.rt.setOpaque(true);
+    expect(s.sent.filter((x) => x.to === to(shell.shellFrame))).toEqual([{ to: to(shell.shellFrame), m: { type: "window", narrow: false, opaque: true } }]);
+    s.rt.setOpaque(false);
+    expect(s.sent.at(-1)!.m).toEqual({ type: "window", narrow: false });
     // A document that mounts while the window is narrow learns it from its context.
     s.rt.setWindowWidth(WIN, 600);
     const url = s.rt.reload(shell.shellFrame, item.mount)!;
@@ -1248,7 +1255,8 @@ describe("the E-M1 review's fixes", () => {
     s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...composerFixture()]);
     s.sent.length = 0;
     const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
-    s.rt.resolve(shell.shellFrame, tab.mount, "composer");
+    // The answer says so: the document this one replaces draws nothing of it.
+    expect(tab === undefined ? undefined : s.rt.resolve(shell.shellFrame, tab.mount, "composer").loadsAnew).toBe(true);
     const reload = s.sent.find((x) => x.m.type === "child-reload");
     expect(reload?.to).toBe(`${s.rootFrame.processId}:${s.rootFrame.routingId}`);
     const url = (reload!.m as { url: string }).url;
@@ -1258,6 +1266,50 @@ describe("the E-M1 review's fixes", () => {
     const token = new URL(url).searchParams.get("mount")!;
     const again = s.rt.serveDocument("moss", token);
     expect(s.rt.mountForDocument(again!).layers).toEqual(["alpha", "fixture-composer", "moss"]);
+  });
+
+  test("a window's old document is replaced once the new one says it has drawn; a second load before that changes the window once, within the first one's time; one that never says so takes the place all the same, and the log says it", () => {
+    const later: { fn: () => void; ms: number }[] = [], lines: string[] = [];
+    const s = setup([], { later: (fn, ms) => later.push({ fn, ms }), log: (l) => lines.push(l) });
+    const shell = mountShell(s);
+    let at = shell.shellFrame;
+    const swaps = () => s.sent.filter((x) => x.m.type === "child-drawn").map((x) => [x.to === `${s.rootFrame.processId}:${s.rootFrame.routingId}`, (x.m as { late?: true }).late === true]);
+    const bind = () => {
+      const url = (s.sent.filter((x) => x.m.type === "child-reload").at(-1)!.m as { url: string }).url;
+      const token = new URL(url).searchParams.get("mount")!;
+      s.rt.serveDocument("moss", token);
+      at = frame(url, s.rootFrame);
+      s.rt.describe(at, WIN, token);
+    };
+    const refresh = () => (s.rt as unknown as { refreshDocument(m: unknown): void; mounts: Map<string, unknown> }).refreshDocument((s.rt as unknown as { mounts: Map<string, unknown> }).mounts.get(shell.info.mount));
+    // Said with no load on its way (the window's first document): nobody waits for it.
+    s.rt.reportDrawn(at);
+    expect([swaps(), later.length]).toEqual([[], 0]);
+    refresh();
+    // The old one is told first, while it can still be reached.
+    expect(s.sent.slice(-2).map((x) => [x.to, x.m.type])).toEqual([[`${at.processId}:${at.routingId}`, "leaving"], [`${s.rootFrame.processId}:${s.rootFrame.routingId}`, "child-reload"]]);
+    // Its size comes with the first thing it draws: not yet.
+    bind();
+    s.rt.reportSize(at, 820);
+    expect(swaps()).toEqual([]);
+    // Loaded again meanwhile: no second wait.
+    refresh();
+    bind();
+    expect(later.map((l) => l.ms)).toEqual([5_000]);
+    s.rt.reportDrawn(at);
+    s.rt.reportDrawn(at);
+    expect(swaps()).toEqual([[true, false]]);
+    // The first wait's end finds it done.
+    later[0]!.fn();
+    expect([swaps().length, lines.filter((l) => l.includes("takes the window"))]).toEqual([1, []]);
+    // One that doesn't say so.
+    refresh();
+    bind();
+    later[1]!.fn();
+    expect(swaps()).toEqual([[true, false], [true, true]]);
+    expect(lines.filter((l) => l.includes("takes the window"))).toEqual([`layers: ${shell.info.mount} loaded again, but hasn't drawn all it shows after 5 s: it takes the window all the same`]);
+    s.rt.reportDrawn(at);
+    expect(swaps()).toHaveLength(2);
   });
 
   test("a document that holds something of the person's isn't loaded again for a new layer: what is new waits, what shows stays, and it comes once the document lets go", () => {
@@ -1428,13 +1480,16 @@ describe("a part's Review on a plugin's card: the app's own page for it, by the 
     const store = new SealedFrames();
     s.rt.sealed = store;
     const base = { computer: null, origin: "user", issuedAt: 1, expiresAt: null, hash: "b".repeat(64), fields: {}, options: [{ id: "approve", kind: "approve", label: "Approve" }] } as const;
-    store.fromCore({ ...base, id: "card_okown", kind: "plugin-ok", bot: "fixture-card/bot", ownedBy: ["fixture-card"] });
-    store.fromCore({ ...base, id: "card_okother", kind: "plugin-ok", bot: "alpha", ownedBy: ["alpha"] });
+    store.fromCore({ ...base, id: "card_okown", kind: "plugin-ok", pluginId: "fixture-card/pack", bot: "fixture-card/bot", ownedBy: ["fixture-card"] });
+    store.fromCore({ ...base, id: "card_okother", kind: "plugin-ok", pluginId: "alpha/pack", bot: "alpha", ownedBy: ["alpha"] });
+    // A connector's OK names no plugin: it has no files, so there is no Review to open.
+    store.fromCore({ ...base, id: "card_connector", kind: "plugin-ok", bot: "fixture-card/bot", ownedBy: ["fixture-card"] });
     store.fromCore({ ...base, id: "card_toolown", kind: "tool", ownedBy: ["fixture-card"] });
     const opened: string[] = [];
     s.rt.onCardPage = async (id) => { opened.push(id); return true; };
     expect(await s.rt.cardPageOf(docFrame, info.mount, "card_okown")).toBe(true);
     await expect(s.rt.cardPageOf(docFrame, info.mount, "card_okother")).rejects.toThrow("takes a card of this plugin's own tools");
+    expect(await s.rt.cardPageOf(docFrame, info.mount, "card_connector")).toBe(false);
     expect(await s.rt.cardPageOf(docFrame, info.mount, "card_toolown")).toBe(false);
     expect(await s.rt.cardPageOf(docFrame, info.mount, "card_unknown")).toBe(false);
     expect(opened).toEqual(["card_okown"]);

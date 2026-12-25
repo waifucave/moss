@@ -1,0 +1,72 @@
+// `Settings` of a coding session's agent: the default bot's own tools with its cards, and what stays the person's.
+import { expect, test } from "bun:test";
+import { settingsCall } from "../../src/agents/bridge/settings";
+import { MossApprovalBroker } from "../../src/approvals/broker";
+import { FakeClock } from "../../src/contracts/fakes/clock";
+import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+import type { TurnInput } from "../../src/contracts/session-host";
+import { settingsTools } from "../../src/settings-list/bot-tools";
+import type { SettingsSources } from "../../src/settings-list/entries";
+import { SettingsList } from "../../src/settings-list/service";
+
+function world(o: { yes?: boolean; started?: TurnInput; readOnly?: boolean } = {}) {
+  const box = { level: "ask-risky", app: "ask" }, asked: ApprovalRequest[] = [];
+  const sources: SettingsSources = {
+    self: () => ({ name: "Studio", device: "a".repeat(32), os: "macos", level: box.level as never }), mainName: () => "Studio",
+    call: async () => ({}), setLevel: async (level: string) => { box.level = level; }, attach: () => undefined, setAttach: async () => {}, pluginsWithSettings: () => [], storedKeys: async () => [], botsHere: async () => [],
+    apps: () => [{ row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: box.app as never, at: 1 }], setApp: (_row, answer) => { box.app = answer; }, appIcon: () => null,
+  };
+  const list = new SettingsList({
+    sources, computers: () => [{ name: "Studio", device: "a".repeat(32), self: true, online: true }], peerFeatures: () => [], request: async () => ({}), store: { read: () => ({}), write: () => {} }, emit: () => {}, now: () => 1,
+  });
+  const tools = settingsTools({
+    list, session: "code_1", home: "/nowhere", origin: () => (o.started === undefined ? "user" : "agent"), ...(o.started === undefined ? {} : { started: () => o.started }), granted: () => true, nameOf: () => "Tests",
+    routines: () => undefined, step: async () => ({}), dispatch: async () => ({}), request: async (r) => { asked.push(r); return o.yes === true; },
+  });
+  return { box, asked, call: (input: unknown) => settingsCall(input, { tools, readOnly: o.readOnly === true }) };
+}
+const titles = (asked: ApprovalRequest[]) => asked.map((r) => (r.fields.title as { text: string }).text);
+const APP = "opensky:com.apple.TextEdit";
+
+test("it finds, reads and changes one, and says how to undo it; what narrows needs no card", async () => {
+  const w = world();
+  const found = await w.call({ do: "search", query: "level" });
+  expect([found.isError, found.text]).toEqual([false, expect.stringContaining("computer.level")]);
+  expect(JSON.parse((await w.call({ do: "get", id: APP })).text)).toMatchObject({ value: "ask" });
+  const set = await w.call({ do: "set", id: APP, value: "refuse" });
+  expect([set.isError, set.text, w.box.app]).toEqual([false, expect.stringContaining("Undo by setting"), "refuse"]);
+  expect((await w.call({ do: "set", id: "computer.level", value: "read-only" })).isError).toBe(false);
+  expect([w.box.level, w.asked.length]).toEqual(["read-only", 0]);
+});
+
+test("what lets agents do more waits for the person's yes; a level never goes up from here, yes or not", async () => {
+  for (const yes of [false, true]) {
+    const w = world({ yes });
+    expect((await w.call({ do: "set", id: APP, value: "always" })).isError).toBe(!yes);
+    expect([w.box.app, titles(w.asked)]).toEqual([yes ? "always" : "ask", ["Always allow this app?"]]);
+    const raise = await w.call({ do: "set", id: "computer.level", value: "automatic" });
+    expect([raise.isError, raise.text, w.box.level, w.asked.length]).toEqual([true, "No change made. Only the person raises a level: in Settings, Approval level, on Studio.", "ask-risky", 1]);
+  }
+});
+
+test("in a turn the person didn't start, every change is a card that says who wanted it; at read only it changes nothing and still reads", async () => {
+  const w = world({ yes: true, started: { from: "session", session: "code_2", text: "Turn it off", depth: 1 } as never });
+  expect((await w.call({ do: "set", id: APP, value: "refuse" })).isError).toBe(false);
+  expect(titles(w.asked)).toEqual(["Change this setting?"]);
+  expect(JSON.stringify(w.asked[0])).toContain("The session Tests");
+  expect(w.asked[0]).toMatchObject({ session: "code_1" });
+  expect(w.asked[0]!.bot).toBeUndefined();
+  const r = world({ readOnly: true });
+  expect([(await r.call({ do: "set", id: APP, value: "refuse" })).isError, r.box.app, (await r.call({ do: "search" })).isError]).toEqual([true, "ask", false]);
+  expect((await r.call({ do: "action", action: "home.erase" })).text).toBe("Settings takes do: search, get, set.");
+});
+
+test("its card is the session's own, and names no bot", async () => {
+  const w = world();
+  await w.call({ do: "set", id: APP, value: "always" });
+  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic" });
+  const card = new Promise<unknown>((done) => { broker.watch((e) => { if (e.type === "requested") { done(e.card); broker.cancelSession("code_1"); } }); });
+  expect((await broker.request(w.asked[0]!, {})).allowed).toBe(false);
+  expect(await card).toMatchObject({ session: "code_1", fields: { title: { text: "Always allow this app?" } } });
+  expect(await card).not.toHaveProperty("bot");
+});

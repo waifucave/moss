@@ -9,7 +9,7 @@ GlobalRegistrator.register({ settings: { navigation: { disableChildFrameNavigati
 process.env.RTL_SKIP_AUTO_CLEANUP = "true";
 const { act, cleanup, render } = await import("@testing-library/react");
 const ui = await import("@waifucave/moss-plugin-sdk/ui");
-const { createElement: h } = await import("react");
+const { createElement: h, useState } = await import("react");
 
 afterAll(async () => {
   cleanup();
@@ -43,7 +43,12 @@ const Probe = () => {
   seen.loaded = list.loaded;
   return h("p", null, "probe");
 };
-const SpotProbe = () => h(ui.Spot, { name: "panel", spotKey: "sheets" });
+let spotKeyTo: (key: string) => void = () => undefined;
+const SpotProbe = () => {
+  const [spotKey, set] = useState("sheets");
+  spotKeyTo = set;
+  return h(ui.Spot, { name: "panel", spotKey });
+};
 ui.configureLayer({ bridge, modules: { "late-plugin": { Probe, SpotProbe } }, sleepAfterMs: 30 });
 const info = (mount: string, component = "Probe") => ({ mount, pluginId: "late-plugin", entryId: "page", component, spot: "main", props: {}, tokens: {}, context: CTX, css: [] });
 
@@ -272,6 +277,62 @@ describe("a <Spot>'s places after a late contribution", () => {
     expect(document.querySelector('[data-moss-entry="office#sheets"]')).not.toBeNull();
     expect(released.flat()).not.toContain("mp1");
     view.unmount();
+  });
+
+  const shows = () => document.querySelector('[data-moss-entry="office#sheets"]') !== null;
+  const refuseSpot = (i: number, why: string) => act(async () => { resolves[i]!.reject(new Error(why)); await Promise.resolve(); });
+
+  test("what shows stays while the document is loading again: the window is never emptied before the new document has drawn", async () => {
+    const t = heldTimers();
+    try {
+      const view = begun("m-spot-stays");
+      await settle();
+      await settleAll(() => resolves[0]!.resolve(frameView("mp1")));
+      await respot();
+      await refuseSpot(1, UNBOUND);
+      expect([shows(), t.pending(), released.flat()]).toEqual([true, 1, []]);
+      view.unmount();
+    } finally { t.restore(); }
+  });
+
+  test("the very ask that has the document loaded anew draws nothing of the new part here: what shows stays, and a spot that showed nothing stays empty", async () => {
+    const view = begun("m-spot-anew");
+    await settle();
+    await settleAll(() => resolves[0]!.resolve(frameView("mp1")));
+    await respot();
+    await settleAll(() => resolves[1]!.resolve({ ...frameView("mp2"), loadsAnew: true } as SpotView));
+    expect([...document.querySelectorAll("iframe")].map((f) => f.getAttribute("data-moss-mount"))).toEqual(["mp1"]);
+    view.unmount();
+    const empty = begun("m-spot-anew-empty");
+    await settle();
+    await settleAll(() => resolves[0]!.resolve(emptyView));
+    await respot();
+    await settleAll(() => resolves[1]!.resolve({ ...frameView("mp2"), loadsAnew: true } as SpotView));
+    expect(document.querySelector("iframe")).toBeNull();
+    empty.unmount();
+  });
+
+  test("any other refusal empties the spot, as before", async () => {
+    const view = begun("m-spot-refused");
+    await settle();
+    await settleAll(() => resolves[0]!.resolve(frameView("mp1")));
+    await respot();
+    await refuseSpot(1, "bad request");
+    expect(shows()).toBe(false);
+    view.unmount();
+  });
+
+  test("a place shown for one key never stays under another whose ask found the document loading again", async () => {
+    const t = heldTimers();
+    try {
+      const view = begun("m-spot-other");
+      await settle();
+      await settleAll(() => resolves[0]!.resolve(frameView("mp1")));
+      await act(async () => { spotKeyTo("slides"); });
+      await refuseSpot(1, UNBOUND);
+      expect([shows(), t.pending()]).toEqual([false, 1]);
+      view.unmount();
+    } finally { t.restore(); }
   });
 
   test("a resolve that failed while the document was loading again is asked again, and the place shows", async () => {

@@ -22,14 +22,15 @@ function Viewer({ props: p }: { props: { id: string; name: string; piece?: { id:
 /** The conversation's Markdown, as a stand-in. */
 const Reader = ({ props: p }: { props: { text: string; small?: boolean } }) => <p data-reader={p.small === true ? "small" : "whole"}>{p.text}</p>;
 
-/** An editor: a press changes the document, another saves it, first asking where. */
-function Editor({ props: p }: { props: { id: string; path?: string; save?: number; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean; saved?: number }): void } }) {
+/** An editor: a press changes the document, another saves it, first asking where, and one gives its file another name. */
+function Editor({ props: p }: { props: { id: string; path?: string; save?: number; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean; saved?: number }): void; onRenamed(id: string, path: string): void } }) {
   const at = p.path ?? p.place?.path;
   // Save, pressed outside: through once the page has answered where, saved if it had a place.
   useEffect(() => { if (p.save !== undefined) { if (at === undefined) p.onPlace(p.id, 100 + p.save, "xlsx"); else p.onState(p.id, { dirty: false, saved: p.save }); } }, [p.save]);
   useEffect(() => { if (p.save !== undefined && p.place?.ask === 100 + p.save) p.onState(p.id, { dirty: p.place.path === undefined, saved: p.save }); }, [p.place?.ask]);
-  useEffect(() => { if (p.place?.path !== undefined) p.onState(p.id, { dirty: false }); }, [p.place?.ask]);
-  return <div data-editor={at ?? "new"}><button onClick={() => p.onState(p.id, { dirty: true })}>Write in it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
+  useEffect(() => { if (p.place?.ask === 7 && p.place.path !== undefined) p.onState(p.id, { dirty: false }); }, [p.place?.ask]);
+  const [written, setWritten] = useState("");
+  return <div data-editor={at ?? "new"}><button onClick={() => { setWritten("written"); p.onState(p.id, { dirty: true }); }}>Write in it</button><output>{written}</output><button onClick={() => p.onRenamed(p.id, at!.replace(/[^/]+$/, "Costs.xlsx"))}>Rename it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
 }
 
 function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false, makes: readonly string[] = [], session?: string) {
@@ -182,6 +183,65 @@ describe("the library", () => {
     expect([w.of("library.open"), w.routes]).toEqual([[{ id: "p.Studio/Budget.xlsx", action: "reveal" }], [{ route: "new", params: { library: "Budget.xlsx" } }]]);
   });
 
+  test("a file renamed in its editor: the page, the list and what is opened later go by the new name, and what isn't saved in it stays", async () => {
+    const sheet = (name: string) => item(1, name, { id: `p.Studio/${name}`, kind: "sheet", session: undefined, title: undefined, own: { folder: "MOSS/Library", path: `home/Studio/MOSS/Library/${name}` } });
+    // The engine's list comes to know it later.
+    let name = "Budget.xlsx";
+    const w = mount({ "library.list": () => ({ items: [sheet(name), item(2, "plan.md")], more: false, asking: false }) }, { item: "p.Studio/Budget.xlsx" }, true);
+    await ready();
+    const editor = () => document.querySelector("[data-editor]")!, beside = () => document.querySelector(".cl-library__beside-name")!.textContent, here = editor();
+    await press("Write in it");
+    await press("Rename it");
+    const now = [beside(), names(), editor() === here, editor().getAttribute("data-editor"), document.querySelector("output")!.textContent];
+    expect(now).toEqual(["Costs.xlsx", ["Costs.xlsx", "plan.md"], true, "home/Studio/MOSS/Library/Costs.xlsx", "written"]);
+    await press("Show in folder");
+    expect(w.of("library.open")).toEqual([{ id: "p.Studio/Costs.xlsx", action: "reveal" }]);
+    // It is asked about before another file is picked, by its new name.
+    await press(/^plan\.md/);
+    expect(screen.getByRole("alertdialog").textContent).toContain("Costs.xlsx has changes that aren't saved.");
+    await press("Leave without saving");
+    expect([beside(), names()]).toEqual(["plan.md", ["Costs.xlsx", "plan.md"]]);
+    await press(/^Costs\.xlsx/);
+    expect([beside(), editor().getAttribute("data-editor")]).toEqual(["Costs.xlsx", "home/Studio/MOSS/Library/Costs.xlsx"]);
+    // Another page still asks for it by the name it had, and the engine lists the new one by now.
+    cleanup();
+    name = "Costs.xlsx";
+    mount({ "library.list": () => ({ items: [sheet(name)], more: false, asking: false }) }, { item: "p.Studio/Budget.xlsx" }, true);
+    await ready();
+    expect([beside(), names()]).toEqual(["Costs.xlsx", ["Costs.xlsx"]]);
+  });
+
+  test("a file sent under the same name keeps its name and its place when one's own is renamed, and is deleted alone", async () => {
+    const own = item(1, "Budget.xlsx", { id: "p.Studio/Budget.xlsx", kind: "sheet", session: undefined, title: undefined, own: { folder: "MOSS/Library", path: "home/Studio/MOSS/Library/Budget.xlsx" } });
+    const sent = item(2, "Budget.xlsx", { id: "k.file_a", kind: "sheet", session: undefined, title: undefined, kept: { files: ["file_a"], attached: true } });
+    const w = mount({ "library.list": () => ({ items: [own, sent], more: false, asking: false }), "library.remove": () => ({ ok: true }) }, { item: "p.Studio/Budget.xlsx" }, true);
+    const ids = () => [...document.querySelectorAll("[data-item]")].map((e) => e.getAttribute("data-item"));
+    await ready();
+    await press("Rename it");
+    expect([names(), ids(), screen.queryByRole("button", { name: "Delete" })]).toEqual([["Costs.xlsx", "Budget.xlsx"], ["p.Studio/Costs.xlsx", "k.file_a"], null]);
+    // A sent one has no place of the person's: no editor opens it, so nothing renames it.
+    await press(/^Budget\.xlsx/);
+    expect([document.querySelector(".cl-library__beside-name")!.textContent, document.querySelector("[data-editor]")]).toEqual(["Budget.xlsx", null]);
+    await press("Delete");
+    await act(async () => void fireEvent.click(screen.getByRole("alertdialog").querySelectorAll("button")[1]!));
+    await ready();
+    expect([w.of("library.remove"), names(), ids()]).toEqual([[{ files: ["file_a"] }], ["Costs.xlsx"], ["p.Studio/Costs.xlsx"]]);
+  });
+
+  test("a new file saved and renamed frees its first name for the next one", async () => {
+    const at = (name: string) => ({ id: `p.Studio/${name}`, name, path: `home/Studio/MOSS/Library/${name}`, folder: "MOSS/Library" });
+    const files: string[] = [];
+    const w = mount({ "library.list": () => ({ items: files.map((name, n) => item(n, name, { id: `p.Studio/${name}`, session: undefined, title: undefined, own: { folder: "MOSS/Library", path: at(name).path } })), more: false, asking: false }), "library.place": () => { files.push("Untitled sheet.xlsx"); return at("Untitled sheet.xlsx"); } }, {}, true);
+    await ready();
+    const make = async () => { await press("New"); await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Sheets" }))); await ready(); await press("Save it"); await ready(); };
+    await make();
+    files[0] = "Costs.xlsx";
+    await press("Rename it");
+    expect([document.querySelector(".cl-library__beside-name")!.textContent, names()]).toEqual(["Costs.xlsx", ["Costs.xlsx"]]);
+    await make();
+    expect([document.querySelector(".cl-library__beside-name")!.textContent, names(), w.of("library.place").length]).toEqual(["Untitled sheet.xlsx", ["Costs.xlsx", "Untitled sheet.xlsx"], 2]);
+  });
+
   test("the coloured tiles make new files too, and lead to the plugins that make more; they go while something is looked for or shown", async () => {
     const w = mount({}, {}, true);
     await ready();
@@ -302,6 +362,36 @@ describe("the library", () => {
     const now = Date.UTC(2026, 11, 23, 14, 0), ago = (ms: number) => when(now - ms, now);
     expect([ago(5_000), ago(300_000), ago(7_200_000), ago(3 * 86_400_000), ago(40 * 86_400_000)]).toEqual(["just now", "5 min ago", "2 h ago", "3 d ago", "Nov 13"]);
     expect([0, 999, 1_500, 25_000, 999_999, 3_200_000].map(sizeOf)).toEqual(["0 B", "999 B", "1.5 KB", "25 KB", "1.0 MB", "3.2 MB"]);
+  });
+
+  test("what is kept: the space it takes at the list's foot, and a file deleted after its question, with every sending of it", async () => {
+    const KEPT = { id: "k.file_a", name: "notes.md", kind: "document", at: 10_000, computer: "Studio", kept: { files: ["file_a", "file_b"], attached: true } };
+    let there: unknown[] = [KEPT, ALL[0]!];
+    const w = mount({
+      "library.list": () => ({ items: there, more: false, asking: false }), "library.space": () => ({ on: "Studio", bytes: 1_240_000_000, files: 2, waiting: [] }),
+      "library.remove": () => { there = there.slice(1); return { ok: true }; },
+    });
+    await ready();
+    expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
+    expect(document.querySelector(".cl-library__from")!.textContent).toBe("Sent by you");
+    await press(/^plan\.md/);
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    await press(/^notes\.md/);
+    await press("Delete");
+    expect(screen.getByRole("alertdialog").textContent).toContain("Delete notes.md from the library on Studio? Its messages can't open it any more.");
+    await press("Keep it");
+    expect([screen.queryByRole("alertdialog"), w.of("library.remove")]).toEqual([null, []]);
+    await press("Delete");
+    await act(async () => void fireEvent.click(screen.getByRole("alertdialog").querySelectorAll("button")[1]!));
+    await ready();
+    expect([w.of("library.remove"), names()]).toEqual([[{ files: ["file_a", "file_b"] }], ["plan.md"]]);
+  });
+
+  test("an engine that keeps no files: no line, no Delete", async () => {
+    mount({ "library.space": () => { throw new Error("no such method"); } });
+    await ready();
+    await press(/^plan\.md/);
+    expect([document.querySelector(".cl-library__space"), screen.queryByRole("button", { name: "Delete" })]).toEqual([null, null]);
   });
 });
 
