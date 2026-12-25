@@ -63,7 +63,7 @@ async function world(names: string[] = ["A", "B"]) {
         return void (await reply?.({ result: { range: "A1:B2", sheet: "Sheet1", values: [[1, 2], [3, 4]] } }));
       }
       if (m.op === "copy") return void (await reply?.({ name: "copy" }, await book(`${name}'s panel`)));
-      await reply?.(m.op === "open" ? { opened: true } : m.op === "save" ? { saved: true, name: `${name}.xlsx`, to: `home/${name}.xlsx` } : { result: m.method === "screenshot" ? { data: "iVBORw0KGgo=" } : { ok: true } });
+      await reply?.(m.op === "open" ? (patch.dirty === true ? { opened: false, reason: `${name}.xlsx has unsaved changes`, unsaved: true } : { opened: true }) : m.op === "save" ? { saved: true, name: `${name}.xlsx`, to: `home/${name}.xlsx` } : { result: m.method === "screenshot" ? { data: "iVBORw0KGgo=" } : { ok: true } });
     });
     await pair.ui.request({ op: "state", state: { app: "gridcraft", session, fetched: "ready", ready: true, hidden: false, dirty: false, activeAt: 1, name: `${name}.xlsx`, target: `home/${name}.xlsx`, ...patch } satisfies PanelState });
     return asked;
@@ -189,6 +189,54 @@ describe("a path means that file and no other", () => {
     expect(await w.one("OfficeExecute", { command: "one", path: "home/A.xlsx" })).toStartWith("In A.xlsx (without the panel):");
     expect(await w.one("OfficeSave")).toStartWith("Saved A.xlsx");
     expect([w.says("A.xlsx"), w.says("B.xlsx"), asked]).toEqual(["A+one", "B", []]);
+  });
+});
+
+describe("a session with no panel opens a file while another session's panel is in view", () => {
+  test("it gets its own copy and the panel keeps its document; the answer says so, and how to show it", async () => {
+    const w = await world();
+    const asked = await w.panel("s_2", "B");
+    const said = await w.one("OfficeOpen", { path: "home/A.xlsx" });
+    expect(said).toStartWith("Opened A.xlsx with GridCraft's command-line program");
+    expect(said).toEndWith("The person doesn't see it: OfficeOpen with show: true opens it in the Sheets panel of session s_2, in place of B.xlsx.");
+    expect(asked).toEqual([]);
+    expect(await w.one("OfficeExecute", { command: "one" })).toStartWith("In A.xlsx (without the panel):");
+  });
+
+  test("with show: true it is shown there, and the answer names the panel; with unsaved work there it is refused, and nothing moves", async () => {
+    const w = await world();
+    const asked = await w.panel("s_2", "B");
+    expect(await w.one("OfficeOpen", { path: "home/A.xlsx", show: true })).toStartWith("Opened A.xlsx in the Sheets panel of session s_2.");
+    expect(asked).toEqual(["open"]);
+    const v = await world();
+    const theirs = await v.panel("s_2", "B", { dirty: true });
+    expect(await v.one("OfficeOpen", { path: "home/A.xlsx", show: true })).toBe("error: A.xlsx wasn't opened: B.xlsx has unsaved changes. Save it first, or pass discard: true to replace it.");
+    expect(theirs).toEqual(["open"]);
+    expect(v.copies()).toBe(0);
+  });
+
+  test("a file that panel has open already is neither opened again nor copied; a session with its own panel opens in it, as before", async () => {
+    const w = await world();
+    const asked = await w.panel("s_2", "B");
+    expect(await w.one("OfficeOpen", { path: "home/B.xlsx" })).toBe("B.xlsx is open already in the Sheets panel of session s_2, so no copy was made: a call with its path works there, in front of the person.");
+    expect([asked, w.copies()]).toEqual([[], 0]);
+    expect(await w.two("OfficeOpen", { path: "home/A.xlsx" })).toStartWith("Opened A.xlsx in Sheets.");
+    expect(asked).toEqual(["open"]);
+  });
+
+  test("with show: true and no panel open it waits for one; without it a file waiting for a session's own panel is never handed to another's document", async () => {
+    const w = await world();
+    expect(await w.one("OfficeOpen", { path: "home/A.xlsx", show: true })).toStartWith("A.xlsx will open in Sheets when its panel opens. Ask the person to open the Sheets panel");
+    const asked = await w.panel("s_2", "B");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asked).toEqual(["open"]);
+    const v = await world(["A", "B", "C", "D"]);
+    const own = await v.panel("s_1", "A", { hidden: true });
+    const before = await v.panel("s_2", "B");
+    expect(await v.one("OfficeOpen", { path: "home/C.xlsx" })).toStartWith("C.xlsx will open in Sheets when its panel is showing.");
+    const after = await v.panel("s_3", "D");
+    await new Promise((r) => setTimeout(r, 20));
+    expect([own, before, after]).toEqual([[], [], []]);
   });
 });
 

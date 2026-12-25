@@ -39,12 +39,13 @@ export const STATUS_ASK_MS = 3_000;
 const PANELS = APPS.map((a) => a.panel).join(" or ");
 const TITLES = APPS.map((a) => a.title).join(" and ");
 const APP_PARAM = { type: "string", description: `The editor: ${PANELS}. Optional when only one of the panels is open.` };
+const SHOW_PARAM = { type: "boolean", description: "Open it in the panel the person has in view, when this session has none of its own." };
 const REPLACE_PARAM = { type: "boolean", description: "Write over a file that is already at `path` and isn't the open project, or over the project's own file when it was changed since." };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
   { name: "MediaStatus", description: `Which Media panels (${TITLES}) are open and showing, each one's open project and unsaved state, the exports offered, and which media files the last project open read or refused.`, inputSchema: obj({ app: { type: "string", description: `Only this editor: ${PANELS}.` }, part: { type: "string", enum: ["panels", "exports", "lastProjectMedia"], description: "Only this part of the answer: the open panels, the exports offered, or what the last project open read and refused." } }), annotations: { readOnlyHint: true } },
-  { name: "MediaOpen", description: "Opens a .fcproj project in Video or a .ecproj project in Motion. Video loads the media a project records only from files in the project's own folder or below it, by the names it records; Motion never relinks footage, so a project that records footage opens with it missing. Any other stays missing. Or imports a video, audio or still file into the open project (the file is only read). If the panel isn't open, the file waits there and the answer says to ask the person to open it.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a project with unsaved changes (they are lost)." } }, ["path"]) },
+  { name: "MediaOpen", description: "Opens a .fcproj project in Video or a .ecproj project in Motion. Video loads the media a project records only from files in the project's own folder or below it, by the names it records; Motion never relinks footage, so a project that records footage opens with it missing. Any other stays missing. Or imports a video, audio or still file into the open project (the file is only read). If the panel isn't open, the file waits there and the answer says to ask the person to open it. While only another session's panel is in view, nothing is opened there without show: true.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a project with unsaved changes (they are lost)." }, show: SHOW_PARAM }, ["path"]) },
   { name: "MediaCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with MediaExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }), annotations: { readOnlyHint: true } },
   { name: "MediaInspect", description: "The open project: `what: \"project\"` (the default: its name, path, unsaved state and tree) with its media's status (online or missing) and why each missing one is missing; `\"media\"` just the project's name, path and unsaved state with its media status; `\"beside\"` which media were loaded from beside the project and which are missing, and why; `\"sequence\"` the active sequence; `\"clips\"` how many items each track holds; `\"exports\"` the formats the editor lists (it lists more than this panel offers); `\"ui\"` the editor's interface state; `\"head\"` the first 32 bytes of one of them (`path`); `\"files\"` the files the editor holds (paths and sizes: what it was handed and what it exported). As JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["project", "media", "beside", "sequence", "clips", "exports", "ui", "files", "head"] }, path: { type: "string", description: "For what: head, a file the editor holds (see what: files)." } }), annotations: { readOnlyHint: true } },
   { name: "MediaExecute", description: "Runs one of the editor's commands (from MediaCommands) on the open project, with its parameters. The answer starts with the project it changed.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["command"]) },
@@ -91,6 +92,12 @@ const lineOf = (d: Served, app: MediaApp, f: Frame): string => `In ${f.state?.na
 /** The panel an answer about a save or an export names: by its title, and the session when it isn't the caller's own. */
 const whereOf = (d: Served, app: MediaApp, f: Frame): string => (d.me === undefined || sessionOf(f) === d.me ? app.title : panelOf(d, app, f));
 
+/** The panel a call goes to: the calling session's own (one in view first, then the one used last), else the one `Frames.choose` finds. */
+async function chosen(d: Served, app: MediaApp): Promise<Frame | undefined> {
+  const own = d.me === undefined ? [] : d.frames.list(app.id).filter((f) => sessionOf(f) === d.me);
+  return own.sort((a, b) => Number(a.state?.hidden === true) - Number(b.state?.hidden === true) || (b.state?.activeAt ?? 0) - (a.state?.activeAt ?? 0))[0] ?? d.frames.choose(app.id);
+}
+
 /** A copy or an export is never written over a project a panel has open, and over any other file that is there only when the call says so. */
 async function mayWrite(d: Served, path: string, replace: boolean): Promise<void> {
   for (const app of APPS) {
@@ -109,8 +116,8 @@ const notThere = (app: MediaApp): string =>
     : `${app.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${app.title} panel`;
 
 /** The frame a call goes to, ready to answer: or why there isn't one. */
-async function readyFrame(d: ToolDeps, app: MediaApp): Promise<Frame> {
-  const frame = await d.frames.choose(app.id);
+async function readyFrame(d: Served, app: MediaApp): Promise<Frame> {
+  const frame = await chosen(d, app);
   if (frame === undefined) return refuse(`the ${app.title} panel isn't open. Ask the person to open it (${button(app)}).`);
   const s = frame.state;
   if (s === undefined || s.fetched !== "ready") {
@@ -249,7 +256,7 @@ export async function status(d: ToolDeps, only?: MediaApp): Promise<unknown> {
   return out;
 }
 
-async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string> {
+async function open(d: Served, args: Record<string, unknown>): Promise<string> {
   const path = typeof args.path === "string" ? args.path : refuse("MediaOpen needs a path");
   // The editor that takes the file; among several that do (a still, a clip), the one whose panel is open.
   const named = typeof args.app === "string" && args.app !== "";
@@ -257,12 +264,19 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   if (!named && takers.length === 0) refuse(`${baseName(path)}: no Media editor takes .${extOf(path) || "(no extension)"} files`);
   const app = named ? appOf(d, args) : takers.find((a) => d.frames.list(a.id).length > 0) ?? takers[0]!;
   const kind = kindOf(app, path) ?? refuse(`${app.title} doesn't open .${extOf(path) || "(no extension)"} files`);
-  const bytes = await readWhole(d.files, path);
-  const frame = await d.frames.choose(app.id);
   const importing = kind === "media";
-  const r = await d.frames.open(app, { name: baseName(path), path, bytes, ...(importing ? { import: true as const } : {}) }, frame, args.discard === true);
+  // Another session's panel is the person's to look at: a file lands in it only when the call says it is to be seen.
+  const frames = d.frames.list(app.id), inView = frames.find((f) => f.state?.ready === true && !f.state.hidden);
+  if (inView !== undefined && args.show !== true && d.me !== undefined && !frames.some((f) => sessionOf(f) === d.me)) {
+    const shown = inView.state?.name ?? "a project with no file yet";
+    if (inView.state?.target !== undefined && samePath(inView.state.target, path)) return `${baseName(path)} is open already in ${panelOf(d, app, inView)}: the tools work there, in front of the person.`;
+    return refuse(`${baseName(path)} wasn't ${importing ? "imported" : "opened"}: this session has no ${app.title} panel of its own, and ${panelOf(d, app, inView)} shows ${shown}. Pass show: true to ${importing ? "import it into that project" : `open it there in place of ${shown}`}, or ask the person to open the ${app.title} panel in this session.`);
+  }
+  const bytes = await readWhole(d.files, path);
+  const frame = await chosen(d, app);
+  const r = await d.frames.open(app, { name: baseName(path), path, bytes, ...(d.me !== undefined && args.show !== true ? { by: d.me } : {}), ...(importing ? { import: true as const } : {}) }, frame, args.discard === true);
   const name = baseName(path);
-  if (r.delivered) return importing ? `Imported ${name} into the open project in ${app.title}. The file itself is only read, never written.${r.note !== undefined ? ` ${r.note}` : ""}` : `Opened ${name} in ${app.title}.${r.note !== undefined ? ` ${r.note}` : ""}`;
+  if (r.delivered) return importing ? `Imported ${name} into the open project in ${whereOf(d, app, r.frame)}. The file itself is only read, never written.${r.note !== undefined ? ` ${r.note}` : ""}` : `Opened ${name} in ${whereOf(d, app, r.frame)}.${r.note !== undefined ? ` ${r.note}` : ""}`;
   if ("restarting" in r && r.restarting === true) {
     // The panel starts its editor again to drop the unsaved work; the file opens in the frame that comes back.
     const wait = d.restartWaitMs ?? RESTART_WAIT_MS;

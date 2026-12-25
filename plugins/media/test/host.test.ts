@@ -277,6 +277,30 @@ describe("which project, and what is there already", () => {
     expect(await w.one("MediaSave")).toBe("Saved A.fcproj to home/S/A.fcproj (the Video panel of session s_2).");
   });
 
+  test("a session with no panel: another session's keeps its project unless the call says show: true; with unsaved work there it is refused", async () => {
+    const w = await two();
+    w.files.store.set("home/S/clip.mov", new Uint8Array([4]));
+    expect(await w.one("MediaOpen", { path: "home/S/B.fcproj" })).toBe("B.fcproj wasn't opened: this session has no Video panel of its own, and the Video panel of session s_2 shows A.fcproj. Pass show: true to open it there in place of A.fcproj, or ask the person to open the Video panel in this session.");
+    expect(await w.one("MediaOpen", { path: "home/S/clip.mov", app: "video" })).toContain("clip.mov wasn't imported: this session has no Video panel of its own");
+    expect(w.p.asked).toEqual([]);
+    expect(await w.one("MediaOpen", { path: "home/S/B.fcproj", show: true })).toBe("Opened B.fcproj in the Video panel of session s_2.");
+    expect(await w.own("MediaOpen", { path: "home/S/B.fcproj" })).toBe("Opened B.fcproj in Video.");
+    expect(w.p.asked.map((m) => m.op)).toEqual(["open", "open"]);
+    const frames = new Frames(), files = fakeFiles({ "home/S/B.fcproj": PROJECT });
+    const theirs = await panel(frames, { session: "s_2", state: { name: "A.fcproj", target: "home/S/A.fcproj", dirty: true }, answer: (m) => (m.op === "open" ? { opened: false, reason: "A.fcproj has unsaved changes", unsaved: true } : undefined) });
+    expect(textOf(await runTool(deps(frames, files, { caller: async () => "s_1" }), "MediaOpen", { path: "home/S/B.fcproj", show: true }))).toBe("A.fcproj has unsaved changes. Save it first, or pass discard: true");
+    expect(theirs.asked.map((m) => m.op)).toEqual(["open"]);
+  });
+
+  test("a project that waits for a session's panel is handed to its own, or to one with nothing open, never over another session's project", async () => {
+    const frames = new Frames(), files = fakeFiles({ "home/S/B.fcproj": PROJECT });
+    expect(textOf(await runTool(deps(frames, files, { caller: async () => "s_1" }), "MediaOpen", { path: "home/S/B.fcproj" }))).toContain("B.fcproj will open in Video when its panel opens.");
+    const theirs = await panel(frames, { session: "s_2", state: { name: "A.fcproj", target: "home/S/A.fcproj" } });
+    const own = await panel(frames, { session: "s_1" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect([theirs.asked.length, own.asked.map((m) => m.op)]).toEqual([0, ["open"]]);
+  });
+
   test("a copy or an export over a file that is there is refused without replace: true, and never goes over a project that is open", async () => {
     const w = await two();
     expect(await w.own("MediaSave", { path: "home/S/There.fcproj" })).toBe("Nothing was written: There.fcproj is already there and isn't the open project. Pass replace: true to write over it, or give another path.");
