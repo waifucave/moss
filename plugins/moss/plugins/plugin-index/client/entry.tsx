@@ -213,7 +213,7 @@ export function toDetail(
   icons: Readonly<Record<string, string>> = {},
 ): PluginDetailView {
   const [base] = toInstalled([{ ...d, parent: undefined } as PluginSummary], lang, icons);
-  const m = d.manifest as { description?: unknown; guide?: { text: unknown; url?: string }[]; contributes?: { mcpServers?: Record<string, { tools?: Record<string, unknown> }>; agents?: unknown[] } };
+  const m = d.manifest as { description?: unknown; guide?: { text: unknown; url?: string }[]; auth?: unknown[]; contributes?: { mcpServers?: Record<string, { type?: string; tools?: Record<string, unknown> }>; agents?: unknown[]; models?: { auth?: unknown[] }[]; computerProviders?: { auth?: unknown[] }[] } };
   // Its agent definitions (the manifest's `agents`: an entry with its name, or a file by its path), as its OK says.
   const agents = (m.contributes?.agents ?? []).flatMap((a) => {
     if (typeof a === "string") return [a.replace(/^.*\//, "").replace(/\.md$/, "").slice(0, 80)];
@@ -222,6 +222,9 @@ export function toDetail(
     return n ? [n.slice(0, 80)] : [];
   });
   const servers = Object.entries(m.contributes?.mcpServers ?? {});
+  // The engine numbers a plugin's own sign-ins first, then its remote servers' in their order: where there are several, each row says which it is.
+  const ownSignIns = (m.auth?.length ?? 0) + [...(m.contributes?.models ?? []), ...(m.contributes?.computerProviders ?? [])].reduce((n, e) => n + (e.auth?.length ?? 0), 0);
+  const remote = servers.filter(([, s]) => s.type === "http").map(([n]) => n.replace(/[-_]+/g, " ").replace(/(^| )[a-z]/g, (c) => c.toUpperCase()));
   const oks: string[] = [];
   for (const c of d.capabilities) {
     if (c.startsWith("network:")) continue;
@@ -245,6 +248,7 @@ export function toDetail(
     settings: (more.settings ?? []).filter((s) => s.hidden !== true).map((s) => toDetailSetting(s, lang)),
     signIns: (more.auth ?? []).filter((a) => a.method !== "core").map((a) => ({
       index: a.index,
+      ...(remote.length > 1 && remote[a.index - ownSignIns] !== undefined ? { name: remote[a.index - ownSignIns]! } : {}),
       method: a.method as "api-key" | "oauth-pkce" | "custom",
       signedIn: a.state === "signed-in",
       state: a.state,

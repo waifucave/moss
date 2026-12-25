@@ -140,6 +140,8 @@ export type SettingControl =
 /** A sign-in as the detail shows it. */
 export interface DetailSignIn {
   index: number;
+  /** The service it is for, where the plugin has more than one. */
+  name?: string;
   method: "api-key" | "oauth-pkce" | "custom" | "core";
   signedIn: boolean;
   account?: string;

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { plain } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -586,6 +588,20 @@ describe("the Plugins page: what is installed", () => {
     expect(pane({ running: true, models: 1 })).toBe("Running, 1 model");
     expect(pane({ running: false, models: 0 })).toBe("Not running");
     expect(pane()).toBeNull();
+  });
+
+  test("a plugin that signs in to several services names each one's row; one with a single service needs no name", () => {
+    const rows = (mcpServers: object, auth: object[]) => {
+      const d = { ...(installedDetail("tarot-panel") as object), manifest: { contributes: { mcpServers } } } as never;
+      const r = render(<Detail plugin={toDetail(d, { auth } as never)} onBack={() => undefined} onSwitch={() => undefined} onRestart={() => undefined} onRemove={() => undefined} onKey={() => undefined} onSignIn={() => undefined} onSignOut={() => undefined} />);
+      const said = [...r.container.querySelectorAll("[data-sign-in]")].map((x) => x.textContent);
+      r.unmount();
+      return said;
+    };
+    const google = (JSON.parse(readFileSync(join(import.meta.dir, "../../google/moss.json"), "utf8")) as { contributes: { mcpServers: Record<string, object> } }).contributes.mcpServers;
+    const at = (index: number, state = "signed-out") => ({ index, method: "oauth-pkce", state });
+    expect(rows(google, [at(0), at(1, "signed-in"), at(2)])).toEqual(["GmailSigned outSign in", "Google CalendarSigned inSign out…", "Google DriveSigned outSign in"]);
+    expect(rows({ gmail: google.gmail }, [at(0)])).toEqual(["Signed outSign in"]);
   });
 
   test("the detail says OK'd on <environment> for an OK carried from another environment, and nothing for one given here", () => {
