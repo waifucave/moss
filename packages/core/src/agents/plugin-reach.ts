@@ -716,7 +716,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
       // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
       others: () => {
         const where = d.environments?.of(session.id);
-        return where === undefined || d.environments === undefined ? [] : otherToolItems(sessionOthers(d, session), where.visited, d.environments.tree.directory.self());
+        return where === undefined || d.environments === undefined ? [] : otherToolItems(sessionOthers(d, session), where.visited, d.environments.tree.directory.self(), (name) => d.environments!.tree.directory.get(name)?.online === true);
       },
     });
     // Each name in the index's words, as the bridge says it (an agent calls a tool by its bridge name).

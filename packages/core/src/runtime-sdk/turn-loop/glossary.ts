@@ -67,7 +67,7 @@ export interface GlossaryDeps {
   bot?: string;
   /** The tools only other environments have, on the environments the session has attached to (`otherToolItems`): found by a
    *  search with their schema, never loaded (they run with `run_tool`). */
-  others?(): readonly { name: string; description: string; body: string; searchText: string }[];
+  others?(): readonly { name: string; description: string; body: string; searchText: string; /** One of the person's own apps, on an environment that is on: connected there. */ plugin?: string }[];
   /** The plugin texts the conversation has had (`plugin-texts.ts`), kept by the session: `change` runs on it and says what it answers. */
   told?<T>(change: (told: Set<string>) => T): T;
   /** The tools a load made callable, by the names they were asked for with. */
@@ -219,12 +219,13 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
     try { schema = JSON.stringify(t.inputSchema ?? {}); } catch { schema = ""; }
     items.push({ kind: "tool", name: t.name, description: (t.description ?? "").split("\n")[0]!.slice(0, 300), searchText: `${t.description ?? ""} ${schema}`, ...(t.held === true ? { held: true as const } : {}) });
   }
-  for (const o of deps.others?.() ?? []) items.push({ kind: "environment tool", name: o.name, description: o.description, body: o.body, searchText: o.searchText });
+  const others = deps.others?.() ?? [], connected = new Set(others.flatMap((o) => (o.plugin === undefined ? [] : [o.plugin])));
+  for (const o of others) items.push({ kind: "environment tool", name: o.name, description: o.description, body: o.body, searchText: o.searchText });
   const reg = deps.registry;
   if (reg === undefined) return items;
   // Only where the session can propose one; in memory, and no field but these: a picture of one is up to 64 KiB.
   if (items.some((i) => i.kind === "tool" && i.name === SUGGEST_NAME)) {
-    const plugins = reg.list(), open = [...partList(plugins).filter((p) => !p.on), ...setUpList(plugins).filter((p) => !p.on).map((p) => ({ ...p, finds: "" })), ...connectorList(plugins).filter((c) => c.plugin === undefined).map((c) => ({ id: c.id, name: c.name, about: c.about, finds: "" }))];
+    const plugins = reg.list(), open = [...partList(plugins).filter((p) => !p.on && !connected.has(p.plugin)), ...setUpList(plugins).filter((p) => !p.on).map((p) => ({ ...p, finds: "" })), ...connectorList(plugins).filter((c) => c.plugin === undefined).map((c) => ({ id: c.id, name: c.name, about: c.about, finds: "" }))];
     for (const { id, name, about, finds } of open) items.push({ kind: "connector", name: id, description: `${name}, not connected. ${about}`.slice(0, 300), body: `${name} isn't connected. ${about} ${CONNECT_HINT}`, searchText: `${finds} connect` });
   }
   for (const c of reg.entries("skills")) {

@@ -13,7 +13,7 @@ import { placesOf } from "../../fence/secret-reads";
 import { connectorList, partList, setUpList } from "../../registry/connector-list";
 import { SUGGEST_NAME } from "../../registry/suggest";
 
-/** Whose sign-in a place holds, MOSS's connector for it (`connector-list.ts`), and the programs that sign in with it. */
+/** Whose sign-in a place holds, MOSS's connector for it (`connector-list.ts`; one that isn't offered here counts as none), and the programs that sign in with it. */
 interface SignIn { whose: string; service?: string; programs?: readonly string[] }
 const GITHUB = "github", CLOUD = "cloudflare";
 /** By the place as `SECRET_READ_PLACES` writes it. A place that isn't here is named by what it holds. */
@@ -28,9 +28,9 @@ export const SIGN_INS: Readonly<Record<string, SignIn>> = {
   ".config/Slack": { whose: "the Slack app's sign-in", service: "slack" },
   "Library/Mail": { whose: "the mail kept by Apple Mail", service: "apple-mail" },
   "Library/Messages": { whose: "the messages kept on this Mac", service: "imessage-history" },
-  ".aws": { whose: "the AWS CLI's sign-in", programs: ["aws"] },
-  ".config/gcloud": { whose: "the Google Cloud CLI's sign-in", programs: ["gcloud"] },
-  "AppData/Roaming/gcloud": { whose: "the Google Cloud CLI's sign-in", programs: ["gcloud"] },
+  ".aws": { whose: "the AWS CLI's sign-in", service: "aws", programs: ["aws"] },
+  ".config/gcloud": { whose: "the Google Cloud CLI's sign-in", service: "google-cloud", programs: ["gcloud"] },
+  "AppData/Roaming/gcloud": { whose: "the Google Cloud CLI's sign-in", service: "google-cloud", programs: ["gcloud"] },
   ".azure": { whose: "the Azure CLI's sign-in", programs: ["az"] },
   ".kube": { whose: "the sign-in to Kubernetes clusters", programs: ["kubectl"] },
   ".fly": { whose: "the Fly.io CLI's sign-in", programs: ["fly", "flyctl"] },

@@ -42,7 +42,7 @@ describe("a command that failed at a closed sign-in place", () => {
     const user = home();
     try {
       const line = (path: string, outside: boolean) => closedPlaceLine(closedPlaceOf({ command: "x", output: refused(join(user, path)), userHome: user, os: "macos" })!, { ...BOT, outside });
-      expect(line(".aws/credentials", true)).toBe("moss: this command was stopped at the AWS CLI's sign-in (~/.aws), which is closed to bots. The user can run this command themselves, or you ask to run this one command outside the sandbox.");
+      expect(line(".azure/token", true)).toBe("moss: this command was stopped at the Azure CLI's sign-in (~/.azure), which is closed to bots. The user can run this command themselves, or you ask to run this one command outside the sandbox.");
       expect(line(".npmrc", false)).toBe("moss: this command was stopped at a place that holds a package registry's token (~/.npmrc), which is closed to bots. The user can run this command themselves.");
     } finally { rmSync(user, { recursive: true, force: true }); }
   });
@@ -61,8 +61,9 @@ describe("a command that failed at a closed sign-in place", () => {
     } finally { rmSync(user, { recursive: true, force: true }); }
   });
 
-  test("every place named here is on the one list, and every service is one MOSS offers", () => {
-    const places = new Set(SECRET_READ_PLACES.map((p) => p.path)), offered = new Set([...CONNECTORS.filter((c) => c.heldBack === undefined).map((c) => c.id), ...MAC_PARTS.map((p) => p.id), "github", "slack", "google"]);
+  test("every place named here is on the one list, and every service is one MOSS offers, or soon does; one it doesn't is said like a place with none", () => {
+    expect(closedPlaceLine({ place: ".x", whose: "x's sign-in", service: "not-offered" }, BOT)).toEndWith("The user can run this command themselves, or you ask to run this one command outside the sandbox.");
+    const places = new Set(SECRET_READ_PLACES.map((p) => p.path)), offered = new Set([...CONNECTORS.filter((c) => c.heldBack === undefined).map((c) => c.id), ...MAC_PARTS.map((p) => p.id), "github", "slack", "google", "aws", "google-cloud"]);
     for (const [place, s] of Object.entries(SIGN_INS)) expect([place, places.has(place), s.service === undefined || offered.has(s.service)]).toEqual([place, true, true]);
     expect(wayTo("apple-mail", BOT)).toBeUndefined();
     expect(wayTo("gitlab", BOT)).toContain('id "gitlab"');

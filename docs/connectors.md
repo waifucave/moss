@@ -43,6 +43,14 @@ workflow "connector sign-ins".
 The app is named MOSS at the maker's: a service that reads who asks at an address is given MOSS's own page (`https://moss.waifucave.com/oauth-client.json`), and one that
 registers the app is given the same name by the agent SDK (from 0.0.143).
 
+## Which Mac answers
+
+The person's own apps (`MAC_PARTS`) answer from the session's home when home has them connected, whatever it is attached to: only a part with a helper of its own, which acts on a screen,
+follows the attachment (`PluginMcp.#followsAttach`). When home doesn't have one, the tool search finds it on the environment that does, without attaching there, and `run_tool` runs it there
+under that environment's level and cards; it names every environment that has it, and says so when the only one is off. `run_tool` also reaches another Mac's app when home has its own and the
+person means the other. `Suggest` offers none that is connected on an environment that is on. What an environment has is known from its last hello while this engine runs: after a restart of
+this engine an environment that is off is known again once it was on.
+
 ## Set up once by the person: Google and GitHub
 
 `plugins/moss/plugins/google` reaches Gmail, Google Calendar and Google Drive with a Google app the person makes for themselves, on Google's one page for it

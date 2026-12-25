@@ -9,7 +9,7 @@ import type { InstallSource, PluginState } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type RegistryChange } from "../contracts/plugin-registry";
 import type { Suggestion } from "../sessions/durable-host";
-import { addedAs, byBrowser, connectorAt, connectorList, partList, setUpList, whereNotThere } from "./connector-list";
+import { addedAs, byBrowser, connectorAt, connectorList, MAC_PARTS, partList, setUpList, whereNotThere } from "./connector-list";
 import type { IndexFetch } from "./indexes/client";
 
 export const REGISTRY_ADDRESS = "https://registry.modelcontextprotocol.io/v0.1/servers";
@@ -44,6 +44,8 @@ export interface SuggestDeps {
   setUp?(session: string, plugin: string, wish: { why: string }): Promise<void>;
   /** What the person wrote last in the session. */
   said?(session: string): string | undefined;
+  /** The other environments of the person that have one of their own apps connected, by the part's plugin. */
+  elsewhere?(session: string, plugin: string): readonly { name: string; online: boolean }[];
   /** This computer's system, for what it can offer. */
   os?: string;
   /** What is known of the session now: a side thread proposes nothing, and a turn the person didn't begin only one thing a day. */
@@ -152,7 +154,11 @@ export class Suggestions {
     const has = (t: string) => words.filter((w) => t.toLowerCase().includes(w)).length;
     const said: string[] = [];
 
-    const parts = partList(plugins, this.#o.os).map((p) => ({ p, n: has(`${p.id} ${p.name} ${p.about} ${p.finds}`) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+    // Connected on another environment that is on: its tools answer from there, and it isn't offered again here.
+    const away = MAC_PARTS.filter((p) => has(`${p.id} ${p.name} ${p.about} ${p.finds}`) > 0 && plugins.find((x) => x.id === p.plugin)?.enabled !== true).flatMap((p) => { const on = this.#on(session, p.plugin); return on.length === 0 ? [] : [{ id: p.id, name: p.name, on }]; });
+    if (away.length > 0) said.push(["The user's own apps, connected already on another of their environments. Find their tools with Glossary and run them there with run_tool; propose nothing for them:",
+      ...away.map((p) => `- ${p.name} · on ${p.on.join(" and ")}`)].join("\n"));
+    const parts = partList(plugins, this.#o.os).filter((p) => !away.some((x) => x.id === p.id)).map((p) => ({ p, n: has(`${p.id} ${p.name} ${p.about} ${p.finds}`) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
     for (const { p } of parts) shown.set(p.id, { source: { from: "part", id: p.plugin }, key: p.plugin, name: p.name });
     if (parts.length > 0) said.push(["The person's own apps on this Mac, through MOSS itself. No sign-in: they hold the accounts the person has in macOS. Prefer these:",
       ...parts.map(({ p }) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · connected already as ${p.plugin}` : ""}`)].join("\n"));
@@ -166,14 +172,14 @@ export class Suggestions {
     for (const e of indexed) shown.set(`index:${e.id}`, { source: { from: "index", id: e.id, index: e.index } as InstallSource, key: `index:${e.id}`, name: plain(e.name) || e.id });
     if (indexed.length > 0) said.push(["The plugin indexes the user added:", ...indexed.map((e) => `- id ${JSON.stringify(`index:${e.id}`)} · ${quoted(plain(e.name) || e.id, 80)} · ${quoted(plain(e.description), 160)} · from ${new URL(e.index).hostname}${plugins.some((p) => p.id === e.id) ? " · already added" : ""}`)].join("\n"));
 
-    const browser = parts.length > 0 ? [] : byBrowser(words);
+    const browser = parts.length > 0 || away.length > 0 ? [] : byBrowser(words);
     if (browser.length > 0) said.push(`${browser.join(" and ")}: there is no connector of the maker's own that MOSS can use here. Offer to do it in the user's own browser, where they are signed in, with your tools for using apps and browsers; look for no stranger's server.`);
     const byHand = setUpList(plugins).filter((p) => has(`${p.id} ${p.name} ${p.about}`) > 0);
     for (const p of byHand) if (!p.on) shown.set(p.id, { source: { from: "set-up", id: p.plugin }, key: p.plugin, name: p.name });
-    if (byHand.length > 0) said.push([`Services the user sets up once, by hand, in a few minutes. Proposing one shows a card that opens its steps${parts.length > 0 ? ". Propose one only when the user wants that service itself, or the apps above don't have its account:" : ":"}`,
+    if (byHand.length > 0) said.push([`Services the user sets up once, by hand, in a few minutes. Proposing one shows a card that opens its steps${parts.length > 0 || away.length > 0 ? ". Propose one only when the user wants that service itself, or the apps above don't have its account:" : ":"}`,
       ...byHand.map((p) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · set up already as ${p.plugin}: find its tools with Glossary.${whereNotThere(p.id)}` : ""}`)].join("\n"));
     // What MOSS has itself comes before anything a stranger published.
-    if (parts.length > 0 || browser.length > 0 || byHand.length > 0) { /* nothing more is looked for */ } else try {
+    if (parts.length > 0 || away.length > 0 || browser.length > 0 || byHand.length > 0) { /* nothing more is looked for */ } else try {
       const answers = await Promise.all(words.map(async (w) => addableOf(JSON.parse(new TextDecoder().decode(await this.#o.fetch(`${REGISTRY_ADDRESS}?${new URLSearchParams({ search: w, limit: String(ASKED_FOR), version: "latest" })}`, ANSWER_MAX))))));
       const found = new Map<string, Listed>();
       // One of MOSS's own list is there already, or held back for a reason.
@@ -195,7 +201,12 @@ export class Suggestions {
     return { text: said.join("\n\n"), isError: false };
   }
 
+  /** The environments that are on and have one of the person's own apps connected. */
+  #on(session: string, plugin: string): string[] { return (this.#o.elsewhere?.(session, plugin) ?? []).filter((e) => e.online).map((e) => e.name); }
+
   async #propose(session: string, id: string, why: string): Promise<SuggestAnswer> {
+    const app = MAC_PARTS.find((p) => p.id === id), on = app === undefined || this.#o.plugins().find((p) => p.id === app.plugin)?.enabled === true ? [] : this.#on(session, app.plugin);
+    if (app !== undefined && on.length > 0) return { text: `${app.name} is connected already on ${on.join(" and ")}: find its tools with Glossary and run them there with run_tool. Nothing was proposed. Should the user want it on this environment too, they connect it in MOSS, Settings, Plugins.`, isError: false };
     const known = connectorList([]).find((c) => c.id === id);
     const part = partList(this.#o.plugins(), this.#o.os).find((p) => p.id === id);
     const byHand = setUpList(this.#o.plugins()).find((p) => p.id === id);

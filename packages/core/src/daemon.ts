@@ -5738,6 +5738,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         suggestion: (id) => suggestHost()?.suggestion(id), setSuggestion: (id, s) => suggestHost()?.setSuggestion(id, s), suggestedBy: (plugin) => suggestHost()?.suggestedBy(plugin) ?? [],
       },
       plugins: () => opened.registry.list(),
+      elsewhere: (session, plugin) => {
+        const kind = suggestHost()?.get(session)?.bot === undefined ? "coding" : "bot", node = daemonParts?.node;
+        return (pluginMcp?.remoteOnly(kind, undefined, suggestHost()?.get(session)?.bot) ?? []).filter((s) => s.plugin === plugin && s.home !== true).flatMap((s) => s.computers ?? []).map((name) => ({ name, online: node?.peers.directory().get(name)?.online === true }));
+      },
       indexed: (word) => pluginIndexes?.search({ query: word, limit: 6, adultConfirmed: opened.registry.adultConfirmed }) ?? [],
       // The official MCP registry, by the pinned fetch every index is read with: public addresses only, short, and asked once (someone waits for the answer).
       fetch: httpsFetch(8_000, pinnedFetch(opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined)), { tries: 1 }),

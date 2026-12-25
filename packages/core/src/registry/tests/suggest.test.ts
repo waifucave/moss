@@ -270,6 +270,20 @@ describe("the person's own apps on a Mac", () => {
     expect((await w.s.run("s1", { id: "apple-mail", why: "For your mail" })).isError).toBe(false);
   });
 
+  test("an app connected on another environment that is on isn't offered again: it says where it is; one that is off doesn't count", async () => {
+    let online = true;
+    for (const os of ["linux", "darwin"]) {
+      online = true;
+      const w = world({ more: { os, elsewhere: (_s, plugin) => (plugin === "moss/mac-calendar" ? [{ name: "MacBook", online }] : []) } });
+      const { text } = await w.s.run("s1", { words: "calendar" });
+      expect(text).toContain("- Apple Calendar · on MacBook");
+      expect(text).not.toContain('id "apple-calendar"');
+      expect((await w.s.run("s1", { id: "apple-calendar", why: "see whether you are free" })).text).toStartWith("Apple Calendar is connected already on MacBook: find its tools with Glossary and run them there with run_tool. Nothing was proposed.");
+      online = false;
+      expect((await w.s.run("s1", { words: "calendar" })).text).not.toContain("MacBook");
+    }
+  });
+
   test("what the person said no to isn't proposed there again; a no from macOS is told", async () => {
     const w = mac();
     await w.s.run("s1", { id: "apple-mail", why: "For your mail" });

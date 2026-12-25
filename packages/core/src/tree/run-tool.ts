@@ -3,7 +3,7 @@
 // and a tool that only another of the person's environments has is never registered. Instead:
 //
 // * The tool search (`Glossary`, a bot's and the bridge's) finds such a tool once the session has attached to that environment
-//   at least once, and answers its name, its environment, its description and its input schema as text, marked "run with
+//   at least once (one of the person's own apps, a calendar or their mail, without that: `OtherTool.app`), and answers its name, its environment, its description and its input schema as text, marked "run with
 //   run_tool". Nothing is loaded.
 // * ONE loaded tool, `run_tool {tool, environment, arguments}`, with a constant schema, runs it there: the engine checks
 //   `arguments` against the tool's real schema first and names the wrong field; a tool home has is refused ("call it
@@ -21,6 +21,7 @@ import type { BotMcpServer, CoreToolDef, CoreToolResult } from "../runtime-sdk/t
 import type { TreeDirectory } from "./tree";
 import type { PhoneEnvironment } from "./route";
 import { environmentsOf, matchEnvironment } from "./computer-tools";
+import { macPart } from "../registry/connector-list";
 
 export { RUN_TOOL_NAME, innerOfRunTool, isRunTool, otherToolsLine, withInnerArguments } from "./run-tool-call";
 import { RUN_TOOL_NAME, innerOfRunTool } from "./run-tool-call";
@@ -39,9 +40,10 @@ export const RUN_TOOL_SCHEMA = {
 
 export const RUN_TOOL_DESCRIPTION = [
   "Runs a tool that only another of your environments has (a plugin installed there and not here): the tool search finds it",
-  "once you have attached to that environment, and gives its name, environment and input schema. `tool` is that name,",
-  "`environment_id` that environment, `arguments` the tool's own arguments. It runs on that environment,",
-  "under its rules. A tool you have here is called directly, never through run_tool.",
+  "once you have attached to that environment (one of the user's own apps, such as their calendar or mail, at once), and gives its name,",
+  "environment and input schema. `tool` is that name, `environment_id` that environment, `arguments` the tool's own arguments. It runs on that",
+  "environment, under its rules. A tool you have here is called directly, never through run_tool: only one of the user's own apps goes through it,",
+  "by the same name, when the user means the one on another environment.",
 ].join(" ");
 
 /** The search's marking of a tool only another environment has. */
@@ -57,6 +59,10 @@ export interface OtherTool {
   description?: string;
   inputSchema: Record<string, unknown>;
   computers: readonly string[];
+  /** One of the person's own apps (`macPart`): found without attaching. */
+  app?: true;
+  /** Home has it too: the search leaves it to home's own, and `run_tool` takes it for another environment named. */
+  home?: true;
   /** The owning environment's listing marks this tool read-only (`annotations.readOnlyHint`, as `botServer`
    *  carried it from that listing). It decides only whether a `run_tool` call of this tool may run beside a
    *  round's other calls (`runToolConcurrent` below): never what the tool may do there, where its own rules judge it. */
@@ -72,6 +78,7 @@ export function otherToolsOf(servers: readonly BotMcpServer[]): OtherTool[] {
         full: `mcp__${s.server}__${t.name}`, server: s.server, tool: t.name, plugin: s.plugin,
         ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema as Record<string, unknown>,
         computers: s.computers ?? [],
+        ...(macPart(s.plugin) === undefined ? {} : { app: true as const }), ...(s.home === true ? { home: true as const } : {}),
         ...(t.annotations?.readOnlyHint === undefined ? {} : { readOnlyHint: t.annotations.readOnlyHint }),
       });
     }
@@ -90,12 +97,36 @@ export function otherToolText(t: OtherTool, environment: string): string {
   ].join("\n");
 }
 
+/** One entry of the search: `plugin` where it is one of the person's own apps on an environment that is on. */
+export interface OtherToolItem { name: string; description: string; body: string; searchText: string; plugin?: string }
+
+const listed = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+/** One of the person's own apps as the search answers it, wherever it is: the environments that have it, by name, and the ones of them that are off. */
+function appItem(t: OtherTool, online: (environment: string) => boolean): OtherToolItem {
+  const on = t.computers.filter(online), line = (t.description ?? "").split("\n")[0]!.trim().slice(0, 200);
+  const off = `${macPart(t.plugin)?.name ?? t.plugin}: only ${listed(t.computers)} ${t.computers.length === 1 ? "has" : "have"} it, and ${t.computers.length === 1 ? "that environment is" : "those are"} off now`;
+  let schema = "";
+  try { schema = JSON.stringify(t.inputSchema); } catch { schema = ""; }
+  return {
+    name: t.full,
+    description: (on.length === 0 ? `${off}: say so, it can't run until then${line === "" ? "" : `. ${line}`}` : `on ${listed(on)}, ${RUN_WITH_RUN_TOOL}${line === "" ? "" : `: ${line}`}`).slice(0, 300),
+    body: on.length === 0 ? `${off}. It can't run until then: say so in one short sentence.`
+      : `${otherToolText(t, on[0]!)}${on.length === 1 ? "" : `\n${listed(on)} each have one of their own: name the environment the user means.`}`,
+    searchText: `${t.computers.join(" ")} ${t.plugin} ${t.description ?? ""} ${macPart(t.plugin)?.finds ?? ""} ${schema}`,
+    ...(on.length === 0 ? {} : { plugin: t.plugin }),
+  };
+}
+
 /** The search's items for the tools only other environments have, on the environments the session has attached to
- *  (`visited`, names), each once per environment. `self`: this computer, never one of them. */
-export function otherToolItems(tools: readonly OtherTool[], visited: readonly string[], self: string): { name: string; description: string; body: string; searchText: string }[] {
+ *  (`visited`, names), each once per environment; one of the person's own apps wherever it is, once. `self`: this computer, never one of them.
+ *  `online`: whether an environment is on, from memory. */
+export function otherToolItems(tools: readonly OtherTool[], visited: readonly string[], self: string, online: (environment: string) => boolean = () => true): OtherToolItem[] {
   const seen = new Set(visited.filter((v) => v !== self));
-  const out: { name: string; description: string; body: string; searchText: string }[] = [];
+  const out: OtherToolItem[] = [];
   for (const t of tools) {
+    if (t.home === true) continue;
+    if (t.app === true) { if (t.computers.length > 0) out.push(appItem(t, online)); continue; }
     for (const env of t.computers) {
       if (!seen.has(env)) continue;
       const line = (t.description ?? "").split("\n")[0]!.trim().slice(0, 200);
@@ -250,8 +281,10 @@ export function prepareRunTool(d: Omit<RunToolDeps, "run">, input: unknown): Run
   if (i.arguments === null || typeof i.arguments !== "object" || Array.isArray(i.arguments)) return { error: "run_tool takes arguments: an object with the tool's own arguments." };
   const name = i.tool;
   const args = i.arguments as Record<string, unknown>;
-  if (d.home().has(name)) return { error: `${name} is one of your tools here: call it directly, not through run_tool.` };
   const env = d.environment(wanted);
+  // One of the person's own apps runs on another environment too, when that one is named.
+  const elsewhere = "computer" in env && env.computer !== d.self() && d.home().has(name) && d.others().some((t) => t.full === name && t.home === true && t.computers.includes(env.computer));
+  if (!elsewhere && d.home().has(name)) return { error: `${name} is one of your tools here: call it directly, not through run_tool.` };
   if ("refused" in env) return { error: env.refused };
   if ("phone" in env) return { error: `${env.phone} is a phone, which runs no plugin's tools: ${name} doesn't run there. Nothing ran.` };
   if (env.computer === d.self()) return { error: `${name} isn't one of this environment's tools. Nothing ran.` };

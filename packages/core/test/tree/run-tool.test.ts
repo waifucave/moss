@@ -276,3 +276,26 @@ test("bridge Glossary: a tool only Beta has, once the session attached there, wi
   expect(text).toContain("mcp__forge__build on Beta (run with run_tool");
   expect(found.load ?? []).not.toContain("mcp__forge__build");
 });
+
+const calendar = (computers: string[], more: Partial<BotMcpServer> = {}): BotMcpServer => ({
+  server: "calendar", plugin: "moss/mac-calendar", computers, reachable: true,
+  tools: [{ name: "FindEvents", description: "Looks up appointments.", inputSchema: { type: "object" }, load: "on-demand" }], ...more,
+});
+
+test("one of the person's own apps is found wherever it is: several environments are named, those that are off are said to be, home's own is left to home", () => {
+  const items = (computers: string[], on: string[], more = {}) => otherToolItems(otherToolsOf([calendar(computers, more)]), [], "Alpha", (n) => on.includes(n));
+  expect(items(["Beta"], ["Beta"]).map((i) => i.description)).toEqual(["on Beta, run with run_tool: Looks up appointments."]);
+  const two = items(["Beta", "Gamma", "Delta"], ["Beta", "Gamma"])[0]!;
+  expect(two.description).toStartWith("on Beta and Gamma, run with run_tool");
+  expect(two.body).toEndWith("Beta and Gamma each have one of their own: name the environment the user means.");
+  expect(items(["Beta"], [])[0]).toMatchObject({ description: "Apple Calendar: only Beta has it, and that environment is off now: say so, it can't run until then. Looks up appointments.", body: "Apple Calendar: only Beta has it, and that environment is off now. It can't run until then: say so in one short sentence." });
+  expect(items(["Beta"], ["Beta"], { home: true })).toEqual([]);
+});
+
+test("bridge: a coding session finds the person's calendar on Beta without attaching there and runs it there; home's own answers from home when attached to Beta", async () => {
+  const b = bridge({ attached: "Alpha", visited: [], remote: [calendar(["Beta"])] });
+  const found = JSON.stringify(await b.glossary(SESSION.id, { query: ["calendar appointments"] } as never, SESSION as never));
+  expect(found).toContain("mcp__calendar__FindEvents on Beta (run with run_tool");
+  await b.tools.call(SESSION.id, { callId: "c1", tool: "run_tool", input: { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: {} } }, b.ctx);
+  expect(b.seen.ran).toEqual([{ server: "calendar", tool: "FindEvents", at: "Beta", input: {} }]);
+});

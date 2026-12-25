@@ -1639,7 +1639,7 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#door === undefined) return [];
     const run = this.#runTool();
     // An attach answer says, in one line, how many tools that environment has that this one lacks.
-    const own = this.#door.computerTools({ sendFile: false, otherToolsOn: (computer) => this.#otherTools().filter((t) => t.computers.includes(computer)).length });
+    const own = this.#door.computerTools({ sendFile: false, otherToolsOn: (computer) => this.#otherTools().filter((t) => t.home !== true && t.computers.includes(computer)).length });
     return run === undefined ? own : [...own, run];
   }
 
@@ -1649,12 +1649,12 @@ export class BotSessionDriver implements SessionDriver {
     try { return otherToolsOf(this.#d.mcp.remoteOnly(this.#ctx)); } catch { return []; }
   }
 
-  /** What `Glossary` finds of them: those on the environments this session has attached to, with their schemas. */
+  /** What `Glossary` finds of them: those on the environments this session has attached to, and the person's own apps wherever they are, with their schemas. */
   #otherToolItems(): ReturnType<typeof otherToolItems> {
     const router = this.#router;
     const tree = this.#d.tree;
     if (router === undefined || tree === undefined || router.shell !== "attached") return [];
-    return otherToolItems(this.#otherTools(), router.visited, tree.directory.self());
+    return otherToolItems(this.#otherTools(), router.visited, tree.directory.self(), (name) => tree.directory.get(name)?.online === true);
   }
 
   /** `run_tool`: offered to an attached session when another environment runs the engine; its schema is constant. */
