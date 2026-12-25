@@ -415,6 +415,27 @@ async function largePhoto(ctx: ExampleCtx, run: Run): Promise<string> {
   let began = 0;
   const known = new Set(readdirSync(run.folder));
   const watching = setInterval(() => { if (began === 0 && readdirSync(run.folder).some((f) => f.startsWith(".") && !known.has(f))) began = Date.now(); }, 50);
+  const answered = { window: 0, panel: 0 };
+  const seen = new Set<string>();
+  /** During a save: the longest MOSS's window and the panel took to answer, and what the panel said meanwhile. */
+  const watched = async <T>(work: Promise<T>): Promise<T> => {
+    let over = false;
+    answered.window = 0; answered.panel = 0; seen.clear();
+    const ask = async (which: "window" | "panel", expr: () => Promise<unknown>): Promise<void> => {
+      while (!over) {
+        const t = Date.now();
+        const v = await expr().catch(() => undefined);
+        answered[which] = Math.max(answered[which], Date.now() - t);
+        if (which === "panel" && typeof v === "string" && v !== "") seen.add(v);
+        await sleep(200);
+      }
+    };
+    const asks = [
+      ask("window", () => inTree(ctx, "document.title || 'MOSS'")),
+      ask("panel", () => inLayer(ctx, "creative", "[...document.querySelectorAll('[role=status], [aria-busy=true], [data-quiet-note], [data-creative-note]')].map((e) => e.textContent.trim()).filter(Boolean).join(' / ')")),
+    ];
+    try { return await work; } finally { over = true; void Promise.all(asks); }
+  };
   const timed = async (what: string, input: Record<string, unknown>): Promise<number> => {
     const t = Date.now();
     await tool(ctx, run, what, { app: "photo", ...input });
@@ -439,10 +460,11 @@ async function largePhoto(ctx: ExampleCtx, run: Run): Promise<string> {
   const psd = name.replace(".png", ".psd"), one = mb(psd);
   await timed("CreativeExecute", { command: "layer.duplicate", params: {} });
   began = 0;
-  const secondMs = await timed("CreativeSave", {}), secondWrite = began === 0 ? undefined : Date.now() - began;
+  const secondMs = await watched(timed("CreativeSave", {})), secondWrite = began === 0 ? undefined : Date.now() - began;
   await timed("CreativeOpen", { path: await treePath(ctx, DOCS.photoB) });
+  const during = `during that save MOSS's window took at most ${answered.window} ms to answer and the panel ${answered.panel} ms; the panel said: ${[...seen].join(" | ") || "nothing"}`;
   const againMs = await timed("CreativeOpen", { path: await treePath(ctx, psd) });
-  return `a photo of 24 megapixels (${mb(name)} MB): opened in ${openMs} ms, saved as a .psd of ${one} MB in ${saveMs} ms (the write ${saveWrite ?? "unseen"} ms of it); with a second layer ${mb(psd)} MB, saved in ${secondMs} ms (the write ${secondWrite ?? "unseen"} ms of it) and opened again in ${againMs} ms; the largest window process held ${before} MB before, ${open} MB with it open, ${after} MB after two saves and ${largestWindowMB()} MB at the end`;
+  return `a photo of 24 megapixels (${mb(name)} MB): opened in ${openMs} ms, saved as a .psd of ${one} MB in ${saveMs} ms (the write ${saveWrite ?? "unseen"} ms of it); with a second layer ${mb(psd)} MB, saved in ${secondMs} ms (the write ${secondWrite ?? "unseen"} ms of it) and opened again in ${againMs} ms; the largest window process held ${before} MB before, ${open} MB with it open, ${after} MB after two saves and ${largestWindowMB()} MB at the end; ${during}`;
   } finally { clearInterval(watching); }
 }
 
