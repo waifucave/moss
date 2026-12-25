@@ -6,7 +6,7 @@
 import { PointerNudge } from "../../../vendor/craft/nudge";
 import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
-import { nameKey, withExt, type CreativeApp } from "../shared/apps";
+import { baseName, extOf, nameKey, withExt, type CreativeApp } from "../shared/apps";
 import { looksLike, routeSaveEvent, type SaveEvent } from "../shared/save";
 import { bind, describeSnapshot, DIFFERENT_DOCUMENT, isBound, isFresh, judgeOpen, refOf, shownName, unsavedReason, type Bound, type DocRef, type Snapshot } from "./identity";
 
@@ -1106,6 +1106,166 @@ export class FigEditor extends BaseEditor {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+
+type PhotoApi = {
+  request(method: string, params?: unknown): Promise<unknown>;
+  execute(command: string, params?: unknown): Promise<unknown>;
+  commands(): Promise<unknown>;
+  uiInspect?(params?: unknown): Promise<unknown>;
+  screenshot(params?: unknown): Promise<unknown>;
+};
+
+export const PHOTO_START_MS = 60_000;
+/** One request of the photo editor: a command on a large photo takes long where the computer draws without a graphics card. */
+export const PHOTO_CALL_MS = 60_000;
+/** The `id` the editor's save message carries when the file was asked for here (`app.save` with a name). */
+const ASKED = "asked";
+
+/** PhotoCraft in the page host mode: `photocraft:ready`, then `window.photocraft`. Its documents are read with `session.inspect`; a file is
+ *  asked for by its name with `app.save` (never a picker) and comes back in a `photocraft:save` with `id: "asked"`. */
+export class PhotoEditor extends BaseEditor {
+  #theme?: EditorTheme;
+  #readySeen = false;
+  #take?: (bytes: Uint8Array) => void;
+  /** A save the person made in the editor itself: no file holds it, whatever the editor says, until the panel writes one. */
+  #unwritten = false;
+
+  constructor(app: CreativeApp, doc: Document = document, o: ConstructorParameters<typeof BaseEditor>[2] = {}) {
+    super(app, doc, o);
+    const c = this.canvas;
+    c.setAttribute("data-host", "page");
+    c.addEventListener(`${app.id}:ready`, () => void (this.#readySeen = true));
+    c.addEventListener(`${app.id}:failed`, (e) => {
+      if (this.status === "ready") return;
+      this.error = String(((e as CustomEvent).detail as { error?: unknown } | undefined)?.error ?? "the editor couldn't start");
+      this.set("failed");
+    });
+    c.addEventListener(`${app.id}:dirty`, (e) => {
+      const dirty = ((e as CustomEvent).detail as { dirty?: unknown } | undefined)?.dirty === true || this.#unwritten;
+      if (dirty === this.dirty) return;
+      this.dirty = dirty;
+      this.tell();
+    });
+    c.addEventListener(`${app.id}:save`, (e) => {
+      const d = ((e as CustomEvent).detail ?? {}) as { id?: unknown; bytes?: unknown };
+      if (d.id === ASKED) return this.#take?.(toBytes(d.bytes) ?? new Uint8Array());
+      this.#unwritten = true;
+      this.dirty = true;
+      this.tell();
+    });
+  }
+
+  setTheme(value: EditorTheme): void {
+    this.#theme = value;
+    if (this.status === "ready") sendTheme(this.canvas, this.app.id, value);
+  }
+
+  #raw(): PhotoApi | undefined {
+    const a = (globalThis as unknown as Record<string, PhotoApi | undefined>)[this.app.id];
+    return a !== undefined && typeof a.request === "function" && typeof a.execute === "function" ? a : undefined;
+  }
+
+  async #ask<T>(job: (api: PhotoApi) => Promise<T> | T, ms: number, what: string): Promise<T> {
+    const api = this.#raw();
+    if (api === undefined || this.status !== "ready") throw new Error(`${this.app.title}'s editor isn't ready`);
+    return await this.within(job(api), ms, what);
+  }
+
+  start(base: string, load?: GlueLoader, files = { glue: this.app.glue, wasm: this.app.wasm }): Promise<void> {
+    if (this.starting !== undefined) return this.starting;
+    this.set("loading");
+    this.starting = (async () => {
+      try {
+        const root = new URL(base.endsWith("/") ? base : `${base}/`, location.href);
+        if (load === undefined) throw new Error(NO_LOADER);
+        const mod = await load(files.glue);
+        await mod.default({ module_or_path: new URL(files.wasm, root).href });
+        const limit = this.o.startMs ?? PHOTO_START_MS;
+        const deadline = Date.now() + limit;
+        const up = () => this.#readySeen && this.#raw() !== undefined;
+        while (this.status === "loading" && !up() && Date.now() < deadline) await sleep(50);
+        if (this.status !== "loading") return;
+        if (!up()) throw new Error(`${this.app.title} didn't start in ${Math.round(limit / 1000)} s`);
+        if (this.#theme) sendTheme(this.canvas, this.app.id, this.#theme);
+        this.set("ready");
+      } catch (e) {
+        this.error = msg(e);
+        this.set("failed");
+      }
+    })();
+    return this.starting;
+  }
+
+  async call(method: CallMethod, args: unknown[]): Promise<unknown> {
+    if (this.doc.hidden) throw new Error(`the ${this.app.title} panel isn't showing, and its editor answers only while it shows`);
+    const answer = await this.#ask((api) => {
+      switch (method) {
+        case "commands": return api.commands();
+        case "docInspect": return api.execute("document.inspect", args[0] ?? {});
+        case "uiInspect": return api.request("ui.inspect", args[0] ?? {});
+        case "screenshot": return api.screenshot({});
+        case "execute": return api.execute(String(args[0]), args[1] ?? {});
+        case "request": return api.request(String(args[0]), args[1] ?? {});
+      }
+    }, PHOTO_CALL_MS, method);
+    if (method === "execute" || method === "request") void this.snapshot().catch(() => undefined);
+    return answer;
+  }
+
+  /** The open documents by their names. Their places in the list are no identity: a close moves the ones after it. */
+  async #documents(ms: number): Promise<{ docs: DocRef[]; at: number }> {
+    const s = await this.#ask((api) => api.execute("session.inspect", {}), ms, "session.inspect") as { active?: unknown; documents?: unknown } | null;
+    const list = (Array.isArray(s?.documents) ? s!.documents : []) as { name?: unknown; path?: unknown; dirty?: unknown }[];
+    const docs = list.map((d): DocRef => ({ names: [d.name, d.path].filter((n): n is string => typeof n === "string" && n !== ""), dirty: d.dirty === true }));
+    return { docs, at: typeof s?.active === "number" ? s.active : -1 };
+  }
+
+  protected async read(ms: number, _full: boolean): Promise<Snapshot> {
+    const { docs, at } = await this.#documents(ms);
+    const active = docs[at];
+    if (active !== undefined && this.#unwritten) active.dirty = true;
+    return { docs, ...(active !== undefined ? { active } : {}), via: "session.inspect" };
+  }
+
+  protected async sendOpen(name: string, bytes: Uint8Array): Promise<void> {
+    (this.doc.getElementById(this.app.canvasId) ?? this.canvas).dispatchEvent(new CustomEvent(`${this.app.id}:open`, { detail: { name, bytes } }));
+    this.#unwritten = false;
+  }
+
+  protected async closeShown(force: boolean, ms: number): Promise<{ threw?: string; answer: string }> {
+    try {
+      return { answer: JSON.stringify(await this.#ask((api) => api.execute("file.close", { save: force ? "discard" : "ask" }), ms, "file.close")) ?? "" };
+    } catch (e) {
+      return { threw: msg(e), answer: "" };
+    }
+  }
+
+  protected async produce(format: string, name: string, _own: boolean): Promise<Uint8Array> {
+    const a = this.app;
+    if (!a.copies.includes(format) && !a.exports.includes(format)) throw new Error(`${a.title} doesn't write .${format} files`);
+    const file = extOf(name) === format ? baseName(name) : withExt(name, format);
+    const before = await this.#documents(SNAPSHOT_MS);
+    const got = new Promise<Uint8Array>((take) => void (this.#take = take));
+    try {
+      const said = await this.#ask((api) => api.request("app.save", { path: file }), PHOTO_CALL_MS, "app.save") as { ok?: unknown; error?: unknown } | null;
+      if (said?.ok === false) throw new Error(String(said.error ?? "the editor didn't save"));
+      const bytes = await this.within(got, this.o.eventMs ?? SAVE_EVENT_MS, "the saved file");
+      if (!looksLike(format, bytes)) throw new Error(`the editor's file isn't a .${format} file, so nothing was written`);
+      // The editor may call the document by the file it just gave: with the same documents open, it is the same one.
+      const after = await this.#documents(SNAPSHOT_MS);
+      if (after.at === before.at && after.docs.length === before.docs.length) for (const n of after.docs[after.at]?.names ?? []) this.bound?.names.add(nameKey(n));
+      return bytes;
+    } finally {
+      this.#take = undefined;
+    }
+  }
+
+  protected async afterSaved(): Promise<void> {
+    this.#unwritten = false;
+  }
+}
+
 /** The editors of this document, one per app, for the document's life (a module starts once per document). */
 const editors = new Map<string, BaseEditor>();
 /** `reload` starts the frame again through its parent (`useRestartFrame`). The document must not reload itself: its address is good for
@@ -1114,7 +1274,7 @@ export function editorFor(app: CreativeApp, reload: () => void): BaseEditor {
   let e = editors.get(app.id);
   if (e === undefined) {
     const o = { reload };
-    editors.set(app.id, (e = app.id === "vectorcraft" ? new VectorEditor(app, document, o) : app.id === "figcraft" ? new FigEditor(app, document, o) : new PdfEditor(app, document, o)));
+    editors.set(app.id, (e = app.id === "vectorcraft" ? new VectorEditor(app, document, o) : app.id === "figcraft" ? new FigEditor(app, document, o) : app.id === "photocraft" ? new PhotoEditor(app, document, o) : new PdfEditor(app, document, o)));
   }
   return e;
 }

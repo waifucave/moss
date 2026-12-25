@@ -3,7 +3,7 @@
 import { acceptChannels, type FilePickResult } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles as fakeSdkFiles, fakePiecedWrites, fakeStreams } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { PanelController } from "../client/controller";
-import { FigEditor, PdfEditor, VectorEditor, type BaseEditor } from "../client/editor";
+import { FigEditor, PdfEditor, PhotoEditor, VectorEditor, type BaseEditor } from "../client/editor";
 import { Frames } from "../host/frames";
 import { servePanel } from "../host/index";
 import { runTool, type ToolDeps } from "../host/tools";
@@ -16,6 +16,11 @@ export const svgFile = (text: string) => enc.encode(`<?xml version="1.0"?><svg x
 export const rawFile = (text: string) => enc.encode(text);
 /** A .figcraft or a .fig as the editor writes them: a ZIP archive (its first bytes), here holding the text. */
 export const zipFile = (text: string) => enc.encode(`PK\x03\x04${text}`);
+/** A picture or a .psd by its beginning, holding the text. */
+export const photoFile = (format: string, text: string): Uint8Array => {
+  const start: Record<string, number[]> = { png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], jpg: [0xff, 0xd8, 0xff, 0xe0], jpeg: [0xff, 0xd8, 0xff, 0xe0], psd: [0x38, 0x42, 0x50, 0x53, 0, 1] };
+  return Uint8Array.from([...(start[format] ?? []), ...enc.encode(text)]);
+};
 export const textOf = (b: Uint8Array | undefined): string | undefined => (b === undefined ? undefined : dec.decode(b));
 /** The content a fake keeps of a file: whatever follows the magic or the svg tag. */
 const contentOf = (b: Uint8Array): string => dec.decode(b).replace(/^PK\x03\x04/, "").replace(/^%PDF-1\.4\n/, "").replace(/^<\?xml[^>]*\?><svg[^>]*>/, "").replace(/<\/svg>$/, "");
@@ -355,6 +360,66 @@ export class FakeFig extends FakeBase {
   }
 }
 
+/** The photo editor's page: a document per file, named for it; `app.save` hands the file over in a save message with its id, marks the
+ *  document saved and calls it by the new name, as the real one does. */
+export class FakePhoto extends FakeBase {
+  calls: string[] = [];
+  /** An editor that answers a save and gives no file. */
+  silent = false;
+  constructor(app: CreativeApp, canvas: HTMLCanvasElement) {
+    super(app, canvas);
+    canvas.addEventListener("photocraft:open", (e) => {
+      const d = (e as CustomEvent).detail as { name: string; bytes: Uint8Array };
+      this.landed(d.name, d.bytes);
+    });
+    (globalThis as Record<string, unknown>)[app.id] = this.api();
+  }
+  #say(kind: string, detail: unknown): void {
+    this.canvas.dispatchEvent(new CustomEvent(`photocraft:${kind}`, { detail }));
+  }
+  /** The person's own Save inside the editor: a message without an id, and the editor calls the document saved. */
+  pressSave(): void {
+    const d = this.shown!;
+    d.dirty = false;
+    this.#say("save", { name: `${d.title}.psd`, saveAs: true, bytes: photoFile("psd", d.content).buffer });
+    this.#say("dirty", { dirty: false });
+  }
+  api() {
+    return {
+      commands: async () => [{ id: "file.close" }, { id: "image.adjustments.invert" }],
+      screenshot: async () => ({ base64: "iVBORw0KGgo=" }),
+      request: async (method: string, params: Record<string, unknown> = {}) => {
+        this.calls.push(method);
+        const d = this.shown;
+        if (method !== "app.save") throw new Error(`unknown method ${method}`);
+        if (d === undefined) throw new Error("no document");
+        const path = String(params.path);
+        d.dirty = false;
+        d.title = path;
+        if (!this.silent) this.#say("save", { name: path, id: "asked", saveAs: true, bytes: photoFile(path.slice(path.lastIndexOf(".") + 1).toLowerCase(), d.content).buffer });
+        this.#say("dirty", { dirty: false });
+        return { path, warnings: [] };
+      },
+      execute: async (command: string, params: Record<string, unknown> = {}) => {
+        this.calls.push(command);
+        if (command === "session.inspect") return { active: this.shown === undefined ? null : this.docs.indexOf(this.shown), documents: this.docs.map((d, index) => ({ index, name: d.title, path: null, dirty: d.dirty })) };
+        if (command === "file.close") {
+          if (this.shown?.dirty === true && params.save !== "discard") throw new Error("the document has unsaved changes");
+          this.removeShown();
+          return {};
+        }
+        if (command === "image.adjustments.invert") {
+          this.edit(" inverted");
+          this.#say("dirty", { dirty: true });
+          return {};
+        }
+        if (command === "document.inspect") return { name: this.shown?.title, layers: [] };
+        return {};
+      },
+    };
+  }
+}
+
 /** The disk the host half reads and writes (the pieced-write fake). */
 export function disk(initial: Record<string, Uint8Array>) {
   const store = new Map(Object.entries(initial));
@@ -381,7 +446,7 @@ export interface World {
   app: CreativeApp;
   ctl: PanelController;
   editor: BaseEditor;
-  craft: FakeVector | FakePdf | FakeFig;
+  craft: FakeVector | FakePdf | FakeFig | FakePhoto;
   fs: ReturnType<typeof disk>;
   frames: Frames;
   picks: { save?: FilePickResult; open?: { name: string; token: string; size: number } };
@@ -406,8 +471,8 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
   });
   const picks: World["picks"] = {};
   const opts = { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: o.nudgeMs ?? 10, eventMs: o.eventMs ?? 150, ...(o.reload !== undefined ? { reload: o.reload } : {}) };
-  const editor = appId === "vectorcraft" ? new VectorEditor(app, document, opts) : appId === "figcraft" ? new FigEditor(app, document, opts) : new PdfEditor(app, document, opts);
-  const craft = appId === "vectorcraft" ? new FakeVector(app, editor.canvas) : appId === "figcraft" ? new FakeFig(app, editor.canvas) : new FakePdf(app, editor.canvas);
+  const editor = appId === "vectorcraft" ? new VectorEditor(app, document, opts) : appId === "figcraft" ? new FigEditor(app, document, opts) : appId === "photocraft" ? new PhotoEditor(app, document, opts) : new PdfEditor(app, document, opts);
+  const craft = appId === "vectorcraft" ? new FakeVector(app, editor.canvas) : appId === "figcraft" ? new FakeFig(app, editor.canvas) : appId === "photocraft" ? new FakePhoto(app, editor.canvas) : new FakePdf(app, editor.canvas);
   if (craft instanceof FakePdf && o.needsInput === true) craft.needsInput = true;
   const api = fakeApi({
     pluginId: "creative",

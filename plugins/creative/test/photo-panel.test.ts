@@ -1,0 +1,131 @@
+// The Photo panel (PhotoCraft): a picture stays as it is and its first Save makes a .psd beside it, a .psd saves in place, a copy goes back
+// into a picture format under another name, and only the person writes over the picture they opened. The real editor class,
+// PanelController, Frames and tools over a fake page (world.ts).
+import { afterEach, describe, expect, test } from "bun:test";
+import { live, photoFile, textOf, world, type FakePhoto, type World } from "./world";
+
+afterEach(() => {
+  for (const c of live.splice(0)) c.dispose();
+});
+
+const SEA = "home/S/Sea.png";
+const PSD = "home/S/Work.psd";
+const sea = photoFile("png", "sea");
+const work = photoFile("psd", "work");
+const start = (more: Record<string, Uint8Array> = {}) => world("photocraft", { [SEA]: sea, [PSD]: work, ...more });
+const grant = (name: string) => ({ grants: [{ token: `grant:${name}`, name, kind: "file" as const, access: "write" as const }] });
+const invert = async (w: World) => {
+  expect((await w.tool("CreativeExecute", { app: "photo", command: "image.adjustments.invert" })).error).toBe(false);
+  await w.editor.refresh();
+  expect(w.ctl.view.dirty).toBe(true);
+};
+
+describe("a picture is kept as it is", () => {
+  test("a bot opens it, changes it and saves: a .psd beside it, said once, and that is the document from then on", async () => {
+    const w = await start();
+    expect((await w.tool("CreativeOpen", { path: SEA })).text).toBe("Opened Sea.png in Photo. Sea.png stays as it is: a save with no path writes a .psd beside it.");
+    await invert(w);
+    const s = await w.tool("CreativeSave", { app: "photo" });
+    expect(s).toEqual({ text: "Saved Sea.psd to home/S/Sea.psd. Sea.png stays as it is; the document is Sea.psd from now on.", error: false });
+    expect(w.fs.store.get(SEA)).toEqual(sea);
+    expect(textOf(w.fs.store.get("home/S/Sea.psd"))).toContain("inverted");
+    expect(w.ctl.view).toMatchObject({ name: "Sea.psd", dirty: false, target: { kind: "path", path: "home/S/Sea.psd" }, note: { text: "Sea.png stays as it is; the work is saved beside it as Sea.psd." } });
+    // The next one is that file's own.
+    await invert(w);
+    expect((await w.tool("CreativeSave", { app: "photo" })).text).toBe("Saved Sea.psd to home/S/Sea.psd.");
+    expect(textOf(w.fs.store.get("home/S/Sea.psd"))).toContain("inverted inverted");
+  });
+
+  test("a file of that name already there is never written over: a bot is told, a person is asked where", async () => {
+    const there = photoFile("psd", "somebody's");
+    const w = await start({ "home/S/Sea.psd": there });
+    await w.tool("CreativeOpen", { path: SEA });
+    await invert(w);
+    const s = await w.tool("CreativeSave", { app: "photo" });
+    expect(s.error).toBe(true);
+    expect(s.text).toContain("Sea.psd is already there");
+    w.picks.save = grant("Sea 2.psd");
+    expect(await w.ctl.save()).toMatchObject({ saved: true, name: "Sea 2.psd" });
+    expect(w.fs.store.get("home/S/Sea.psd")).toEqual(there);
+    expect(textOf(w.fs.store.get("grant:Sea 2.psd"))).toContain("inverted");
+  });
+
+  test("a bot never writes over the picture that was opened, before or after the .psd is there; a copy under another name it may", async () => {
+    const w = await start();
+    await w.tool("CreativeOpen", { path: SEA });
+    await invert(w);
+    const over = async () => {
+      const r = await w.tool("CreativeSave", { app: "photo", path: SEA });
+      expect(r.error).toBe(true);
+      expect(r.text).toContain("stays as it is");
+      expect(w.fs.store.get(SEA)).toEqual(sea);
+    };
+    await over();
+    await w.tool("CreativeSave", { app: "photo" });
+    await over();
+    await invert(w);
+    const c = await w.tool("CreativeSave", { app: "photo", path: "home/S/Sea small.jpg" });
+    expect(c.error).toBe(false);
+    expect(c.text).toContain("The open document keeps its own file.");
+    expect(w.fs.store.get("home/S/Sea small.jpg")!.slice(0, 3)).toEqual(Uint8Array.from([0xff, 0xd8, 0xff]));
+    // The copy isn't the document's own file: it is still unsaved, and its next Save goes to the .psd.
+    expect(w.ctl.view).toMatchObject({ name: "Sea.psd", dirty: true });
+    expect((await w.tool("CreativeSave", { app: "photo" })).text).toBe("Saved Sea.psd to home/S/Sea.psd.");
+  });
+
+  test("the person may put a copy back over the picture: they pick its name", async () => {
+    const w = await start();
+    await w.tool("CreativeOpen", { path: SEA });
+    await invert(w);
+    w.picks.save = grant("Sea.png");
+    expect(await w.ctl.saveAs("Sea.png", "export")).toMatchObject({ saved: true, name: "Sea.png" });
+    expect(textOf(w.fs.store.get("grant:Sea.png"))).toContain("inverted");
+    expect(w.ctl.view).toMatchObject({ name: "Sea.png", dirty: true, note: { text: "Exported Sea.png." } });
+  });
+});
+
+describe("a .psd", () => {
+  test("is saved in place", async () => {
+    const w = await start();
+    expect((await w.tool("CreativeOpen", { path: PSD })).text).toBe("Opened Work.psd in Photo.");
+    await invert(w);
+    expect((await w.tool("CreativeSave", { app: "photo" })).text).toBe("Saved Work.psd to home/S/Work.psd.");
+    expect(textOf(w.fs.store.get(PSD))).toContain("inverted");
+    expect(w.ctl.view.dirty).toBe(false);
+  });
+
+  test("a save made inside the editor is in no file: the document stays unsaved until the panel writes it", async () => {
+    const w = await start();
+    await w.tool("CreativeOpen", { path: PSD });
+    await invert(w);
+    (w.craft as FakePhoto).pressSave();
+    await w.editor.refresh();
+    expect(w.ctl.view.dirty).toBe(true);
+    expect(w.fs.store.get(PSD)).toEqual(work);
+    await w.ctl.save();
+    expect(w.ctl.view.dirty).toBe(false);
+    expect(textOf(w.fs.store.get(PSD))).toContain("inverted");
+  });
+
+  test("an editor that gives no file writes nothing and leaves it unsaved", async () => {
+    const w = await start();
+    await w.tool("CreativeOpen", { path: PSD });
+    await invert(w);
+    (w.craft as FakePhoto).silent = true;
+    const s = await w.tool("CreativeSave", { app: "photo" });
+    expect(s.error).toBe(true);
+    expect(s.text).toStartWith("Not saved: ");
+    expect(w.fs.store.get(PSD)).toEqual(work);
+    expect(w.ctl.view.dirty).toBe(true);
+  });
+
+  test("another file isn't opened over unsaved work", async () => {
+    const w = await start();
+    await w.tool("CreativeOpen", { path: PSD });
+    await invert(w);
+    const o = await w.tool("CreativeOpen", { path: SEA });
+    expect(o.error).toBe(true);
+    expect(o.text).toContain("has unsaved changes");
+    expect(w.ctl.view.name).toBe("Work.psd");
+  });
+});
