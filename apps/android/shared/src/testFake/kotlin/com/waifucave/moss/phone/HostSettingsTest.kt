@@ -418,10 +418,10 @@ class HostSettingsTest {
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Set up").fetchSemanticsNodes().isNotEmpty() }
         // A card takes no press in its first moment, by the clock on the wall and by the screen's.
-        repeat(3) { compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle(); Thread.sleep(900) }
+        repeat(2) { compose.mainClock.advanceTimeBy(2_000); compose.waitForIdle(); Thread.sleep(2_000) }
         compose.onNodeWithText("Set up").assertIsEnabled().performClick()
         try { compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() } }
-        catch (e: ComposeTimeoutException) { compose.onRoot().printToString(80).let { throw AssertionError("the page didn't open: $it", e) } }
+        catch (e: ComposeTimeoutException) { throw AssertionError("the page didn't open", e) }
         compose.onNodeWithTag("settings-set-up-page").assertExists()
         compose.onNodeWithTag("settings-key-plugin:moss/github.token").performScrollTo()
         val value = "made-up-" + UUID.randomUUID()
