@@ -16,6 +16,9 @@ import { IPV6_REACHABILITY_PROBE, offMachine, readNetLog } from "./netlog";
 import { FIXTURES, mossViews, folderView } from "./fake-core/registry";
 import { FAKE_CODE_SESSION } from "./fake-core/fake-daemon";
 
+/** `src/layer/place.ts`. */
+const PREPARING = "This part is being prepared…";
+
 const root = join(import.meta.dir, "..");
 const ci = process.env.CI === "true" && process.env.MOSS_UI_TESTS === "1";
 const localElectron = process.env.MOSS_UI_LOCAL_ELECTRON;
@@ -198,6 +201,14 @@ beforeAll(() => {
   registries.working = join(work, "working.json");
   writeFileSync(registries.working, JSON.stringify({ plugins: base, status: { bots: ["Luna"] } }));
   writeFileSync(registries.fixture, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-composer")), folderView(join(FIXTURES, "fixture-surface"), 1001)] }));
+  // The same two while the engine still builds their pages; the first one's is built a while after the app connected. And one that is only a button in the message box.
+  const unbuilt = [folderView(join(FIXTURES, "fixture-composer")), folderView(join(FIXTURES, "fixture-surface"), 1001)].map(({ clientEntry: _, ...v }) => v);
+  registries.preparing = join(work, "preparing.json");
+  writeFileSync(registries.preparing, JSON.stringify({ plugins: [...base, unbuilt[0]], uiLater: { afterMs: 6_000, plugins: [...base, folderView(join(FIXTURES, "fixture-composer"))] } }));
+  registries.waiting = join(work, "waiting.json");
+  writeFileSync(registries.waiting, JSON.stringify({ plugins: [...base, unbuilt[0]] }));
+  registries.button = join(work, "button.json");
+  writeFileSync(registries.button, JSON.stringify({ plugins: [...base, { ...unbuilt[0], ui: [{ spot: "composer.action", key: "fixture", component: "FixtureComposer", title: "Fixture" }] }] }));
   registries.media = join(work, "media.json");
   writeFileSync(registries.media, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-media"), 1006)] }));
   // The same page twice: as it is, and as a plugin that asks for cross-origin isolation in its manifest (`client.isolated`).
@@ -398,6 +409,23 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(at[0]!.y).toBeGreaterThan(300);
     expectBothStopped(r);
     expectQuiet(r);
+  }, 120_000);
+
+  test("while a plugin's page is still being built, its place says that the part is being prepared, with no error, and a button's place in the message box stays empty", () => {
+    const r = smoke(electron(), [root], "waiting", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: PREPARING });
+    expect(r.facts!.frames.find((x) => x.origin === "moss-plugin://fixture-composer")?.text, r.output).toBe(PREPARING);
+    expect(stoppedWhy(r)).toBe("");
+    const b = smoke(electron(), [root], "button", { MOSS_SMOKE_LAYERS: "1" });
+    expect(b.facts!.frames.find((x) => x.origin === "moss-plugin://fixture-composer")?.text, b.output).toBe("");
+    expect(stoppedWhy(b)).toBe("");
+  }, 240_000);
+
+  test("once the page is built the part is there by itself", () => {
+    const r = smoke(electron(), [root], "preparing", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: "Picked: second", MOSS_TEST_MENU_PICK: "second", MOSS_SMOKE_INPUT: "1" });
+    const text = r.facts!.frames.find((x) => x.origin === "moss-plugin://fixture-composer")?.text;
+    expect(text, r.output).toContain("Send");
+    expect(text).not.toContain(PREPARING);
+    expect(r.all).toContain("its plugin's client is built");
   }, 120_000);
 
   test("a surface entry with `when.setting` opens only while its plugin's setting holds, and closes when it no longer does", () => {

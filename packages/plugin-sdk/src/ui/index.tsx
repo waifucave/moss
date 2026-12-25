@@ -809,6 +809,7 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
       setGone(undefined);
       setAsleep(false);
       setHeld(false);
+      if (m.first === true) setHeight(undefined);
       setUrl(m.url);
     }
   }), [item.mount]);

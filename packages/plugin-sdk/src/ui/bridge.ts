@@ -50,6 +50,8 @@ export interface MountInfo {
   /** The plugin's client module, served from this layer's origin; absent for the `moss` layer, whose modules come
    *  with the runtime. */
   module?: string;
+  /** The plugin's page is still being built (`module` comes with the document's next load, by itself). */
+  preparing?: true;
   /** The plugin's stylesheets, served from this layer's origin. */
   css: readonly string[];
   /** The themes' sheets the core applies in this document, in the stack's order, after the plugin's own (§5.5):
@@ -224,7 +226,8 @@ export type LayerMessage =
   | { type: "child-gone"; child: string; reason: string }
   /** A child frame's document loads again, from this fresh single-use URL (it must frame a layer installed after it
    *  was served). */
-  | { type: "child-reload"; child: string; url: string; /** The frame's `allow` flags as main has them now (its item's). */ isolated?: true; autoplay?: true; microphone?: true }
+  | { type: "child-reload"; child: string; url: string; /** The frame's `allow` flags as main has them now (its item's). */ isolated?: true; autoplay?: true; microphone?: true;
+    /** What stood there wasn't the part yet: the frame's height so far says nothing of its own. */ first?: true }
   /** The window's width class changed (`MountContext.window`), to every frame of the window. */
   | { type: "window"; narrow: boolean; opaque?: boolean }
   /** A child frame's content height, for the parent to size it (§5.5: the core sizes the frame). */
