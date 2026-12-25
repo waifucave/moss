@@ -120,6 +120,17 @@ const turn = async (host: DurableSessionHost, w: World, id: string, before: numb
 const back = (api: { asked: Asked[] }) => JSON.stringify(api.asked.at(-1)!.messages.findLast((m) => JSON.stringify(m.content).includes('"tool_result"')));
 
 describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
+  test("a new coding session shows as much of its work as the person set; a chat is short as ever, and an older session keeps its own", async () => {
+    let shows: "short" | "all" | undefined = "all";
+    const w = make(spawn, anthropic().url, { transcript: () => shows });
+    const caller = () => ({ kind: "user" as const, device: "d_user", clientMessageId: crypto.randomUUID() });
+    const coding = async () => (await w.manager.start({ caller: caller(), backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "" })).sessionId;
+    const first = await coding(), chat = (await start(w, "hello")).id;
+    shows = undefined;
+    const second = await coding();
+    expect([first, chat, second].map((id) => w.host.get(id)?.transcript)).toEqual(["all", undefined, undefined]);
+  }, 60_000);
+
   test("has a new folder of its own and its own words, and none of a coding session's memory", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);

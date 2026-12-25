@@ -106,6 +106,8 @@ export interface AgentsOptions {
   /** The bot's own shell write roots for a conversation at a level, as its sandbox draws them now, with its
    *  RequestAccess grants (the conversation's and its kept ones): a bot's agent whose root they cover runs its commands
    *  with no card (the manager's `childCommandsHeld`); without it every command of a bot's agent asks on a card. */
+  /** What a new coding session shows of its work (the manager's `transcript`). */
+  transcript?: () => "short" | "all" | undefined;
   botWriteRoots?: (conversation: string | undefined, bot: string, level: Level | undefined) => readonly string[];
   /** What an agent here offers to start with (`agent.options`), for a bot on another environment that means this one. */
   startOptions?: AgentManagerOptions["startOptions"];
@@ -278,6 +280,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.plans ? { plans: o.plans } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),
     ...(o.pause ? { pause: o.pause } : {}),
+    ...(o.transcript ? { transcript: o.transcript } : {}),
     ...(o.botWriteRoots ? { childCommandsHeld: (c: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => grantsCover(o.botWriteRoots!(c.parent, c.bot, c.level), c.rootPath, botChildHomes.os) } : {}),
     childRunsLater: (c, path) => botChildRunsLater(c.fence, { ...botChildHomes, root: c.rootPath, level: c.level }, path),
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
