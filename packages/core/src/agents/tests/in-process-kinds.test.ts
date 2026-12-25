@@ -2,7 +2,7 @@
 // judged by the real broker (the review on 5c89129a1; a regression row for the hole int/next had at f931fe76e, where
 // the in-process backend handed the runtime's tool names as the tool kind, so a child's Bash and Write went as "other":
 // the reviewer then a card at the default level, and allowed by the level with no card at automatic).
-//   * its command is a command: a card every time (no grant here), at the default level and at automatic;
+//   * its command is a command: read by the reviewer at the default level (no grant here), and a card where it can't answer, as here;
 //   * its Writes are edits, and a run-later place is refused before any card;
 //   * every built-in tool the runtime offers a child is classified (an unknown one would card every time);
 //   * its Read, Grep and Glob of a secret place, the MOSS home's denied paths and the checkpoint store return none of
@@ -186,8 +186,8 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
     expect(unclassified).toEqual([]);
   });
 
-  darwinTest("its Read, Grep and Glob of the secret places, the MOSS home and the checkpoint store return none of their content", async () => {
-    const { w } = worldWith(spawn, "ask");
+  for (const level of ["ask", "ask-risky"] as const) darwinTest(`its Read, Grep and Glob of the secret places, the MOSS home and the checkpoint store return none of their content while nobody allows it, at ${level}`, async () => {
+    const { w } = worldWith(spawn, level);
     const MARK = "the-child-must-never-see-this";
     const secrets = [
       join(w.userHome, ".aws", "credentials"),
@@ -204,7 +204,7 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
       `+CALL Grep ${JSON.stringify({ pattern: "must-never", path: join(f, ".."), output_mode: "content" })}`,
     ]);
     calls.push(`+CALL Glob ${JSON.stringify({ pattern: `${w.userHome}/.aws/*` })}`);
-    const r = await start(w, IN_PROCESS_BACKEND_ID, "ask", calls.join("\n"));
+    const r = await start(w, IN_PROCESS_BACKEND_ID, level, calls.join("\n"));
     await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
     const history = w.host.history(r.sessionId);
     expect(JSON.stringify(history)).not.toContain(MARK);

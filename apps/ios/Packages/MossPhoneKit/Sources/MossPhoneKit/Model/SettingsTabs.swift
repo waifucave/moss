@@ -99,7 +99,7 @@ extension SettingsModel {
     }
 
     /// The fields on one plugin's page.
-    public func fields(ofPlugin id: String) -> [SettingsEntry] { tabs.first { $0.id == "plugins" }?.entries.filter { $0.section == "plugin:" + id } ?? [] }
+    public func fields(ofPlugin id: String) -> [SettingsEntry] { there != nil ? sections.first { $0.id == "plugin:" + id }?.entries ?? [] : tabs.first { $0.id == "plugins" }?.entries.filter { $0.section == "plugin:" + id } ?? [] }
     /// Whether a plugin's row opens a page: everything but one this build can't run yet.
     public func opens(_ plugin: HostPlugin) -> Bool { !plugin.notYet }
 

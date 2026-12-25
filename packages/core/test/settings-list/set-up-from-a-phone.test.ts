@@ -13,6 +13,9 @@ import { filePluginSettings, PluginSettings } from "../../src/plugin-host/api/se
 import { openPluginRegistry } from "../../src/registry/open";
 import { pluginRegistryMethods } from "../../src/plugin-host/registry-methods";
 import { setUpList } from "../../src/registry/connector-list";
+import { OneDoor } from "../../src/links/one-door";
+import { actHere } from "../../src/sessions/kept-there";
+import { settingsListMethods } from "../../src/settings-list/rpc";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 
 /** Every connector set up by hand, as the list itself has them. */
@@ -24,16 +27,17 @@ const dirs: string[] = [];
 const temp = (name: string) => { const d = mkdtempSync(join(tmpdir(), name)); dirs.push(d); return d; };
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-test("a connector set up by hand is filled in on the phone while it is off, its key never read back, and then goes on", async () => {
+/** One environment with MOSS's own connectors, all off, and what a phone calls there. */
+async function environment(name: string) {
   const home = temp("moss-phone-set-up-"), bundled = temp("moss-phone-set-up-tree-"), secrets = new MemorySecretStore();
   mkdirSync(join(bundled, "moss"));
   writeFileSync(join(bundled, "moss", "moss.json"), JSON.stringify({ manifest: 1, id: "moss", name: "MOSS", version: "1.0.0", engines: { moss: "^1.0.0" } }));
   for (const id of ["mac-calendar", ...BY_HAND]) cpSync(join(import.meta.dir, "../../../../plugins/moss/plugins", id), join(bundled, "moss", "plugins", id), { recursive: true });
   const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets, bundledDirs: [bundled] });
-  const methods = pluginRegistryMethods({ opened, host: { restart: async () => {} }, home, secrets });
+  const methods = pluginRegistryMethods({ opened, host: { restart: async () => {} }, home, secrets, self: () => name });
   const fields = new PluginSettings({ registry: opened.registry, backend: filePluginSettings(home), secrets });
   const wire = settingsListWiring({
-    home, node: () => ({ registry: new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: "a".repeat(32) } }) }), now: Date.now, log() {}, emit() {},
+    home, node: () => ({ registry: new FakeComputerRegistry({ clock: new FakeClock(), self: { name, device: "a".repeat(32) } }) }), now: Date.now, log() {}, emit() {},
     plugins: () => opened.registry.list(), toolRows: () => [], appearance: () => [], attach: () => undefined, setAttach: async () => {},
     dispatch: async (method: string, params: unknown) => {
       if (method === "ui.settings") return { picks: [], lists: [], appearance: "system" };
@@ -43,8 +47,13 @@ test("a connector set up by hand is filled in on the phone while it is off, its 
       return methods[method] === undefined ? {} : methods[method]!(params, AS_PHONE);
     },
   } as unknown as Parameters<typeof settingsListWiring>[0]);
+  await opened.folders.scan();
+  return { opened, methods, wire, secrets };
+}
+
+test("a connector set up by hand is filled in on the phone while it is off, its key never read back, and then goes on", async () => {
+  const { opened, methods, wire } = await environment("Studio");
   try {
-    await opened.folders.scan();
     const row = async (id: string) => ((await methods["plugin.list"]!({}, AS_PHONE)) as { plugins: PluginSummary[] }).plugins.find((p) => p.id === id);
     const github = (await row("moss/github"))!;
     expect([github.enabled, github.setUp?.connector, github.setUp?.signIn, github.setUp?.steps[0]?.url?.startsWith("https://github.com/")]).toEqual([false, "github", undefined, true]);
@@ -88,5 +97,40 @@ test("a connector set up by hand is filled in on the phone while it is off, its 
   } finally {
     wire.stop();
     opened.close();
+  }
+}, 60_000);
+
+test("a connector of another environment is set up there from a phone linked to this one", async () => {
+  const studio = await environment("Studio"), laptop = await environment("Laptop");
+  try {
+    const there = { ...laptop.methods, ...settingsListMethods(() => laptop.wire.list, { path: join(temp("moss-phone-set-up-path-"), "settings.json") }) };
+    let level = "ask";
+    const door = new OneDoor({ there: () => ({ others: () => ["Laptop"], linked: () => true, acts: () => undefined, settled: async () => {},
+      act: (_computer: string, act: unknown) => actHere({ host: { get: () => undefined, keptHere: () => false }, method: (name) => there[name], self: () => ({ name: "Laptop", level }), record: () => ({ kind: "phone" }) as never }, act, "s".repeat(32)),
+    }) as never });
+    const press = <T>(method: string, params: Record<string, unknown>) => door.through(method, params, { kind: "user", client: "ios", device: PHONE.device } as never, () => studio.methods[method]!(params, AS_PHONE)) as Promise<T>;
+    type List = { computer?: string; plugins: PluginSummary[] };
+    const github = (l: List) => l.plugins.find((p) => p.id === "moss/github")!;
+
+    // It says whose list it is where one was asked for by name.
+    const listed = await press<List>("plugin.list", { computer: "Laptop" });
+    expect([listed.computer, github(listed).setUp?.connector]).toEqual(["Laptop", "github"]);
+    expect([(await press<List>("plugin.list", {})).computer, (await press<List>("plugin.list", { computer: "Studio" })).computer]).toEqual([undefined, "Studio"]);
+    await expect(press("plugin.list", { computer: "Attic" })).rejects.toThrow("There's no environment called Attic among yours.");
+
+    const turnOn = () => press("plugin.setEnabled", { id: "moss/github", enabled: true, computer: "Laptop" });
+    await expect(turnOn()).rejects.toThrow("Fill in Token first");
+    const key = `made-up-${crypto.randomUUID()}`;
+    const saved = await press<{ entry: { set?: boolean } }>("settings.set", { computer: "Laptop", id: "plugin:moss/github.token", value: key, secretOnly: true });
+    expect([saved.entry.set, JSON.stringify(saved).includes(key)]).toEqual([true, false]);
+    level = "read-only";
+    await expect(turnOn()).rejects.toThrow("Laptop is set to read only");
+    level = "ask";
+    await turnOn();
+    // The key and the switch are the Laptop's: here nothing was entered.
+    const kept = async (e: typeof studio) => (await e.secrets.list({ kind: "plugin", pluginId: "moss/github" })).length;
+    expect([laptop.opened.registry.get("moss/github")?.enabled, await kept(laptop), studio.opened.registry.get("moss/github")?.enabled, await kept(studio)]).toEqual([true, 1, false, 0]);
+  } finally {
+    for (const e of [studio, laptop]) { e.wire.stop(); e.opened.close(); }
   }
 }, 60_000);

@@ -63,7 +63,7 @@ class AccessCardTest {
     /** A card that is no bot's and no session's names the environment that asks, and nothing where there is only one. */
     @Test fun aCardOfNobodyStandsUnderItsEnvironmentWhereThereIsMoreThanOne() {
         val card = SampleData.proposalCards[0]
-        fun place(s: Scenario) = CardsModel(FakeEngineClient(s), PhoneApp.code) { SampleData.now }.let { m -> kotlinx.coroutines.runBlocking { m.load() }; m.place(card) }
+        fun place(s: Scenario) = CardsModel(FakeEngineClient(s), PhoneApp.code, now = { SampleData.now }).let { m -> kotlinx.coroutines.runBlocking { m.load() }; m.place(card) }
         assertNull(place(Scenario.proposal))
         assertEquals("Studio", place(Scenario.multiHost))
     }
@@ -71,7 +71,7 @@ class AccessCardTest {
     @Test fun openedAtTheEndOfAConversationTheAnswersComeIntoView() {
         val fake = FakeEngineClient(Scenario.appAccess)
         val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), fake)
-        val cards = CardsModel(fake, PhoneApp.moss) { SampleData.now }
+        val cards = CardsModel(fake, PhoneApp.moss, now = { SampleData.now })
         kotlinx.coroutines.runBlocking { cards.load() }
         compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("More options").fetchSemanticsNodes().isNotEmpty() }

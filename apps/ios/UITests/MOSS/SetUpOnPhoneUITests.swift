@@ -39,7 +39,8 @@ final class SetUpOnPhoneUITests: XCTestCase {
             let lines = app.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label).joined(separator: " | ")
             let notices = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.allElementsBoundByIndex.map(\.label)
             keep("set-up-phone-not-ready")
-            return XCTFail("the yes takes no press: enabled \(yes.isEnabled), hittable \(yes.isHittable), at \(yes.frame), app state \(app.state.rawValue), system notices \(notices), on screen: \(lines)")
+            let why = app.staticTexts.allElementsBoundByIndex.map(\.label).first { $0.hasPrefix("Wait a moment") || $0.hasPrefix("Scroll") || $0.hasPrefix("Open the") } ?? "nothing"
+            return XCTFail("the yes takes no press, and says \(why): enabled \(yes.isEnabled), hittable \(yes.isHittable), at \(yes.frame), app state \(app.state.rawValue), system notices \(notices), on screen: \(lines)")
         }
         yes.tap()
         XCTAssertTrue(app.navigationBars["GitHub"].waitForExistence(timeout: 15), "the yes opens GitHub's page in Settings")
@@ -82,6 +83,24 @@ final class SetUpOnPhoneUITests: XCTestCase {
         XCTAssertTrue(replace.waitForExistence(timeout: 10), "nothing changed")
         hit(app, app.buttons["Remove Token"].firstMatch)
         XCTAssertTrue(app.staticTexts["Not set"].waitForExistence(timeout: 10))
+    }
+
+    func testAYesToACardOfAnotherEnvironmentOpensThePageThere() {
+        let app = launch(["-screen", "conversation", "-scenario", "connectThere", "-open", "alpha"])
+        let yes = app.buttons["Set up"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 60))
+        let ready = expectation(for: NSPredicate(format: "isEnabled == true AND isHittable == true"), evaluatedWith: yes)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
+        yes.tap()
+        XCTAssertTrue(app.navigationBars["GitHub"].waitForExistence(timeout: 20))
+        let field = app.secureTextFields["Token"].firstMatch
+        hit(app, field)
+        field.typeText("made-up-token")
+        XCTAssertTrue(app.staticTexts["On Laptop"].exists, "where the key goes")
+        keep("set-up-there-1-typed")
+        hit(app, app.buttons["Save Token"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 10))
+        keep("set-up-there-2-saved")
     }
 
     func testAPlainFieldIsTypedAndStaysReadable() {

@@ -4206,7 +4206,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const info = daemonParts?.agents?.manager.sessionOptions(id);
       const lists = daemonParts?.agents?.lists;
       if (info === undefined || lists === undefined || !(info.backend instanceof AcpAgentBackend)) return { kind: "catalog" };
-      const options = selectableOptions(info.session, { modelOption: info.backend.quirks.config.modelOption, effortOption: info.backend.quirks.config.effortOption, ...(info.backend.readOnlyMode ? { readOnlyOption: info.backend.readOnlyMode.option } : {}) });
+      const options = selectableOptions(info.session, { modelOption: info.backend.quirks.config.modelOption, effortOption: info.backend.quirks.config.effortOption, ...(info.backend.readOnlyMode ? { readOnlyOption: info.backend.readOnlyMode.option } : {}), ...(info.backend.levelModes?.options ? { levelOptions: info.backend.levelModes.options.map((o) => o.id) } : {}) });
       return { kind: "own", models: await agentSessionListing(info.backend, info.options, lists), options };
     },
   };
@@ -5896,7 +5896,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         await internalRouter?.view.refresh().catch((err: unknown) => { console.error(`[plugin-auth] the internal jobs' view kept its set (${err instanceof Error ? err.name : typeof err})`); });
       },
       log: (line) => console.error(line),
-    }), { openCard: brokerCardOpener(pluginsBroker), nameOf: (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : undefined; }, bundled: (id) => { const r = opened.registry.get(id); return r !== undefined && isBundledMoss(r); }, emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line) })));
+    }), { self: () => daemonParts?.node?.registry.self().name ?? "", openCard: brokerCardOpener(pluginsBroker), nameOf: (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : undefined; }, bundled: (id) => { const r = opened.registry.get(id); return r !== undefined && isBundledMoss(r); }, emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line) })));
     byAccountOn = () => pluginAuth!.accountProvidersOn();
     // Lead L12's key sync: where a key came from, or which computer renews a sign-in, moved. Each sign-in that moved is announced as
     // `plugin_auth_changed` (the event the apps' sign-in rows already read again on), once a moment later, so a
@@ -6205,6 +6205,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The session panels' reads (sessions/panel-reads.ts): a model's context window from the catalog; and the plugin
       // MCP servers a session gets (the driver's own list), with how many belong to a plugin that has sign-ins and none
       // of them signed in.
+      openAgentPage: (session, url) => openPage(programOf(session), url),
       contextWindowOf: (model) => {
         const w = rowForTag(model)?.contextWindow?.value;
         return typeof w === "number" && w > 0 ? w : undefined;

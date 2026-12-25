@@ -64,12 +64,16 @@ public final class SettingsModel {
 
     public let olderMossLine = "Update MOSS on this environment to view and change its settings here."
 
-    public init(client: EngineClient, app: PhoneApp = .moss, version: String = SettingsModel.bundleVersion(), built: String? = SettingsModel.bundleBuilt()) {
+    /// Another environment this model is about, by name, for a connector's page of its own; nil for Settings.
+    public let there: String?
+
+    public init(client: EngineClient, app: PhoneApp = .moss, version: String = SettingsModel.bundleVersion(), built: String? = SettingsModel.bundleBuilt(), there: String? = nil) {
+        self.there = there
         self.built = built
         self.client = client
         self.app = app
         self.version = version
-        host = HostSettingsModel(client: client, app: app)
+        host = HostSettingsModel(client: client, app: app, there: there)
         icons = AppIcons(client: client)
     }
 
@@ -92,6 +96,8 @@ public final class SettingsModel {
     }
 
     public var selectedList: SettingsComputerList? {
+        // Never another one's in its place: what is entered goes to the environment that was named.
+        if let there { return environments.first { $0.computer == there } }
         if let found = environments.first(where: { $0.computer == selectedEnvironment }) { return found }
         return environments.first(where: \.isSelf) ?? environments.first
     }
@@ -163,7 +169,11 @@ public final class SettingsModel {
     /// The pages of the paired environment itself: never of another one the list also shows.
     public var hostHere: Bool { host.offered && selectedList.map { $0.isSelf && $0.online && !$0.older } == true }
     /// Whether the tabs may be drawn: the paired environment's pages have been asked for once.
-    public var tabsReady: Bool { host.checked || selectedList?.isSelf != true }
+    public var tabsReady: Bool { host.checked || (there == nil && selectedList?.isSelf != true) }
+    /// The environment these settings are of, by the name the person knows it by.
+    var named: String? { there ?? computer?.name }
+    /// "On Studio", where the person has more than one: said by the fields, so it is clear where a key goes.
+    var place: String? { environments.count > 1 ? selectedList.map { "On " + $0.computer } : nil }
 
     /// A plugin's field that decides what the plugin runs or reaches: the list says it can't be changed there, and the plugin's own call
     /// asks on the engine's card. A key never goes this way.
@@ -469,7 +479,7 @@ public final class SettingsModel {
         return environments.isEmpty && loadedSettings && listFailed ? .failed : .loading
     }
     public var waitingText: String? {
-        let name = computer?.name
+        let name = named
         switch waiting {
         case nil: return nil
         case .loading: return "Loading \(name.map { $0 + "'s" } ?? "your environment's") settings"
