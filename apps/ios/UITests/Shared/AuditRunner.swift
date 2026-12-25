@@ -518,9 +518,9 @@ enum AuditRunner {
                 }
                 guard let next, try next(app, underBars) else { break }
                 underBars = []
-                // The text-size check runs through every size, and the page then stands where the shortest one left it. What it finds is counted nowhere
-                // (above), so it is asked for where the screen opens only.
-                types.remove(.dynamicType)
+                // The checks of the text's size and of clipped text run through every size, and the page then stands where the shortest one left it: contrast
+                // was measured somewhere else. What the two find is counted nowhere (above), so they are asked for where the screen opens only.
+                types.subtract([.dynamicType, .textClipped])
                 settle(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
             }

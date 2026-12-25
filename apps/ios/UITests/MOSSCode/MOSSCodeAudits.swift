@@ -29,12 +29,12 @@ final class MOSSCodeAudits: XCTestCase {
             @MainActor func fine(_ texts: Set<String>) -> Set<String> { texts.filter { !pale.contains(AuditRunner.firstLine($0)) } }
             tops.formUnion(fine(was.tops))
             ends.formUnion(fine(was.ends))
-            // A text taller than the space there is has been read when its start and its end were in it.
+            // A text taller than half the space has been read when its start and its end were in it.
             let new = fine(was.clear).union(tops.intersection(ends)).subtracting(clear)
             all.formUnion(was.all)
             clear.formUnion(new)
             print("IW LIST \(screen) \(size ?? "default") place \(places): \(new.count) more in plain sight: \(new.sorted().joined(separator: " | "))")
-            guard places < 10 else { return false }
+            guard places < 16 else { return false }
             // The card over the list is put away as a person does.
             if was.card {
                 app.descendants(matching: .any)["start-card"].buttons["Close"].firstMatch.tap()
@@ -45,10 +45,11 @@ final class MOSSCodeAudits: XCTestCase {
             guard !all.subtracting(clear).isEmpty else { return false }
             let corner = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX
             var from = try self.inSight(app)
-            // On by the finger, until something new stands in plain sight; at the list's end it moves no more.
+            // On by the finger, half the space at a time so that nothing is passed over, until something new stands in plain sight; at the list's end it
+            // moves no more.
             for _ in 0..<10 {
                 corner.withOffset(CGVector(dx: x, dy: from.open.upperBound - 8))
-                    .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: x, dy: from.open.lowerBound + 40)), withVelocity: .slow, thenHoldForDuration: 0.3)
+                    .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: x, dy: (from.open.lowerBound + from.open.upperBound) / 2 - 8)), withVelocity: .slow, thenHoldForDuration: 0.3)
                 AuditRunner.settle(app, name: "list", size: size)
                 let now = try self.inSight(app), moved = now.places != from.places
                 all.formUnion(now.all)
@@ -65,7 +66,7 @@ final class MOSSCodeAudits: XCTestCase {
 
     private struct Sight { var all = Set<String>(), clear = Set<String>(), tops = Set<String>(), ends = Set<String>(), places = Set<String>(), card = false, open: ClosedRange<CGFloat> }
     /// The texts and buttons of the list, those of them wholly between the top bar and the message field, and where each stands (of one taller
-    /// than that, whether its start or its end does); of the card over it while there is one.
+    /// than half of that, whether its start or its end does); of the card over it while there is one.
     private func inSight(_ app: XCUIApplication) throws -> Sight {
         let root = try app.snapshot(), nodes = AuditRunner.descendants(root)
         let bar = try XCTUnwrap(nodes.first { $0.elementType == .navigationBar }, "the top bar").frame
@@ -81,7 +82,7 @@ final class MOSSCodeAudits: XCTestCase {
             sight.all.insert(node.label)
             sight.places.insert("\(node.label) \(Int(node.frame.minY))")
             if node.frame.minY >= open.lowerBound - 0.5, node.frame.maxY <= open.upperBound + 0.5 { sight.clear.insert(node.label) }
-            else if node.frame.height > open.upperBound - open.lowerBound {
+            if node.frame.height > (open.upperBound - open.lowerBound) / 2 {
                 if node.frame.minY >= open.lowerBound - 0.5, node.frame.minY < open.upperBound { sight.tops.insert(node.label) }
                 if node.frame.maxY <= open.upperBound + 0.5, node.frame.maxY > open.lowerBound { sight.ends.insert(node.label) }
             }
