@@ -1312,6 +1312,9 @@ async function memoryRow(s: UnitState): Promise<string> {
   if (shown.fields !== 0) s.x.fail(`the memory view has ${shown.fields} field(s) to edit with`);
   await openBot(s, "alpha", "MOSS");
   await openSide(s, "Library");
+  // (The bot's own folder is an entry of the Library's filter since the design of 2026-12-24.)
+  await s.w.click('.library__filter[aria-label="Filter"]');
+  await s.w.click(".library__menu [data-bot-folder]");
   await s.w.click(".side [data-home-entry=memory]", "memory");
   await s.w.click('.side [data-home-entry="MEMORY.md"]', "MEMORY.md");
   // On a Mac a file opens as a tab of its own, elsewhere in the strip.

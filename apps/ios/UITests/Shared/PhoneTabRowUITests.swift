@@ -60,7 +60,8 @@ final class PhoneTabRowUITests: XCTestCase {
             if index == 0 {
                 page = code ? app.staticTexts["What shall we work on?"] : app.descendants(matching: .any)["bot-top-name"]
             } else if names[index] == "More" {
-                page = app.descendants(matching: .any)["place-memory"]
+                // (What a bot remembers is in its settings since 2026-12-24; the page begins with its plugins.)
+                page = app.descendants(matching: .any)["place-plugins"]
             } else {
                 page = app.navigationBars[names[index]]
             }

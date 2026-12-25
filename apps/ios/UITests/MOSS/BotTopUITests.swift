@@ -143,6 +143,9 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(row("Running now").waitForExistence(timeout: 15))
         options.tap()
         app.buttons["Pause"].firstMatch.tap()
+        // The page shows one kind at a time since 2026-12-24: a paused one leaves Active and stands under Paused.
+        XCTAssertTrue(options.waitForNonExistence(timeout: 15))
+        app.buttons["Paused"].firstMatch.tap()
         XCTAssertTrue(row("Paused").waitForExistence(timeout: 15))
         options.tap()
         app.buttons["Edit"].firstMatch.tap()
@@ -283,8 +286,9 @@ final class BotTopUITests: XCTestCase {
         tabs.buttons["Library"].tap()
         XCTAssertTrue(app.buttons["library-Trip plan.pdf"].waitForExistence(timeout: 10))
         let last = app.buttons["library-Report 30.pdf"], foot = app.staticTexts["library-space"]
-        for _ in 0..<10 where !foot.exists { app.swipeUp() }
-        app.swipeUp()
+        // (The line under the list is in the tree before it is in sight: the list is at its end once that line has stopped moving.)
+        var at = CGFloat.infinity
+        for _ in 0..<15 where !foot.exists || foot.frame.maxY < at { at = foot.exists ? foot.frame.maxY : .infinity; app.swipeUp() }
         XCTAssertTrue(last.exists && foot.exists)
         // (The search stands over the row of tabs since 2026-12-24.)
         XCTAssertLessThanOrEqual(foot.frame.maxY, app.textFields["library-search"].frame.minY)
