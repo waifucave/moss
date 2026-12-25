@@ -472,6 +472,10 @@
             "type": "boolean",
             "const": true
           },
+          "private": {
+            "type": "boolean",
+            "const": true
+          },
           "model": {
             "type": "string",
             "maxLength": 200
@@ -1679,6 +1683,10 @@
                     }
                   },
                   "additionalProperties": false
+                },
+                "private": {
+                  "type": "boolean",
+                  "const": true
                 },
                 "level": {
                   "type": "string",

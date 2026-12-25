@@ -23,8 +23,8 @@ import { isConnectorTool } from "./tool-phrases";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
-import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
-import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { failureEndWhenIdle, PRIVATE_HELP, PRIVATE_LINE } from "@waifucave/moss-plugin-sdk/session-words";
+import { botFaceLook, HelpMark, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -240,7 +240,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       if (!live) return;
       setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
       setPlanThen(v.planning?.then);
-      setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}) });
+      setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}), ...(v.private === true ? { private: true } : {}) });
       setSeen({ session: props.session, upTo: v.seen });
     }, () => undefined);
     return () => {
@@ -448,20 +448,21 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }), [agentStatus, own, props.session]);
 
   // How much of the work it shows: the person's choice for this session, kept with it (`session.organize`); the archive's is this look's own.
-  const [chosen, setChosen] = useState<{ session: string; view: TranscriptView; chat?: boolean } | undefined>(undefined);
+  const [chosen, setChosen] = useState<{ session: string; view: TranscriptView; chat?: boolean; private?: boolean } | undefined>(undefined);
   const code = shownKind === "coding" || shownKind === "agent" || archived;
   // A press shows at once and stands until the engine has answered: what a working session says of itself meanwhile still has the old view.
   const [seen, setSeen] = useState<{ session: string; upTo: number | undefined } | undefined>(undefined);
   const [asked, setAsked] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
   const said = asked?.session === props.session ? asked : chosen?.session === props.session ? chosen : undefined;
   const isChat = chosen?.session === props.session && chosen.chat === true;
+  const isPrivate = chosen?.session === props.session && chosen.private === true;
   const show: TranscriptView = code && said !== undefined ? said.view : "standard";
   useEffect(() => {
     if (!core || archived) return;
     return core.on("session_changed", (e) => {
       const me = (e as { session?: SessionView }).session;
       if (me?.id !== props.session) return;
-      setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}) });
+      setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}), ...(me.private === true ? { private: true } : {}) });
       setKindOf((k) => (k?.session !== me.id || k.listed === (me.listed === true) ? k : { ...k, listed: me.listed === true }));
       setPlanThen(me.planning?.then);
       setSeen({ session: me.id, upTo: me.seen });
@@ -599,6 +600,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
      <SettingsFeed.Provider value={liveFeeds}>
      <TurnLiveContext.Provider value={turn?.running === true}>
       <div ref={frame} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      {isPrivate && <div className="cl-conv__notice cl-conv__private"><p>{PRIVATE_LINE}<HelpMark text={PRIVATE_HELP} /></p></div>}
       <ConversationView
         bot={props.bot}
         waitingStatus={props.waitingStatus === true}

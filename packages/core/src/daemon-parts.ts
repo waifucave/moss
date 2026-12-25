@@ -298,6 +298,8 @@ export interface DaemonPartsInput {
   /** The MOSS server's `core.event` sender: the terminal panel's output (`terminal_output`) goes to the connection
    *  that opened each terminal. Without it, the app's `terminal.*` methods aren't served. */
   coreEvent?: (event: CoreEventInput, opts?: CoreEventOptions) => number;
+  /** Whether a window of MOSS Code is connected now (private chats, `deletion/private-chats.ts`). */
+  codeWindowOpen?: () => boolean;
   /** Lane RT: the per-program answer keys, for a proof that names its program (`deviceProofVerifier`). */
   programKeys?: ProgramAnswerVerifier;
   /** Whether the person answers approvals on their phones too (Settings); read at each card. */
@@ -895,7 +897,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
                 ...(b.otherTools === undefined ? {} : { otherTools: (kind: "agent" | "coding", bot?: string) => b.otherTools!(kind, bot) }),
                 log: (line) => console.error(`[agents] ${line}`),
-                replyFiles: (sess) => replyFilesDepsFor({ tree: n.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: here, personReads, kept: () => keptFiles }, replyCallerOf(sess.sessionId, sess.kind, sess.bot), sess.bot),
+                replyFiles: (sess) => replyFilesDepsFor({ tree: n.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: here, personReads, kept: () => (d.host.get(sess.sessionId)?.private === true ? undefined : keptFiles) }, replyCallerOf(sess.sessionId, sess.kind, sess.bot), sess.bot),
                 getFile: (sess, elsewhere) => getFileOf(sess)(elsewhere),
                 recordReplyFiles: (id, files, caption) => d.host.recordReplyFiles(id, files, caption),
           };
@@ -1034,8 +1036,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         userHome: input.userHome,
         homeReads: { fence, personReads, userHome: input.userHome },
         keptFiles: () => keptFiles,
+        ...(input.codeWindowOpen === undefined ? {} : { codeWindowOpen: input.codeWindowOpen }),
         ...(replyWiring === undefined ? {} : {
-          replyFiles: (meta: SessionMeta) => replyFilesDepsFor(replyWiring, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
+          replyFiles: (meta: SessionMeta) => replyFilesDepsFor(meta.private === true ? { ...replyWiring, kept: () => undefined } : replyWiring, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
           replyRefusal: replyRefusalOf = async (sessionId: string, realPath: string) => {
             const meta = side?.host.get(sessionId);
             return replyRefusal(replyWiring, replyCallerOf(sessionId, meta?.kind ?? "bot", meta?.bot), meta?.bot, realPath);
@@ -1059,6 +1062,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const awake = workspace.awake = awakeWhileWorking(s.host, power);
       closers.push(() => awake.close());
       // A card's headline that names a bot names it as the user sees it (the user layer's name over its plugin's).
+      if (broker) closers.push(broker.setPrivateSessions((id) => s.host.get(id)?.private === true));
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));
       closers.push(s.gate.watch(() => pauseChanged.emit()));

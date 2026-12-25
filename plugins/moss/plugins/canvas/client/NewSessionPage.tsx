@@ -7,7 +7,8 @@
 import { CHAT_LEVEL_WORDS, ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { useCarried } from "@waifucave/moss-plugin-sdk/carried";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
-import { AgentMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
+import { PRIVATE_HELP, PRIVATE_LINE } from "@waifucave/moss-plugin-sdk/session-words";
+import { AgentMark, HelpMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { byPerson } from "./Block";
 import { MOSS_CODE } from "./look";
@@ -62,6 +63,8 @@ export interface NewSessionPageProps {
   initialMenu?: StartMenu;
   /** Whether the page is to start a chat: at first, and as the window's own switch changes it. */
   initialChat?: boolean;
+  /** It is to be a private one (the gallery's). */
+  initialPrivate?: boolean;
   /** The person's name, for a chat's greeting. */
   personName?: string;
   /** The hour it is (the gallery's and the tests' own). */
@@ -104,6 +107,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [folder, setFolder] = useState<StartFolder | undefined>();
   const [git, setGit] = useState<FolderBranches | undefined>();
   const [chat, setChat] = useState(p.initialChat === true);
+  const [isPrivate, setPrivate] = useState(p.initialPrivate === true);
   const [worktree, setWorktree] = useState<{ base?: string } | undefined>();
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
@@ -340,7 +344,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     // A token is spent by a start, refused or not: without a fresh one in the answer the same folder is looked up again by name.
     const again = () => { if (folder !== undefined) void source.folders(on).then((l) => { const same = l.recent?.find((f) => f.name === folder.name); setLists({ home: l }); if (same !== undefined) setFolder(same); else setFolder(undefined); }, () => undefined); };
     void source.start({
-      agent: agent!, ...(chat ? { chat: true as const } : {}), ...(folder !== undefined ? { folder } : {}), prompt: draft, images, files,
+      agent: agent!, ...(chat ? { chat: true as const, ...(isPrivate && !compose ? { private: true as const } : {}) } : {}), ...(folder !== undefined ? { folder } : {}), prompt: draft, images, files,
       ...(on !== undefined ? { computer: on } : {}), ...(!chat && worktree !== undefined && git !== undefined ? { worktree } : {}),
       ...(pick!.model !== undefined ? { model: pick!.model } : {}), ...(pick!.effort !== undefined ? { effort: pick!.effort } : {}),
     }).then((r) => {
@@ -580,6 +584,11 @@ export function NewSessionPage(p: NewSessionPageProps) {
         )}
         {!compose && <div className="cv-start__under">
           {chat ? pill("folder", folder === undefined ? S.addFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.folder}</span></>, "folder") : pill("folder", folder === undefined ? S.pickFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.pickFolder}</span></>, "folder")}
+          {chat && (
+            <button type="button" className="cv-start__pill" aria-pressed={isPrivate} disabled={busy || unsent !== undefined} onClick={() => setPrivate((was) => !was)}>
+              <MossIcon name={isPrivate ? "lock" : "unlock"} size={16} /><span className="cv-start__word">{S.privateChat}</span>
+            </button>
+          )}
           {!chat && git !== undefined && pill("where", `${S.whereMenu}: ${worktree === undefined ? S.inFolder : S.ownWorktree}`, <><MossIcon name={worktree === undefined ? "branch" : "worktree"} size={16} /><span className="cv-start__word">{worktree === undefined ? git.branch ?? S.inFolder : S.ownWorktree}</span></>, "worktree")}
           {!chat && environments.length > 0 && (wide
             ? pill("environment", S.environmentPill(environment ?? ""), <><MossIcon name={environment === here ? "laptop" : "monitor"} size={16} /><span className="cv-start__word">{environment}</span></>, "environment")
@@ -590,6 +599,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
           {chat && chatLevel !== undefined && <span className="cv-start__pill" data-still="" aria-label={S.levelPill(chatLevel)}><span className="cv-start__word">{chatLevel}</span></span>}
         </div>}
         {choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noAgents}</p>}
+        {chat && isPrivate && !compose && <p className="cv-start__line" data-private="" role="status"><span>{PRIVATE_LINE}<HelpMark text={PRIVATE_HELP} /></span></p>}
         {chat && (p.windows ?? onWindows()) && <p className="cv-start__line" role="status">{S.chatNoCommands}</p>}
         {cloning !== undefined && (
           <p className="cv-start__line" role="status">

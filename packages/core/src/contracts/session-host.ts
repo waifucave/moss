@@ -184,6 +184,8 @@ export interface SessionSpec {
   level?: string;
   /** A chat (`SessionView.chat`), recorded when the session is first made. */
   chat?: SessionView["chat"];
+  /** A private one (`SessionView.private`). */
+  private?: true;
 }
 
 export interface TurnEnd {

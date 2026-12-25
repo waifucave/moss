@@ -222,6 +222,7 @@
       "session.changeFolder",
       "session.changes",
       "session.clearTasks",
+      "session.closePrivate",
       "session.compact",
       "session.connectorSignIn",
       "session.connectors",

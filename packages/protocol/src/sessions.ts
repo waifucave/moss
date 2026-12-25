@@ -292,6 +292,10 @@ export const SessionView = z.object({
   attachedComputer: utf16(200).optional(),
   /** It is a chat. Absent: a session in a folder of the person's. */
   chat: SessionChat.optional(),
+  /** A private chat (`agent.start` with `private`): it is deleted when its window closes it (`session.closePrivate`), a minute after the last
+   *  window of MOSS Code is gone, and at an engine's start. No list, search, notification, phone or other environment has it: only the window
+   *  that shows it is told of it. What its model's provider reads is as in any chat. */
+  private: z.literal(true).optional(),
   /** A coding session's own approval level: its environment's when it began, or the one the person chose since (`session.setLevel`); its
    *  value is one of `LEVELS`. Absent: it follows its computer's level (a session saved before this field, an older engine, and
    *  every bot, side thread and bot's agent, which keep their computer's level from Settings). A plain string and not an enum on purpose: a value
@@ -1630,6 +1634,12 @@ export const SESSIONS_METHODS = {
       cursor: Cursor.optional(),
     }),
     doc: "A previous-app session's transcript, read-only; it never becomes a bot's history.",
+  }),
+  sessionClosePrivate: defineMethod({
+    name: "session.closePrivate", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId.optional() }).strict(), result: Ok,
+    doc: "Closes a private chat (`SessionView.private`), which deletes it for good: the conversation, its folder and the files sent into it. Never any other session. Without `id`: every one, as MOSS Code starts or quits.",
   }),
   sessionDelete: defineMethod({
     /** The person only (the deletion lane, item 3; the standing rule: sessions are deleted only by the person): from an

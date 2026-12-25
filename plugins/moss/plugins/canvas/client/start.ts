@@ -72,6 +72,8 @@ export interface StartRequest {
   /** A chat has a folder of its own: one named here is added to it. */
   folder?: FolderToken;
   chat?: true;
+  /** A private one: deleted when it is closed. */
+  private?: true;
   computer?: string;
   worktree?: { base?: string };
   model?: string;
@@ -159,7 +161,7 @@ export function startSource(call: Call): StartSource {
     cloneStop: async (computer, clone) => { await asked("agent.cloneStop", { computer, clone }); },
     start: async (r) => {
       const got = await asked<{ session?: string; unsent?: string; note?: string }>("agent.start", {
-        backend: r.agent, ...(r.chat ? { chat: true } : {}), ...(r.folder !== undefined ? { root: r.folder.token } : {}),
+        backend: r.agent, ...(r.chat ? { chat: true } : {}), ...(r.private ? { private: true } : {}), ...(r.folder !== undefined ? { root: r.folder.token } : {}),
         ...(wide && r.computer !== undefined ? { computer: r.computer, ...(r.worktree !== undefined ? { worktree: r.worktree } : {}), ...(r.images?.length ? { images: r.images } : {}), ...(r.files?.length ? { files: r.files } : {}) } : {}),
         ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}),
         ...(r.prompt !== undefined && r.prompt !== "" ? { prompt: r.prompt } : {}), ...(r.projectName !== undefined ? { projectName: r.projectName } : {}),

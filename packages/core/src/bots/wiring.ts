@@ -58,6 +58,7 @@ import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { deleteKeptHere, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
 import type { HeldSteps } from "../platform/rename-retry";
+import { PrivateChats } from "../deletion/private-chats";
 import { clearLeftBehind, finishSessionDeletions } from "../deletion/session-files";
 import { removeSavedSession } from "../deletion/agent-sessions";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
@@ -171,6 +172,8 @@ export interface BotSideOptions {
   homeReads?: SessionsMethodsDeps["homeReads"];
   /** The reply-file door's re-check (`session.replyFile`): why THIS session may not read a listed file now. */
   replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
+  /** Whether a window of MOSS Code is connected now: without one a private chat is deleted after a minute (`deletion/private-chats.ts`). */
+  codeWindowOpen?: () => boolean;
   /** The library's kept files (`sessions/kept-files/`). */
   keptFiles?: SessionsMethodsDeps["keptFiles"];
   /** The person's session icons, the one store the daemon also gives the settings sync. */
@@ -203,6 +206,7 @@ export interface BotSide {
   host: DurableSessionHost;
   compaction: CacheTimedCompaction;
   bots: BotService;
+  privateChats: PrivateChats;
   /** Lane K's agents, when the daemon gave them. */
   agents?: AgentsHandle;
   /** This computer's routine engine, when routines were given. */
@@ -538,7 +542,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // Held by an update's restart: started again as the gate reopens.
   const offReopen = updates?.onReopen(() => host.resume());
   // The turns running here keep an update waiting (lane M's busy registry).
-  const offBusy = updates?.register({ name: "bot-turns", count: () => host.list().filter((v) => host.turnOrigin(v.id) !== undefined).length });
+  const offBusy = updates?.register({ name: "bot-turns", count: () => host.list({ private: true }).filter((v) => host.turnOrigin(v.id) !== undefined).length });
   // So do the bots' questions still waiting for an answer: a restart would drop them.
   const offQuestions = updates?.register({ name: "bot-questions", count: () => questions.broker.pendingCount() });
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
@@ -556,10 +560,11 @@ export function createBotSide(o: BotSideOptions): BotSide {
     } catch (err) {
       o.warn?.(`closing ${view.id}'s terminals failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-  });
+  }, { private: true });
   let deletion: SessionDeletionMethodsDeps | undefined;
+  const privateChats = new PrivateChats({ home: o.home, host, bots, clock: o.clock, windowOpen: o.codeWindowOpen ?? (() => false), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
   return {
-    gate, host, compaction, bots,
+    gate, host, compaction, bots, privateChats,
     ...(agents === undefined ? {} : { agents }),
     ...(routines === undefined ? {} : { routines }),
     ...(ingress === undefined ? {} : { ingress }),
@@ -646,6 +651,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       ...botRecordMethods({ bots, host, capHome: { home: o.home, now: () => o.clock.now() }, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }), ...(o.pluginSettings?.views === undefined ? {} : { pluginSettingViews: o.pluginSettings.views.bind(o.pluginSettings) }) }),
       // The deletion lane: the person deletes a session or a bot's conversation (`session.delete`).
       ...sessionDeletionMethods(deletion = { home: o.home, host, bots, computer: () => o.computer, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}), ...(deps.deletion ?? {}) }),
+      ...privateChats.methods(),
       // And a bot, listed or archived (`bot.delete`), beside the archive.
       ...botDeletionMethods({
         home: o.home, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}),
@@ -655,6 +661,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
       };
     },
     start: async () => {
+      // Private chats never outlive the engine they were written in.
+      await privateChats.clearLeft();
       // A session deletion a stop cut short is finished before anything opens (the deletion lane).
       await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await clearLeftBehind({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
@@ -667,6 +675,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     },
     close: async () => {
       // The file door's sweep timers end first: nothing of them is left to run once the daemon is closing.
+      privateChats.stop();
       for (const stop of closers.splice(0)) stop();
       offOwnership?.();
       offBusy?.();

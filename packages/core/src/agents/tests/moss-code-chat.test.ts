@@ -146,6 +146,11 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     const { tools } = await w.manager.bridgeHandlers().tools(id);
     expect(tools.map((t) => t.name)).toEqual(["Glossary", "NotifyPerson"]);
     expect(api.asked[0]!.tools.filter((t) => /send_file/.test(t))).toHaveLength(1);
+    // A private one is the same agent, known by its id alone, and sends the person no note.
+    const { session: own } = await methods["agent.start"]!({ backend: MOSS_CODE_ID, computer: "Studio", chat: true, private: true, prompt: "hello" }, { caller: { kind: "user", client: "app" } as Caller }) as { session: string };
+    await waitFor(() => ends(w, own) === 1, "the private chat's first turn");
+    expect([w.host.get(own)?.private, w.host.list().some((v) => v.id === own)]).toEqual([true, false]);
+    expect((await w.manager.bridgeHandlers().tools(own)).tools.map((t) => t.name)).toEqual(["Glossary"]);
   }, 60_000);
 
   test("under the engine's real fence, and after a restart: it goes on in its folder, and a file elsewhere in the home is refused", async () => {
@@ -658,6 +663,11 @@ describe("starting a chat", () => {
     expect(await why({ root: "home/Studio/project1" })).toBe("A chat has a folder of its own.");
     expect(await why({ computer: "Laptop" })).toBe("A chat runs on the environment it is started on.");
     expect(await why({ chat: undefined })).toBe("Choose a folder for the session.");
+    // A private one (`SessionView.private`): in MOSS Code's window, here, as a chat.
+    const refusal = "A private chat is started in MOSS Code's own window, on this environment.";
+    expect([await why({ private: true, chat: undefined }), await why({ private: true, computer: "Laptop" })]).toEqual([refusal, refusal]);
+    const fromTerminal = await methods["agent.start"]!({ backend: MOSS_CODE_ID, computer: "Studio", chat: true, private: true, prompt: "hi" }, { caller: { kind: "user", client: "cli" } as Caller }).then(() => "", (e: Error) => e.message);
+    expect(fromTerminal).toBe(refusal);
     // One that didn't start leaves no folder.
     expect(await why({})).not.toBe("");
     expect([...new Bun.Glob("*").scanSync({ cwd: join(w.userHome, ".moss-chats"), onlyFiles: false })]).toEqual([]);

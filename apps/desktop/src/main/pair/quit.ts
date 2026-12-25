@@ -62,6 +62,11 @@ export function unsavedQuitQuestion(titles: readonly string[], source?: string):
   return { ask: true, message: "Quit MOSS?", detail: `${which} ${has} changes that aren't saved. Quitting loses them.`, buttons: [{ id: "cancel", label: "Keep open" }, { id: "quit", label: "Quit anyway" }] };
 }
 
+/** What closing the window asks while a private chat is open in it: it can't come back. */
+export function privateCloseQuestion(): QuitQuestion {
+  return { ask: true, message: "Close the private chat?", detail: "It isn't saved. Once the window is closed, it's gone for good.", buttons: [{ id: "cancel", label: "Keep open" }, { id: "quit", label: "Close and delete" }] };
+}
+
 /** How long after the Mac said it is shutting down or logging out a quit still counts as the system's: it asks every app to quit right after it said so. */
 export const SYSTEM_ENDS_MS = 60_000;
 

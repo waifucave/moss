@@ -216,6 +216,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   readonly #log: (line: string) => void;
   /** The bot side's names (`setBotNames`), for a headline that names the bot. */
   #botNames: ((id: string) => Text | undefined) | undefined;
+  #isPrivate: ((id: string) => boolean) | undefined;
   readonly #localComputer: string | undefined;
   readonly #pathClass: MossApprovalBrokerOptions["pathClass"];
   readonly #heldFolder: MossApprovalBrokerOptions["heldFolder"];
@@ -248,7 +249,8 @@ export class MossApprovalBroker implements ApprovalBroker {
   #closed = false;
 
   async request(asked: ApprovalRequest, opts: { signal?: AbortSignal; onCard?: (cardId: string) => void } = {}): Promise<ApprovalDecision> {
-    const req = withWish(asked);
+    const wished = withWish(asked);
+    const req = wished.session !== undefined && this.#isPrivate?.(wished.session) === true ? { ...wished, computersOnly: { thisOnly: true as const } } : wished;
     if (opts.signal?.aborted || this.#closed) return { allowed: false, by: "cancelled" };
     const auto = await this.#decide(req);
     if (auto) return auto;
@@ -443,6 +445,12 @@ export class MossApprovalBroker implements ApprovalBroker {
   setBotNames(fn: (id: string) => Text | undefined): () => void {
     this.#botNames = fn;
     return () => { if (this.#botNames === fn) this.#botNames = undefined; };
+  }
+
+  /** The private chats (`SessionView.private`): their cards stay on this environment, seen and answered nowhere else. */
+  setPrivateSessions(fn: (id: string) => boolean): () => void {
+    this.#isPrivate = fn;
+    return () => { if (this.#isPrivate === fn) this.#isPrivate = undefined; };
   }
 
   /** The card in words (`Card.say`), from the request it is raised for. */

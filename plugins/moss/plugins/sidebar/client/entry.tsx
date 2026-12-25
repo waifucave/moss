@@ -147,7 +147,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   useDrawing(!listedOnce || !namedOnce);
   const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
   // A side chat is its session's: no row, no count and no mark of its own. A chat's versions are one chat.
-  const sessions = useMemo(() => oneOfEach(every.filter((s) => s.sideOf === undefined), shownId), [every, shownId]);
+  const sessions = useMemo(() => oneOfEach(every.filter((s) => s.sideOf === undefined && s.private === undefined), shownId), [every, shownId]);
   // The shell may hold the state (its own sidebar button toggles it); on its own it is local.
   const [ownCollapsed, setOwnCollapsed] = useState(false);
   const collapsed = props.collapsed ?? ownCollapsed;

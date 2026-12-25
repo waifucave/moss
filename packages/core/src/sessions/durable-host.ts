@@ -278,6 +278,8 @@ export interface SessionMeta {
   planning?: SessionPlanning;
   /** `SessionView.chat`: it is a chat, for its whole life. */
   chat?: SessionView["chat"];
+  /** `SessionView.private`: `list`, `watch` and `tap` leave it out unless asked for it, and a start of the engine doesn't open it again. */
+  private?: true;
   startedAt: number;
   /** Who started it (§9.5), set at the start and never changed; a meta from before revision 20 has none, and reads as
    *  its kind, bot, parent and routine say (`derivedStarter`). */
@@ -1161,6 +1163,7 @@ export class DurableSessionHost implements SessionHost {
   /** `close` ran: nothing owed is delivered after it. */
   #closed = false;
   readonly #watchers = new Listeners<SessionView>();
+  readonly #leftPrivate: { id: string; bot?: string; kind: SessionKind }[] = [];
   readonly #taps = new Listeners<{ record: SessionRecord; view: SessionView }>();
   readonly #liveEvents = new Listeners<{ id: string; event: { type: string; [key: string]: unknown } }>();
   readonly #offApprovals: Unsubscribe | undefined;
@@ -1305,6 +1308,9 @@ export class DurableSessionHost implements SessionHost {
     // A coding session's own approval level is recorded here too, once; `update` is what changes it. A bot, its side threads and its agents have none.
     if (spec.level !== undefined && spec.kind === "coding") meta.level = spec.level;
     if (spec.chat !== undefined && spec.kind === "coding") meta.chat = { ...spec.chat };
+    // What a private chat starts is as private as it is.
+    const by = spec.parent ?? (spec.startedBy?.kind === "session" ? spec.startedBy.session : undefined);
+    if (spec.private === true || (by !== undefined && this.#sessions.get(by)?.meta.private === true)) meta.private = true;
     // A title it opens with is its starter's (a spawn's, a definition's: often a model's words): plain, one line, or none;
     // the engine never replaces it.
     if (meta.title !== undefined) {
@@ -1346,9 +1352,10 @@ export class DurableSessionHost implements SessionHost {
     return [...live, ...rest].map((x) => x.id);
   }
 
-  list(filter: { bot?: string; kind?: SessionKind; parent?: string } = {}): SessionView[] {
+  /** A private chat is in it only when asked for (`private`): whoever lists sessions to show, search, copy or count them has none. */
+  list(filter: { bot?: string; kind?: SessionKind; parent?: string; private?: true } = {}): SessionView[] {
     return [...this.#sessions.values()]
-      .filter((s) => s.meta.arriving === undefined && (filter.bot === undefined || s.meta.bot === filter.bot) && (filter.kind === undefined || s.meta.kind === filter.kind) && (filter.parent === undefined || s.meta.parent === filter.parent))
+      .filter((s) => s.meta.arriving === undefined && (s.meta.private === undefined || filter.private === true) && (filter.bot === undefined || s.meta.bot === filter.bot) && (filter.kind === undefined || s.meta.kind === filter.kind) && (filter.parent === undefined || s.meta.parent === filter.parent))
       .map((s) => this.#viewOf(s));
   }
 
@@ -2124,8 +2131,9 @@ export class DurableSessionHost implements SessionHost {
     return s.subscribers.add(fn);
   }
 
-  watch(fn: (view: SessionView) => void): Unsubscribe {
-    return this.#watchers.add(fn);
+  /** `private`: hears of private chats too; for what ends with a session, and for the window that shows it. */
+  watch(fn: (view: SessionView) => void, o: { private?: true } = {}): Unsubscribe {
+    return this.#watchers.add(o.private === true ? fn : (view) => { if (view.private === undefined) fn(view); });
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -2224,6 +2232,19 @@ export class DurableSessionHost implements SessionHost {
    * with no meta would be picked up again by `open`). Returns each one deleted, with its bot and kind, for the caller
    * to remove what is kept beside the transcript (`deletion/session-files.ts`).
    */
+  /** The private chats the last engine left behind (it crashed, or was started again): never opened, and deleted by the start (`PrivateChats`). */
+  takeLeftPrivate(): { id: string; bot?: string; kind: SessionKind }[] {
+    const left = this.#leftPrivate.splice(0);
+    return left;
+  }
+
+  /** The record of a session that isn't open here, once what it names was read. */
+  removeRecord(s: { id: string; bot?: string }): void {
+    if (this.#sessions.has(s.id)) return;
+    rmSync(sessionLogPath(this.#home, s.bot, s.id), { force: true });
+    rmSync(sessionMetaPath(this.#home, s.bot, s.id), { force: true });
+  }
+
   async remove(id: string): Promise<{ id: string; bot?: string; kind: SessionKind }[]> {
     if (!this.#sessions.has(id)) throw new ContractError("not_found", `no session ${id}`);
     const order = this.#goesWith(id);
@@ -2284,8 +2305,8 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** Every record of every session as it is written, with the session's view: the usage counter and the wire. */
-  tap(fn: (entry: { record: SessionRecord; view: SessionView }) => void): Unsubscribe {
-    return this.#taps.add(fn);
+  tap(fn: (entry: { record: SessionRecord; view: SessionView }) => void, o: { private?: true } = {}): Unsubscribe {
+    return this.#taps.add(o.private === true ? fn : (entry) => { if (entry.view.private === undefined) fn(entry); });
   }
 
   /** A session's streaming events (deltas), which are never recorded: the wire sends them to attached clients. */
@@ -2311,7 +2332,7 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** Every live event of a bot's own conversation that runs here, for the person's other computers (`sync/live-turns.ts`). */
-  tapLive(fn: (e: { id: string; event: { type: string; [key: string]: unknown } }) => void): Unsubscribe { return this.#liveEvents.add(fn); }
+  tapLive(fn: (e: { id: string; event: { type: string; [key: string]: unknown } }) => void): Unsubscribe { return this.#liveEvents.add((e) => { if (this.#sessions.get(e.id)?.meta.private === undefined) fn(e); }); }
 
   /** A live event of a bot that runs on another computer, for whoever follows it here. Never recorded; what runs here is its own. */
   mirrorLive(id: string, event: LiveEvent): void {
@@ -3160,6 +3181,7 @@ export class DurableSessionHost implements SessionHost {
    *  version of the chat `id` is (`SessionView.chat.version`), so its name and its pin are the same. */
   duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true; version?: NonNullable<SessionView["chat"]>["version"] } = {}): void {
     const s = this.#must(id);
+    if (s.meta.private === true) throw new ContractError("refused", "A private chat has no side chats, copies or other versions.");
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
     const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, label: _l, under: _r, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, suggestion: _g, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
@@ -4259,6 +4281,7 @@ export class DurableSessionHost implements SessionHost {
         }
         if (this.#sessions.has(meta.id)) continue;
         if (meta.arriving !== undefined) { this.#removeFiles(meta); continue; }
+        if (meta.private === true) { this.#leftPrivate.push({ id: meta.id, ...(meta.bot === undefined ? {} : { bot: meta.bot }), kind: meta.kind }); continue; }
         if (meta.ended !== undefined) {
           // Its log is read when someone asks for it, or now when it still owes deliveries.
           const s = this.#hosted(meta, undefined);
@@ -4765,6 +4788,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.level === undefined ? {} : { level: meta.level }),
     ...(meta.planning === undefined ? {} : { planning: { ...meta.planning } }),
     ...(meta.chat === undefined ? {} : { chat: meta.chat }),
+    ...(meta.private === undefined ? {} : { private: true as const }),
     ...(meta.sideOf === undefined ? {} : { sideOf: meta.sideOf }),
     ...(meta.branchOf === undefined ? {} : { branchOf: meta.branchOf }),
     ...(meta.root === undefined ? {} : { root: meta.root }),

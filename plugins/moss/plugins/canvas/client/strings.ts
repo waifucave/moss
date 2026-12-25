@@ -90,6 +90,8 @@ export const S = {
   folder: "Folder",
   addFolder: "Add a folder",
   withoutFolder: "No folder",
+  /** The switch under a new chat's box. */
+  privateChat: "Private",
   chatNoCommands: "Chats can't run commands on Windows yet. A session in a folder can.",
   runsOn: "Runs on",
   environmentPill: (name: string) => `Runs on ${name}`,

@@ -143,12 +143,15 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
   }
 
   async function start(): Promise<unknown> {
-    keys("backend", "root", "chat", "model", "effort", "prompt", "projectName", "worktree", "images", "files");
+    keys("backend", "root", "chat", "private", "model", "effort", "prompt", "projectName", "worktree", "images", "files");
     const worktree = raw.worktree === undefined ? undefined : obj(raw.worktree);
     if (raw.worktree !== undefined && (raw.worktree === null || typeof raw.worktree !== "object" || Object.keys(worktree!).some((k) => k !== "base") || (worktree!.base !== undefined && (typeof worktree!.base !== "string" || worktree!.base === "" || worktree!.base.length > 256)))) throw r.refuse("a worktree names the branch it starts from, or nothing");
     // A chat has a folder of its own, made at its start (`agent.start` with `chat`): a folder named here is given to it beside that one.
     const chat = raw.chat === true;
     if (raw.chat !== undefined && (!chat || raw.worktree !== undefined || raw.projectName !== undefined)) throw r.refuse("a chat works in no worktree and is no project");
+    // An engine from before private chats would start an ordinary one, which stays: it is never asked.
+    if (raw.private !== undefined && (raw.private !== true || !chat)) throw r.refuse("only a chat is private");
+    if (raw.private === true && r.privateChats?.() !== true) return { refused: { about: "agent", why: "The MOSS that runs here is older than private chats. Update it first." } };
     // The person's first message: the same right as a send of its own.
     const images = sendImages(raw.images);
     const files = sentFiles(raw.files);
@@ -171,7 +174,7 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
     const attached = pictures.length > 0 || files.length > 0 || given !== undefined;
     let session: string, note: string | undefined;
     try {
-      const got = obj(await r.request("agent.start", { ...rest, computer, ...(at === undefined || chat ? { chat: true } : { root: at.root }), ...(worktree === undefined ? {} : { worktree }), ...(attached || prompt === undefined ? {} : { prompt }) }));
+      const got = obj(await r.request("agent.start", { ...rest, computer, ...(at === undefined || chat ? { chat: true } : { root: at.root }), ...(raw.private === true ? { private: true } : {}), ...(worktree === undefined ? {} : { worktree }), ...(attached || prompt === undefined ? {} : { prompt }) }));
       if (typeof got.session !== "string") return { refused: { about: "agent", why: "The session didn't start." } };
       session = got.session;
       if (typeof got.note === "string") note = neutralised(got.note, 1_000);

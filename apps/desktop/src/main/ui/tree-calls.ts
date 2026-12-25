@@ -204,6 +204,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),
+  // Closing a private chat deletes it: the window asked, and the press is the person's answer.
+  "session.closePrivate": press(SESSIONS_WORK),
   // An answer pinned under it, or taken off.
   "session.pin": press(SESSIONS_WORK),
   // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
@@ -656,6 +658,8 @@ export interface TreeRoute {
   /** Shows a session's tab in the window (a part started it on the person's press; one press is spent by the start, so the
    *  window itself takes the new session's tab). */
   openSession?(windowId: number, session: string): void;
+  /** Whether the engine has private chats (`PRIVATE_CHATS_FEATURE`). */
+  privateChats?(): boolean;
   /** The picked folders' tokens (the Plugins page's); absent, `ui.pick` and a picked install are refused. */
   tokens?: PickTokens;
   /** Main's native folder or file dialog over the window: the path chosen, or undefined when the user cancels. */

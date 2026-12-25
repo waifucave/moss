@@ -328,6 +328,11 @@
   line-height: var(--moss-font-line-body);
 }
 
+.cl-conv__private > p {
+  color: var(--moss-color-text-muted);
+  text-align: center;
+}
+
 .cl-conv-approval__note-lost {
   margin: 4px 0 0;
   color: var(--moss-color-danger);

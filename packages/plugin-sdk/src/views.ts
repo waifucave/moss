@@ -70,6 +70,7 @@ export type SessionView = {
       files?: true;
     };
   };
+  private?: true;
   level?: string;
   planning?: {
     then: string;

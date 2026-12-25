@@ -1763,6 +1763,10 @@
                   },
                   "additionalProperties": false
                 },
+                "private": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "level": {
                   "type": "string",
                   "maxLength": 32
@@ -2726,6 +2730,10 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "private": {
+                "type": "boolean",
+                "const": true
               },
               "level": {
                 "type": "string",
@@ -11771,6 +11779,43 @@
         "additionalProperties": false
       }
     },
+    "session.closePrivate": {
+      "doc": "Closes a private chat (`SessionView.private`), which deletes it for good: the conversation, its folder and the files sent into it. Never any other session. Without `id`: every one, as MOSS Code starts or quits.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.delete": {
       "doc": "Deletes a session or a bot's conversation on this computer, with the sessions it started: its transcript, staged and received files, outputs, agent transcripts, runtime state and logs. `session_removed` follows for each.",
       "owner": "D",
@@ -12619,6 +12664,10 @@
                     ]
                   }
                 }
+              },
+              "private": {
+                "type": "boolean",
+                "const": true
               },
               "level": {
                 "type": "string",

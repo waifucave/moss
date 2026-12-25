@@ -10,7 +10,7 @@ import { PickTokens, routeCall, type TreeRoute } from "../src/main/ui/tree-calls
 const PART = "moss/canvas";
 type Answer = (params: any) => unknown;
 
-function page(answers: Record<string, Answer> = {}, o: { caps?: string[]; part?: string; gesture?: boolean } = {}) {
+function page(answers: Record<string, Answer> = {}, o: { caps?: string[]; part?: string; gesture?: boolean; privateChats?: boolean } = {}) {
   let at = 1_000;
   const tokens = new PickTokens(() => at);
   const sent: [string, any][] = [];
@@ -19,7 +19,7 @@ function page(answers: Record<string, Answer> = {}, o: { caps?: string[]; part?:
     const r = {
       caller: { windowId: 1, pluginId: o.part ?? PART, capabilities: new Set(o.caps ?? ["sessions.start", "sessions.read", "user.send"]) },
       method, params, tokens, takeGesture: () => o.gesture !== false, layer: async () => "layer", log: () => {}, refuse: (why: string) => new Error(why),
-      openSession: (_w: number, id: string) => void shown.push(id),
+      openSession: (_w: number, id: string) => void shown.push(id), ...(o.privateChats === true ? { privateChats: () => true } : {}),
       request: async (m: string, p: unknown) => {
         sent.push([m, p]);
         if (m === "computer.list") return { computers: [{ name: "Studio", link: "self" }, { name: "Laptop", link: "lan" }] };
@@ -64,6 +64,17 @@ describe("folders of an environment", () => {
     expect((await p.call("agent.folders", { computer: "Studio", at: pick("/opt/x") })).refused.about).toBe("folder");
     expect((await p.call("agent.folders", { computer: "Laptop", at: pick(join(homedir(), "code")) })).refused.why).toBe("That folder isn't on Laptop.");
   });
+});
+
+test("a private chat goes to an engine that has them, and to no older one, which would keep it", async () => {
+  const start = (p: ReturnType<typeof page>, more: object = {}) => p.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, private: true, prompt: "Hi", ...more });
+  const has = page({ "agent.start": () => ({ session: "agent_1" }) }, { privateChats: true });
+  expect(await start(has)).toEqual({ session: "agent_1" });
+  expect(has.of("agent.start")).toEqual([{ backend: "moss-code", computer: "Studio", chat: true, private: true, prompt: "Hi" }]);
+  await expect(start(has, { chat: undefined })).rejects.toThrow("only a chat is private");
+  const older = page({ "agent.start": () => ({ session: "agent_1" }) });
+  expect((await start(older)).refused.why).toContain("older than private chats");
+  expect(older.of("agent.start")).toEqual([]);
 });
 
 test("a folder of another environment for a session that is there: its token is good for that alone, once, and no path reaches the page", async () => {

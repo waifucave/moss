@@ -110,6 +110,25 @@ describe("the new session page", () => {
     expect(d.of("agent.start")[0]).toMatchObject({ root: "lib+", computer: "Studio", prompt: '"Budget.xlsx" add a total' });
   });
 
+  test("a private chat says that it isn't saved, and starts as one; a session is never private", async () => {
+    const d = door();
+    const { started } = show(d, { initialChat: true });
+    const on = await screen.findByRole("button", { name: "Private" });
+    expect([on.getAttribute("aria-pressed"), screen.queryByText(/^Not saved/)]).toEqual(["false", null]);
+    fireEvent.click(on);
+    expect(screen.getByText(/^Not saved. It's gone when you close it\.$/)).toBeDefined();
+    await pill(/^Model:/);
+    write("A present for Sam");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(box(), { key: "Enter" });
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ chat: true, private: true, prompt: "A present for Sam" });
+    cleanup();
+    show(door());
+    await pill(/^Model:/);
+    expect(screen.queryByRole("button", { name: "Private" })).toBeNull();
+  });
+
   test("a chat starts with MOSS's own agent and no folder; one the person picks goes along, and can be taken away again", async () => {
     const d = door();
     const { started } = show(d, { initialChat: true });

@@ -54,7 +54,7 @@ export function useHeldFrames(): { holdsUnder(el: Element | null | undefined): b
 }
 
 /** The question: neutral, "Keep open" is the default and has the focus; Escape keeps it open too. */
-export function CloseConfirm({ title, leave = false, onKeep, onClose }: { title: string; /** The question is about leaving the tab, not closing the panel. */ leave?: boolean; onKeep: () => void; onClose: () => void }) {
+export function CloseConfirm({ title, leave = false, words, onKeep, onClose }: { title: string; /** Its own question and what the press that closes says. */ words?: { text: string; close: string; note?: string }; /** The question is about leaving the tab, not closing the panel. */ leave?: boolean; onKeep: () => void; onClose: () => void }) {
   const keep = useRef<HTMLButtonElement>(null);
   const anyway = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -78,11 +78,12 @@ export function CloseConfirm({ title, leave = false, onKeep, onClose }: { title:
   return (
     <div className="cl-confirm" data-close-confirm="" onKeyDown={onKeyDown}>
       <div className="cl-confirm__box" role="alertdialog" aria-modal="true" aria-labelledby="cl-confirm-text">
-        <p className="cl-confirm__text" id="cl-confirm-text">{leave ? S.unsavedLeave(title) : S.unsavedClose(title)}</p>
+        <p className="cl-confirm__text" id="cl-confirm-text">{words?.text ?? (leave ? S.unsavedLeave(title) : S.unsavedClose(title))}</p>
+        {words?.note !== undefined && <p className="cl-confirm__text" role="alert">{words.note}</p>}
         <Answers>
           <Answer ref={keep} onPress={onKeep}>{S.keepOpen}</Answer>
           {/* No key: what isn't saved is gone with it. */}
-          <Answer ref={anyway} main onPress={onClose}>{leave ? S.leaveAnyway : S.closeAnyway}</Answer>
+          <Answer ref={anyway} main onPress={onClose}>{words?.close ?? (leave ? S.leaveAnyway : S.closeAnyway)}</Answer>
         </Answers>
       </div>
     </div>
