@@ -1043,6 +1043,8 @@ export class LeaseCoordinator {
         // stay here unless `main` is still the main, so a choice made meanwhile never sends them away.
         if (this.choice.current() !== main || !this.lease.holds()) {
           this.#log(`not handing the bots back to ${main}: ${this.choice.current() === this.#o.self ? "this environment is the main now" : "the main changed"}`);
+          // Another was chosen meanwhile. Its own ask was answered by this hand-back, which goes nowhere: it is its turn now, not after the pause between tries.
+          this.#handBackTriedAt = Number.NEGATIVE_INFINITY;
           return;
         }
         this.lease.setHandingOver(true);

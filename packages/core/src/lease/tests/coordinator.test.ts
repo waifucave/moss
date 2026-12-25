@@ -296,6 +296,23 @@ describe("the main environment", () => {
     }, 20_000);
   }
 
+  test("the person chooses another environment while the bots are on their way back to the one chosen before: they go to the new one at once", async () => {
+    let asked = false;
+    const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => name !== "Server" ? scope : {
+      ...scope, read: async () => { if (asked) await Bun.sleep(1_000); return scope.read(); }, // (asked whether it can take them, it reads the record first)
+    }, undefined, undefined, { ttlMs: 9_000, ttlSec: 9 });
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct() && ["Studio", "Server"].every((n) => w.n(n).mc.choice.current() === w.id("Laptop")));
+    asked = true;
+    // The Server is the main one now, and the Laptop asks it whether it can take them.
+    await w.n("Server").mc.choice.chooseSelf(clock.now());
+    (await w.c.devices.get("Server")!.transport.connect(w.id("Laptop"))).notify("link.lease.main", { at: w.n("Server").mc.choice.record()!.at });
+    await waitFor(() => w.n("Laptop").mc.choice.current() === w.id("Server"));
+    await Bun.sleep(20);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct(), 4_000);
+  }, 20_000);
+
   test("bots that were let go and that nobody took go to the main environment after a moment", async () => {
     const w = await computers(["Studio", "Laptop"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
