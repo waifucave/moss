@@ -75,13 +75,19 @@ lies on paper in its preview, as its ink is black.
 `libs/patches/0014-spot-plates-name.patch` (Photo only), in `crates/pdf/src/write/raster.rs`: the name of the description of spot colours
 in a written PDF is MOSS's own. The colours in the PDF are the same; a program that looks for the makers' name for them won't find it.
 
+`libs/patches/0015-sentence-case.patch` (Photo only), in `crates/i18n/src` (`sentence.rs`, `lib.rs`, `words.rs`): in MOSS's panel English
+words show with only the first letter large. Short forms, keys and names (PNG, Shift, Gaussian) stay, and so does every other language.
+
+`libs/patches/0016-hosted-task-bar.patch` (Photo only), in `crates/ui-canvas/src/canvas_controls` (`task_bar.rs`, `mod.rs`): the bars that hang
+at the picture show under the panel's cards, menus and bubbles, on the ground the panel paints, and not where a card is.
+
 `libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
 Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).
 
 ### PhotoCraft
 
 The Photo panel. Its shared patches are `0002-theme-name`, `0005-vector-control-names`, `0006-moss-disclosures` and
-`0014-spot-plates-name`.
+`0014-spot-plates-name`, `0015-sentence-case` and `0016-hosted-task-bar`.
 
 `photocraft/patches/0001-the-page-keeps-the-documents.patch` adds `apps/photocraft-web/src/host.rs` and changes its `src/main.rs`,
 `src/web.rs` and `Cargo.toml`: a canvas with `data-host="page"` gets its files from the page (`photocraft:open`) and hands
@@ -103,6 +109,11 @@ page, its messages and the app's own name say Photo.
 
 `photocraft/patches/0007-names-out.patch` (`crates/engine-core/src/shell_commands.rs`; `crates/ui-egui/src/links.rs`, `dialogs/credits.rs`,
 `canvas/start_screen.rs`): the help menu, the About box and the start screen link to no page of the makers and check for no updates.
+
+`photocraft/patches/0008-quiet-mends.patch`: the Quiet style after its pictures were looked at. No status strip and no scroll bars; the
+picture has the panel down to its foot and is fitted over the bar; the bar at the picture gives way to a card; the layers are mode, opacity
+and the list, with fill, the locks and the filter by kind in the card's menu; a card is as tall as what is in it; the keys are the
+person's computer's own (in a browser the build can't know it).
 
 ### FigCraft
 
@@ -475,7 +486,7 @@ Vector (`vectorcraft/patches/0007-quiet.patch`):
 | A tab for each open document | Not in MOSS's panel, which shows one document |
 | Share, export | The black button (Share), which has no link online |
 
-Photo (`photocraft/patches/0006-quiet.patch`):
+Photo (`photocraft/patches/0006-quiet.patch` and `0008-quiet-mends.patch`):
 
 | Was | Is |
 | --- | --- |
@@ -485,6 +496,8 @@ Photo (`photocraft/patches/0006-quiet.patch`):
 | Properties, adjustments, color, history and every other panel | The options' card; its name lists the panels |
 | Foreground and background color | Two rounds in the bar, which open Color |
 | Zoom, picture size | The row at the bottom left |
+| Status strip, scroll bars | None: the picture goes on behind the parts, and is moved with two fingers, the wheel or the hand |
+| A layer's fill, locks and the filter by kind | The menu of the layers' card |
 | Start screen, a tab for each open document, workspaces | Not in MOSS's panel, which shows one document |
 
 Photo library (`lightcraft/patches/0016-quiet.patch`):
