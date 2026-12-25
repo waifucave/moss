@@ -27,6 +27,7 @@ import {
   ALWAYS_CARD_KINDS, bindsOutsideRequest, callBindingOf, cardExpires, cardMetaOf, deviceMayHaveCard, isBridgeCall, levelDecision, strictestLevel, WRITE_EFFECTS, writesRunLater,
   type AnswerOrigin, type AnswerResult, type ApprovalBroker, type ApprovalDecision, type ApprovalEvent,
   type ApprovalRequest, type CardAnswer, type CardRecord, type ProofVerifier, type Reviewer, type SavedRule,
+  REVIEWER_SILENT,
 } from "../contracts/approval-broker";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { Listeners, type Unsubscribe } from "../contracts/common";
@@ -113,8 +114,7 @@ export function outsideFolderReason(computer: string | undefined, folder: string
   return `This file is outside the folders its commands may write to at "Accept edits"${computer === undefined ? "" : ` on ${computer}`}. Its file tools may change files in ${folder} until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change.`;
 }
 export const FOLDER_OPTION_ID = "folder";
-/** On the card of an act the safety reviewer should have read, and gave no verdict on (`Reviewer`'s `unavailable`). */
-export const REVIEWER_SILENT = "The reviewer didn't answer.";
+export { REVIEWER_SILENT };
 export const UNLISTED_PATHS_REASON = "The agent's request names files MOSS couldn't list, so this asks every time. Check its input.";
 
 /** A saved rule in memory: the raw key only for a rule saved in this run, which `rules()` lists; one read back from
