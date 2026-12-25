@@ -110,13 +110,13 @@ export async function mcpAppsViewStep(ctx: ExampleCtx, session: string): Promise
 }
 
 /** Sends `text` from the message field of the session's tab in the window, as a person does, and approves the card its tool `word` raises. */
-export async function sendInWindow(ctx: Pick<ExampleCtx, "cdp" | "rpc" | "approveCard">, session: string, text: string, word: string, done: () => boolean): Promise<void> {
+export async function sendInWindow(ctx: Pick<ExampleCtx, "cdp" | "rpc" | "approveCard">, session: string, text: string, word: string, done: () => boolean, press?: (doc: { session: string }, selector: string) => Promise<void>): Promise<void> {
   const box = await until("the session's message field", 30_000, () => composerDoc(ctx.cdp));
   await ctx.cdp.evaluate(box.session, "document.querySelector('.cl-composer textarea').focus()");
   await ctx.cdp.send("Input.insertText", { text }, box.session);
   await sleep(300);
   const send = await until("the send button", 10_000, () => ctx.cdp.centerOf(box.session, "button.cl-composer__send").catch(() => undefined));
-  await ctx.cdp.click(box.session, send.x, send.y);
+  await (press === undefined ? ctx.cdp.click(box.session, send.x, send.y) : press(box, "button.cl-composer__send"));
   await answered(ctx, session, word, done);
 }
 

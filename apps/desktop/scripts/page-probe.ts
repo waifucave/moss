@@ -47,12 +47,41 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
       await cdp.click(at.d.session, at.c.x, at.c.y);
       await sleep(400);
     };
+    /** Where a document stands on the screen: its frame in the one above it, up to its window. */
+    const origin = async (d: { session: string; url: string }): Promise<{ x: number; y: number }> => {
+      for (const up of await cdp.documents()) {
+        if (up.session === d.session) continue;
+        const f = (await cdp.evaluate(up.session, `(() => { const f = [...document.querySelectorAll('iframe')].find((e) => e.src === ${JSON.stringify(d.url)}); if (!f) return null; const b = f.getBoundingClientRect(); return b.width > 0 ? { x: b.x + f.clientLeft, y: b.y + f.clientTop } : null; })()`).catch(() => null)) as { x: number; y: number } | null;
+        if (f !== null) { const o = await origin(up); return { x: o.x + f.x, y: o.y + f.y }; }
+      }
+      return (await cdp.evaluate(d.session, "({ x: window.screenX, y: window.screenY + window.outerHeight - innerHeight })")) as { x: number; y: number };
+    };
+    /** A press of the runner's own mouse. */
+    const mouse = async (what: string, x: number, y: number): Promise<void> => {
+      const p = Bun.spawn([process.env.MOUSE_PRESS!, String(x), String(y)], { stdout: "pipe", stderr: "pipe" });
+      say(`mouse, ${what}: ${(await new Response(p.stdout).text()).trim()}`);
+      await p.exited;
+      await sleep(1_200);
+    };
+    const mouseOn = async (what: string, d: { session: string; url: string }, selector: string): Promise<boolean> => {
+      const b = (await cdp.evaluate(d.session, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const b = e.getBoundingClientRect(); return b.width > 0 ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; })()`).catch(() => null)) as { x: number; y: number } | null;
+      if (b === null) return false;
+      const o = await origin(d);
+      await mouse(what, o.x + b.x, o.y + b.y);
+      return true;
+    };
+    /** The yes to a card, pressed where it is drawn. */
     const approveCard = async (id: string): Promise<void> => {
       const card = (await rpc.request<{ cards: Card[] }>("card.list", {})).cards.find((c) => c.id === id), option = card?.options.find((o) => o.kind === "approve" && o.remember !== "always");
       if (card === undefined || option === undefined) return;
-      const frame = await rpc.request<{ channel: string }>("card.frame", { id });
-      const r = await rpc.request<{ accepted: boolean; reason?: string }>("card.answer", { id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
-      say(`the ${card.kind} card: ${r.accepted ? "answered yes" : `not taken (${r.reason ?? "no reason"})`}`);
+      const gone = async () => !(await rpc.request<{ cards: Card[] }>("card.list", {})).cards.some((c) => c.id === id);
+      for (let tries = 0; tries < 4 && !(await gone()); tries++) {
+        await sleep(1_500);
+        for (const d of (await cdp.documents()).filter((x) => x.url.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/`) || x.url.startsWith("moss-sealed://"))) {
+          if (await mouseOn(`yes to the ${card.kind} card`, d, `button[data-option=${JSON.stringify(option.id)}]`) && await gone()) return;
+        }
+      }
+      if (!(await gone())) say(`the ${card.kind} card wasn't answered; sealed documents: ${(await cdp.documents()).filter((x) => x.url.startsWith("moss-sealed://")).map((x) => x.url.slice(0, 80)).join(" | ")}`);
     };
     await until("the window", 120_000, () => doc(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
     if (await doc("[data-moss-welcome=skip]") !== undefined) await press("Skip for now", "[data-moss-welcome=skip]");
@@ -70,7 +99,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     await sleep(6_000);
     await toCodingSession(cdp, id, press);
     const answer = () => ctx.fake.requests.map((r) => r.toolResult?.text ?? "").find((t) => t.includes("acc-issue-"));
-    await sendInWindow({ cdp, rpc, approveCard }, id, "ACCEPTANCE-CALL Issue {}", "Issue", () => answer() !== undefined);
+    await sendInWindow({ cdp, rpc, approveCard }, id, "ACCEPTANCE-CALL Issue {}", "Issue", () => answer() !== undefined, async (d, selector) => { await mouseOn("Send", { ...d, url: (await cdp.documents()).find((x) => x.session === d.session)?.url ?? "" }, selector); });
     check(answer()!.includes("acc-issue-form"), `asked for in the window, the connector offered its form ("${answer()!.slice(0, 60)}")`);
 
     // The page's own document, and where the conversation gives it its place.
@@ -103,10 +132,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     /** A press of the runner's own mouse on something in the page. */
     const pressInPage = async (selector: string): Promise<void> => {
       const window = await at(await conversation()), place = (await box(".cl-conv-page__place")) ?? (await box("[data-moss-app-view]"))!, b = (await box(selector, await form()))!;
-      const p = Bun.spawn([process.env.MOUSE_PRESS!, String(window.x + place.x + b.x + b.w / 2), String(window.y + place.y + b.y + b.h / 2)], { stdout: "pipe", stderr: "pipe" });
-      say(`mouse: ${(await new Response(p.stdout).text()).trim()}`);
-      await p.exited;
-      await sleep(1_500);
+      await mouse(`${selector} in the page`, window.x + place.x + b.x + b.w / 2, window.y + place.y + b.y + b.h / 2);
     };
     const size = async (width: number, height: number): Promise<void> => {
       await cdp.evaluate((await conversation()).session, `(() => { window.top.resizeTo(${width}, ${height}); return true; })()`).catch((e: unknown) => say(`the window wasn't resized: ${e instanceof Error ? e.message : String(e)}`));
@@ -119,10 +145,10 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     await both("inline");
     await cdp.evaluate((await form()).session, "(() => { const e = document.getElementById('title'); e.value = 'The list stays empty after a search'; e.dispatchEvent(new Event('change')); return true; })()");
     await until("the draft kept", 20_000, async () => (reports().some((r) => r.includes("draft kept=true told=true")) ? true : undefined)).then(() => check(true, "the page kept its draft, and the agent will be told of it"), () => check(false, `the page kept its draft (${reports().at(-1) ?? "nothing said"})`));
-    await size(760, 720);
+    await size(700, 700);
     await inPlace("narrow", "[data-moss-app-view]");
     await both("narrow");
-    await size(1280, 800);
+    await size(1024, 700);
 
     await pressInPage("#more");
     if (await box(".cl-conv-page") === null) { check(false, "a press of the mouse on the page's own button showed it larger"); await press("Show it larger", ".cl-conv-app__bar button"); await sleep(1_500); } else check(true, "a press of the mouse on the page's own button showed it larger");

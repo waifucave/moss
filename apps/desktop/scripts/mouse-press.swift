@@ -5,7 +5,8 @@ import Foundation
 guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true", CommandLine.arguments.count == 3,
       let x = Double(CommandLine.arguments[1]), let y = Double(CommandLine.arguments[2]) else { print("a runner, and x y"); exit(2) }
 let at = CGPoint(x: x, y: y)
-for (type, wait) in [(CGEventType.mouseMoved, 0.3), (.leftMouseDown, 0.08), (.leftMouseUp, 0.1)] {
+// (A card takes no press of a pointer that has only just come over it.)
+for (type, wait) in [(CGEventType.mouseMoved, 1.6), (.leftMouseDown, 0.08), (.leftMouseUp, 0.1)] {
     guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left) else { print("no event"); exit(1) }
     if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: 1) }
     event.post(tap: .cghidEventTap)
