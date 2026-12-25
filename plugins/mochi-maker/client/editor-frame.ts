@@ -7,6 +7,8 @@
 /** The window of the frame, as far as this needs it. */
 export interface FrameWindow {
   mochiDesktop?: unknown;
+  /** Says that the editor is in a panel, and gives it MOSS's drawings: it lays itself out for that before anything shows. */
+  mochiPanel?: unknown;
   mochi?: unknown;
 }
 
@@ -30,12 +32,13 @@ export interface EditorEntry { base: string; scripts: string[]; styles: string[]
 /** Runs one module script of the editor's build in the editor's frame (`scriptInFrame` in the page). */
 export type ImportScript = (path: string, frame: unknown) => Promise<unknown>;
 
-/** Sets `desktop` on the editor's window, then loads the editor into it. A script that fails to load removes the frame and
+/** Sets `desktop` (and what the panel layout asks of its host, `panel`) on the editor's window, then loads the editor into it. A script that fails to load removes the frame and
  *  says so plainly. */
-export async function bootEditor(host: FrameHost, parent: unknown, desktop: unknown, entry: EditorEntry, importScript: ImportScript): Promise<BootedEditor> {
+export async function bootEditor(host: FrameHost, parent: unknown, desktop: unknown, entry: EditorEntry, importScript: ImportScript, panel?: (frame: unknown) => unknown): Promise<BootedEditor> {
   if (entry.scripts.length === 0) throw new Error("The editor's page has no script to load.");
   const frame = host.create(parent);
   frame.window.mochiDesktop = desktop;
+  if (panel !== undefined) frame.window.mochiPanel = panel(frame.frame);
   const base = entry.base.endsWith("/") ? entry.base : `${entry.base}/`;
   frame.add("div", { id: "app" });
   for (const href of entry.styles) frame.add("link", { rel: "stylesheet", href: `${base}${href}` });

@@ -1,6 +1,7 @@
 // What a panel frame and the host half say over their channel (`openChannel(api, CHANNEL, { app, session })`), and the one
 // `ui.send` event the host half sends while it serves a bot's tool call. Bytes travel as the channel message's own bytes, never
 // inside the JSON.
+import type { Picked } from "../../office/shared/picked";
 import type { Changed } from "../../office/shared/last-saved";
 import type { AppId } from "./apps";
 
@@ -18,6 +19,8 @@ export interface PanelState {
   hidden: boolean;
   name?: string;
   target?: string;
+  /** The document's own file, when the person picked it and its place isn't known (office/shared/picked.ts). */
+  picked?: Picked;
   /** The shown project's own unsaved report. */
   dirty: boolean;
   /** The tree paths of the media files this panel loaded: never written. */

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { InstallSource, PluginState } from "@waifucave/moss-protocol";
 import type { PluginRecord, RegistryChange } from "../../contracts/plugin-registry";
 import type { Suggestion } from "../../sessions/durable-host";
-import { addableOf, publisherOf, Suggestions, wordsOf, type SuggestDeps } from "../suggest";
+import { addableOf, publisherOf, setUpAwayText, Suggestions, wordsOf, type SuggestDeps } from "../suggest";
 
 const listed = (name: string, url: string | undefined, more: { server?: object; status?: string; remote?: object } = {}) => ({
   server: { name, description: `About ${name}`, version: "1.0.0", ...(url === undefined ? {} : { remotes: [{ type: "streamable-http", url, ...more.remote }] }), ...more.server },
@@ -241,6 +241,17 @@ describe("the person's own apps on a Mac", () => {
       expect(w.told[1]![0]).toBe("s2");
     });
 
+    test("a yes on the person's phone opens nothing there: the session hears where the steps are, and goes on once it is connected", async () => {
+      const w = byHand();
+      await w.s.run("s1", { id: "github", why: "search your repository" });
+      w.s.setUpAnswered("moss/github", true, "Studio");
+      expect(w.told).toEqual([["s1", setUpAwayText("GitHub", "Studio")]]);
+      expect(w.told[0]![1]).toContain("the steps are on Studio, in MOSS, Settings, Plugins, GitHub");
+      Object.assign(w.records.get("moss/github")!, { enabled: true });
+      w.answer("moss/github", "running");
+      expect([w.told.length, w.told[1]?.[1].startsWith("The user connected ")]).toEqual([2, true]);
+    });
+
     test("after a no it is proposed again only when the person names it", async () => {
       let said = "what is open today?";
       const w = byHand({ said: () => said });
@@ -252,10 +263,10 @@ describe("the person's own apps on a Mac", () => {
       expect(w.cards).toHaveLength(2);
     });
 
-    test("one that is set up already is said to be", async () => {
+    test("one that is set up already is said to be; GitHub's token has an end, which is said for when its tools aren't there", async () => {
       const w = byHand();
       Object.assign(w.records.get("moss/github")!, { state: "running", enabled: true });
-      expect([(await w.s.run("s1", { id: "github", why: "read issues" })).text, w.cards]).toEqual(["GitHub is set up already: find its tools with Glossary.", []]);
+      expect([(await w.s.run("s1", { id: "github", why: "read issues" })).text, w.cards]).toEqual(["GitHub is set up already: find its tools with Glossary. If they aren't there, its token has most likely run out (GitHub's page proposes 90 days): say so, and that the user makes a new one with the steps in MOSS, Settings, Plugins, GitHub.", []]);
     });
   });
 
@@ -269,6 +280,20 @@ describe("the person's own apps on a Mac", () => {
     expect(w.told).toHaveLength(1);
     expect(w.told[0]![1]).toContain("The user connected Apple Calendar.");
     expect((await w.s.run("s1", { id: "apple-mail", why: "For your mail" })).isError).toBe(false);
+  });
+
+  test("an app connected on another environment that is on isn't offered again: it says where it is; one that is off doesn't count", async () => {
+    let online = true;
+    for (const os of ["linux", "darwin"]) {
+      online = true;
+      const w = world({ more: { os, elsewhere: (_s, plugin) => (plugin === "moss/mac-calendar" ? [{ name: "MacBook", online }] : []) } });
+      const { text } = await w.s.run("s1", { words: "calendar" });
+      expect(text).toContain("- Apple Calendar · on MacBook");
+      expect(text).not.toContain('id "apple-calendar"');
+      expect((await w.s.run("s1", { id: "apple-calendar", why: "see whether you are free" })).text).toStartWith("Apple Calendar is connected already on MacBook: find its tools with Glossary and run them there with run_tool. Nothing was proposed.");
+      online = false;
+      expect((await w.s.run("s1", { words: "calendar" })).text).not.toContain("MacBook");
+    }
   });
 
   test("what the person said no to isn't proposed there again; a no from macOS is told", async () => {

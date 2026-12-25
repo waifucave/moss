@@ -56,6 +56,7 @@ public struct AppLaunch {
             case "connectHistory": l.scenario = .connectHistory
             case "connectService": l.scenario = .connectService
             case "connectSetUp": l.scenario = .connectSetUp
+            case "connectToken": l.scenario = .connectToken
             case "connectAll": l.scenario = .connectAll
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll

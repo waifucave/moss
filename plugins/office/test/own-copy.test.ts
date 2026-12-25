@@ -9,7 +9,8 @@ import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/tes
 import type { FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
 import { SaveGuards } from "../host/files";
-import { COPY_IDLE_MS, Headless, type Runner } from "../host/headless";
+import { COPY_IDLE_MS } from "../shared/desks";
+import { Headless, type Runner } from "../host/headless";
 import { runTool, type ToolDeps } from "../host/tools";
 import type { PanelState } from "../shared/wire";
 import { makePackage } from "./package";

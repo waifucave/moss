@@ -1,6 +1,7 @@
 // The panel frames the host half holds a channel to (one per open panel, any tab), what each last said about itself,
 // the files waiting for an editor that isn't up yet, and which frame a bot's call goes to.
 import type { Channel } from "@waifucave/moss-plugin-sdk";
+import { hashOf } from "../../office/shared/last-saved";
 import { appById, PENDING_OPEN_MS, type CreativeApp } from "../shared/apps";
 import { LIBRARY } from "../shared/library";
 import { WHO_EVENT, type OpenAnswer, type PanelApp, type PanelState, type ToPanel } from "../shared/wire";
@@ -15,8 +16,11 @@ export interface Frame {
   state?: PanelState;
 }
 
+/** The session a panel is on now. */
+export const sessionOf = (f: Frame): string | undefined => f.state?.session ?? f.session;
+
 /** A file to open in an editor once its panel's editor is up: the latest one per editor. Without bytes the panel reads it at `path` itself, and `read` gives them should it not be able to. */
-export interface PendingOpen { name: string; path?: string; bytes?: Uint8Array; read?: () => Promise<Uint8Array>; at: number }
+export interface PendingOpen { name: string; path?: string; bytes?: Uint8Array; read?: () => Promise<Uint8Array>; at: number; /** The session that asked: another's panel takes the file only while nothing is open in it. */ by?: string }
 
 /** What came of an open: handed to a frame and opened (the editor showed it), refused by it (unsaved work), not opened (the
  *  editor didn't show it: nothing in the panel changed), or kept for the panel. */
@@ -114,6 +118,7 @@ export class Frames {
     const key = this.pending(own) ? own : frame.app;
     const p = this.pending(key);
     if (p === undefined || frame.state?.dirty === true || frame.state?.hidden === true) return;
+    if (p.by !== undefined && sessionOf(frame) !== p.by && (frame.state?.name ?? frame.state?.target) !== undefined) return;
     this.#pending.delete(key);
     try {
       await this.#send(frame, p, { at: p.at });
@@ -124,8 +129,8 @@ export class Frames {
   }
 
   async #send(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
-    const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}) };
-    const ask = async (bytes?: Uint8Array) => (await frame.channel.request(msg, bytes, { timeoutMs: OPEN_RELAY_MS })).msg as { opened?: unknown; reason?: unknown; unsaved?: unknown; restarting?: unknown; unread?: unknown } | null;
+    const msg = (bytes?: Uint8Array): ToPanel => ({ op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path, ...(bytes !== undefined ? { was: hashOf(bytes) } : {}) } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}) });
+    const ask = async (bytes?: Uint8Array) => (await frame.channel.request(msg(bytes), bytes, { timeoutMs: OPEN_RELAY_MS })).msg as { opened?: unknown; reason?: unknown; unsaved?: unknown; restarting?: unknown; unread?: unknown } | null;
     let a = await ask(file.bytes);
     if (a?.unread === true && file.read !== undefined) a = await ask(await file.read());
     // Only the panel's own word that its editor shows the file counts as an open.

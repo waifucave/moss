@@ -93,6 +93,8 @@ export interface BotMcpServer {
   /** The computers it runs on, for a local server. */
   computers?: readonly string[];
   reachable?: boolean;
+  /** Home has it too (`PluginMcp.remoteOnly`): one of the person's own apps, here for the other computers that have it. */
+  home?: true;
 }
 
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */

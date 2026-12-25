@@ -45,6 +45,14 @@ describe("the editor's page", () => {
     expect(booted.mochi()).toEqual({ ok: true });
   });
 
+  test("the panel's host is on the editor's window before its scripts, made for the editor's own frame", async () => {
+    const { host, ops, win } = fakeHost();
+    await bootEditor(host, {}, {}, { base: BASE, scripts: ["a.js"], styles: [] }, async (path) => { ops.push(`import ${path}`); }, (frame) => ({ of: frame }));
+    expect(win.mochiPanel).toEqual({ of: { tag: "iframe" } });
+    expect(ops.indexOf("set mochiPanel")).toBeGreaterThan(-1);
+    expect(ops.indexOf("set mochiPanel")).toBeLessThan(ops.indexOf("import a.js"));
+  });
+
   test("a failed import shows a plain error and leaves no frame; the scripts after it are not run", async () => {
     const { host, ops } = fakeHost();
     const ran: string[] = [];

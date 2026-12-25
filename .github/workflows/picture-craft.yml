@@ -46,6 +46,11 @@ on:
         type: string
         default: ""
 
+      mochi_ref:
+        description: "A commit of waifucave/Mochi-Maker: its editor is built here and pictured in place of the release pin's"
+        type: string
+        default: ""
+
       rows:
         description: "Instead of pictures: one acceptance unit (creative, office or media) over the builds named in web_builds, so a build passes the app's own rows before it is released and pinned. Linux, Windows or macOS"
         type: choice
@@ -157,6 +162,38 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/ci/stage-source-builds.ts plugins/office plugins/creative plugins/media plugins/mochi-maker
 
+      # Mochi Maker's pictures show the sample model of its own repository, at the pinned release or at the commit under test.
+      - name: Which Mochi Maker
+        if: inputs.rows == '' && (inputs.editors == '' || contains(inputs.editors, 'mochi') || contains(inputs.editors, 'all'))
+        id: mochi
+        env:
+          REF: ${{ inputs.mochi_ref }}
+        run: |
+          pinned="$(bun -e 'console.log(require("./plugins/mochi-maker/moss.build.json").fetch.all[0].url.split("/").at(-2))')"
+          echo "ref=${REF:-$pinned}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.mochi.outputs.ref != ''
+        with:
+          repository: waifucave/Mochi-Maker
+          ref: ${{ steps.mochi.outputs.ref }}
+          path: .mochi-maker
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.mochi.outputs.ref != '' && inputs.mochi_ref != ''
+        with:
+          node-version: 22
+
+      - name: Mochi Maker's editor from that commit, in place of the release's
+        if: steps.mochi.outputs.ref != '' && inputs.mochi_ref != ''
+        run: |
+          set -euo pipefail
+          (cd .mochi-maker && npm ci && npm run build:editor)
+          test -f .mochi-maker/packages/editor/dist/index.html
+          rm -rf plugins/mochi-maker/editors/editor-web
+          cp -R .mochi-maker/packages/editor/dist plugins/mochi-maker/editors/editor-web
+
       - name: The app's own rows over these builds
         if: inputs.rows != ''
         env:
@@ -176,6 +213,7 @@ jobs:
         shell: bash
         env:
           EDITORS: ${{ inputs.editors }}
+          MOSS_MOCHI_SAMPLE: ${{ steps.mochi.outputs.ref != '' && format('{0}/.mochi-maker/samples/mochi', github.workspace) || '' }}
         run: |
           set -u
           out="$RUNNER_TEMP/craft-pictures"

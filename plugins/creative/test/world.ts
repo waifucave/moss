@@ -5,7 +5,8 @@ import { fakeApi, fakeFiles as fakeSdkFiles, fakePiecedWrites, fakeStreams } fro
 import { PanelController } from "../client/controller";
 import { FigEditor, PdfEditor, PhotoEditor, VectorEditor, type BaseEditor } from "../client/editor";
 import { Frames } from "../host/frames";
-import { servePanel } from "../host/index";
+import { heldBy, servePanel } from "../host/index";
+import { Photo, type Runner } from "../host/photo";
 import { runTool, type ToolDeps } from "../host/tools";
 import { appById, type AppId, type CreativeApp } from "../shared/apps";
 
@@ -23,7 +24,7 @@ export const photoFile = (format: string, text: string): Uint8Array => {
 };
 export const textOf = (b: Uint8Array | undefined): string | undefined => (b === undefined ? undefined : dec.decode(b));
 /** The content a fake keeps of a file: whatever follows the magic or the svg tag. */
-const contentOf = (b: Uint8Array): string => dec.decode(b).replace(/^PK\x03\x04/, "").replace(/^%PDF-1\.4\n/, "").replace(/^<\?xml[^>]*\?><svg[^>]*>/, "").replace(/<\/svg>$/, "");
+export const contentOf = (b: Uint8Array): string => dec.decode(b).replace(/^PK\x03\x04/, "").replace(/^%PDF-1\.4\n/, "").replace(/^<\?xml[^>]*\?><svg[^>]*>/, "").replace(/<\/svg>$/, "");
 
 interface Doc { id: number; title: string; content: string; dirty: boolean }
 export type Mode = "shown" | "ignore";
@@ -455,11 +456,12 @@ export interface World {
   fs: ReturnType<typeof disk>;
   frames: Frames;
   picks: { save?: FilePickResult; open?: { name: string; token: string; size: number } };
-  tool(name: string, args: Record<string, unknown>): Promise<{ text: string; error: boolean }>;
+  /** One call of a bot; `session`: the session it comes from (the panel's own is s1). */
+  tool(name: string, args: Record<string, unknown>, session?: string): Promise<{ text: string; error: boolean }>;
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number; eventMs?: number; largeBytes?: number } = {}): Promise<World> {
+export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number; eventMs?: number; largeBytes?: number; /** The Photo tools' program, and where its copies live. */ program?: Runner; tmpRoot?: string } = {}): Promise<World> {
   const app = appById(appId)!;
   const streams = fakeStreams();
   const fs = disk(files);
@@ -498,8 +500,12 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
   for (let i = 0; i < 400 && frames.list(appId)[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
   if (frames.list(appId)[0]?.state?.ready !== true) throw new Error("the panel never became ready");
   const deps: ToolDeps = { frames, files: fs, downloads: { status: async () => ({ state: "ready", size: 1 }) }, timeoutMs: 3_000, saveTimeoutMs: 3_000 };
-  const tool = async (name: string, args: Record<string, unknown>) => {
-    const r = await runTool(deps, name, args);
+  if (o.program !== undefined) {
+    const downloads = { list: async () => ["photocraft-cli-linux-x64"], status: async () => ({ state: "ready" as const, size: 1 }), fetch: async () => ({ base: "/x/" }), program: async (n: string, p: string) => ({ path: `/${n}/${p}`, dir: `/${n}` }) };
+    deps.photo = new Photo({ files: fs, downloads, confirm: async () => true, held: () => heldBy(frames), run: o.program, platform: "linux", ...(o.tmpRoot !== undefined ? { tmpRoot: o.tmpRoot } : {}) });
+  }
+  const tool = async (name: string, args: Record<string, unknown>, session?: string) => {
+    const r = await runTool({ ...deps, ...(session !== undefined ? { caller: async () => session } : {}) }, name, args);
     return { text: (r.content[0] as { text: string }).text, error: r.isError === true };
   };
   return { app, ctl, editor, craft, fs, frames, picks, tool };

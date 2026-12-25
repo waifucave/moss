@@ -230,7 +230,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     }];
 
     // An attach answer says in one line how many tools that environment has that this one lacks (`tree/run-tool.ts`).
-    const otherToolsOn = d.otherTools === undefined ? undefined : (computer: string): number => otherToolsOf(d.otherTools!(s.kind, s.bot)).filter((t) => t.computers.includes(computer)).length;
+    const otherToolsOn = d.otherTools === undefined ? undefined : (computer: string): number => otherToolsOf(d.otherTools!(s.kind, s.bot)).filter((t) => t.home !== true && t.computers.includes(computer)).length;
     const tools = door.computerTools({ ...(s.harness === true ? { builtIns: true as const } : {}), ...(otherToolsOn === undefined ? {} : { otherToolsOn }) });
     const names = new Set(tools.map((t) => t.name));
     const note = lost ? ` The environment you were attached to is no longer one of the user's, so you are attached to ${s.computer}, where this session runs.` : "";
