@@ -24,7 +24,13 @@ final class SetUpOnPhoneUITests: XCTestCase {
         keep("set-up-phone-1-card")
         // A card takes no press in its first moment.
         let ready = expectation(for: NSPredicate(format: "isEnabled == true AND isHittable == true"), evaluatedWith: yes)
-        wait(for: [ready], timeout: 15)
+        guard XCTWaiter.wait(for: [ready], timeout: 15) == .completed else {
+            // What stood in the way, for the run's log.
+            let lines = app.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label).joined(separator: " | ")
+            let notices = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.allElementsBoundByIndex.map(\.label)
+            keep("set-up-phone-not-ready")
+            return XCTFail("the yes takes no press: enabled \(yes.isEnabled), hittable \(yes.isHittable), at \(yes.frame), app state \(app.state.rawValue), system notices \(notices), on screen: \(lines)")
+        }
         yes.tap()
         XCTAssertTrue(yes.waitForNonExistence(timeout: 15), "the yes is taken")
         XCTAssertEqual(app.state, .runningForeground, "no page opened over MOSS")
