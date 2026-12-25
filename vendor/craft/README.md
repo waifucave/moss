@@ -1,6 +1,6 @@
 # MOSS's builds of the Craft editors
 
-MOSS builds its nine editor panels from the Craft editors (by the ArtCraft team, MIT or Apache-2.0) with the
+MOSS builds its ten editor panels from the Craft editors (by the ArtCraft team, MIT or Apache-2.0) with the
 changes below. The source is not kept here: `pins.json` names the exact upstream commits, and the patches in this folder
 are applied on them on GitHub's runners (`.github/workflows/craft-build.yml`). Nothing is built on a developer's computer.
 
@@ -74,6 +74,28 @@ lies on paper in its preview, as its ink is black.
 
 `libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
 Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).
+
+### PhotoCraft
+
+The Photo panel. Its shared patches are `0002-theme-name`, `0005-vector-control-names` and `0006-moss-disclosures`.
+
+`photocraft/patches/0001-the-page-keeps-the-documents.patch` adds `apps/photocraft-web/src/host.rs` and changes its `src/main.rs`,
+`src/web.rs` and `Cargo.toml`: a canvas with `data-host="page"` gets its files from the page (`photocraft:open`) and hands
+every file it writes to the page (`photocraft:save`), never to a download. A file asked for by its name (`app.save`) carries `id: "asked"`.
+
+`photocraft/patches/0002-commands-for-the-page.patch` adds `apps/photocraft-web/src/api.rs` (`window.photocraft`: commands, execute,
+request, uiInspect, screenshot), with its `src/main.rs`, `src/web.rs` and `Cargo.toml`, and lets the parts of `crates/ui-egui/src` that answer
+them (`app.rs`, `lib.rs`, `app/frame.rs`, `control/inspect.rs`, `dialogs.rs`, `jobs_ui.rs`) run in a browser too. Before, they were for the desktop only.
+
+`photocraft/patches/0003-the-pages-theme.patch` (`apps/photocraft-web/src/main.rs`, `web.rs`; `crates/ui-egui/src/app.rs`, `lib.rs`,
+`app/framework.rs`, `app/prefs.rs`): the page's theme, light or dark, is shown at once and stays over the editor's own choice.
+
+`photocraft/patches/0004-names-out.patch` (`apps/photocraft-web/index.html`, `src/web.rs`; `crates/ui-egui/src/app/framework.rs`): the
+page, its messages and the app's own name say Photo.
+
+`photocraft/patches/0005-moss-symbols.patch` (`apps/photocraft-web/src/main.rs`, `src/web.rs`): the hook for MOSS's symbols.
+
+`photocraft/patches/0006-quiet.patch`: the Quiet style (below).
 
 ### FigCraft
 
@@ -219,9 +241,9 @@ list of editor names and successful run IDs from the picture checkout's commit, 
 `figcraft=123,gridcraft=456,vectorcraft=789`. The runner reads the file digests from the builds
 and stages the web files with the usual per-file checks. Leave the input empty to see the release pins.
 The preview changes only the picture job's checkout. The `controls` folder contains the SVGs, command
-names and Rust painters for the seven panels listed in `panel-icons.json`.
+names and Rust painters for the eight panels listed in `panel-icons.json`.
 
-Select `canvas_previews` in the Linux picture job for those seven canvases. Vector, PDF and Photo
+Select `canvas_previews` in the Linux picture job for those eight canvases. Vector, PDF and Photo
 library use the same patches, fonts, host theme and preparation as their normal MOSS builds.
 Documents also
 connects `crates/ui-egui/src/icons/glyphs.rs` for text formatting controls. No geometry comes from an
@@ -348,7 +370,7 @@ Where Design's commands are now:
 | Import report | One line when something in the file is shown differently; otherwise nothing |
 | Size under the selection | While it changes; at rest it is in the options |
 
-### The other eight (`<editor>/patches/*-quiet.patch`)
+### The other nine (`<editor>/patches/*-quiet.patch`)
 
 Each has a `crates/ui-egui/src/quiet.rs` with what it puts in the parts, a `quiet_tests.rs` that craft-build runs, and small
 changes where its own code drew a title bar, a ribbon, a dock or a status bar, or opened a panel beside the work. All of it is
@@ -445,6 +467,18 @@ Vector (`vectorcraft/patches/0007-quiet.patch`):
 | Scroll bars | Scrolling, the hand in the bar, or the space bar held |
 | A tab for each open document | Not in MOSS's panel, which shows one document |
 | Share, export | The black button (Share), which has no link online |
+
+Photo (`photocraft/patches/0006-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Tool column | The bar, a kind of tool to a button; More has every tool |
+| Options bar | A bubble over the bar, off until asked for; the bar's Tool Options shows it |
+| Layers | The left card |
+| Properties, adjustments, color, history and every other panel | The options' card; its name lists the panels |
+| Foreground and background color | Two rounds in the bar, which open Color |
+| Zoom, picture size | The row at the bottom left |
+| Start screen, a tab for each open document, workspaces | Not in MOSS's panel, which shows one document |
 
 Photo library (`lightcraft/patches/0016-quiet.patch`):
 
