@@ -66,10 +66,7 @@ export function SideStrip(now: {
             : shown.id === "files" ? <Library bots={props.bots} onFile={(owner, f) => props.onFile(f, owner)} />
             : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} />
             : shown.id === "agents" ? <Agents bots={props.bots} />
-            : shown.id === "routines" ? <div className="side__cards" data-routines>
-                {props.bots.map((b) => <Routines key={b.id} card front bot={b} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />)}
-                <None>Ask a bot to do something every day or every week.</None>
-              </div>
+            : shown.id === "routines" ? <EveryRoutine bots={props.bots} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />
             : panel(shown.id === "environment" ? ENVIRONMENT_SCREEN : shown.id)}
         </section>
       ) : null}
@@ -122,6 +119,20 @@ function Plugins({ onPlugin }: { onPlugin: (id: string) => void }) {
       <span className="found__icon"><MossIcon name="plugin" size={20} /></span>
       <span className="side__words">{p.name}<small>{p.enabled ? "On" : "Off"}</small></span>
     </button></li>))}</ul>;
+}
+
+/** Every bot's routines, a card for each, and at the foot a search by a routine's name, when it runs or its bot. */
+function EveryRoutine({ bots, cardsKey }: { bots: readonly BotRow[]; cardsKey?: string }) {
+  const [query, setQuery] = useState(""), q = query.trim().toLowerCase();
+  return <div className="side__searched">
+    <div className="side__cards" data-routines>
+      {bots.map((b) => <Routines key={b.id} card front bot={b} query={b.name.toLowerCase().includes(q) ? "" : q} {...(cardsKey !== undefined ? { cardsKey } : {})} />)}
+      <None>{q !== "" ? "Nothing found." : "Ask a bot to do something every day or every week."}</None>
+    </div>
+    <div className="library__foot">
+      <label><MossIcon name="search" size={18} /><input type="search" aria-label="Search routines" placeholder="Search routines" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} /></label>
+    </div>
+  </div>;
 }
 
 /** So many of a bot's agents stand there at once, and all that still do something; a press brings the others. Two full rows where two

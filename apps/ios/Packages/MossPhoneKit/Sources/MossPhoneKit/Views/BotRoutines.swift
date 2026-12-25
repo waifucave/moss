@@ -22,6 +22,13 @@ struct BotRoutines: View {
     /// Which of them are shown, by how they stand.
     private enum Shown: String, CaseIterable { case all = "All", active = "Active", paused = "Paused", done = "Completed" }
     @State private var shown = Shown.all
+    @State private var words = ""
+    @FocusState private var typing: Bool
+    private var looked: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// A bot's own name finds all of its routines.
+    private func finds(_ r: PhoneRoutine, _ bot: Bot) -> Bool {
+        looked.isEmpty || bot.name.localizedStandardContains(looked) || r.name.localizedStandardContains(looked) || r.triggers.contains { $0.words.localizedStandardContains(looked) }
+    }
     private func stands(_ r: PhoneRoutine) -> Shown { r.state == "paused" ? .paused : ["active", "waiting-for-ok"].contains(r.state) ? .active : .done }
 
     var body: some View {
@@ -29,12 +36,12 @@ struct BotRoutines: View {
     }
     private var page: some View {
         let all = models ?? [], any = all.contains { $0.routines?.isEmpty == false }
-        let cards = all.map { m in (model: m, rows: (m.routines ?? []).filter { plain || shown == .all || stands($0) == shown }) }.filter { !$0.rows.isEmpty || plain || shown == .all }
+        let cards = all.map { m in (model: m, rows: (m.routines ?? []).filter { (plain || shown == .all || stands($0) == shown) && finds($0, m.bot) }) }.filter { !$0.rows.isEmpty || ((plain || shown == .all) && (looked.isEmpty || $0.model.bot.name.localizedStandardContains(looked))) }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if any, !plain { kinds }
                 ForEach(cards, id: \.model.bot.id) { card($0.model, $0.rows) }
-                if any, cards.isEmpty { EmptyLine(shown == .active ? "None is active." : shown == .paused ? "None is paused." : "None is completed.").padding(.top, 40) }
+                if !all.isEmpty, cards.isEmpty { EmptyLine(!looked.isEmpty ? "Nothing found." : shown == .active ? "None is active." : shown == .paused ? "None is paused." : "None is completed.").padding(.top, 40) }
                 if plain, models?.isEmpty == true, !failed { SideNone(more: "Ask a bot to do something every day or every week.") }
             }
             .frame(maxWidth: plain ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity)
@@ -52,7 +59,13 @@ struct BotRoutines: View {
         }
         .background { if !plain { Color.cardsPage.ignoresSafeArea() } }
         .scrollEdgeEffectStyle(.soft, for: .vertical)
-        .fadesOverTabs(!plain)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            if !all.isEmpty {
+                let search = PageSearch(words: $words, prompt: "Search routines", id: "routines-search", typing: $typing)
+                if plain { search.padding(.bottom, 16) } else { PhoneBar { search.padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width) } }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Routines")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(plain ? .hidden : .automatic, for: .navigationBar)

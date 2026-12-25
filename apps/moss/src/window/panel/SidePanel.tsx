@@ -278,7 +278,7 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
 
 /** The bot's routines, each usable: run now, pause or resume, edit. A change is the person's own press (main checks it);
  *  the engine's why shows beside the routine when it refuses. */
-export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number; /** One card among every bot's, with a plus for a new one. */ card?: true }) {
+export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number; /** One card among every bot's, with a plus for a new one. */ card?: true; /** In a card: only the routines these words are in, and no card without one. */ query?: string }) {
   const [routines, setRoutines] = useState<RoutineRow[] | "waiting" | undefined>(undefined);
   const [said, setSaid] = useState<{ id: string; words: string } | undefined>(undefined);
   const [editing, setEditing] = useState<string | undefined>(undefined);
@@ -316,6 +316,8 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
   if (props.card === true) {
     if (routines === undefined) return <i hidden data-loading />;
     if (routines === "waiting") return <i hidden data-waiting />;
+    const q = props.query ?? "", rows = routines.filter((r) => q === "" || editing === r.id || r.name.toLowerCase().includes(q) || r.schedule.toLowerCase().includes(q));
+    if (q !== "" && rows.length === 0 && !making) return null;
     return <section className="agents" aria-label={`${name}'s routines`}>
       <h3><Face name={name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{name}</span>
         <button type="button" className="agents__dots" data-routine-new aria-label={`New routine for ${name}`} title="New routine" aria-expanded={making} onClick={() => { setEditing(undefined); setMaking((m) => !m); }}><MossIcon name="plus" size={20} /></button></h3>
@@ -323,7 +325,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
         if (saved) setRoutines((rows) => Array.isArray(rows) ? [...rows.filter((row) => row.id !== saved.id), saved] : rows);
         setMaking(false); setReload((n) => n + 1);
       }} /> : null}
-      <ul>{routines.map((r) => {
+      <ul>{rows.map((r) => {
         const gone = r.state === "duplicate" || r.state === "bot-removed";
         const edit = (): void => { setSaid(undefined); setMaking(false); setEditing((now) => now === r.id ? undefined : r.id); };
         return <li key={r.id} data-routine={r.id} data-state={r.state}>

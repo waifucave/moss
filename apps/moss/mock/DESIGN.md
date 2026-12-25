@@ -329,6 +329,8 @@ Memory is no block and no entry of the sidebar any more (the owner, 2026-12-24: 
 
 Routines are cards (corner 24, the rim): a clock, the name, when it runs, the edit sign; over them All, Active, Paused, Completed; the plus goes to the chat, where the bot is asked for one.
 
+A search stands at the foot, as the Library's and on every device (the owner, 2026-12-25): "Search routines", by a routine's name, when it runs or its bot (a bot's name shows all of its own); with the tabs, among what the picked one shows. "Nothing found." where nothing is.
+
 A plus at the end of each bot's name makes a routine by hand (the owner, 2026-12-25). The iPad and the iPhone: a sheet, "New routine", "New for Juniper", with Cancel and Create; the Mac: the same form in the card, under the name. Its fields: the name, when (at a time on picked days, every so often, or the engine's own line; begins at every day, 9:00), what it does, the model (the bot's own unless another is picked), on the Mac also what happens without internet. Create wakes once there are a name, a time and what it does. The plus at the page's top that led to the chat is gone. The Mac's edit form has the same "When" instead of the bare line (`panel/when.ts`, as `RoutineSchedule.swift`).
 
 To build in the engine: `routine.create { bot, name, schedule, instructions, model?, effort?, offline? }`, answering `{ routine }`, for the person's window and their paired phone only, as `routine.edit`. The apps call it already; until it is there they say so in the form.

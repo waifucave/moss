@@ -92,16 +92,7 @@ struct LibraryPage: View {
     private var bar: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
-                HStack(spacing: 10) {
-                    MossGlyph(.search, size: 22).foregroundStyle(Color.primary)
-                    TextField("", text: $words, prompt: Text("Search files").foregroundStyle(Theme.subtle)).focused($typing).submitLabel(.search).autocorrectionDisabled()
-                        .accessibilityIdentifier("library-search")
-                    if !words.isEmpty {
-                        Button { words = "" } label: { MossGlyph(.close, size: 18).foregroundStyle(Theme.subtle).frame(width: 30, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Clear")
-                    }
-                }
-                .padding(.leading, 14).padding(.trailing, 8).frame(height: 46).contentShape(.capsule).onTapGesture { typing = true }
-                .glassEffect(.regular.interactive(), in: .capsule)
+                PageSearch(words: $words, prompt: "Search files", id: "library-search", typing: $typing)
                 Menu {
                     Picker("Kind", selection: $kind) {
                         Text("All kinds").tag(Kind?.none)
@@ -228,5 +219,24 @@ struct LibraryPage: View {
             items = all; failed = false
             pages = next
         }
+    }
+}
+
+/// The search at a page's foot, in glass: what is typed narrows the page.
+struct PageSearch: View {
+    @Binding var words: String
+    let prompt: String, id: String
+    @FocusState.Binding var typing: Bool
+    var body: some View {
+        HStack(spacing: 10) {
+            MossGlyph(.search, size: 22).foregroundStyle(Color.primary)
+            TextField("", text: $words, prompt: Text(prompt).foregroundStyle(Theme.subtle)).focused($typing).submitLabel(.search).autocorrectionDisabled()
+                .accessibilityIdentifier(id)
+            if !words.isEmpty {
+                Button { words = "" } label: { MossGlyph(.close, size: 18).foregroundStyle(Theme.subtle).frame(width: 30, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Clear")
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, 8).frame(height: 46).contentShape(.capsule).onTapGesture { typing = true }
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
 }
