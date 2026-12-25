@@ -17,12 +17,15 @@ const node = (role: string, label: string | null, frame: [number, number, number
 const PACE: Partial<Pace> = { quiet: 12, patience: 30, limit: 400, empty: 60, poll: 3, find: 40, step: 2, answer: 300 };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
 
+/** The head of a PNG of this size: all that is read of one here. */
+const pngOf = (width: number, height: number) => { const b = Buffer.from(PNG.subarray(0, 24)); b.writeUInt32BE(width, 16); b.writeUInt32BE(height, 20); return b; };
+
 const hosts: PreviewHost[] = [];
 afterEach(async () => { for (const h of hosts.splice(0)) await h.dispose(); });
 
 /** A form: a field, two buttons of one name, a switch, a button that is off, what is hidden and what is below the screen. */
 function form() {
-  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, extra: [] as Node[], blank: 0 };
+  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0 };
   const tree = () => node("AXApplication", "Sample", [0, 0, 402, 874], {
     screen: { width: 402, height: 874, orientation: s.turn },
     children: [
@@ -62,7 +65,7 @@ function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pa
   const stopped: string[] = [];
   const events: AgentEvent[] = [];
   const run = fakeRun((c) => {
-    if (c.args[1] === "io") writeFileSync(c.args.at(-1)!, PNG);
+    if (c.args[1] === "io") writeFileSync(c.args.at(-1)!, app.s.png);
     if (c.args[0] === "orientation") app.s.turn = String(c.args[3]);
     if (c.args[0] === "-extract" && c.args[1] === "CFBundleIdentifier") return { stdout: "com.example.App\n" };
     const own = o.answer?.(c);
@@ -477,9 +480,18 @@ describe("the simulator itself", () => {
     expect(sips.args.slice(0, 3)).toEqual(["-z", "874", "402"]);
     expect(existsSync(sips.args.at(-1)!)).toBe(false);
     await t.use({ do: "rotate", value: "landscape-right" });
+    t.s.png = pngOf(1206, 2622);
     await t.use({ do: "picture", value: "full" });
     expect(t.run.calls.filter((c) => c.program === "sips").at(-1)!.args.slice(0, 2)).toEqual(["-r", "270"]);
     expect((await t.use({ do: "tap", x: 5, y: 5, then: "picture" })).pictures).toHaveLength(1);
+  });
+
+  test("a turned screen whose picture comes turned already is not turned again", async () => {
+    const t = make();
+    await t.use({ do: "rotate", ...one, value: "landscape-left" });
+    const sips = async (width: number, height: number) => { t.s.png = pngOf(width, height); await t.use({ do: "picture" }); return t.run.calls.filter((c) => c.program === "sips").at(-1)!.args.slice(0, -1); };
+    expect(await sips(1206, 2622)).toEqual(["-z", "874", "402", "-r", "90"]);
+    expect(await sips(2622, 1206)).toEqual(["-z", "402", "874"]);
   });
 
   test("stop shuts it down and frees it", async () => {

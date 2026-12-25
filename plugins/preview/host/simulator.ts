@@ -489,14 +489,21 @@ export class Simulators {
       const file = join(dir, "screen.png");
       const shot = await this.host.screenshotFile(d.udid, file);
       if (!shot.ok) refuse(`No picture of ${nameOf(d)}: ${oneLine(shot.message)}.`);
-      // One pixel for one point, and turned as it is seen: a place in the picture is a place the tool takes.
-      const degrees = { portrait: 0, "landscape-left": 90, "portrait-upside-down": 180, "landscape-right": 270 }[g.turn];
-      const scaled = !full && g.width > 0;
-      if (scaled || degrees !== 0) await this.#run(SIPS, [...(scaled ? ["-z", String(g.height), String(g.width)] : []), ...(degrees !== 0 ? ["-r", String(degrees)] : []), file]);
-      const png = await readFile(file);
-      if (png.length < 24 || png.toString("hex", 0, 8) !== "89504e470d0a1a0a") refuse("The simulator gave no picture.");
-      const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+      const read = async () => {
+        const png = await readFile(file);
+        if (png.length < 24 || png.toString("hex", 0, 8) !== "89504e470d0a1a0a") refuse("The simulator gave no picture.");
+        return { png, width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+      };
+      // One pixel for one point, and turned as it is seen: a place in the picture is a place the tool takes. Up to Xcode 26 simctl gives the panel's
+      // unturned picture, with Xcode 27 one that is turned already: a wide one says so itself, one that is upside down only by its system.
+      const came = await read();
       const size = seenSize(g);
+      const done = g.turn === "portrait-upside-down" ? system(d) >= 27_000 : came.width > came.height === size.width > size.height;
+      const degrees = done ? 0 : { portrait: 0, "landscape-left": 90, "portrait-upside-down": 180, "landscape-right": 270 }[g.turn];
+      const scaled = !full && g.width > 0;
+      const to = degrees === 0 ? size : g;
+      if (scaled || degrees !== 0) await this.#run(SIPS, [...(scaled ? ["-z", String(to.height), String(to.width)] : []), ...(degrees !== 0 ? ["-r", String(degrees)] : []), file]);
+      const { png, width, height } = await read();
       return [{ type: "text", text: `${nameOf(d)}, picture ${width}x${height}${scaled ? ": one pixel is one point, as x and y are here" : g.width > 0 ? `; x and y here are points of ${size.width}x${size.height}` : ""}.` }, { type: "image", data: png.toString("base64"), mimeType: "image/png" }];
     } finally { await rm(dir, { recursive: true, force: true }); }
   }
