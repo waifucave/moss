@@ -34,7 +34,7 @@ class OverKeysTest {
         val client = FakeEngineClient(if (code) FakeEngineClient.Scenario.composerControls else FakeEngineClient.Scenario.quiet)
         val source = if (code) ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }) else ConversationModel.Source.OfBot(SampleData.bots.first())
         val model = ConversationModel(source, client)
-        val cards = CardsModel(client, if (code) PhoneApp.code else PhoneApp.moss) { SampleData.now }
+        val cards = CardsModel(client, if (code) PhoneApp.code else PhoneApp.moss, now = { SampleData.now })
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalStill provides true) {
                 MossTheme(dark) { ConversationScreen(model, cards, onBack = {}, keyboardInsets = inset) }

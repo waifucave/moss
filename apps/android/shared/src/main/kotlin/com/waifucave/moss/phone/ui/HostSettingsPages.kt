@@ -282,10 +282,13 @@ internal fun HostPageBody(page: HostPage, model: SettingsModel, now: Long, open:
 private fun PluginPage(id: String, model: SettingsModel, field: @Composable (SettingsEntry) -> Unit) {
     val scope = rememberCoroutineScope()
     val host = model.host
-    LaunchedEffect(id) { host.loadMuted(); host.loadTools() }
-    val plugin = host.plugins.firstOrNull { it.id == id } ?: return SettingsGroup { QuietRow("This plugin was removed.") }
+    val there = model.there
+    LaunchedEffect(id) { if (there == null) { host.loadMuted(); host.loadTools() } }
+    // Opened from a card, before the environment has answered.
+    val plugin = host.plugins.firstOrNull { it.id == id } ?: return if (there != null && !host.checked) Waits(model)
+        else SettingsGroup { QuietRow(if (there != null) "$there is off or can't be reached. Its settings show here once it's back." else "This plugin was removed.") }
     val up = plugin.setUp
-    val here = model.computer?.name ?: "your environment"
+    val here = model.named ?: "your environment"
     val fields = model.fieldsOf(id)
     SettingsGroup {
         SwitchRow(if (up == null) plugin.name else "Turn on", plugin.enabled, "plugin:$id" !in host.busy, "settings-plugin-switch") { on -> scope.launch { host.setPlugin(plugin, on) } }
@@ -302,11 +305,14 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
     }
     if (up != null) {
         SetUpSteps(up.steps)
-        if (fields.isNotEmpty()) { SettingsSectionHeader("Settings"); SettingsGroup { fields.forEach { key(it.id) { field(it) } } } }
+        if (fields.isNotEmpty()) {
+            SettingsSectionHeader("Settings"); SettingsGroup { fields.forEach { key(it.id) { field(it) } } }
+            model.place?.let { Text(it, style = MossType.footnote, color = MossTheme.colors.secondary, modifier = Modifier.padding(start = 37.dp, top = 6.dp, end = 32.dp).testTag("settings-set-up-place")) }
+        }
         if (up.signIn) SignIns(plugin, model, here)
     }
     ToolsOfPlugin(model, id)
-    if (plugin.removable) {
+    if (plugin.removable && there == null) {
         Spacer(Modifier.height(22.dp))
         SettingsGroup {
             PressRow("Remove plugin", "settings-plugin-remove", destructive = true, enabled = "remove:$id" !in host.busy) { scope.launch { host.remove(plugin) } }

@@ -23,6 +23,7 @@ test("what a phone does where it changes or starts something is held to its bein
       "session.switchBranch",
       "session.createPr",
       "session.stageImage",
+      "plugin.setEnabled",
     ]
   `);
 });

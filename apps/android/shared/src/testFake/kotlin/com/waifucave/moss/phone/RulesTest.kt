@@ -12,6 +12,7 @@ import com.waifucave.moss.phone.vm.BotsListModel
 import com.waifucave.moss.phone.vm.ARM_MS
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.MemoryPinStore
+import com.waifucave.moss.phone.vm.SteadyClock
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -20,7 +21,7 @@ import java.util.Locale
 import kotlin.random.Random
 
 /** A clock a second further on at every read: a card's wait (CardsModel.ARM_MS) is always over by the next look. */
-fun steppingClock(): () -> Long { var t = 0L; return { t += 1_000; t } }
+fun steppingClock(): SteadyClock { var t = 0L; return SteadyClock { t += 1_000; t } }
 
 /** Answers as a screen would after showing the card whole (its values fit): the model takes no approval before that. */
 suspend fun CardsModel.answerShown(card: Card, option: CardOption) { scrolled(card, overflows = false, reachedEnd = false); answer(card, option) }
@@ -169,7 +170,7 @@ class RulesTest {
         val c = FakeEngineClient()
         c.setOtherAppInstalled(false)
         var t = 0L
-        val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, { t })
+        val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, SteadyClock { t })
         m.load()
         t += 10_000
         val waiting = m.cards.filter { m.note(it) == null }

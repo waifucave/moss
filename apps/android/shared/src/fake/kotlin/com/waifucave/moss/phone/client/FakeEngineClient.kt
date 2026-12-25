@@ -23,6 +23,8 @@ class FakeEngineClient(
     enum class Scenario {
         /** Paired; a bot asks to set up GitHub, whose token is still missing, or kept already. */
         connectToken, connectTokenKept,
+        /** The same of a bot on another environment, Laptop, which is on. */
+        connectThere,
         /** Paired, everything quiet. */
         idle, projects,
         /** Paired; the coding session c1 has two side chats, one with a question for the person. */
@@ -316,6 +318,11 @@ class FakeEngineClient(
             Scenario.editBot -> cardList = mutableListOf(SampleData.editBotCard)
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
             Scenario.connect -> cardList = mutableListOf(SampleData.connectCards[0])
+            Scenario.connectThere -> {
+                cardList = mutableListOf(SampleData.setUpThereCard)
+                val i = settingsEnvironments.indexOfFirst { it.computer == "Laptop" }
+                settingsEnvironments[i] = settingsEnvironments[i].let { it.copy(online = true, entries = it.entries + SampleData.setUpFields(token = false)) }
+            }
             Scenario.connectToken, Scenario.connectTokenKept -> {
                 cardList = mutableListOf(SampleData.setUpTokenCard)
                 settingsEnvironments[0] = settingsEnvironments[0].let { it.copy(entries = it.entries + SampleData.setUpFields(token = scenario == Scenario.connectTokenKept)) }
@@ -727,12 +734,24 @@ class FakeEngineClient(
     var typedValuesTaken = 0
         private set
 
+    /** Another environment's own pages, as far as a phone asks for them there. */
+    private val statesThere = mutableMapOf<String, FakeHostSettings>()
+    private fun stateOf(there: String?): FakeHostSettings = if (there == null || there == paired?.name) hostState
+        else statesThere.getOrPut(there) { FakeHostSettings(there, clock()).also { it.addSetUp(token = false) } }
+    /** Tests: an older MOSS, that answers with its own plugins whoever is asked for. */
+    var knowsOthers = true
+    /** Tests: whether another environment can be reached. */
+    fun setOnline(computer: String, online: Boolean) { settingsEnvironments.replaceAll { if (it.computer == computer) it.copy(online = online) else it } }
     override suspend fun <T> host(request: HostRequest<T>): T {
         maybeFail()
         if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
         hostCalls.add(request.method to request.params.toString())
-        return when (val answer = hostState.answer(request.method, request.params)) {
-            is FakeHostSettings.Answer.Json -> request.answer(answer.json) { it }
+        // Three calls may name another environment, which answers them itself.
+        val named = if (request.method in setOf("plugin.list", "plugin.setEnabled", "plugin.auth.list")) request.params.opt("computer") as? String else null
+        val there = named.takeIf { knowsOthers && it != paired?.name }
+        if (there != null && settingsEnvironments.none { it.computer == there && it.online }) throw SettingsRefused("$there can't be reached now. Try again when it is back.")
+        return when (val answer = stateOf(there).answer(request.method, request.params)) {
+            is FakeHostSettings.Answer.Json -> request.answer(if (named != null && knowsOthers) org.json.JSONObject(answer.json).put("computer", named).toString() else answer.json) { it }
             is FakeHostSettings.Answer.Asks -> {
                 val id = "card_sett${hostCalls.size}"
                 hostCards[id] = request
@@ -759,7 +778,7 @@ class FakeEngineClient(
         if (value != null) typedValuesTaken++
         val kept = entry.copy(set = value != null, asOf = clock())
         settingsEnvironments[ci] = settingsEnvironments[ci].let { list -> list.copy(entries = list.entries.map { if (it.id == id) kept else it }) }
-        if (id == "plugin:moss/github.token") hostState.plugins.firstOrNull { it.id == "moss/github" }?.missing = if (value == null) "Token" else null
+        if (id == "plugin:moss/github.token") stateOf(computer).plugins.firstOrNull { it.id == "moss/github" }?.missing = if (value == null) "Token" else null
         emit(EngineEvent.SettingsChanged(computer, listOf(id)))
         return kept
     }

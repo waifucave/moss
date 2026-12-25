@@ -75,6 +75,8 @@ public actor FakeEngineClient: EngineClient {
         case connectToken
         /// The same with a token already kept.
         case connectTokenKept
+        /// The same of a bot on another environment, Laptop, which is on.
+        case connectThere
         /// Paired and the bots are here; the environment's settings are on their way, or it went off before they came.
         case settingsWait, settingsOff
         case connectAll
@@ -448,6 +450,12 @@ public actor FakeEngineClient: EngineClient {
         case .startAgentModel:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentModelCard]
+        case .connectThere:
+            let i = settingsEnvironments.firstIndex { $0.computer == "Laptop" }!
+            settingsEnvironments[i].online = true
+            settingsEnvironments[i].entries += FakeHostSettings.setUpFields(token: false, at: settingsEnvironments[i].asOf ?? 0)
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.setUpThereCard]
         case .connectToken, .connectTokenKept:
             settingsEnvironments[0].entries += FakeHostSettings.setUpFields(token: scenario == .connectTokenKept, at: settingsEnvironments[0].asOf ?? 0)
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
@@ -1861,15 +1869,20 @@ public actor FakeEngineClient: EngineClient {
         return true
     }
 
+    private var knowsOthers = true
+    /// Tests: an older MOSS, that answers with its own plugins whoever is asked for.
+    public func setKnowsOthers(_ knows: Bool) { knowsOthers = knows }
+    /// Tests: whether another environment can be reached.
+    public func setOnline(_ computer: String, _ online: Bool) { if let i = settingsEnvironments.firstIndex(where: { $0.computer == computer }) { settingsEnvironments[i].online = online } }
     /// Tests: an older MOSS that keeps these pages to its own window.
     public func setHostPagesOffered(_ offered: Bool) { hostPagesOffered = offered }
     /// Tests: an older MOSS that shows a bot's instructions to a phone and takes no change of them.
     public func keepInstructions() { withHost { $0.keepsInstructions = true } }
     @discardableResult
-    private func withHost<T>(_ work: (inout FakeHostSettings) throws -> T) rethrows -> T {
-        let key = activeHostID ?? ""
-        var state = hostStates[key] ?? .sample(paired?.name ?? SampleData.computerName, now: clock())
-        if hostStates[key] == nil, scenario == .connectToken || scenario == .connectTokenKept {
+    private func withHost<T>(_ there: String? = nil, _ work: (inout FakeHostSettings) throws -> T) rethrows -> T {
+        let key = (activeHostID ?? "") + (there.map { "|" + $0 } ?? "")
+        var state = hostStates[key] ?? .sample(there ?? paired?.name ?? SampleData.computerName, now: clock())
+        if hostStates[key] == nil, scenario == .connectToken || scenario == .connectTokenKept || (scenario == .connectThere && there != nil) {
             var github = FakeHostSettings.github
             if scenario == .connectTokenKept { github.missing = nil }
             state.plugins = state.plugins.map { $0.id == "moss/slack" ? FakeHostSettings.slack : $0 } + [github, FakeHostSettings.meta, .init(id: "moss/mac-calendar", name: "Apple Calendar", enabled: false, state: "off", macAsks: true)]
@@ -1881,8 +1894,13 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         if olderSettings || !hostPagesOffered { throw HostSettingsNotOffered() }
         hostCalls.append((request.method, request.params))
+        // Three calls may name another environment, which answers them itself.
+        let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)
+            ? ((try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any])?["computer"] as? String : nil
+        let there = knowsOthers && named != paired?.name ? named : nil
+        if let there, settingsEnvironments.first(where: { $0.computer == there })?.online != true { throw SettingsRefused(words: "\(there) can't be reached now. Try again when it is back.") }
         let answer: FakeHostSettings.Answer
-        do { answer = try withHost { try $0.answer(request.method, request.params) } }
+        do { answer = try withHost(there) { try $0.answer(request.method, request.params, says: knowsOthers ? named : nil) } }
         catch let e as FakeHostSettings.Refused { throw SettingsRefused(words: e.words) }
         switch answer {
         case .json(let json): return try request.answer(json, visible: { $0 })
@@ -1910,7 +1928,7 @@ public actor FakeEngineClient: EngineClient {
         if value != nil { typedValuesTaken += 1 }
         settingsEnvironments[ci].entries[ei].set = value != nil
         settingsEnvironments[ci].entries[ei].asOf = clock()
-        if id == "plugin:moss/github.token" { withHost { s in if let i = s.plugins.firstIndex(where: { $0.id == "moss/github" }) { s.plugins[i].missing = value == nil ? "Token" : nil } } }
+        if id == "plugin:moss/github.token" { withHost(computer == paired?.name ? nil : computer) { s in if let i = s.plugins.firstIndex(where: { $0.id == "moss/github" }) { s.plugins[i].missing = value == nil ? "Token" : nil } } }
         emit(.settingsChanged(computer: computer, ids: [id]))
         return settingsEnvironments[ci].entries[ei]
     }

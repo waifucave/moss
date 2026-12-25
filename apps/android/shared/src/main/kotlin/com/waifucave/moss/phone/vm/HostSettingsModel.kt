@@ -14,7 +14,9 @@ import kotlinx.coroutines.coroutineScope
  * Settings' own pages of the paired environment (plugins, tools, private files, saved secrets, providers with no key, devices): what the
  * engine holds now, one change at a time per row, and the line a change left. No typed key or secret is ever kept here.
  */
-class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
+class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
+    /** The other environment whose plugins these are, by name; null for the one this phone is with. */
+    private val there: String? = null) {
     /** The first read has ended: until then the tabs aren't drawn, so the list never moves under a finger. */
     var checked by mutableStateOf(false); private set
     /** The environment serves these pages to a phone. An older one keeps the settings list's own tabs. */
@@ -52,6 +54,12 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
     /** What the first page needs, and every page that was opened, read again. */
     suspend fun refresh() {
         val mine = turn
+        if (there != null) {
+            // Of another environment only its plugins are looked at from here.
+            read(HostCalls.plugins(there)) { plugins = it }
+            if (mine == turn) checked = true
+            return
+        }
         try {
             val read = coroutineScope {
                 val list = async { client.host(HostCalls.plugins) }
@@ -85,7 +93,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
         // A kept rule names its bot by its id; MOSS shows the bot's name.
         if (app == PhoneApp.moss) try { bots = client.bots().associate { it.id to it.name } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
-    suspend fun loadSignIns(plugin: String) = read(HostCalls.serviceSignIns(plugin)) { signIns = signIns + (plugin to it) }
+    suspend fun loadSignIns(plugin: String) = read(HostCalls.serviceSignIns(plugin, there)) { signIns = signIns + (plugin to it) }
     suspend fun loadSecrets() { if (app == PhoneApp.moss) read(HostCalls.secrets) { secrets = it } }
 
     /** Every provider that takes a key and has none: each plugin that is on says its own sign-ins, a few at a time. */
@@ -129,9 +137,9 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
     suspend fun setPlugin(plugin: HostPlugin, enabled: Boolean) {
         if (plugin.enabled == enabled) return
         val row = "plugin:${plugin.id}"
-        if (change(row, plugin.name) { client.host(HostCalls.setPlugin(plugin.id, enabled)) } && row !in notes)
+        if (change(row, plugin.name) { client.host(HostCalls.setPlugin(plugin.id, enabled, there)) } && row !in notes)
             plugins = plugins.map { if (it.id == plugin.id) it.copy(enabled = enabled, state = if (enabled) HostPlugin.State.running else HostPlugin.State.off) else it }
-        read(HostCalls.plugins) { plugins = it }
+        read(HostCalls.plugins(there)) { plugins = it }
     }
     suspend fun setMuted(plugin: HostPlugin, mute: Boolean) {
         change("mute:${plugin.id}", "Notifications") {

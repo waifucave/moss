@@ -33,10 +33,28 @@ final class AccessCardTests: XCTestCase {
             model.seenOnScreen(card)
             await model.answer(card, with: try XCTUnwrap(card.options.first { $0.id == option }))
             XCTAssertTrue(model.cards.isEmpty)
-            return model.setUpAsked
+            XCTAssertNil(model.setUpAsked?.there)
+            return model.setUpAsked?.plugin
         }
         let yes = try await answered(.connectToken, "approve"), no = try await answered(.connectToken, "deny"), calendar = try await answered(.connect, "approve")
         XCTAssertEqual(yes, "moss/github"); XCTAssertNil(no); XCTAssertNil(calendar)
+    }
+
+    /// A bot of another environment asked: the page is that one's, as long as it can be asked. An older MOSS here, which would show its own, opens none.
+    func testAYesToACardOfAnotherEnvironmentLeadsToThePageThere() async throws {
+        func answered(_ prepare: (FakeEngineClient) async -> Void) async throws -> SetUpPlace? {
+            let client = FakeEngineClient(scenario: .connectThere)
+            let model = CardsModel(client: client, app: .moss, now: { SampleData.now }, settleWait: .zero)
+            await model.load()
+            try await Task.sleep(for: .milliseconds(50))
+            await prepare(client)
+            let card = try XCTUnwrap(model.cards.first)
+            model.seenOnScreen(card)
+            await model.answer(card, with: try XCTUnwrap(card.options.first { $0.kind == .approve }))
+            return model.setUpAsked
+        }
+        let there = try await answered { _ in }, off = try await answered { await $0.setOnline("Laptop", false) }, older = try await answered { await $0.setKnowsOthers(false) }
+        XCTAssertEqual(there, SetUpPlace(plugin: "moss/github", there: "Laptop")); XCTAssertNil(off); XCTAssertNil(older)
     }
 
     /// In the engine's two short lines what it wants read before the answer stays in view, and all else stands behind the control.

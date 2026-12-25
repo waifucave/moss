@@ -112,12 +112,13 @@ struct FakeHostSettings {
     /// The answer, or the card the engine raises before the change (its title and what the change is).
     enum Answer { case json(String), card([String: SealedValue]) }
 
-    mutating func answer(_ method: String, _ params: String) throws -> Answer {
+    /// `says`: the environment's name, where one was asked for by name.
+    mutating func answer(_ method: String, _ params: String, says: String? = nil) throws -> Answer {
         let p = (try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any]) ?? [:]
         let id = p["id"] as? String ?? ""
         switch method {
         case "plugin.list":
-            return .json(json(["plugins": plugins.map { x -> [String: Any] in
+            let rows = plugins.map { x -> [String: Any] in
                 var o: [String: Any] = ["id": x.id, "name": ["en": x.name], "state": x.state, "enabled": x.enabled, "source": x.source, "labels": x.labels]
                 if let r = x.reason { o["reason"] = r }
                 if x.macAsks { o["macAsks"] = true }
@@ -127,7 +128,10 @@ struct FakeHostSettings {
                     o["setUp"] = up
                 }
                 return o
-            }]))
+            }
+            var list: [String: Any] = ["plugins": rows]
+            if let says { list["computer"] = says }
+            return .json(json(list))
         case "plugin.setEnabled":
             guard let i = plugins.firstIndex(where: { $0.id == id }), let on = p["enabled"] as? Bool else { throw Refused(words: "\(id) isn't installed") }
             if on, let missing = plugins[i].missing { throw Refused(words: "Fill in \(missing) first: the steps on \(plugins[i].name)'s page say where it comes from.") }

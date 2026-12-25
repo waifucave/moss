@@ -157,7 +157,7 @@ fun SettingsScreen(
         value.withLook(entry, if (entry.knownKind == SettingKind.text) model.draft(entry) else entry.value?.editableText)
     } else null
     // A page of the environment goes when the environment changes or its pages aren't offered any more.
-    val top = opened.lastOrNull()?.takeIf { model.hostHere }
+    val top = opened.lastOrNull()?.takeIf { model.hostHere || model.there != null }
     val openPage: (HostPage) -> Unit = { opened = opened + it }
     val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (plugin != null && opened.size <= 1) onBack() else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null || page == only) onBack() else { page = null; focus = null; opened = emptyList() } }
     BackHandler(enabled = page != null && (page != only || top != null), onBack = back)

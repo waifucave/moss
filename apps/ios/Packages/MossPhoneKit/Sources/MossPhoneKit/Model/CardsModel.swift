@@ -371,15 +371,17 @@ public final class CardsModel {
         }
     }
 
-    /// The plugin a yes given on this phone wants to set up: its page in Settings opens, and this is empty again.
-    public private(set) var setUpAsked: String?
+    /// The connector a yes given on this phone wants to set up: its page opens, and this is empty again.
+    public private(set) var setUpAsked: SetUpPlace?
     public func setUpOpened() { setUpAsked = nil }
-    /// "Set up GitHub?" leads to that connector's page. Not where the card came from another environment than this phone is with: the card says where the steps are.
+    /// "Set up GitHub?" leads to that connector's page, on the environment the card is of. Where that one can't be asked now, the card said where the steps are.
     private func findSetUp(_ card: Card) async {
         guard let row = card.accessRow, row.hasPrefix("connector:") else { return }
-        if let on = card.computer, await client.hosts().contains(where: { !$0.isActive && $0.name == on }) { return }
-        let plugins = (try? await client.host(HostRequest.plugins)) ?? []
-        setUpAsked = plugins.first { $0.setUp?.connector == String(row.dropFirst("connector:".count)) }?.id
+        var there: String?
+        if let on = card.computer, let list = try? await client.settingsList(computer: nil), let at = list.first(where: { $0.computer == on }), !at.isSelf { there = on }
+        else if let on = card.computer, await client.hosts().contains(where: { !$0.isActive && $0.name == on }) { return }
+        let plugins = (try? await client.host(.plugins(there: there))) ?? []
+        setUpAsked = plugins.first { $0.setUp?.connector == String(row.dropFirst("connector:".count)) }.map { SetUpPlace(plugin: $0.id, there: there) }
     }
 
     /// Takes a settled card off the screen.

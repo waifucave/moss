@@ -52,7 +52,7 @@ class ReplyThreadTest {
 
     private fun open() {
         model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "ember" }), fake)
-        val cards = CardsModel(fake, PhoneApp.moss) { SampleData.now }
+        val cards = CardsModel(fake, PhoneApp.moss, now = { SampleData.now })
         compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
         compose.waitUntil(10_000) { model.messages.isNotEmpty() }
         settle()

@@ -173,11 +173,15 @@ struct PluginPage: View {
                 }
                 if let up = plugin.setUp {
                     SetUpSteps(steps: up.steps)
-                    if !model.fields(ofPlugin: id).isEmpty { Section { fields } header: { FormHeader("Settings") } }
+                    if !model.fields(ofPlugin: id).isEmpty {
+                        Section { fields } header: { FormHeader("Settings") } footer: {
+                            if let place = model.place { Text(place).foregroundStyle(Theme.subtle).cardNote().accessibilityIdentifier("settings-set-up-place") }
+                        }
+                    }
                     if up.signIn { signIns(plugin) }
                 }
                 ToolsOfPlugin(model: model, plugin: id)
-                if plugin.removable {
+                if plugin.removable, model.there == nil {
                     Section {
                         PressRow(title: "Remove plugin", destructive: true, disabled: host.busy.contains("remove:" + id), id: "settings-plugin-remove") { Task { await host.remove(plugin) } }
                         HostNote(text: host.notes["remove:" + id])
@@ -186,11 +190,13 @@ struct PluginPage: View {
             } else if !host.checked {
                 // Opened from a card, before the environment has answered.
                 Waits(model: model)
+            } else if let there = model.there {
+                Text("\(there) is off or can't be reached. Its settings show here once it's back.").foregroundStyle(Theme.subtle)
             } else {
                 Text("This plugin was removed.").foregroundStyle(Theme.subtle)
             }
         }
-        .task { await host.loadMuted(); await host.loadTools() }
+        .task { if model.there == nil { await host.loadMuted(); await host.loadTools() } }
         // A sign-in is made on the environment: this page sees it there.
         .task(id: plugin.map { $0.enabled && $0.setUp?.signIn == true }) {
             guard plugin?.enabled == true, plugin?.setUp?.signIn == true else { return }
@@ -202,7 +208,7 @@ struct PluginPage: View {
         }
     }
 
-    private var here: String { model.computer?.name ?? "your environment" }
+    private var here: String { model.named ?? "your environment" }
     private var fields: some View { ForEach(model.fields(ofPlugin: id)) { entry in SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) }) } }
 
     /// The sign-ins that follow. The maker's page sends the person back to an address on the environment, so none begins on this phone.
@@ -216,6 +222,30 @@ struct PluginPage: View {
                     .accessibilityIdentifier("settings-sign-in-there").id("sign-in")
             }
         } header: { FormHeader("Sign-ins") }
+    }
+}
+
+/// A connector's page of another environment than this phone is with, by itself: a yes to that one's card opens it.
+struct SetUpThereSheet: View {
+    @State private var model: SettingsModel
+    @State private var helpEntry: SettingsEntry?
+    let place: SetUpPlace
+    let onDone: () -> Void
+    init(client: EngineClient, app: PhoneApp, place: SetUpPlace, onDone: @escaping () -> Void) {
+        _model = State(initialValue: SettingsModel(client: client, app: app, there: place.there))
+        self.place = place
+        self.onDone = onDone
+    }
+    var body: some View {
+        NavigationStack {
+            PluginPage(model: model, id: place.plugin, onHelp: { helpEntry = $0 })
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(action: onDone) { MossGlyph(.close, size: 22) }.accessibilityLabel("Close") } }
+        }
+        .task { await model.run() }
+        .task(id: model.hostRevision) { if model.hostRevision > 0 { await model.host.refresh() } }
+        .alert(helpEntry?.title ?? "", isPresented: Binding(get: { helpEntry != nil }, set: { if !$0 { helpEntry = nil } }), presenting: helpEntry) { _ in
+            Button("OK", role: .cancel) { helpEntry = nil }
+        } message: { Text($0.help ?? "") }
     }
 }
 

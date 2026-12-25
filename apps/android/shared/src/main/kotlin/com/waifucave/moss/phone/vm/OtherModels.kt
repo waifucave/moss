@@ -366,6 +366,8 @@ class SettingsModel(
     private val savedLook: (SettingsEntry) -> Unit = {},
     /** When this app was built and from which commit; null for a build that wasn't stamped. */
     val built: String? = null,
+    /** Another environment this model is about, by name, for a connector's page of its own; null for Settings. */
+    val there: String? = null,
 ) {
     val olderMossLine = "Update MOSS on this environment to view and change its settings here."
 
@@ -406,7 +408,7 @@ class SettingsModel(
     val instructions = editingBot?.let { BotInstructionsModel(it.id, client) }
     private val listener = Listener()
     /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */
-    val host = HostSettingsModel(client, app)
+    val host = HostSettingsModel(client, app, there)
     /** The icons of the apps in OpenSky's list. */
     val icons = AppIcons(client)
     var hostRevision by mutableStateOf(0)
@@ -414,7 +416,11 @@ class SettingsModel(
     /** The pages are the paired environment's: never of another one the list also shows. */
     val hostHere: Boolean get() = editingBot == null && host.offered && selectedList?.let { it.isSelf && it.online && !it.older } == true
     /** Whether the tabs may be drawn: the paired environment's pages have been asked for once. */
-    val tabsReady: Boolean get() = host.checked || selectedList?.isSelf != true
+    val tabsReady: Boolean get() = host.checked || (there == null && selectedList?.isSelf != true)
+    /** The environment these settings are of, by the name the person knows it by. */
+    val named: String? get() = there ?: computer?.name
+    /** "On Studio", where the person has more than one: said by the fields, so it is clear where a key goes. */
+    val place: String? get() = if (environments.size > 1) selectedList?.let { "On ${it.computer}" } else null
 
     /** A plugin's field that decides what the plugin runs or reaches: the list says it can't be changed there, and the plugin's own call
      *  asks on the engine's card. A key never goes this way. */
@@ -443,7 +449,7 @@ class SettingsModel(
         }
 
     /** The fields on one plugin's page. */
-    fun fieldsOf(plugin: String) = tabs.firstOrNull { it.id == "plugins" }?.entries.orEmpty().filter { it.section == "plugin:$plugin" }
+    fun fieldsOf(plugin: String) = if (there != null) appSections.firstOrNull { it.id == "plugin:$plugin" }?.entries.orEmpty() else tabs.firstOrNull { it.id == "plugins" }?.entries.orEmpty().filter { it.section == "plugin:$plugin" }
 
     /** The quiet line of a tab the environment's own pages fill, or null for the list's own line. */
     fun hostLine(id: String): String? = if (!hostHere) null else when (id) {
@@ -460,7 +466,8 @@ class SettingsModel(
         get() = if (editingBot != null) environments.firstOrNull { env ->
             (editingBot.computer.isNullOrEmpty() || env.computer == editingBot.computer) &&
                 env.entries.any { it.belongs == SettingBelongs.Bot(editingBot.id) && it.section == "bot:${editingBot.id}" }
-        } else environments.firstOrNull { it.computer == selectedEnvironment }
+        } else if (there != null) environments.firstOrNull { it.computer == there } // (Never another one's in its place: what is entered goes to the one that was named.)
+        else environments.firstOrNull { it.computer == selectedEnvironment }
             ?: environments.firstOrNull { it.isSelf }
             ?: environments.firstOrNull()
 
@@ -815,9 +822,9 @@ class SettingsModel(
     }
     val waitingText: String? get() = when (waiting) {
         null -> null
-        Waiting.loading -> "Loading ${computer?.name?.let { "$it's" } ?: "your environment's"} settings"
-        Waiting.away -> "${computer?.name ?: "Your environment"} is off or can't be reached. Its settings show here once it's back."
-        Waiting.failed -> "${computer?.name ?: "Your environment"}'s settings didn't load."
+        Waiting.loading -> "Loading ${named?.let { "$it's" } ?: "your environment's"} settings"
+        Waiting.away -> "${named ?: "Your environment"} is off or can't be reached. Its settings show here once it's back."
+        Waiting.failed -> "${named ?: "Your environment"}'s settings didn't load."
     }
 
     private suspend fun sendSet(

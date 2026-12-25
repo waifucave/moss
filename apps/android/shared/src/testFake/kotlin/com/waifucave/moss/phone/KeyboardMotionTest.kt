@@ -27,7 +27,7 @@ class KeyboardMotionTest {
     @Test fun transcriptAndInputShareEveryInsetStep() {
         val client = FakeEngineClient(FakeEngineClient.Scenario.quiet)
         val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first()), client)
-        val cards = CardsModel(client, PhoneApp.moss) { SampleData.now }
+        val cards = CardsModel(client, PhoneApp.moss, now = { SampleData.now })
         val inset = androidx.compose.foundation.layout.MutableWindowInsets(WindowInsets(bottom = 0))
         compose.setContent {
             CompositionLocalProvider(LocalStill provides true) {

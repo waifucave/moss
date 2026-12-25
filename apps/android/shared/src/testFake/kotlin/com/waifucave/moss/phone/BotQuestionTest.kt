@@ -112,7 +112,7 @@ class BotQuestionTest {
         val fake = FakeEngineClient(Scenario.quiet)
         fake.askQuestion("s_alpha", AskQuestion("ask_day", text = "Which day?", options = listOf(AskQuestion.Option("Friday"), AskQuestion.Option("Saturday"))))
         val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), fake)
-        val cards = CardsModel(fake, PhoneApp.moss) { SampleData.now }
+        val cards = CardsModel(fake, PhoneApp.moss, now = { SampleData.now })
         compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
         compose.waitUntil(10_000) { model.question != null }
         compose.waitForIdle()

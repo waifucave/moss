@@ -36,6 +36,9 @@ data class HostPlugin(val id: String, val name: String, val state: State = State
     val removable get() = !part && source != "bundled" && source != "dev"
 }
 
+/** The connector whose page a yes opens, and the other environment it is on; null for the one this phone is with. */
+data class SetUpPlace(val plugin: String, val there: String? = null)
+
 /** How a connector is set up by hand (`plugin.list`'s `setUp`): its steps, the id its card names it by, and whether a sign-in follows, which ends on
  *  the environment and so is made there. */
 data class PluginSetUp(val steps: List<Step>, val connector: String, val signIn: Boolean = false) {
@@ -145,7 +148,11 @@ object HostCalls {
         (o.opt("png") as? String)?.takeIf { it.length <= 96_000 && it.startsWith("iVBORw0KGgo") }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
     }
 
-    val plugins get() = HostRequest("plugin.list") { o, visible ->
+    val plugins get() = plugins(null)
+    /** One environment's plugins; [there] names another one than this phone is with. An older MOSS answers with its own whoever was asked for: that is no
+     *  answer here. */
+    fun plugins(there: String?) = HostRequest("plugin.list", of("computer" to there)) { o, visible ->
+        if (there != null && o.opt("computer") != there) throw HostSettingsNotOffered()
         o.rows("plugins").mapNotNull { r ->
             val id = r.text("id")?.takeIf { visible(it) == it } ?: return@mapNotNull null
             val state = HostPlugin.State.entries.firstOrNull { it.name == r.text("state") } ?: return@mapNotNull null
@@ -159,7 +166,7 @@ object HostCalls {
     }
     /** A step's page opens in the browser: a web address, nothing else. */
     private fun webPage(url: String) = runCatching { java.net.URI(url).let { it.scheme == "https" && it.host != null } }.getOrDefault(false)
-    fun serviceSignIns(plugin: String) = HostRequest("plugin.auth.list", of("id" to plugin)) { o, visible ->
+    fun serviceSignIns(plugin: String, there: String? = null) = HostRequest("plugin.auth.list", of("id" to plugin, "computer" to there)) { o, visible ->
         o.rows("auth").filter { it.text("method") != "api-key" && it.text("method") != "core" }.map { r ->
             val state = r.text("state")
             ServiceSignIn(r.getInt("index"), r.text("name")?.let(visible), state == "signed-in", when (state) {
@@ -169,7 +176,7 @@ object HostCalls {
             })
         }
     }
-    fun setPlugin(id: String, enabled: Boolean) = change("plugin.setEnabled", of("id" to id, "enabled" to enabled))
+    fun setPlugin(id: String, enabled: Boolean, there: String? = null) = change("plugin.setEnabled", of("id" to id, "enabled" to enabled, "computer" to there))
     /** The engine always asks on its card before a plugin is removed. */
     fun removePlugin(id: String) = change("plugin.remove", of("id" to id, "card" to true))
     /** A plain field that asks on a card first. A key never goes this way. */

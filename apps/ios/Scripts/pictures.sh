@@ -442,6 +442,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS set-up-saved -screen settings -scenario connectTokenKept -settingsTab 'plugins|moss/github' -scrollTo plugin:moss/github.token
   shoot $AP moss $MOSS set-up-sign-in -screen settings -scenario connectToken -settingsTab 'plugins|moss/slack' -scrollTo sign-in
   shoot $AP moss $MOSS set-up-mac-asks -screen settings -scenario connectToken -settingsTab 'plugins|moss/mac-calendar'
+  shoot $AP moss $MOSS set-up-there -screen conversation -scenario connectThere -open alpha -settingsTab 'there|Laptop|moss/github'
   shoot $AP moss $MOSS settings-loading -screen settings -scenario settingsWait
   shoot $AP moss $MOSS settings-off -screen settings -scenario settingsOff
   shoot $AP moss $MOSS host-connector-unmarked -screen settings -scenario quiet -settingsTab 'plugins|mcp-billing'
