@@ -98,6 +98,7 @@ import { ERR } from "@waifucave/moss-protocol";
 import type { BotSide, BotSideOptions, ComposerSources } from "./bots/wiring";
 import { commandViews } from "./commands/views";
 import { createBotSide } from "./bots/wiring";
+import { environmentNames } from "./tree/environment-names";
 import { LeaseMainComputer, soleComputer, type MainComputer } from "./bots/main-computer";
 import { plainText, type DriverFactory } from "./bots/service";
 import type { MossCodeDeps } from "./agents/moss-code/backend";
@@ -142,6 +143,7 @@ import { libraryMethods } from "./sessions/library/rpc";
 import { answerFile, namedFilesDeps, openNamed, type NamedFilesDeps } from "./sessions/named-files";
 import { MoveHalves } from "./agents/move-halves";
 import { SessionMoves } from "./agents/moves";
+import type { SavedSessions } from "./agents/saved-sessions";
 import { Besides } from "./agents/beside";
 import { forkSaved } from "./agents/saved-fork";
 import { mossSessions } from "./runtime-sdk/sessions";
@@ -432,6 +434,8 @@ export interface DaemonAgentsInput {
   local?: Omit<NonNullable<MossCodeDeps["local"]>, "earlier">;
   /** The default model refused for want of data retention (`MossCodeDeps.retention`). */
   retention?: MossCodeDeps["retention"];
+  /** The free allowance of a provider reached with the person's account is used up (`MossCodeDeps.allowance`). */
+  allowance?: MossCodeDeps["allowance"];
   /** The daemon's provider fill for a real model (lane A's `fillProvider`). */
   fillProvider?: (model: string, options: Options) => void | Promise<void>;
   /** The MOSS server's doors to the agents (`lateAgentDoors`), set once they're up. */
@@ -547,6 +551,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   let sessionWatches: SessionWatches | undefined;
   let openPage: ((session: string, page: { url: string; tab?: string }) => Promise<TabView>) | undefined;
   const phones = (): readonly PhoneEnvironment[] => phoneEnvironments();
+  /** How every tool and message names an environment (`tree/environment-names.ts`). */
+  const namesOf = (n: ComputerNode) => environmentNames({ directory: n.peers.directory(), names: () => n.registry.list().map((c) => c.name), phones });
   // What goes to a session another environment runs, once the bot side is made.
   let toOthers: LinkOutbox | undefined;
   closers.push(() => setPluginFenceReadDenies(undefined));
@@ -927,7 +933,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           });
           closers.push(agentTabs.onOutput((out) => sharedTerminals?.said(out)), () => agentTabs.closeAll());
           const made = createAgents({
-            home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
+            home: input.mossHome, computer: here, environments: namesOf(n), socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
             // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
             // MOSS's sandbox is said not to be held to them (its OK card and a notice; fence/person-reads.ts).
             readRules: personReads,
@@ -961,6 +967,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               questions: (id, inner) => side?.questions.canUseTool(id, inner),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               ...(a.retention ? { retention: a.retention } : {}),
+              ...(a.allowance ? { allowance: a.allowance } : {}),
               ended: { catalog: activeCatalog, history: (id: string) => d.host.history(id) },
               ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))), kept: (id: string) => keptConversation(d.host.history(id)) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
@@ -1024,6 +1031,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       await bashSpawner?.look?.().catch(() => undefined);
       const s = blocking("parts: the bot side made", () => createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
+        ...(node === undefined ? {} : { environments: namesOf(node) }),
         drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents, attachments, phones }),
         // Lane XC: the memory block speaks of the live folder only where this computer can have one (as the driver's
         // devices block, from the same reading).
@@ -1511,8 +1519,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
       });
       const arriving = new HandOver({ host: side!.host, manager, self, startable: (backend) => backends().find((b) => b.id === backend)?.userStartable !== false, deleted: (id) => refusedSessionRecords(input.mossHome, id, undefined, Number.POSITIVE_INFINITY), log: (line) => log(line) });
+      /** Another program's agent whose conversations MOSS can move. */
+      const savedOf = (agent: string): SavedSessions | undefined => (backends().find((b) => b.id === agent) as { saved?: SavedSessions } | undefined)?.saved;
       place = new AnyPlace({
-        self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
+        self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), saved: (agent) => { const b = backends().find((x) => x.id === agent), saved = savedOf(agent); return b === undefined || saved === undefined ? undefined : { saved, installed: async () => (await b.detect()).installed }; }, over: arriving }),
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
           act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
@@ -1537,7 +1547,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const moving = moves = new SessionMoves({
         host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), unusedFor: (computer) => { const d = deviceOfComputer(links.registry, computer); return d === undefined ? Infinity : links.transport.unusedFor(d); }, out: (computer) => outOfDevices(links.registry, computer), log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),
         self, record: manager, fork: async (sid) => (await mossSessions(input.mossHome).forkSession(sid)).sessionId,
-        agent: (id) => { const a = manager.movable(id); return a === undefined ? undefined : { movable: a.backend === MOSS_CODE_ID, name: a.name, ...(a.folders === undefined ? {} : { folders: a.folders }), ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
+        agent: (id) => { const a = manager.movable(id); const others = a !== undefined && a.backend !== MOSS_CODE_ID && savedOf(a.backend) !== undefined; return a === undefined ? undefined : { movable: others || a.backend === MOSS_CODE_ID, ...(others ? { saved: a.backend } : {}), name: a.name, ...(a.folders === undefined ? {} : { folders: a.folders }), ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
       });
       // What waited for another environment's word, or to tell its agent, when the engine stopped; and whenever one is back.
       const named = (device: string) => links.registry.get(device)?.computer;

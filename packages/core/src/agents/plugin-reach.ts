@@ -31,7 +31,7 @@ import { ContractError } from "../contracts/common";
 import { loadAgainMessage, toolOffMessage, type LoadsForgotten } from "../approvals/tool-settings";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { LISTED_LEAD, NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
-import { glossaryIndex, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
+import { glossaryIndex, moreLine, noMatches, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 import { toolDisplay } from "../runtime-sdk/tool-display";
@@ -696,8 +696,11 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     const onBridge = servers.map((sv) => ({ ...sv, tools: sv.tools.filter((t) => names.toBridge(`mcp__${sv.server}__${t.name}`) !== undefined) }));
     // The bridge's own on-demand tools stand on the same list under names of their own.
     const own = new Map([...(session.onDemand ?? []), ...(offersResources(d, session) ? [RESOURCES] : [])].filter((t) => !listing.has(t.name)).map((t) => [t.name, t]));
+    // What a search loads by itself: only where the runtime adds a definition at the conversation's end (MOSS's own agent). An agent with a list that
+    // changes has it before the whole conversation: there a load is asked for by name.
+    const held = (t: Pick<BridgeToolDef, "name" | "preload">) => session.exposure === "host-search" && t.preload !== true;
     const items = glossaryIndex({
-      tools: () => [...own.values(), ...[...listing.values()].map((t) => ({ name: t.name, ...(t.tool.description === undefined ? {} : { description: t.tool.description }), inputSchema: t.tool.inputSchema }))],
+      tools: () => [...[...own.values()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, held: held(t) })), ...[...listing.values()].map((t) => ({ name: t.name, held: held({ name: t.name, preload: t.tool.load === "preload" }), ...(t.tool.description === undefined ? {} : { description: t.tool.description }), inputSchema: t.tool.inputSchema }))],
       registry: d.registry,
       serves: (pluginId, entryScope) => servesSession({ registry: d.registry }, session, pluginId, entryScope),
       servers: () => onBridge,
@@ -715,6 +718,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     const shown = (i: GlossaryItem) => ({ name: i.name, kind: i.kind, description: i.kind === "environment tool" && i.body !== undefined ? i.body : bridgeWords(i.description) });
     const asked = resolveGlossary(items, { query: q.query, load: q.load });
     const results = asked.searches.flatMap((s) => s.items.map((i) => ({ query: s.query, ...shown(i) })));
+    // (What a search loaded is in its results; the runtime says it is callable and adds its definition.)
     const loaded = asked.loads.map((l) => {
       if (l.item === undefined) return { name: l.name, found: false };
       const i = l.item;
@@ -731,9 +735,11 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     // A tool item names its bridge name already; a plugin's `loads` are the engine's names, which the bridge names again.
     const load = asked.toolNames.map((n) => names.toBridge(n) ?? (own.has(n) || names.toEngine(n) !== undefined ? n : undefined)).filter((n): n is string => n !== undefined);
     d.loads?.loaded(session.id, load.flatMap((n) => { const full = names.toEngine(n); return full === undefined ? [] : [full]; }));
+    // (Its findings are JSON: what a search says beside them goes after.)
+    const beside = asked.searches.flatMap((s) => (s.items.length === 0 ? [noMatches(s.query, items)] : s.more > 0 ? [`${JSON.stringify(s.query)}: ${moreLine(s)}`] : []));
     const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
     const texts = textsWithLoad(servers, (server, tool) => { const name = names.toBridge(`mcp__${server}__${tool}`); return name !== undefined && load.includes(name); }, session.told ?? new Set(), given);
-    return { results, loaded, ...(load.length > 0 ? { load } : {}), ...(texts.length > 0 ? { texts } : {}), ...((line) => (line === undefined ? {} : { starting: line }))(startingLine(still)) };
+    return { results, loaded, ...(beside.length > 0 ? { note: beside.join("\n") } : {}), ...(load.length > 0 ? { load } : {}), ...(texts.length > 0 ? { texts } : {}), ...((line) => (line === undefined ? {} : { starting: line }))(startingLine(still)) };
   };
 }
 

@@ -10,6 +10,8 @@ data class MoveStand(
     val size: Long? = null, val free: Long? = null, val things: List<Thing> = emptyList(), val step: String? = null, val percent: Int? = null,
     /** The session made of it meanwhile. */
     val copy: String? = null, val root: String? = null, val why: String? = null,
+    /** What its agent's own program keeps apart and can't go along, in words. */
+    val left: List<String> = emptyList(),
 ) {
     enum class State { packing, ready, moving, waiting, done, failed, stopped }
     /** One thing that may go along beside the folder and the conversation. [by]: who named it: `agent`, `attached`, `wrote`, `read`, `guess` or `ignored`. */

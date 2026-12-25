@@ -22,10 +22,11 @@
 // * **The hooks** join the base options' with lane A's `mergedHooks`: the pause and the fence's check first, the
 //   base's (never allowing), then the pause and the fence's check again, last. The provider fill is lane A's
 //   `fillProvider`, which may set only the model's own keys.
-import { NO_DEFAULT_MODEL_REASON } from "../../default-model";
+import { noDefaultModelReason } from "../../default-model";
 import { fillOf } from "../../sessions/context-kept";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
-import { isLocalModel, localAddress, LOCAL_MODEL_GONE, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
+import { isLocalModel, localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
+import { ALLOWANCE_NOTE, ledBy, type AllowanceWait } from "../../allowance-wait";
 import { DATA_RETENTION_TEXT, isDataRetentionRefusal, type RetentionOffer } from "../../model-retention";
 import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
@@ -54,6 +55,7 @@ import { chatDeleteTool, chatEnv, chatFileRefusal, chatHasCommands, chatRoots, c
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
 import { GLOSSARY } from "../bridge/tools";
+import { failureWords } from "../../projector/failure-words";
 import { ScriptCalls } from "../../projector/script-calls";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
 import { ownSocketSandbox, runtimeSessionTemp } from "../../fence/runtime-sockets";
@@ -154,6 +156,8 @@ export interface MossCodeDeps {
   defaultEffort?(): string | undefined;
   /** The default model refused for want of data retention: whether the message waits for the person's answer to the card (`model-retention.ts`). */
   retention?: Pick<RetentionOffer, "waits">;
+  /** The free allowance of a provider reached with the person's account is used up: the message waits (`allowance-wait.ts`). */
+  allowance?: AllowanceWait;
   /** A model that has ended: the session goes on with the one that takes its place (`model-ended.ts`). */
   ended?: EndedModelDeps;
   /** The model MOSS runs itself (`local-model/`): what answers a session on it, and one whose own provider can't be reached. */
@@ -439,14 +443,26 @@ export class MossCodeBackend implements AgentBackend {
           // A session set to it is set to the other from now on; one on the default follows the default.
           if (!alreadySaid(ended.history(spec.sessionId), text)) for (const fn of listeners) fn({ type: "notice", warning: MODEL_ENDED_NOTE, text, ...(model === undefined ? {} : { moved: { model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) } }) });
         }
-        const end = await current.prompt(turn);
+        const wait = this.#deps.allowance, asks = to?.model ?? model ?? this.#deps.defaultModel(), free = wait?.applies(asks) === true;
+        /** The provider's free allowance is used up: the message waits, and the conversation says so once. */
+        const waits = (worked: boolean): Awaited<ReturnType<AcpAgentSession["prompt"]>> => {
+          const text = wait!.hold(spec.sessionId, () => model ?? this.#deps.defaultModel(), worked);
+          if (text !== undefined) for (const fn of listeners) fn({ type: "notice", warning: ALLOWANCE_NOTE, text });
+          return { stopReason: "cancelled", text: "", held: true };
+        };
+        if (free && wait!.usedUp(asks)) return waits(false);
+        const led = ledBy(turn, wait?.goesOn(spec.sessionId));
+        let worked = led !== turn;
+        const heard = free ? current.onEvent((e) => { if (e.type === "text" || e.type === "tool_call") worked = true; }) : undefined;
+        const end = await current.prompt(led).finally(() => heard?.());
+        if (free && end.stopReason === "error" && wait!.heard(asks, end.text)) return waits(worked);
         if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
           const why = endedRefusalText(ended.catalog(), asked, to?.from ?? saidEnded(ended, spec.sessionId, asked), "session");
-          if (why !== undefined) return { ...end, text: why };
+          if (why !== undefined) return { ...end, text: why, said: why };
         }
         if (end.stopReason !== "error" || !isDataRetentionRefusal(end.text)) return end;
-        if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: DATA_RETENTION_TEXT };
+        if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: DATA_RETENTION_TEXT, said: failureWords("data_retention") };
         refused = true;
         return { stopReason: "cancelled", text: "", held: true };
       };
@@ -619,7 +635,7 @@ export class MossCodeBackend implements AgentBackend {
     spec.began?.(session.agentSessionId);
     const own = session.waitingOnUser.bind(session);
     Object.defineProperty(session, "waitingOnUser", { value: () => own() || asking(), configurable: true });
-    session.serveInProcess({ onLate: (fn) => midTurn.onLate(fn), hasLate: () => midTurn.hasLate(), takeLate: () => midTurn.takeOwn(), canSteer: () => midTurn.can, steer: (text) => midTurn.steer(text), compact: (signal) => midTurn.compact(signal), contextUsage: async () => { const usage = await midTurn.contextUsage(); return usage === null ? null : fillOf(usage); } });
+    session.serveInProcess({ model: spec.model ?? deps.defaultModel(), onLate: (fn) => midTurn.onLate(fn), hasLate: () => midTurn.hasLate(), takeLate: () => midTurn.takeOwn(), canSteer: () => midTurn.can, steer: (text) => midTurn.steer(text), compact: (signal) => midTurn.compact(signal), contextUsage: async () => { const usage = await midTurn.contextUsage(); return usage === null ? null : fillOf(usage); } });
     return session;
   }
 
@@ -673,10 +689,10 @@ export class MossCodeBackend implements AgentBackend {
     // The model MOSS runs itself: whichever one this build carries.
     const small = isLocalModel(named);
     const here = small ? (deps.local?.now() ?? localModel()) : undefined;
-    if (small && here === undefined) throw new ContractError("refused", LOCAL_MODEL_GONE);
+    if (small && here === undefined) throw new ContractError("refused", localModelGone());
     const model = here?.model ?? named;
     // No model asked for and no default model (a fresh home before a provider is added): refused with the plain sentence.
-    if (model === "") throw new ContractError("refused", NO_DEFAULT_MODEL_REASON);
+    if (model === "") throw new ContractError("refused", noDefaultModelReason());
     const abort = new AbortController();
     // Never a bot's own memory (`ownMemory`): an agent's policy denies all of `<home>/bots`.
     const fence = agentPolicyOf(spec.fence);

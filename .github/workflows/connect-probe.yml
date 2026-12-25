@@ -1,0 +1,37 @@
+name: connect probe
+
+# MOSS Connect (plugins/moss/plugins/mac-connect) on a hosted Mac where nobody allowed it anything: it says so in words, and by which name macOS asks once told to.
+# Each row is a `[connect] name=value` line in the job log; there are no accounts, mails or messages on that Mac, and nothing answers macOS's question.
+
+on:
+  push:
+    branches: ['lane/ctl-everyday-connectors*']
+    paths:
+      - plugins/moss/plugins/mac-connect/**
+      - .github/workflows/connect-probe.yml
+  workflow_dispatch:
+
+concurrency:
+  group: connect-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  macos:
+    name: connect probe · macos-26
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        timeout-minutes: 6
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: plugins/moss/plugins/mac-connect/test/probe.sh

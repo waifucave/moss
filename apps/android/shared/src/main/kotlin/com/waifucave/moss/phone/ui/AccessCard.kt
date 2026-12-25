@@ -61,6 +61,8 @@ fun Card.about(): AccessAbout? {
     if ((access != "app" && access != "foreground") || broken != null) return null
     fun words(name: String) = (fields[name] as? SealedValue.Text)?.text?.ifBlank { null }
     val question = words("title") ?: return null
+    // Whether something is connected or set up names the service, not an app.
+    val service = listOf("Connect ", "Set up ").firstOrNull { question.startsWith(it) }?.let { question.removePrefix(it) }
     val line = say?.line
     val acts = if (line == null) emptyList() else say?.acts.orEmpty()
     val lines = buildList {
@@ -71,7 +73,7 @@ fun Card.about(): AccessAbout? {
         say?.always?.ifBlank { null }?.let { add(it) }
         if (line != null) say?.words?.ifBlank { null }?.let { add(it) }
     }
-    return AccessAbout(say?.title ?: question, lines, appMarkOf(accessRow, access), if (" to use " in question) appLetterOf(question.substringAfterLast(" to use ")) else "",
+    return AccessAbout(say?.title ?: question, lines, appMarkOf(accessRow, access), if (service != null) appLetterOf(service) else if (" to use " in question) appLetterOf(question.substringAfterLast(" to use ")) else "",
         does = line ?: words("what"), open = acts.mapNotNull(::words))
 }
 

@@ -90,5 +90,5 @@ export async function terminalCall(
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
   const lines = num(input.lines), waitMs = num(input.wait_ms);
   const r = await tabs.read(session, tab.id, { ...(lines === undefined ? {} : { lines }), ...(waitMs === undefined ? {} : { waitMs }), ...(o.signal ? { signal: o.signal } : {}) });
-  return { text: `${JSON.stringify(r.title.slice(0, 200))}, ${stateOf(r)}${r.more ? "; earlier lines are left out" : ""}${noteOf(r)}\n\n${r.text === "" ? "(nothing on it yet)" : r.text}`, isError: false };
+  return { text: `${JSON.stringify(r.title.slice(0, 200))}, ${stateOf(r)}${r.more ? `; earlier lines are left out (lines: up to ${TAB_LINES_MAX} shows more)` : ""}${noteOf(r)}\n\n${r.text === "" ? "(nothing on it yet)" : r.text}`, isError: false };
 }

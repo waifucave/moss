@@ -117,6 +117,7 @@ struct ComposerView: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.personalShard) private var design
 
     private var twoRow: Bool { model.kind == .codingSession }
     /// A restored draft or attachment is content, never a request to expand the field.
@@ -174,6 +175,7 @@ struct ComposerView: View {
             if let box = model.box, !box.waiting.isEmpty {
                 WaitingMessages(messages: box.waiting, joins: box.joins, sendNow: { m in Task { await model.sendNow(m) } }, takeBack: { m in Task { await model.takeBack(m) } })
             }
+            if !model.handed.isEmpty { HandedLine(model: model) }
             if twoRow, hasAttachments { stagedStrip }
             if case let rows = model.commandRows, !rows.isEmpty {
                 CommandList(rows: rows) { c in
@@ -221,13 +223,21 @@ struct ComposerView: View {
             }
             #endif
         }
+        // Asked for from outside ("New message"): the keyboard comes up in this box.
+        .task(id: PhoneDoors.shared.writeIn) {
+            guard PhoneDoors.shared.writeIn == model.subject else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            focused = true
+            PhoneDoors.shared.writeIn = nil
+        }
         .photosPicker(isPresented: $showPhotos, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
             Task { await addPhoto(item) }
         }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { result in
-            if case .success(let url) = result { Task { await addFile(url) } }
+            if case .success(let url) = result { Task { await model.stageFile(at: url) } }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in if let data { Task { await add(data) } } }.ignoresSafeArea()
@@ -240,7 +250,7 @@ struct ComposerView: View {
 
     private var composerBody: some View {
         // The 3× pill is 138 px high with 72 px margins. Open, its 300 px
-        // height comes from 18 + 22 + 12 + 44 + 4 pt, growing with the field.
+        // height comes from 18 + 22 + 14 + 44 + 2 pt, growing with the field.
         let resting: CGFloat = 46
         return ZStack(alignment: .top) {
             if let asking, let cards {
@@ -271,7 +281,7 @@ struct ComposerView: View {
         .background {
             if twoRow {
                 AboveKeyboard(isPresented: sliderOpen && offers.efforts.count > 1) {
-                    EffortOverlay(modelName: modelName ?? "Model", levels: offers.efforts, effort: offers.effort, note: model.changeNote,
+                    EffortOverlay(modelName: modelName ?? "Model", levels: offers.efforts, effort: offers.effort, note: model.changeNote, colour: ShardLibrary.shared.accent(for: design),
                                   composer: cardFrame, label: labelFrame,
                                   onCommit: { level in
                                       guard level != offers.effort else { return }
@@ -364,7 +374,7 @@ struct ComposerView: View {
     }
 
     private var fieldBody: some View {
-        VStack(alignment: .leading, spacing: tall ? 12 : 0) {
+        VStack(alignment: .leading, spacing: tall ? 14 : 0) {
             if !twoRow, hasAttachments { attachments }
             HStack(alignment: grows ? .bottom : .center, spacing: 8) {
                 // While the box can grow its buttons stay on the last line, level with it.
@@ -391,9 +401,9 @@ struct ComposerView: View {
                     if !model.isSideChat { PermissionButton(level: permission, computerName: model.computerName, chat: model.isChat) { letGoOfKeyboard(); showPermissionSheet = true } }
                     codingTrailing
                 }
-                .padding(.leading, hasRows ? 4 : 10)
-                .padding(.trailing, 4)
-                .padding(.bottom, 4)
+                .padding(.leading, hasRows ? 2 : 10)
+                .padding(.trailing, 2)
+                .padding(.bottom, 2)
             }
         }
     }
@@ -443,6 +453,8 @@ struct ComposerView: View {
                     // As tall as its lines at the width it has now: it is measured again when the box widens with the keys.
                     .fixedSize(horizontal: false, vertical: grows)
                     .focused($focused)
+                    // The cursor wears the person's colour in a coding session.
+                    .tint(twoRow ? PersonColour.line(for: design) : Theme.accent)
                     // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                     .submitLabel(twoRow ? .return : .send)
                     // The keys on the screen name that key Send for a bot: it sends, and adds no line to the words.
@@ -657,15 +669,17 @@ struct ComposerView: View {
         }
     }
 
-    /// In the bot's colour, as the person's own bubbles beside it; a coding session's stays plain. With a keyboard attached Return sends, and the
-    /// button wears its sign.
-    private var sendGlyph: some View {
-        darkCircle(accent.map { CardPalette.bubble($0) }) {
-            let ink = accent.map { CardPalette.bubbleInk($0) } ?? Color(uiColor: .systemBackground)
-            if attached { ReturnSign(size: 22, color: ink) } else { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(ink) }
+    /// In the bot's colour, as the person's own bubbles beside it; a coding session's in the person's. With a keyboard attached Return
+    /// sends, and the button wears its sign.
+    @ViewBuilder private var sendGlyph: some View {
+        if twoRow { CodeSendGlyph(keys: attached) } else {
+            darkCircle(accent.map { CardPalette.bubble($0) }) {
+                let ink = accent.map { CardPalette.bubbleInk($0) } ?? Color(uiColor: .systemBackground)
+                if attached { ReturnSign(size: 22, color: ink) } else { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(ink) }
+            }
+                .dynamicTypeSize(...ComposerMetrics.iconCap)
+                .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
         }
-            .dynamicTypeSize(...ComposerMetrics.iconCap)
-            .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
     }
 
     /// Where the agent takes a message inside its turn a press sends it in at once, and holding lets it wait; elsewhere it waits by itself.
@@ -735,12 +749,13 @@ struct ComposerView: View {
         }
     }
     #endif
-    private var hasAttachments: Bool { !model.staged.isEmpty || !model.stagedFiles.isEmpty }
+    private var hasAttachments: Bool { !model.staged.isEmpty || !model.stagedFiles.isEmpty || !model.coming.isEmpty }
 
     /// What a message to a bot takes along, over its words inside the box, as on the desktop: one row that scrolls when there is more than fits.
     private var attachments: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
+                ForEach(model.coming) { file in comingSquare(file) }
                 ForEach(model.staged) { image in
                     attached("picture", image.path, remove: { model.unstage(image) }) {
                         if let ui = UIImage(data: image.thumbnail) { Image(uiImage: ui).resizable().scaledToFill() }
@@ -776,11 +791,8 @@ struct ComposerView: View {
         }
             .buttonStyle(.plain).accessibilityLabel("Show \(name)")
             .overlay(alignment: .topTrailing) {
-                Button { withAnimation(attachmentMotion) { remove() } } label: {
-                    MossGlyph(.close, size: 14).foregroundStyle(.white).frame(width: 20, height: 20).background(Color.black.opacity(0.85), in: Circle())
-                        .padding(4).contentShape(.rect)
-                }
-                .buttonStyle(.plain).accessibilityLabel("Remove \(name)")
+                Button { withAnimation(attachmentMotion) { remove() } } label: { Self.squareCross }
+                    .buttonStyle(.plain).accessibilityLabel("Remove \(name)")
             }
     }
 
@@ -788,6 +800,7 @@ struct ComposerView: View {
     private var stagedStrip: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
+                ForEach(model.coming) { file in comingChip(file) }
                 ForEach(model.stagedFiles) { file in fileChip(file) }
                 ForEach(model.staged) { image in
                     ZStack(alignment: .topTrailing) {
@@ -809,6 +822,37 @@ struct ComposerView: View {
         .scrollIndicators(.hidden)
     }
 
+    /// A file from another app on its way into a bot's box: the square it will stand in, with the cross that stops it.
+    private func comingSquare(_ file: IncomingFile) -> some View {
+        ProgressView().frame(width: 56, height: 56).background(Theme.fileGround).clipShape(Self.attachmentShape).cardRim(Self.attachmentRadius)
+            .accessibilityElement(children: .ignore).accessibilityLabel("\(file.name), on its way")
+            .overlay(alignment: .topTrailing) {
+                Button { withAnimation(attachmentMotion) { model.stopComing(file) } } label: { Self.squareCross }
+                    .buttonStyle(.plain).accessibilityLabel("Stop \(file.name)")
+            }
+    }
+    private static var squareCross: some View {
+        MossGlyph(.close, size: 14).foregroundStyle(.white).frame(width: 20, height: 20).background(Color.black.opacity(0.85), in: Circle())
+            .padding(4).contentShape(.rect)
+    }
+
+    /// A file from another app that isn't here yet.
+    private func comingChip(_ file: IncomingFile) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().accessibilityHidden(true)
+            Text(file.name).font(.subheadline.weight(.semibold)).fadesWhenLong(wrapLines: 1)
+                .accessibilityLabel("\(file.name), on its way")
+            Button { model.stopComing(file) } label: {
+                MossGlyph(.close, size: 14).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
+                    .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityLabel("Stop \(file.name)")
+        }
+        .padding(.leading, 12).padding(.vertical, 2)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
     private func fileChip(_ file: StagedFile) -> some View {
         HStack(spacing: 8) {
             MossGlyph(AttachmentSymbol.forName(file.name)).foregroundStyle(Theme.subtle).accessibilityHidden(true)
@@ -825,32 +869,6 @@ struct ComposerView: View {
         .padding(.leading, 12).padding(.vertical, 2)
         .glassEffect(.regular, in: .rect(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .contain)
-    }
-
-    private func addFile(_ url: URL) async {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let limit = model.offers?.fileLimit ?? StagingLimits.maxFileBytes
-        if let known = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
-            // The size is known: over the limit is refused before a byte is read.
-            await model.stageFile(name: url.lastPathComponent, size: Int64(known), data: Self.read(url, upTo: limit))
-        } else {
-            // The size isn't known: read with a running count and stop one byte past the limit, never the whole file.
-            let data = Self.read(url, upTo: limit)
-            await model.stageFile(name: url.lastPathComponent, size: data.map { Int64($0.count) } ?? 0, data: data)
-        }
-    }
-
-    /// At most `limit + 1` bytes of the file, in chunks (one more than the limit says it is over it).
-    static func read(_ url: URL, upTo limit: Int64) -> Data? {
-        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? h.close() }
-        var out = Data()
-        while Int64(out.count) <= limit {
-            guard let chunk = try? h.read(upToCount: 512 * 1024), !chunk.isEmpty else { break }
-            out.append(chunk)
-        }
-        return out
     }
 
     private func addPhoto(_ item: PhotosPickerItem) async {

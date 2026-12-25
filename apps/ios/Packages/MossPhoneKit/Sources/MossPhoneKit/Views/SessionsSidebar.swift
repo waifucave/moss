@@ -117,27 +117,27 @@ struct SessionsSidebar: View {
                 .alert("Couldn’t restore the session", isPresented: $restoreFailed) { Button("OK") {} }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Back", moss: .chevronLeft) {
+                        Button {
                             if archived { archived = false; query = "" } else { onClose() }
-                        }
+                        } label: { Label("Back", moss: .chevronLeft, mark: .back) }
                             .accessibilityIdentifier("sessions-back")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Section {
-                                Button("New session", moss: .edit, action: onNew)
-                                Button("New project", moss: .peopleAdd, action: onNewProject)
+                                Button("New session", menu: .edit, action: onNew)
+                                Button("New project", menu: .peopleAdd, action: onNewProject)
                                     .accessibilityIdentifier("new-project")
                             }
-                            Button("Search", moss: .search) { searching = true }
+                            Button("Search", menu: .search) { searching = true }
                             CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
                             if cards.waitingCount > 0 {
-                                Button("Needs you (\(cards.waitingCount))", moss: .bell, action: onBell)
+                                Button("Needs you (\(cards.waitingCount))", menu: .bell, action: onBell)
                             }
                             if let onSwitchHost, hosts.count > 1 {
                                 Section("Environments") {
                                     ForEach(hosts) { host in
-                                        Button(host.name, moss: host.isActive ? .check : .monitor) {
+                                        Button(host.name, menu: host.isActive ? .check : .monitor) {
                                             onSwitchHost(host)
                                         }
                                         .disabled(host.isActive)
@@ -146,16 +146,16 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
-                                Button(archived ? "Sessions" : "Archived", moss: .archive) {
+                                Button(archived ? "Sessions" : "Archived", menu: .archive) {
                                     archived.toggle()
                                     selected = nil
                                     query = ""
                                 }
-                                Button("Add an environment", moss: .linkAdd, action: onAddEnvironment)
-                                Button("Settings", moss: .gear, action: onSettings)
+                                Button("Add environment", menu: .linkAdd, action: onAddEnvironment)
+                                Button("Settings", menu: .gear, action: onSettings)
                                     .accessibilityIdentifier("rail-settings")
                             }
-                        } label: { Label("Session list actions", moss: .more) }
+                        } label: { Label("Session list actions", moss: .more, mark: .more) }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }
@@ -179,23 +179,8 @@ struct SessionsSidebar: View {
     }
 
     private func chip(_ name: String?) -> some View {
-        let online = model.connection == .connected && environments.contains { $0.name == name && $0.state == "online" }
-        return Button { selected = name } label: {
-            HStack(spacing: 6) {
-                if name != nil {
-                    if online { Circle().fill(.green).frame(width: 6, height: 6) }
-                    MossGlyph(.laptop, size: 20)
-                }
-                Text(name ?? "All").font(.body.weight(.medium))
-            }
-            .foregroundStyle(selected == name ? Color.primary : Theme.subtle)
-            .padding(.horizontal, 16).frame(minHeight: 44)
-            .background(selected == name ? Theme.quietButtonFill : Color.clear, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name ?? "All")
-        .accessibilityValue(online ? "Online" : "")
-        .accessibilityAddTraits(selected == name ? .isSelected : [])
+        let state = model.connection == .connected ? environments.first { $0.name == name }?.state : nil
+        return EnvironmentChip(name: name, state: state, selected: selected == name) { selected = name }
     }
 
     private var list: some View {
@@ -211,7 +196,7 @@ struct SessionsSidebar: View {
         let counts = Dictionary(grouping: visible, by: \.project)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                filters.padding(.vertical, 26)
+                filters.padding(.vertical, CodeListRhythm.chips)
                 if let notices, !notices.notices.isEmpty, query.isEmpty {
                     NoticesRow(model: notices, onOpen: onNotices)
                 }
@@ -273,14 +258,16 @@ struct SessionsSidebar: View {
                     }
                     if !visible.isEmpty {
                         Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
-                            .padding(.leading, 24).padding(.bottom, 14).padding(.top, chats.isEmpty ? 0 : 14)
+                            .padding(.leading, 24).padding(.bottom, 16).padding(.top, chats.isEmpty ? 0 : 14)
                     }
                     ForEach(visible) { group in
-                        project(group, duplicate: (counts[group.project]?.count ?? 0) > 1)
+                        project(group, duplicate: (counts[group.project]?.count ?? 0) > 1, first: group.id == visible.first?.id)
                         ForEach(nested(group.sessions, nest)) { n in
                             sessionButton(n, waiting: waiting.contains(n.id))
                         }
                     }
+                    // The last row stands clear of the message field, as a conversation's end does.
+                    Color.clear.frame(height: ChatRhythm.endGap)
                 }
             }
         }
@@ -321,26 +308,9 @@ struct SessionsSidebar: View {
         .id(row.id)
     }
 
-    private func project(_ group: Project, duplicate: Bool) -> some View {
-        // A 24 pt folder and 12 pt gap align the name with its children.
-        HStack(spacing: 12) {
-            MossGlyph(.folder, size: 23, relativeTo: .title3).frame(width: 24).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(group.project).font(.body.weight(.medium)).fadesWhenLong(alwaysFade: true)
-                if duplicate {
-                    Text([group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • "))
-                        .font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
-                }
-            }
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            if let row = group.sessions.first, let root = row.root, !root.isEmpty {
-                Button { onProject(row) } label: {
-                    MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle)
-                        .frame(width: 44, height: 44).contentShape(.rect)
-                }.buttonStyle(.plain).accessibilityLabel("New session in " + group.project)
-            }
-        }
-        .frame(minHeight: 48).padding(.leading, 24).padding(.trailing, 17)
+    private func project(_ group: Project, duplicate: Bool, first: Bool) -> some View {
+        let begins = group.sessions.first.flatMap { $0.root?.isEmpty == false ? $0 : nil }
+        return FolderHeading(name: group.project, detail: duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil,
+                             first: first, label: "New session in " + group.project, action: begins.map { row in { onProject(row) } })
     }
 }

@@ -288,6 +288,8 @@ val PICTURES = listOf(
     moss("60-card-start-old", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentOld)),
     moss("60-card-start", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgent)),
     moss("60-card-start-model", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentModel)),
+    moss("60-card-connect", FakeLaunch.of(Screen.conversation, scenario = Scenario.connect)),
+    moss("60-card-connect-all", FakeLaunch.of(Screen.cards, scenario = Scenario.connectAll)),
     moss("60-card-app", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess)),
     moss("60-card-app-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess), press = "More options"),
     moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),

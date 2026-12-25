@@ -56,36 +56,36 @@ struct CodeSessionHeader: View {
             }
             Menu {
                 Section {
-                    Button(row.chat ? "New chat" : "New thread", moss: .edit, action: session.create)
+                    Button(row.chat ? "New chat" : "New thread", menu: .edit, action: session.create)
                 }
                 Section(name) {
-                    Button(row.pinned == true ? "Unpin" : "Pin", moss: row.pinned == true ? .unpin : .pin) {
+                    Button(row.pinned == true ? "Unpin" : "Pin", menu: row.pinned == true ? .unpin : .pin) {
                         change(.pinned(row.pinned != true))
                     }
-                    Button("Rename", moss: .pencil) {
+                    Button("Rename", menu: .pencil) {
                         title = row.title ?? ""
                         renaming = true
                     }
-                    if session.client != nil, MoveModel.can(row) { Button("Move", moss: .monitor) { moving = true } }
-                    Button("Copy session ID", moss: .copy) { UIPasteboard.general.string = row.id }
+                    if session.client != nil, MoveModel.can(row) { Button("Move", menu: .monitor) { moving = true } }
+                    Button("Copy session ID", menu: .copy) { UIPasteboard.general.string = row.id }
                     if row.isProjectLead {
-                        Button("Finish project", moss: .checkCircle) { finish = true }
+                        Button("Finish project", menu: .checkCircle) { finish = true }
                             .disabled(finishing)
                     }
-                    Button("Archive", moss: .archive, role: .destructive) { change(.archived(true)) }
+                    Button("Archive", menu: .archive, role: .destructive) { change(.archived(true)) }
                 }
                 Section {
                     // A chat has files of its own, and no changes to a project.
-                    if !row.chat { Button("Changes", moss: .branch) { panel = .changes } }
-                    Button("Files", moss: .folder) { panel = .files }
-                    if session.client != nil, FoldersModel.can(row) { Button("Folders", moss: .folder) { foldering = true } }
-                    Button("Options", moss: .gear) { panel = .options }
+                    if !row.chat { Button("Changes", menu: .branch) { panel = .changes } }
+                    Button("Files", menu: .folder) { panel = .files }
+                    if session.client != nil, FoldersModel.can(row) { Button("Folders", menu: .folder) { foldering = true } }
+                    Button("Options", menu: .gear) { panel = .options }
                     if session.cards != nil, !sessions.beside.of(row.id).isEmpty {
-                        Button("Side chats", moss: .chat) { side = Side(chat: nil) }
+                        Button("Side chats", menu: .chat) { side = Side(chat: nil) }
                     }
                 }
             } label: {
-                MossGlyph(.more, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44)
+                MossGlyph(.more, size: 22, weight: CodeMark.more.weight).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
             .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
@@ -136,7 +136,7 @@ struct CodeSessionHeader: View {
                 .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.utf16.count > 200)
         }
         .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} }
-        .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 12)
+        .padding(.horizontal, 20).padding(.bottom, 12)
         .accessibilityElement(children: .contain).accessibilityIdentifier("session-top")
     }
 }
@@ -160,21 +160,22 @@ struct CodeAnswerActions: View {
     let message: ChatMessage
 
     var body: some View {
-        // 16 pt symbols on the same baseline as the 12 pt time. Keep the
-        // targets 44 pt high even though the visible symbols are much smaller:
-        // the shape makes the whole square take the touch, not the thin drawing.
+        // The two drawings stand 27 points apart, and each still takes the touch on a 44-point square of its own: Copy's reaches out to
+        // the page's edge, Share's over the time.
         HStack(spacing: 0) {
             Button { UIPasteboard.general.string = message.text } label: {
-                MossGlyph(.copy, size: 21).frame(width: 44, height: 44).contentShape(.rect)
+                MossGlyph(.copy, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.trailing, 3)
+                    .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
             }.accessibilityLabel("Copy answer")
             ShareLink(item: message.text) {
-                MossGlyph(.share, size: 21).frame(width: 44, height: 44).contentShape(.rect)
+                MossGlyph(.share, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 3)
+                    .frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)
             }.accessibilityLabel("Share answer")
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())
-                .font(.caption).padding(.leading, 6)
+                .font(.caption).padding(.leading, -9).allowsHitTesting(false)
         }
-        .font(.callout).foregroundStyle(Theme.subtle).buttonStyle(.plain)
-        .padding(.leading, -12)
+        .font(.callout).foregroundStyle(Theme.answerMarks).buttonStyle(.plain)
+        .padding(.leading, -23).padding(.top, -4)
     }
 }

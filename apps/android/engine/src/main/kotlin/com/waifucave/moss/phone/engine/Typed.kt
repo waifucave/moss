@@ -147,7 +147,7 @@ object Typed {
                 k.approval?.let { ChatMessage(i.id, MessageRole.note, words, i.at, approval = approval(it)) } ?: note(words)
             }
             is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
-            is ItemKind.TurnError -> note("Something went wrong: ${k.text}")
+            is ItemKind.TurnError -> note(k.text)
             is ItemKind.TurnEnded -> if (k.reason == "aborted") note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
             is ItemKind.AgentStartRefused -> ChatMessage.agentNotStarted(i.id, k.backend, k.reason, i.at)

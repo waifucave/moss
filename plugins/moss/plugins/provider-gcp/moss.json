@@ -1,8 +1,8 @@
 {
   "manifest": 1,
-  "name": { "en": "Google Cloud computers" },
+  "name": { "en": "Google Cloud environments" },
   "description": {
-    "en": "Makes, resizes and deletes cloud computers in your own Google Cloud project, from the cloud computer folders you or your bots write. Each change asks you first. The VMs run MOSS's official image with no service account, so no cloud credentials are on them."
+    "en": "Makes, resizes and deletes cloud environments in your own Google Cloud project. Each change asks you first. They run MOSS's official image, and none of your cloud sign-in is on them."
   },
   "engines": { "moss": "^1.0.0" },
   "availability": { "status": "not-yet", "reason": "cloud-computers" },
@@ -12,7 +12,7 @@
     "project": {
       "type": "string",
       "title": { "en": "Project ID" },
-      "description": { "en": "The Google Cloud project the computers go in, such as my-moss-123456. The Compute Engine API must be on." },
+      "description": { "en": "The Google Cloud project the environments go in, such as my-moss-123456. The Compute Engine API must be on." },
       "required": true
     }
   },

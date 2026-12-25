@@ -1,0 +1,14 @@
+{
+  "type": "computers_at_work_changed",
+  "ts": 1781270000000,
+  "list": [
+    {
+      "session": "s_alpha",
+      "kind": "bots",
+      "name": "Alpha",
+      "app": "Notes",
+      "looks": false,
+      "since": 1781269990000
+    }
+  ]
+}

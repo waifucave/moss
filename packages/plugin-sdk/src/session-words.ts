@@ -5,8 +5,8 @@ import type { SessionView } from "./views";
 /** The role is an instruction for every backend. Only MOSS can trim the native coding tools. */
 export function projectLeadHint(backend: string): string {
   return backend === "moss-code"
-    ? "MOSS limits built-in tools to coordination and checks. Plugins stay available."
-    : "This agent keeps its own tools and delegates by instruction.";
+    ? "It hands out the work and checks it. Your plugins still work."
+    : "It keeps its own tools and is asked to hand out the work.";
 }
 
 /** How an agent ended: the protocol's `agent_finished.stopReason` kept apart so each reads as what happened. */

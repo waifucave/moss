@@ -239,7 +239,7 @@ describe("what a session is taught", () => {
     for (const text of said) expect([text, PER_CALL_COMPUTER.test(text)]).toEqual([text, false]);
     expect(by("attach_environment").description).toContain("until you call attach_environment again");
     expect(by("transfer_files").description).toContain("between environments");
-    expect(said.join("\n")).toContain("transfer_files moves files between environments.");
+    expect(said.join("\n")).toContain("The files of Alpha, where this session runs, are home/Alpha/….");
   });
   test("no text an attached agent reads says environment for an environment (computer use, the computer_offline code and a plugin's `computer` field aside)", async () => {
     /** The word, once what is not about an environment is taken out. */

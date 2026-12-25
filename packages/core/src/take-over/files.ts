@@ -1,5 +1,5 @@
 // The files the other coding agents' makers document for a person's own settings, and nothing else of theirs: no session, history or sign-in
-// file. (Read 2026-12-23: code.claude.com/docs/en/settings, /permissions, /mcp, /skills; learn.chatgpt.com/docs/config-file/config-reference,
+// file. (Read 2026-12-23 and 24, the commands' and agents' in parts.ts: code.claude.com/docs/en/settings, /permissions, /mcp, /skills; learn.chatgpt.com/docs/config-file/config-reference,
 // /docs/agent-configuration/rules, developers.openai.com/codex/guides/agents-md, /codex/skills; opencode.ai/docs/config, /permissions,
 // /mcp-servers, /skills, /rules, /migrate-v1.)
 import { open, readdir, realpath } from "node:fs/promises";
@@ -7,6 +7,7 @@ import { join } from "node:path";
 
 const FILE_MAX = 16 * 1024 * 1024;
 const SKILLS_MAX = 300;
+const DEEP_MAX = 4;
 
 export type Read = { text: string } | "none" | "unreadable";
 
@@ -31,6 +32,21 @@ export async function skillsIn(dir: string): Promise<{ folder: string; name: str
     return folder === undefined ? [] : [{ folder, name, text: r.text }];
   }));
   return all.flat();
+}
+
+/** The files of a folder that end so, by their names in it; `deep`: those of the folders in it too. */
+export async function filesIn(dir: string, end: string, deep: boolean): Promise<{ path: string; read: Read }[]> {
+  const found: string[] = [];
+  const walk = async (at: string, depth: number): Promise<void> => {
+    for (const e of (await readdir(join(dir, at), { withFileTypes: true }).catch(() => [])).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (e.name.startsWith(".") || found.length >= SKILLS_MAX) continue;
+      const path = at === "" ? e.name : `${at}/${e.name}`;
+      if (e.isDirectory()) { if (deep && depth < DEEP_MAX) await walk(path, depth + 1); }
+      else if (e.name.toLowerCase().endsWith(end)) found.push(path);
+    }
+  };
+  await walk("", 0);
+  return Promise.all(found.map(async (path) => ({ path, read: await readText(join(dir, ...path.split("/")), 1024 * 1024) })));
 }
 
 /** The `.rules` files of Codex's rules folder. */

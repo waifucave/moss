@@ -4,9 +4,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 
-const IconCheck = iconComponent("check", 14, "cl-menu__mark");
-const IconChevronRight = iconComponent("chevron-right", 14, "cl-menu__mark");
-const IconLeads = iconComponent("arrow-up-right", 14, "cl-menu__mark");
+const IconCheck = iconComponent("check", 20, "cl-menu__mark");
+const IconChevronRight = iconComponent("chevron-right", 16, "cl-menu__mark");
+const IconLeads = iconComponent("arrow-up-right", 16, "cl-menu__mark");
 
 export interface MenuItem {
   id: string;

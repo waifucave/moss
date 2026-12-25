@@ -801,7 +801,7 @@ fun SessionsScreen(
                             if (chats.isNotEmpty()) {
                                 item { Row(Modifier.fillMaxWidth().padding(start = SIDE, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     GroupHeading("Chats", Modifier.weight(1f))
-                                    IconButton(onClick = { scope.launch { drawer.close() }; onProject(chats.first()) }) { Icon(MossIcon.Pencil.vector, "New chat", tint = c.secondary) }
+                                    IconButton(onClick = { scope.launch { drawer.close() }; onProject(chats.first()) }) { Icon(MossIcon.Edit.vector, "New chat", tint = c.secondary, modifier = Modifier.size(22.dp)) }
                                 } }
                                 items(chats, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
@@ -817,7 +817,7 @@ fun SessionsScreen(
                                             if ((duplicates[first.project] ?: 0) > 1) NameText(first.computer, MossType.footnote, c.secondary)
                                         }
                                         if (!first.root.isNullOrBlank()) IconButton(onClick = { scope.launch { drawer.close() }; onProject(first) }) {
-                                            Icon(MossIcon.Pencil.vector, "New session in " + first.project, tint = c.secondary)
+                                            Icon(MossIcon.Edit.vector, "New session in " + first.project, tint = c.secondary, modifier = Modifier.size(22.dp))
                                         }
                                     }
                                 }

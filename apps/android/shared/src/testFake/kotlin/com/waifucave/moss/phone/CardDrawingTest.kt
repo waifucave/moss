@@ -100,7 +100,8 @@ class CardDrawingTest {
             // A question about an app is the small card: its question and lines, and its other answers one press away.
             card.about()?.let { about ->
                 for (line in if (about.does == null) about.lines else about.open) assertTrue("$name $line", has(hasText(Sealed.visible(line))))
-                compose.onNodeWithTag("more-options").performSemanticsAction(SemanticsActions.OnClick)
+                // Where every answer and every line stands in view there is nothing behind a press.
+                if (card.options.any { it.more } || (about.does != null && about.lines.isNotEmpty())) compose.onNodeWithTag("more-options").performSemanticsAction(SemanticsActions.OnClick)
                 compose.waitForIdle()
                 settle()
                 for (line in about.lines) assertTrue("$name $line", has(hasText(Sealed.visible(line))))

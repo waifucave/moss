@@ -1,6 +1,6 @@
 ---
 title: What leaves your environment
-description: What MOSS keeps on your environment, and every connection it makes: to your model provider, to Exa for web searches, to GitHub for updates, between your devices, for webhook routines, and to wherever a plugin or a download you OK'd goes.
+description: What MOSS keeps on your environment, and every connection it makes: to your model provider, to MOSS Cloud if you turn it on, to Exa for web searches, to GitHub for updates, between your devices, for webhook routines, and to wherever a plugin or a download you OK'd goes.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release. MOSS's privacy policy comes with the release; this page says what the code does.
@@ -37,6 +37,19 @@ With OpenAI's and xAI's own APIs, MOSS keeps one connection per conversation and
 
 Coding agents you install, such as Claude Code or Codex, talk to their own company under your account with them, by their own terms. MOSS starts them; it doesn't sit between them and their company.
 
+## MOSS Cloud, if you turn it on
+
+MOSS Cloud is a model you can use with no key and no subscription, up to an amount that is new each day. It is off until you turn it on, in the setup guide or in Settings, and it needs a WaifuCave account. Being signed in to that account alone turns nothing on.
+
+While it is on, whatever runs on its model goes to a WaifuCave server, `cloud.waifucave.com`, and from there to Anthropic, the company that runs the model: the same things a bot sends to a provider of your own, listed above, and the background jobs with them.
+
+- **The server keeps none of it.** It passes each request on to Anthropic, whose model it is, and the answer back, and writes neither down, also not in a log or with an error.
+- **It keeps what you used**: for each day, how much, as an amount and a number of requests, under a number made from your account. That goes after 60 days, and at once when you delete your account. It also keeps how large the last 50 answers of everybody together were, with no account.
+- **It sees** your account's id and your environment's IP address, as every request brings them. Neither goes on to Anthropic: it gets the messages and the tools, and a random-looking number for each account, with no name and no address, so that misuse by one account can be told apart from everybody else's use.
+- **What Anthropic does with a request** is for its own [commercial terms](https://www.anthropic.com/legal/commercial-terms) to say; they hold between Anthropic and WaifuCave, not with you.
+
+Your environment asks the server how much of your day is used, at most once a minute while something shows it and every half hour otherwise. Turn MOSS Cloud off in Settings under **Keys and sign-ins**, and nothing goes there any more.
+
 ## Your voice provider
 
 With a voice set up, the replies a bot speaks go to its voice provider as text, with your own key: Fish Audio, ElevenLabs, Google or xAI, whichever you chose. What you say while you hold the talk button or dictate goes as sound to who writes it down, such as Fish Audio. With **This Mac**, what macOS itself offers, nothing goes: your Mac writes it down and speaks on its own. You can pick OpenAI, Google, xAI or OpenRouter to write down what you say to your coding sessions, and to bots whose own voice doesn't listen: then it goes to that one, from OpenRouter on to OpenAI. Until you pick one, none of them gets anything. If you turn on [talking with a session](/docs/voice/#talking-with-a-session), what you say goes to the one you pick there, with what it needs to answer you.
@@ -57,6 +70,8 @@ That also turns off [WebFetch](/docs/web-fetch/). Your environment contacts the 
 
 Both apps check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no setting to turn this off. GitHub sees your IP address, and from the files asked for, the version you have.
 
+The small model MOSS runs on your environment comes from MOSS's releases on GitHub too: 1.2 GB, downloaded once, by itself, some minutes after MOSS first starts. GitHub sees your IP address then. You can pause the download or remove the model in Settings, under **Models**.
+
 ## Paired devices
 
 When you pair your environments and phones:
@@ -70,7 +85,7 @@ When you pair your environments and phones:
 
 **Phone notifications**, once you set them up, go from your environment through a WaifuCave service to Apple or Google, and on to your phone. They need a WaifuCave account on that environment. The text is encrypted for your phone, so none of the three can read it. The service sees your account, which app, your phone's push address and when something was sent. [Phone notifications](/docs/phone-notifications/) has the rest.
 
-If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
+If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them, and what MOSS Cloud counted for you. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
 
 ## Webhook routines
 

@@ -85,6 +85,16 @@ test("a phone's call carried here is the phone's own where this environment know
   expect(callers).toHaveLength(1);
 });
 
+test("a bot's own conversation is stopped from another environment where it runs, and nothing else of it is done from there", async () => {
+  const act = (method: string, id = "b_here0000", keeps = true) => actHere({
+    host: { get: (s: string) => (s === "b_here0000" ? { kind: "bot" } : undefined), keptHere: () => keeps } as never, method: () => async () => ({ ok: true }), self: () => ({ name: "Studio", level: "ask" }),
+  }, { method, params: { id, model: "m" } }, "laptop0000000000000a");
+  expect(await act("session.interrupt")).toEqual({ ok: true });
+  expect(await why(act("session.setModel"))).toBe("That session isn't here.");
+  expect(await why(act("session.interrupt", "b_none00000"))).toBe("That session isn't here.");
+  expect(await why(act("session.interrupt", "b_here0000", false))).toBe("That session isn't here.");
+});
+
 test("an environment still starting as it is told what is kept here is told all of it once it says what it keeps itself, and each once", async () => {
   type Lists = ConstructorParameters<typeof SessionLists>[0];
   const heard: Record<string, string[]> = { Studio: [], Laptop: [] };

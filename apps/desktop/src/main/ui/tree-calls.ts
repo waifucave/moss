@@ -658,6 +658,8 @@ export interface TreeRoute {
   openSession?(windowId: number, session: string): void;
   /** The picked folders' tokens (the Plugins page's); absent, `ui.pick` and a picked install are refused. */
   tokens?: PickTokens;
+  /** The folder the person gave the app from outside (dropped on its icon), by the name main gave the page for it. */
+  handedFolder?(name: string): string | undefined;
   /** Main's native folder or file dialog over the window: the path chosen, or undefined when the user cancels. */
   pick?(windowId: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse): Promise<string | undefined>;
   /** Main's native save dialog over the window: the path chosen, or undefined when the user cancels. */

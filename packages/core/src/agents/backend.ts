@@ -37,6 +37,7 @@ import { startablePath } from "./program-path";
 import { buildAgentEnv, launchContained, spawnPlan, type AgentJobLike } from "./process/launch";
 import { versionSatisfies } from "./version";
 import type { ModelListDecl } from "./model-list";
+import { SavedSessions, type SavedSessionsDecl } from "./saved-sessions";
 import { adapterPin, type AdapterStore } from "./adapter/store";
 import { adapterDeclinedLine, adapterFailedLine, type AdapterBackend, type AdapterDecl, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts, type AdapterUse } from "./adapter/types";
 
@@ -89,6 +90,8 @@ export interface AcpBackendOptions {
   readOnlyMode?: { option: string; values: readonly string[] };
   /** Where the agent keeps its own model list (its quirks file's `modelList`, a bundled plugin's only). */
   modelList?: ModelListDecl;
+  /** Where it keeps its conversations (its quirks file's `savedSessions`, a bundled plugin's only). */
+  savedSessions?: SavedSessionsDecl;
   /** The program is an adapter MOSS provides (the quirks file's `launch.adapter`, with its lock read): `adapters` is the
    *  place MOSS keeps them and `runtime` the Bun that runs one (MOSS's own, never the person's `node`). */
   adapter?: AdapterDecl;
@@ -200,6 +203,12 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     return this.#opts.modelList;
   }
 
+  /** Its conversations as they lie on this computer, where its plugin says how it keeps them. */
+  get saved(): SavedSessions | undefined {
+    const decl = this.#opts.savedSessions;
+    return decl === undefined ? undefined : new SavedSessions({ decl, name: this.name ?? this.id, env: () => this.#env() });
+  }
+
   /** The agent's read-only mode (the approval level's option), which MOSS owns. */
   get readOnlyMode(): { option: string; values: readonly string[] } | undefined {
     return this.#opts.readOnlyMode;
@@ -239,7 +248,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       let runtime: string | undefined;
       let why: string | undefined;
       try {
-        runtime = await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+        runtime = await (this.#opts.runtime ?? (() => { throw new Error("MOSS can't run it on this environment yet"); }))();
       } catch (err) {
         why = `MOSS's own runtime can't start it: ${err instanceof Error ? err.message : String(err)}`;
       }
@@ -336,7 +345,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     const store = this.#opts.adapters;
     if (a === undefined || store === undefined) return undefined;
     try {
-      await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+      await (this.#opts.runtime ?? (() => { throw new Error("MOSS can't run it on this environment yet"); }))();
     } catch {
       return undefined; // `detect` says why it can't start
     }
@@ -481,7 +490,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     let usesEnv: Record<string, string> = {};
     if (provided) {
       try {
-        command = await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+        command = await (this.#opts.runtime ?? (() => { throw new Error("MOSS can't run it on this environment yet"); }))();
       } catch (err) {
         throw new ContractError("refused", `${this.id} wasn't started: MOSS's own runtime can't start its adapter (${err instanceof Error ? err.message : String(err)})`);
       }

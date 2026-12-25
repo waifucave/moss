@@ -1,7 +1,7 @@
 // The app's and the CLI's plugin methods over a real registry: the protocol's views, the switch, logs, the adult
 // confirmation, development folders, removing, and what isn't served yet. Temp homes; no window.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
@@ -10,6 +10,8 @@ import { PluginDetail, PluginSummary } from "@waifucave/moss-protocol";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
+import { Secret } from "../../contracts/secret-store";
+import { filePluginSettings } from "../api/settings";
 import { openPluginRegistry } from "../../registry/open";
 import { validatePluginFolder } from "../../registry/validate";
 import { beforePluginsOpen, pluginRegistryMethods, summaryOf } from "../registry-methods";
@@ -537,4 +539,28 @@ describe("the methods served from the daemon's start", () => {
     const { PLUGIN_METHOD_NAMES } = await import("../registry-methods");
     expect(PLUGIN_METHOD_NAMES).toContain("plugin.review");
   });
+});
+
+describe("a part the person sets up by hand", () => {
+  test("Turn on is refused while something it needs is missing, naming it, and works once it is filled in", async () => {
+    const home = temp("moss-by-hand-"), secrets = new MemorySecretStore(), bundled = temp("moss-by-hand-tree-");
+    // MOSS's own two manifests as they are, in a tree with a version, as a release gives it one.
+    mkdirSync(join(bundled, "moss"));
+    writeFileSync(join(bundled, "moss", "moss.json"), manifest("moss"));
+    for (const id of ["google", "github"]) cpSync(join(import.meta.dir, "../../../../../plugins/moss/plugins", id), join(bundled, "moss", "plugins", id), { recursive: true });
+    const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets, bundledDirs: [bundled] });
+    try {
+      await opened.folders.scan();
+      const m = pluginRegistryMethods({ opened, host: { restart: async () => {} }, home, secrets });
+      const turnOn = async (id: string) => { try { await m["plugin.setEnabled"]!({ id, enabled: true }, APP); return "on"; } catch (e) { return (e as Error).message; } };
+      expect([await turnOn("moss/github"), opened.registry.get("moss/github")?.enabled]).toEqual(["Fill in Token first: the steps on GitHub's page say where it comes from.", false]);
+      await secrets.set({ owner: { kind: "plugin", pluginId: "moss/github" }, name: "token" }, new Secret("dummy-token"));
+      expect([await turnOn("moss/github"), opened.registry.get("moss/github")?.enabled]).toEqual(["on", true]);
+      expect([await turnOn("moss/google"), opened.registry.get("moss/google")?.enabled]).toEqual(["Fill in App id first: the steps on Google's page say where it comes from.", false]);
+      filePluginSettings(home).write("moss/google", { account: { appId: "own-app" }, device: {}, bot: {} });
+      expect([await turnOn("moss/google"), opened.registry.get("moss/google")?.enabled]).toEqual(["on", true]);
+    } finally {
+      opened.close();
+    }
+  }, 60_000);
 });

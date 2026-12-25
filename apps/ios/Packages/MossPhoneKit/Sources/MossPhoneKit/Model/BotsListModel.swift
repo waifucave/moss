@@ -31,10 +31,12 @@ public final class DefaultsPinStore: PinStore {
     public static func clear(hostID: String, defaults: UserDefaults = .standard) {
         for part in ["", orderSuffix, owedSuffix] { defaults.removeObject(forKey: key(forHost: hostID) + part) }
         defaults.removeObject(forKey: lastBotKey(hostID))
+        DoorList.clear(host: hostID, defaults)
     }
     /// What an unpair of the last host leaves of this app's own settings: nothing (the pins named those hosts' bots).
     public static func clear(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: defaultKey)
+        DoorList.clear(defaults)
         let prefix = "\(defaultKey)."   // The other hosts' pins, and every order.
         for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(prefix) || k.hasPrefix("moss.lastBot.") {
             defaults.removeObject(forKey: k)

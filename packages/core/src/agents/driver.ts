@@ -22,6 +22,7 @@ import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, 
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type SessionContextFill, type TurnOrigin } from "@waifucave/moss-protocol";
+import { agentFailureWords } from "../projector/failure-words";
 import { ThinkingBlocks, sliceUnits, type ReasoningProgressFrame } from "../projector/thinking";
 
 /** The task name of the input that starts a turn for an agent's answer given after its last turn (`lateResult`). */
@@ -346,8 +347,9 @@ export class AgentDriver implements SessionDriver {
     try { this.#opts.turnEnded?.(); } catch { /* the level's follow-up never changes how a turn ended */ }
     // A failed turn says why in the conversation (the wire's turn end carries no text): the provider's own words, or MOSS's, as a
     // notice the person reads before they send again. The session is open, so what to do next is theirs to see.
-    if (end.reason === "failed" && end.text !== undefined && end.text.trim() !== "") this.#record(ctl, { type: "agent_notice", text: end.text.trim().slice(0, 600) });
-    return this.#opts.redact && end.text !== undefined ? { ...end, text: this.#opts.redact(end.text) } : end;
+    const why = end.reason === "failed" ? end.said ?? agentFailureWords(end.text?.trim() ?? "") : "";
+    if (why !== "") this.#record(ctl, { type: "agent_notice", text: why.slice(0, 600) });
+    return this.#opts.redact && end.text !== undefined ? { ...end, text: this.#opts.redact(end.text), ...(end.said === undefined ? {} : { said: this.#opts.redact(end.said) }) } : end;
   }
 
   /** What an edit changed, to the host file by file: it keeps them beside the session's record (`diffs/edit-lines.ts`). */
@@ -486,7 +488,7 @@ export class AgentDriver implements SessionDriver {
           return { reason: "refusal", text: end.text, ...usageOf(end) };
         case "error":
           await this.#release();
-          return { reason: "failed", failure: "error", text: end.text };
+          return { reason: "failed", failure: "error", text: end.text, said: end.said ?? agentFailureWords(end.text) };
         default:
           // A turn that ends with no word, no event of any kind and no tokens never reached the model (an end the agent
           // took from something else than this message): the person typed and nothing came back. It is said, and the agent

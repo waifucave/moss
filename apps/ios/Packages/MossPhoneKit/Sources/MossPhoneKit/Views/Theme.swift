@@ -5,8 +5,21 @@ import SwiftUI
 struct FormHeader: View {
     let title: String
     init(_ title: String) { self.title = title }
-    var body: some View { Text(title).font(.footnote).foregroundStyle(Theme.subtle).accessibilityAddTraits(.isHeader) }
+    var body: some View { Text(title).font(.footnote).foregroundStyle(Theme.subtle).accessibilityAddTraits(.isHeader).modifier(HeadingGround()) }
 }
+
+struct HeadingGround: ViewModifier {
+    @Environment(\.headingStays) private var stays
+    func body(content: Content) -> some View {
+        content.background {
+            if stays { GeometryReader { g in Color(uiColor: .systemBackground).frame(width: 2_000, height: g.size.height + 12).offset(x: -1_000, y: -6) }.accessibilityHidden(true) }
+        }
+    }
+}
+
+/// In a `PhoneList` a heading stays under the top bar while its rows go by: it brings the page's ground, or they would run through its letters.
+private struct HeadingStaysKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { var headingStays: Bool { get { self[HeadingStaysKey.self] } set { self[HeadingStaysKey.self] = newValue } } }
 
 /// A button drawn in its own colours whether or not it is enabled (still disabled for touch and for VoiceOver, which
 /// says dimmed): the plain style fades a disabled label to a grey that fails the contrast audit.
@@ -67,6 +80,8 @@ public enum Theme {
     /// Quiet text that still reads (labels, headers, times, small notes): a neutral grey past 4.5:1 on the canvas, the
     /// grouped background and the card, where the system's secondary falls short on the smaller sizes.
     public static let subtle = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.68, alpha: 1) : UIColor(white: 0.36, alpha: 1) })
+    /// What stands under an answer in MOSS Code (copy, share, when it came): nearer the words than the quiet grey.
+    static let answerMarks = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.8, alpha: 1) : UIColor(white: 0.36, alpha: 1) })
     /// A step's words while a light runs through them (`StepLight`): on dark they are white under a cover in the bubble's colour that
     /// makes them the quiet grey.
     static let stepUnderLight = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(white: 0.36, alpha: 1) })

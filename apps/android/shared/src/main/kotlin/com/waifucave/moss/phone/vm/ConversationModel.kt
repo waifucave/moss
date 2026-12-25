@@ -26,6 +26,9 @@ private const val NOT_WAITING = "That message isn't waiting any more."
 
 /** Said when a press of a reply's interface did not go. */
 const val PRESS_FAILED = "Your choice wasn't sent."
+/** The most one message carries of pictures, and of one file where the environment doesn't say (the engine's own bounds). */
+private const val PICTURES_MOST = 20
+private const val FILE_MOST = 50L * 1024 * 1024
 
 /** One conversation: a bot's single one, or a coding session's. A turn shows as ONE plain status line, never its tool calls. */
 class ConversationModel(
@@ -941,6 +944,62 @@ class ConversationModel(
         catch (e: FileTooLarge) { errorText = "That file is too big. The limit is ${byteCount(e.limit)}." }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That file couldn't be added." }
     }
+
+    /** What something shared put into this box. */
+    class TakenIn {
+        var words = ""
+        val pictures = mutableListOf<StagedImage>()
+        val files = mutableListOf<StagedFile>()
+    }
+
+    /**
+     * Something another app shared goes into the box behind what stands there already, unsent: its words, then each file as a picked one
+     * would (a picture as a picture where the conversation takes them). What doesn't go in is said, and the rest goes in all the same.
+     */
+    suspend fun takeIn(what: Handed, from: HandedReader, put: TakenIn) {
+        val words = what.words(first = draft.isBlank())
+        if (words.isNotEmpty()) {
+            put.words = words
+            draft = if (draft.isBlank()) words else "$draft\n$words"
+        }
+        if (what.files.isEmpty()) return
+        val takes = offers ?: ComposerOffers()
+        val limit = takes.fileLimit ?: FILE_MOST
+        var said: String? = null
+        for (uri in what.files) {
+            errorText = null
+            val about = from.about(uri)
+            val picture = if (about.picture && takes.pictures && staged.size < PICTURES_MOST) from.picture(uri, limit) else null
+            if (picture != null) {
+                val had = staged.size
+                stage(picture.full, picture.small)
+                put.pictures += staged.drop(had)
+            } else if (!takes.files) errorText = "Files can't be added here."
+            else {
+                val full = takes.fileCount?.let { stagedFiles.size >= it } == true
+                val data = if (full || about.size > limit) null else from.bytes(uri, limit)
+                val had = stagedFiles.size
+                stageFile(about.name, data?.size?.toLong() ?: about.size) { data }
+                put.files += stagedFiles.drop(had)
+            }
+            said = said ?: errorText
+        }
+        errorText = said
+    }
+
+    /** It goes to another conversation instead: what it put here leaves, and what the person wrote or added themselves stays. */
+    fun takeOut(put: TakenIn) {
+        if (put.words.isNotEmpty()) draft = if (draft == put.words) "" else draft.removeSuffix("\n" + put.words)
+        staged = staged.filter { it !in put.pictures }
+        stagedFiles = stagedFiles.filter { it !in put.files }
+        errorText = null
+    }
+
+    fun holds(put: TakenIn): Boolean {
+        val text = draft; val pictures = staged; val files = stagedFiles
+        return (put.words.isNotEmpty() && put.words in text) || pictures.any { it in put.pictures } || files.any { it in put.files }
+    }
+
     fun unstageFile(file: StagedFile) { stagedFiles = stagedFiles.filter { it != file } }
     fun unstage(image: StagedImage) { staged = staged.filter { it != image } }
     /**

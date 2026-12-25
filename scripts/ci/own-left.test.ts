@@ -3,9 +3,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { matchesAny, ownScopeOf, QUIET_UNITS, type ReadFile, RUNS_WINDOWS_SUITES } from "../ci-changes";
+import { FENCE_FILES } from "../../packages/core/test/fence/win-parts";
+import { matches, matchesAny, OTHER_SYSTEMS_TEST, ownScopeOf, QUIET_UNITS, type ReadFile, RUNS_WINDOWS_SUITES, workflowTests } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
 import { planForFiles, planForOwn } from "./plan";
+import { tracked } from "./test-reads";
 
 const root = join(import.meta.dir, "..", "..");
 const CI = ".github/workflows/ci.yml", LOCK = "bun.lock";
@@ -102,7 +104,37 @@ describe("rule 4: the Windows fence's arm64 job", () => {
   });
 });
 
+describe("rule 5: a test named for another system", () => {
+  const LINUX = "packages/core/test/fence/names-pty.linux.test.ts", DARWIN = "packages/core/test/fence/x.darwin.test.ts", ANY = "packages/core/test/fence/fenced-process.test.ts";
+  test("a changed *.linux or *.darwin test calls for no Windows job, whatever its text says, and the run says so", () => {
+    for (const f of [LINUX, DARWIN]) {
+      const p = own([f], { head: { [f]: 'export const here = process.platform === "win32" || process.platform === "darwin";\n' } });
+      expect([f, fence(p), p.own.left.length]).toEqual([f, [0, 0], 1]);
+      expect(p.said).toContain(`the Windows fence's jobs (${f} is by its name a test of another system alone)`);
+    }
+    // each still runs at home: Linux's on Linux and on no Mac, the Mac's on a Mac
+    expect([own([LINUX]).own.areas.corelinux, checks(own([LINUX]), "macos"), checks(own([DARWIN]), "macos") > 0]).toEqual([true, 0, true]);
+  });
+  test("anything else in the change that calls for Windows keeps its jobs, and so does the lane's word", () => {
+    for (const other of [ANY, FENCE, APPROVALS, "packages/core/src/secrets/store.ts"]) expect([other, fence(own([LINUX, other]))]).toEqual([other, fence(own([other]))]);
+    expect(fence(own([LINUX, FENCE]))).toEqual([21, 4]);
+    expect([fence(own([LINUX], { force: ["windows"] })), own([LINUX], { force: ["windows"] }).own.left]).toEqual([fence(own([ANY])), []]);
+    expect(fence(own([ANY]))[0]).toBeGreaterThan(20);
+  });
+  test("no Windows job runs such a file, and no Mac job a Linux one: what makes the rule safe", () => {
+    const files = [...tracked(root).files].filter((f) => OTHER_SYSTEMS_TEST.test(f)), steps = workflowTests(root);
+    expect(files.length).toBeGreaterThan(50);
+    const taken = (f: string, os: "windows" | "macos") => steps.filter((s) => s.os.includes(os) && (s.exact.includes(f) || s.prefixes.some((p) => (p.includes("*") ? matches(f, p) : f.startsWith(p))))).map((s) => s.job);
+    // the steps that name their files (windows-fence.yml), and the end-to-end jobs' own list
+    for (const f of files) expect([f, taken(f, "windows"), f.endsWith(".linux.test.ts") ? taken(f, "macos") : []]).toEqual([f, [], []]);
+    for (const f of FENCE_FILES) expect(OTHER_SYSTEMS_TEST.test(f.path)).toBe(false);
+    // The scripts that pick a Windows job's files themselves (scripts/workspaces.ts, scripts/ci/link-tests.ts) take every test of their folders: none stands there.
+    for (const f of files) expect([f, /^(?:packages\/core|scripts)\//.test(f) && !f.startsWith("packages/core/src/links/")]).toEqual([f, true]);
+  });
+});
+
 test("the merge queue, a scoped run and the all-day run start every one of them", () => {
+  expect(fence(planForFiles(["packages/core/test/fence/names-pty.linux.test.ts"]))[0]).toBeGreaterThan(0);
   for (const files of [[APPROVALS], [LOCK], ["scripts/acceptance/ui-steps.ts"]]) {
     const p = planForFiles(files);
     if (files[0] !== "scripts/acceptance/ui-steps.ts") expect([files[0], fence(p)]).toEqual([files[0], [21, 4]]);

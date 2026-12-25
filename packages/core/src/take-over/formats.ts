@@ -5,6 +5,7 @@ import { parseJsonc } from "@waifucave/moss-plugin-sdk";
 import { looksSecret } from "../computer-use/browser/page-runtime/redact";
 import { ASK } from "../registry/wrap";
 import { addressHoldsKey, commandHoldsKey } from "./keys";
+import { actionWords, commandWords, ruleWords } from "./words";
 
 /** A connector as MOSS's own way of adding one takes it: every value of `env` and `headers` is asked for (`ASK`), never the one found. */
 export interface Connector {
@@ -102,9 +103,9 @@ export function claudeSettings(text: string): Parts | undefined {
   const out = none();
   for (const rule of strings(p["deny"])) {
     if (PLACED.test(rule) && !looksSecret(rule)) out.reads.push(rule);
-    else out.not.push({ kind: "deny", what: shown(rule), why: /^Read\(/.test(rule) ? "It depends on the folder Claude Code runs in. Name the place under Private files." : NO_COMMAND_RULES });
+    else out.not.push({ kind: "deny", what: shown(ruleWords(rule)), why: /^Read\(/.test(rule) ? "It depends on the folder Claude Code runs in. Name the place under Private files." : NO_COMMAND_RULES });
   }
-  for (const rule of strings(p["ask"])) out.not.push({ kind: "ask", what: shown(rule), why: NO_COMMAND_RULES });
+  for (const rule of strings(p["ask"])) out.not.push({ kind: "ask", what: shown(ruleWords(rule)), why: NO_COMMAND_RULES });
   allowing(strings(p["allow"]).length, out);
   const mode = p["defaultMode"];
   const near: Record<string, Mode> = {
@@ -151,7 +152,7 @@ export function codexRules(texts: readonly string[]): NotTakenOver[] {
       if (decision === "allow") { allows++; continue; }
       if (pattern === undefined || (decision !== "forbidden" && decision !== "prompt")) { unclear++; continue; }
       const words = pattern.slice(1, -1).replace(/\[([^\]]*)\]/g, (_m, any: string) => any.replaceAll(",", " or ")).replace(/["',]+/g, " ").replace(/\s+/g, " ");
-      out.not.push({ kind: decision === "forbidden" ? "deny" : "ask", what: shown(words), why: NO_COMMAND_RULES });
+      out.not.push({ kind: decision === "forbidden" ? "deny" : "ask", what: shown(commandWords(`${words.trim()} *`)), why: NO_COMMAND_RULES });
     }
   }
   if (unclear > 0) out.not.push({ kind: "deny", what: unclear === 1 ? "1 rule of Codex" : `${unclear} rules of Codex`, why: "MOSS can't read how it is written." });
@@ -178,7 +179,7 @@ export function openCodeSettings(text: string): Parts | undefined {
   let allows = 0;
   const rule = (action: string, resource: string, effect: unknown) => {
     if (effect === "allow") allows++;
-    else if (effect === "deny" || effect === "ask") out.not.push({ kind: effect, what: shown(resource === "*" ? action : `${action}: ${resource}`), why: NO_COMMAND_RULES });
+    else if (effect === "deny" || effect === "ask") out.not.push({ kind: effect, what: shown(actionWords(action, resource) ?? (resource === "*" ? action : `${action}: ${resource}`)), why: NO_COMMAND_RULES });
   };
   if (Array.isArray(root["permissions"])) for (const r of root["permissions"]) { const x = obj(r); if (typeof x?.["action"] === "string") rule(x["action"], typeof x["resource"] === "string" ? x["resource"] : "*", x["effect"]); }
   const one = root["permission"];

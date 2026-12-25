@@ -15,6 +15,7 @@ import type { ApiHandlers } from "../../plugin-host/api/router";
 import { pinnedConnect, pinnedFetch, PinnedFetchRefused } from "../../plugin-host/pinned-fetch";
 import { SOCKET_LIMITS } from "../../plugin-host/socket-wire";
 import { ipAddressClass } from "../../agent/tools/web";
+import { usesAccount } from "../account-use";
 import { originOf } from "./user-endpoint";
 import { maskError, maskResponse, maskSocket, noteKeys } from "./key-redaction";
 import { publicFetch } from "./public-fetch";
@@ -79,6 +80,9 @@ export interface ModelPluginApiOptions {
   /** This computer's waifucave account tokens, one per audience (`mintedTokenSource` over the account session), read at
    *  each call: absent while no account is set up here. What `auth: "waifucave"` adds (`accountFetch`). */
   accountTokens?: () => AccountTokenSource | undefined;
+  /** Whether the person has a plugin whose models are reached with their account on (`runtime-sdk/account-use.ts`): until then it gets no token, as if
+   *  nobody were signed in. Asked for such a plugin only. */
+  accountUse?: (pluginId: string) => Promise<boolean>;
   /** Where the account token may go: the waifucave.com domain's https hosts unless the core's own development setting
    *  names its emulators (`WaifucaveTarget`); never a plugin's choice. */
   waifucaveTarget?: () => WaifucaveTarget | undefined;
@@ -249,7 +253,8 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
         if (!declaredHost(ctx.record, url)) throw Object.assign(new Error("that host isn't on the plugin's network list"), { code: "host_not_declared" });
         const audience = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
         const source = opts.accountTokens?.();
-        const first = source === undefined ? null : await source.current(audience);
+        const on = !usesAccount(ctx.record) || (await opts.accountUse?.(ctx.record.id)) === true;
+        const first = source === undefined || !on ? null : await source.current(audience);
         if (source === undefined || first === null) throw noAccount();
         // Masked in what this request hands back: the plugin's own keys and the tokens this request sent, never kept past it
         // (a token lives at most five minutes; holding each one for the plugin's life would grow without end).

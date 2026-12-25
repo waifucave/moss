@@ -7,6 +7,7 @@ import { readCredentialMaterial } from "../../src/auth/credential-material";
 import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
 import type { PluginRecord } from "../../src/contracts/plugin-registry";
 import { authEntriesOf, createPluginAuth, pluginAuthMethods, type OAuthRun } from "../../src/runtime-sdk/plugin-auth";
+import { accountUseOn } from "../../src/runtime-sdk/account-use";
 import { modelPluginSlotFor } from "../../src/runtime-sdk/model-plugins/keychain-tokens";
 import { secretStoreCredentials } from "../../src/runtime-sdk/model-plugins/plugin-api";
 import { LocalServers, setLocalServers } from "../../src/runtime-sdk/model-plugins/local-servers";
@@ -93,6 +94,82 @@ describe("keylessProviders: only a local server is had with no key (2026-11-24)"
     } finally {
       setLocalServers(undefined);
     }
+  });
+});
+
+describe("a provider reached with the person's MOSS account", () => {
+  const CLOUD = rec("moss/model-moss-cloud", "bundled", { contributes: { models: [{ provider: "moss-cloud", adapter: "adapter", auth: [{ method: "core", flow: "moss-account" }] }] } });
+  const make = (accountWaitMs = 60_000, state = "running") => {
+    const told: PluginAuthView[] = [], refreshed: string[] = [], out: string[][] = [], asked: unknown[] = [];
+    let account: { signedIn: boolean; name?: string } | undefined = { signedIn: false };
+    let served: unknown = { ok: true };
+    const pluginSecrets = new MemorySecretStore();
+    const auth = createPluginAuth({
+      registry: { get: (id) => (id === CLOUD.id ? { ...CLOUD, state } as PluginRecord : undefined) },
+      host: { invoke: async (req) => { asked.push([req.handler, req.method]); return served as never; } },
+      secrets: new DaemonStore(), pluginSecrets, account: async () => account, accountWaitMs,
+      changed: (_id, view) => { told.push(view); }, credentialChanged: (p) => { refreshed.push(p); }, signedOut: (p) => { out.push([...p]); },
+      modelProviders: () => [{ provider: "moss-cloud", pluginId: CLOUD.id }],
+    });
+    return { auth, told, refreshed, out, asked, pluginSecrets, account: (a: typeof account) => { account = a; }, served: (v: unknown) => { served = v; } };
+  };
+  const stateOf = async (w: ReturnType<typeof make>) => (await w.auth.list(CLOUD.id))[0]!.state;
+
+  test("being signed in turns nothing on; the person does, and then it is a provider they have, with the account named", async () => {
+    const w = make();
+    w.account({ signedIn: true, name: "someone@example.test" });
+    expect([await stateOf(w), [...await w.auth.signedInProviders()]]).toEqual(["signed-out", []]);
+    expect(await accountUseOn(w.pluginSecrets, CLOUD.id)).toBe(false);
+    expect(await w.auth.signIn(CLOUD.id, 0)).toEqual({ state: "signed-in" });
+    expect(w.asked).toEqual([["adapter", "validateCredential"]]);
+    expect(await w.auth.list(CLOUD.id)).toEqual([{ index: 0, method: "core", secret: "account-use", state: "signed-in", account: "someone@example.test" }]);
+    expect([[...await w.auth.signedInProviders()], [...await w.auth.accountProvidersOn()], w.refreshed]).toEqual([["moss-cloud"], ["moss-cloud"], ["moss-cloud"]]);
+    expect([...w.auth.keylessProviders(), ...w.auth.unsignableProviders()]).toEqual([]);
+  });
+
+  test("turned on before the account is signed in, it waits for that and goes on by itself; not signed in in time, it says so", async () => {
+    const w = make();
+    expect(await w.auth.signIn(CLOUD.id, 0)).toEqual({ state: "refreshing" });
+    expect([await stateOf(w), w.asked]).toEqual(["refreshing", []]);
+    w.account({ signedIn: true });
+    await w.auth.accountChanged();
+    for (let i = 0; i < 100 && await stateOf(w) !== "signed-in"; i++) await Bun.sleep(1);
+    expect([await stateOf(w), w.refreshed]).toEqual(["signed-in", ["moss-cloud"]]);
+    const late = make(5);
+    await late.auth.signIn(CLOUD.id, 0);
+    await Bun.sleep(30);
+    expect((await late.auth.list(CLOUD.id))[0]).toMatchObject({ state: "failed", reason: "You didn't sign in to your MOSS account. Try again." });
+  });
+
+  test("it isn't offered while its plugin is off (its service isn't live)", async () => {
+    expect(await make(60_000, "off").auth.list(CLOUD.id)).toEqual([]);
+  });
+
+  test("an account the service doesn't serve leaves it off, in the service's words", async () => {
+    const w = make();
+    w.account({ signedIn: true });
+    w.served({ ok: false, code: "invalid", message: "MOSS Cloud isn't open to this account yet." });
+    await expect(w.auth.signIn(CLOUD.id, 0)).rejects.toThrow("MOSS Cloud isn't open to this account yet.");
+    expect(await stateOf(w)).toBe("signed-out");
+    expect(await accountUseOn(w.pluginSecrets, CLOUD.id)).toBe(false);
+  });
+
+  test("it rests while the account is signed out and is back with it; an account not read yet counts as still there; turning it off is for good", async () => {
+    const w = make();
+    w.account({ signedIn: true });
+    await w.auth.signIn(CLOUD.id, 0);
+    w.account({ signedIn: false });
+    await w.auth.accountChanged();
+    expect(w.told.at(-1)).toMatchObject({ state: "signed-out", reason: "Sign in to your MOSS account again to go on with it." });
+    expect([[...await w.auth.signedInProviders()], w.refreshed.length]).toEqual([[], 2]);
+    w.account(undefined);
+    expect(await stateOf(w)).toBe("signed-in");
+    w.account({ signedIn: true });
+    expect(await stateOf(w)).toBe("signed-in");
+    await w.auth.signOut(CLOUD.id, 0);
+    expect([await stateOf(w), w.out]).toEqual(["signed-out", [["moss-cloud"]]]);
+    await w.auth.accountChanged();
+    expect(w.refreshed).toHaveLength(3);
   });
 });
 

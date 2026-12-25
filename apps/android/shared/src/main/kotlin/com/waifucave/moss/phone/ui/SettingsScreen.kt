@@ -644,7 +644,8 @@ internal fun SettingEntryRow(
     val editable = model.canEdit(entry)
     val hereLine = if (entry.change == SettingChange.here) entry.hereLine else null
     val errorText = model.error(entry)
-    val largeText = LocalDensity.current.fontScale >= 1.5f
+    // The local model's download says where it stands in a sentence: under its label, whole, as large text has it.
+    val largeText = LocalDensity.current.fontScale >= 1.5f || entry.id == "model.localFiles"
     // Ephemeral local input for `secret` entries only: never stored in SettingsModel, cleared immediately on submit or dispose.
     var secretInput by remember(entry.id) { mutableStateOf("") }
     DisposableEffect(entry.id) { onDispose { secretInput = "" } }
@@ -749,9 +750,9 @@ internal fun SettingEntryRow(
                                 current,
                                 MossType.body,
                                 c.secondary,
-                                maxLines = 2,
+                                maxLines = if (largeText) 8 else 2,
                                 textAlign = if (largeText) TextAlign.Start else TextAlign.End,
-                                modifier = Modifier.widthIn(max = 200.dp),
+                                modifier = if (largeText) Modifier else Modifier.widthIn(max = 200.dp),
                             )
                         }
                     }

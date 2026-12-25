@@ -31,8 +31,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -55,9 +57,9 @@ import com.waifucave.moss.phone.model.ConversationKind
 import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.model.QuestionDraft
+import com.waifucave.moss.phone.vm.BoxPicture
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
 
 /** The rules the composer follows, kept out of the drawing so tests can hold them (the iPhone's `ComposerView`). */
 object ComposerRules {
@@ -155,9 +157,12 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             )
         }
     }
-    // As the person's own bubbles beside it.
-    val sendFill = accent?.let { CardPalette.bubble(it, c.dark) } ?: c.inverse
-    val sendInk = accent?.let { CardPalette.bubbleInk(it, c.dark) } ?: c.onInverse
+
+    // In MOSS Code Send wears the person's own colour, in MOSS the bot's as the bubbles beside it; as on the iPhone.
+    val seam = codeAccent()
+    val sendFill = if (twoRow) seam else accent?.let { CardPalette.bubble(it, c.dark) } ?: c.inverse
+    val sendInk = if (twoRow) arrowOn(seam) else accent?.let { CardPalette.bubbleInk(it, c.dark) } ?: c.onInverse
+    val sendSize = if (twoRow) 32.dp else 36.dp
     val trailing: @Composable () -> Unit = {
         Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
             val mic = ComposerRules.showsMic(model.isRunning, model.draft, dictation.here, focused || spoken, dictation.isOn)
@@ -169,9 +174,9 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 }
                 ComposerRules.Primary.both -> {
                     QuietStop(model.isInterrupting) { scope.launch { model.stop() } }
-                    SendWhileWorking(joins = model.box?.joins == true, enabled = model.canSend, sendFill, sendInk, send)
+                    SendWhileWorking(joins = model.box?.joins == true, enabled = model.canSend, sendFill, sendInk, sendSize, send)
                 }
-                ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, fill = sendFill, onClick = { send(false) }) { Icon(MossIcon.ArrowUp.vector, null, tint = sendInk, modifier = Modifier.size(20.dp)) }
+                ComposerRules.Primary.send -> InverseCircle(sendSize, "Send", enabled = model.canSend, fill = sendFill, onClick = { send(false) }) { Icon(MossIcon.ArrowUp.vector, null, tint = sendInk, modifier = Modifier.size(20.dp)) }
                 // Nothing to press on a phone without it: the slot stays, so the hint keeps its place.
                 ComposerRules.Primary.microphone -> if (!mic) Spacer(Modifier.size(44.dp))
             }
@@ -189,6 +194,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         model.box?.let { b ->
             if (b.waiting.isNotEmpty()) WaitingMessages(b.waiting, b.joins, sendNow = { m -> scope.launch { model.sendNow(m) } }, takeBack = { m -> scope.launch { model.takeBack(m) } })
         }
+        LocalLanding.current?.let { landing -> if (landing.standsIn(model)) HandedStrip { dictation.end(); landing.choosing = true } }
         val attached = model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()
         if (attached && twoRow) StagedStrip(model)
         if (model.commandRows.isNotEmpty()) CommandList(model.commandRows) { model.draft = "/${it.name} " }
@@ -231,6 +237,9 @@ internal fun ComposerFrame(tall: Boolean, field: @Composable (Modifier) -> Unit,
         }
     }
 }
+
+/** White while it stands 3 to 1 against the disc, as a drawing must; else black. */
+internal fun arrowOn(fill: Color): Color = if (1.05f / (fill.luminance() + 0.05f) >= 3f) Color.White else Color.Black
 
 @Composable
 internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, fill: androidx.compose.ui.graphics.Color = MossTheme.colors.inverse, content: @Composable () -> Unit) {
@@ -331,11 +340,8 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     val camera = remember { hasCamera(context) } || LocalStill.current
 
     fun stage(bmp: Bitmap) {
-        val full = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
-        val side = 168
-        val thumb = Bitmap.createScaledBitmap(bmp, side, (side * bmp.height / bmp.width.coerceAtLeast(1)).coerceAtLeast(1), true)
-        val small = ByteArrayOutputStream().also { thumb.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        scope.launch { model.stage(full, small) }
+        val picture = BoxPicture.of(bmp)
+        scope.launch { model.stage(picture.full, picture.small) }
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }?.let(::stage)

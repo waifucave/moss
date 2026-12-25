@@ -30,6 +30,15 @@ describe("EngineProgramOpener", () => {
     expect(starts).toBe(1);
   });
 
+  test("a place the engine leads to after a yes: the program is started once where it isn't up, and one that doesn't start is an error with words", async () => {
+    const shown: string[] = [];
+    let up = false;
+    const world: ProgramOpenerWorld = { connected: () => up, show: async (p, what) => void shown.push(`${p} ${JSON.stringify(what)}`), start: async () => (up = true) };
+    await new EngineProgramOpener(world).open("moss", { kind: "settings", section: "plugins", item: "plugin:moss/google." });
+    expect(shown).toEqual(['moss {"kind":"settings","section":"plugins","item":"plugin:moss/google."}']);
+    await expect(new EngineProgramOpener({ ...world, connected: () => false, start: async () => false }).open("moss", { kind: "window" })).rejects.toThrow("MOSS didn't start.");
+  });
+
   test("only an own program is a place: constructor, toString and __proto__ are refused with words, never a throw", async () => {
     const world: ProgramOpenerWorld = { connected: () => true, show: async () => undefined, start: async () => true };
     const opener = new EngineProgramOpener(world);
