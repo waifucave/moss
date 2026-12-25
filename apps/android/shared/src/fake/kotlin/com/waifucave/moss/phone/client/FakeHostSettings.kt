@@ -37,6 +37,10 @@ internal class FakeHostSettings(name: String, now: Long) {
             "Under Repository access choose which repositories it is for. Change what you like, then press Generate token." to null,
             "Copy the token into Token below." to null,
             "Press Turn on above. When the token runs out after 90 days, make a new one here." to null))
+        plugins += Plugin("moss/meta", "Meta", enabled = false, missing = "App id", connector = "meta", signIn = "Meta", steps = listOf(
+            "Open your apps on Meta's page for developers, signed in with the Facebook account your ads are in, and create an app, or open one you have." to "https://developers.facebook.com/apps",
+            "Copy the app's id into App id below." to null,
+            "Press Turn on above, then sign in under Sign-ins." to null))
         plugins += Plugin("moss/mac-calendar", "Apple Calendar", enabled = false, macAsks = true)
     }
 

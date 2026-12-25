@@ -189,6 +189,11 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertTrue(try github().enabled)
         let calls = await client.hostCalls, plain = await client.settingsSetCalls
         XCTAssertFalse(calls.contains { $0.params.contains(value) }); XCTAssertTrue(plain.isEmpty)
+        // Meta's one field is a plain one: it takes what is typed, and shows it.
+        let id = try XCTUnwrap(model.fields(ofPlugin: "moss/meta").first)
+        XCTAssertEqual(id.value, .text(""))
+        await model.setText(id, text: "made-up-id")
+        XCTAssertEqual(model.fields(ofPlugin: "moss/meta").map(\.value), [.text("made-up-id")])
         // A connector whose sign-in ends on the environment says how that stands.
         await host.loadSignIns("moss/slack")
         XCTAssertEqual(host.signIns["moss/slack"], [ServiceSignIn(id: 0, name: "Slack", signedIn: false, words: "Signed out")])

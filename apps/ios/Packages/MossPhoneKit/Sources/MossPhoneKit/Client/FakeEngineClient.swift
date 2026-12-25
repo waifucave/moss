@@ -1872,7 +1872,7 @@ public actor FakeEngineClient: EngineClient {
         if hostStates[key] == nil, scenario == .connectToken || scenario == .connectTokenKept {
             var github = FakeHostSettings.github
             if scenario == .connectTokenKept { github.missing = nil }
-            state.plugins = state.plugins.map { $0.id == "moss/slack" ? FakeHostSettings.slack : $0 } + [github, .init(id: "moss/mac-calendar", name: "Apple Calendar", enabled: false, state: "off", macAsks: true)]
+            state.plugins = state.plugins.map { $0.id == "moss/slack" ? FakeHostSettings.slack : $0 } + [github, FakeHostSettings.meta, .init(id: "moss/mac-calendar", name: "Apple Calendar", enabled: false, state: "off", macAsks: true)]
         }
         defer { hostStates[key] = state }
         return try work(&state)

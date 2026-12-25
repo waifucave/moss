@@ -59,11 +59,17 @@ struct FakeHostSettings {
         ("Open Slack's page for a new app, signed in to Slack. It is filled in already: choose your workspace, then press Next and Create.", "https://api.slack.com/apps?new_app=1"),
         ("On the page that opens, under App Credentials, copy the Client ID into App id below, and the Client Secret into App secret.", nil),
         ("Press Turn on above, then sign in under Sign-ins.", nil)], connector: "slack", signIns: [("Slack", nil)])
+    /// Meta, whose one field is a plain one, still empty.
+    static let meta = Plugin(id: "moss/meta", name: "Meta", enabled: false, state: "off", missing: "App id", steps: [
+        ("Open your apps on Meta's page for developers, signed in with the Facebook account your ads are in, and create an app, or open one you have.", "https://developers.facebook.com/apps"),
+        ("Copy the app's id into App id below.", nil),
+        ("Press Turn on above, then sign in under Sign-ins.", nil)], connector: "meta", signIns: [("Meta", nil)])
     /// Their fields in the settings list. The key is made up and never held: only whether one is kept.
     static func setUpFields(token: Bool, at: Int64) -> [SettingsEntry] {
         [SettingsEntry(id: "plugin:moss/github.token", section: "plugin:moss/github", title: "Token", kind: "secret", set: token, belongs: .person, asOf: at),
          SettingsEntry(id: "plugin:moss/slack.appId", section: "plugin:moss/slack", title: "App id", kind: "text", value: .text("made-up-app"), belongs: .person, asOf: at),
-         SettingsEntry(id: "plugin:moss/slack.appSecret", section: "plugin:moss/slack", title: "App secret", kind: "secret", set: true, belongs: .person, asOf: at)]
+         SettingsEntry(id: "plugin:moss/slack.appSecret", section: "plugin:moss/slack", title: "App secret", kind: "secret", set: true, belongs: .person, asOf: at),
+         SettingsEntry(id: "plugin:moss/meta.appId", section: "plugin:moss/meta", title: "App id", kind: "text", value: .text(""), belongs: .person, asOf: at)]
     }
 
     static func sample(_ name: String, now: Int64) -> FakeHostSettings {

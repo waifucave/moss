@@ -461,6 +461,17 @@ class HostSettingsTest {
         compose.onNodeWithTag("settings-plugin-switch").assertIsOn()
     }
 
+    /** Meta's one field is a plain one: it takes what is typed while the connector is off, and shows it. */
+    @Test fun aPlainFieldIsTypedAndStaysReadable() {
+        show(scenario = Scenario.connectToken)
+        press("settings-tab-plugins", "settings-plugin-moss/meta")
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("made-up-id")
+        compose.waitForIdle()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Save").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("made-up-id").assertIsDisplayed()
+    }
+
     @Test fun whatIsLeftForTheEnvironmentIsSaidWithItsName() {
         show(scenario = Scenario.connectToken)
         press("settings-tab-plugins", "settings-plugin-moss/slack")

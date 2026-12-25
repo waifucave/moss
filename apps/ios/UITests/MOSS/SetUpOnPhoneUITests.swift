@@ -84,6 +84,19 @@ final class SetUpOnPhoneUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Not set"].waitForExistence(timeout: 10))
     }
 
+    func testAPlainFieldIsTypedAndStaysReadable() {
+        let app = launch(["-screen", "settings", "-scenario", "connectToken", "-settingsTab", "plugins|moss/meta"])
+        XCTAssertTrue(app.navigationBars["Meta"].waitForExistence(timeout: 40))
+        let field = app.textFields["App id"].firstMatch
+        hit(app, field)
+        field.typeText("made-up-id")
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10), "kept")
+        XCTAssertEqual(field.value as? String, "made-up-id")
+    }
+
     func testWhatIsLeftForTheEnvironmentIsSaidWithItsName() {
         let app = launch(["-screen", "settings", "-scenario", "connectToken", "-settingsTab", "plugins|moss/slack"])
         XCTAssertTrue(app.navigationBars["Slack"].waitForExistence(timeout: 40))
