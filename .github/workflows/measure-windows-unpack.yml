@@ -1,40 +1,95 @@
 name: measure-windows-unpack
 
-# A measurement, on a branch that never joins: why the installer's running-program check takes 9 to 13 s. The installer is a 32-bit
-# program, so the PowerShell it starts is the 32-bit one; here its three commands run in that one and in the 64-bit one.
+# A proof, on a branch that never joins: both apps' Windows installers built from the shared version (before) and from
+# lane/ctl-windows-install-quick (after, stamped 0.124.1 in this run only), installed, updated, updated while the app runs and removed,
+# with the times of each and every file compared, the virus scan off and on.
 on:
   push:
     branches: [lane/ctl-windows-unpack]
 
 permissions:
   contents: read
+  packages: read
+
+env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
 
 jobs:
-  check:
-    name: the running-program check · ${{ matrix.first }} first
+  try:
+    name: the proof's own tools work
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - shell: pwsh
+        run: scripts/ci/prove-installer.ps1 -Try
+
+  build:
+    name: build · ${{ matrix.name }}
+    needs: try
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - { name: before, ref: c5ec1ca7db, version: "" }
+          - { name: after, ref: ae2f9feeaedb8bc3d9c6ec2445ce7aee40668bba, version: 0.124.1 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ matrix.name == 'before' && 'lane-int/moss' || matrix.ref }}
+          fetch-depth: ${{ matrix.name == 'before' && 50 || 1 }}
+      - name: The commit named here
+        shell: bash
+        env: { REF: "${{ matrix.ref }}" }
+        run: git checkout -q "$REF" && git log -1 --format='%H %s'
+      - shell: pwsh
+        run: scripts/ci/win-modules.ps1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the installers (unsigned)
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TO: ${{ matrix.version }}
+        run: |
+          if [ -n "$TO" ]; then bun scripts/bump-version.ts --to "$TO"; fi
+          bun scripts/release/build.ts --channel latest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: installers-${{ matrix.name }}
+          path: apps/desktop/out/dist/MOSS*-Setup-*.exe
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  prove:
+    name: ${{ matrix.app }} · the scan ${{ matrix.scan }}
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        first: [SysWOW64, System32]
+        app: [MOSS Code, MOSS]
+        scan: ["off", "on"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - shell: pwsh
         run: scripts/ci/win-modules.ps1
-      - name: The three commands, each kind of PowerShell
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: installers
+      - name: The proof
         shell: pwsh
-        run: |
-          $dir = "$env:LOCALAPPDATA\Programs\none"
-          $commands = [ordered]@{
-            "is Get-CimInstance there" = "if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
-            "the execution policy" = "if ((Get-ExecutionPolicy -Scope Process) -eq 'Restricted') { exit 1 } else { exit 0 }"
-            "does a program run from the folder" = "if ((Get-CimInstance -ClassName Win32_Process | ? {`$_.Path -and `$_.Path.StartsWith('$dir', 'CurrentCultureIgnoreCase')}).Count -gt 0) { exit 0 } else { exit 1 }"
-          }
-          $second = if ("${{ matrix.first }}" -eq "System32") { "SysWOW64" } else { "System32" }
-          foreach ($kind in "${{ matrix.first }}", $second) {
-            foreach ($round in 1..4) { foreach ($name in $commands.Keys) {
-              $s = (Measure-Command { & "$env:SystemRoot\$kind\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -C $commands[$name] }).TotalSeconds
-              "RESULT {0,-9} round {1}  {2,-36} {3,6:N2} s" -f $kind, $round, $name, $s
-            } }
-          }
+        run: scripts/ci/prove-installer.ps1 -Before installers/installers-before -After installers/installers-after -App "${{ matrix.app }}" -Scan "${{ matrix.scan }}"
