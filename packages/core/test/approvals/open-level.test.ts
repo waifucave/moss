@@ -23,7 +23,7 @@ function world(level: Level, blocked?: string, says: "safe" | "risky" | "unavail
   broker.watch((e) => { if (e.type === "requested") { cards++; shown.push(e.card); broker.cancelSession("b_luna"); } });
   const check = botApprovalCheck(broker, {
     home: HOME, mossHome: MOSS, localComputer: "Studio", levelOf: () => level, commandsSandboxed: true, runsLater: (_c, path) => path.endsWith(".zshrc"), open: () => opensAt(level, "macos"),
-    harmless: (_c, command, cwd) => command === "npm test" && cwd === "/project",
+    harmless: (_c, command, cwd, shell) => command === (shell === "powershell" ? "Get-ChildItem" : "npm test") && cwd === "/project",
     toolSetting: (_c, tool) => (tool === blocked ? { setting: "deny", message: "blocked by the person" } : tool.startsWith("mcp__crm__") ? { setting: "ask", readOnly: tool.endsWith("list") } : undefined),
   });
   return { broker, reviewed, shown, cards: () => cards, call: (origin: TurnOrigin, tool: string, input: Record<string, unknown>, agentID?: string, cwd?: string) =>
@@ -76,6 +76,8 @@ describe.if(unix)("ask if risky and accept edits", () => {
     test(`${level}: a harmless command, a read and an ordinary edit run with neither the reviewer nor a card`, async () => {
       const w = world(level, undefined, "risky");
       expect((await w.call("routine", "Bash", { command: "npm test" }, undefined, "/project")).behavior).toBe("allow");
+      // Each shell has its own list.
+      expect((await w.call("routine", "PowerShell", { command: "Get-ChildItem" }, undefined, "/project")).behavior).toBe("allow");
       expect((await w.call("user", "Read", { file_path: "/etc/hosts" })).behavior).toBe("allow");
       if (level === "accept-edits") expect((await w.call("user", "Write", { file_path: "/opt/site/index.html", content: "x" })).behavior).toBe("allow");
       expect([w.reviewed.length, w.cards()]).toEqual([0, 0]);

@@ -74,7 +74,8 @@ const PLAIN_VARIABLE = /\$(?:env:[A-Za-z_][A-Za-z0-9_]*|true|false|null)(?![A-Za
 /** Outside quotes, what makes PowerShell run or evaluate something (or a comment). */
 const UNQUOTED_REFUSED = new Set(["`", "@", "(", ")", "{", "}", "&", "<", ">", "#"]);
 
-interface Word { raw: string; value: string; quoted: boolean }
+export interface PowerShellWord { raw: string; value: string; quoted: boolean }
+type Word = PowerShellWord;
 
 /** The command as statements of pipelines of words, or null when it holds anything the rule can't read with certainty. */
 function readPipelines(command: string): Word[][][] | null {
@@ -127,7 +128,7 @@ function readPipelines(command: string): Word[][][] | null {
 }
 
 /** Whether a parameter's name (without its `-`) writes, or could abbreviate one that does. */
-function writingParameter(name: string): boolean {
+export function writingParameter(name: string): boolean {
   const n = name.toLowerCase();
   return n.startsWith("out") || WRITING_PARAMETER_ALIASES.has(n) || WRITING_PARAMETERS.some((p) => p.startsWith(n));
 }
@@ -138,7 +139,7 @@ const OTHER_PROVIDER_DRIVE = /^(?:alias|cert|env|function|hkcu|hklm|variable|wsm
 
 /** Whether a value names a provider other than the file system (one of its drives, or any provider-qualified `::` path),
  *  or a network path (two slashes of either kind, an NT `\??\` path). Each element of a comma list is one. */
-function strangePlace(value: string): boolean {
+export function strangePlace(value: string): boolean {
   return value.split(",").some((v) => {
     const t = v.trim();
     return t.includes("::") || OTHER_PROVIDER_DRIVE.test(t) || /^[\\/]{2}/.test(t) || /^[\\/](?:\?\?|global\?\?)[\\/]/i.test(t);
@@ -171,12 +172,16 @@ function readOnlyCommand(words: Word[]): boolean {
   return true;
 }
 
+/** The command's statements, each a pipeline of commands of plain words; undefined when any of it can't be read with certainty. */
+export function powerShellPipelines(command: string): PowerShellWord[][][] | undefined {
+  if (typeof command !== "string" || command.length === 0 || command.length > POWERSHELL_READ_ONLY_MAX) return undefined;
+  // A control character other than a tab or a line end, and the look-alike quotes, dashes and spaces, anywhere.
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(command) || LOOKALIKES.test(command)) return undefined;
+  const statements = readPipelines(command);
+  return statements === null || statements.length === 0 ? undefined : statements;
+}
+
 /** Whether `command` (a Windows PowerShell command line) is read-only by the rule above. */
 export function isReadOnlyPowerShellCommand(command: string): boolean {
-  if (typeof command !== "string" || command.length === 0 || command.length > POWERSHELL_READ_ONLY_MAX) return false;
-  // A control character other than a tab or a line end, and the look-alike quotes, dashes and spaces, anywhere.
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(command) || LOOKALIKES.test(command)) return false;
-  const statements = readPipelines(command);
-  if (statements === null || statements.length === 0) return false;
-  return statements.every((pipeline) => pipeline.every(readOnlyCommand));
+  return powerShellPipelines(command)?.every((pipeline) => pipeline.every(readOnlyCommand)) === true;
 }

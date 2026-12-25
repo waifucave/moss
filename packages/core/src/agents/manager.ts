@@ -2823,9 +2823,11 @@ export class AgentManager {
     const open = e.chat !== true && opensAt(this.#levelOf(e), this.#o.opensOn?.());
     const homeOf = this.#o.userHome;
     const said = (raw.rawInput ?? {}) as { command?: unknown; cwd?: unknown };
-    const startsIn = takeCommandStart(e.id, raw.toolCallId) ?? (typeof said.cwd === "string" ? said.cwd : undefined);
+    const begun = takeCommandStart(e.id, raw.toolCallId), startsIn = begun?.cwd ?? (typeof said.cwd === "string" ? said.cwd : undefined);
+    // (An outside program's agent says no shell: on Windows it may be either.)
+    const shell = begun?.shell ?? (hostOsOf() === "windows" ? "unknown" : "bash");
     const harmless = open && homeOf !== undefined && typeof said.command === "string"
-      && harmlessHere(said.command, { cwd: startsIn, roots: [e.rootPath, ...this.#foldersOf(e)], userHome: homeOf, mossHome: this.#o.home, os: hostOsOf(), reads: this.#o.readRules });
+      && harmlessHere(said.command, { shell, cwd: startsIn, roots: [e.rootPath, ...this.#foldersOf(e)], userHome: homeOf, mossHome: this.#o.home, os: hostOsOf(), reads: this.#o.readRules });
     // What holds at every level: the folders where other environments' appear in its bot's work folder, which only MOSS makes.
     const realHome = e.bot === undefined ? undefined : realOf(() => realpathSync.native(this.#o.home));
     if (realHome !== undefined && WRITE_EFFECTS.includes(effectOf(raw.toolKind)) && resolved.paths.some((p) => inLiveFolders(p, realHome, e.bot!, hostOsOf()))) {

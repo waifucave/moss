@@ -30,7 +30,7 @@ import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBun
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { DeviceLineTold } from "./sessions/device-line";
 import { replyFilesDepsFor } from "./sessions/reply-files-deps";
-import { harmlessHere } from "./approvals/harmless-command";
+import { type CommandShell, harmlessHere } from "./approvals/harmless-command";
 import { openEnv } from "./fence/open-env";
 import { judgesAt, openSandbox, opensAt } from "./fence/open-level";
 import { OPEN_SPAWNER } from "./fence/spawn";
@@ -6539,8 +6539,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // tool refuses every command otherwise, and a command no sandbox holds is never judged as contained.
           commandsSandboxed: winSpawner === undefined || winSpawner.available,
           open: openSession,
-          harmless: (ctx: BotSessionContext, command: string, cwd: string | undefined) =>
-            harmlessHere(command, { cwd, roots: [ctx.paths.scratch, ctx.paths.root], userHome: opts.parts?.userHome ?? homedir(), mossHome, os: hostOs(), reads: personReads }),
+          harmless: (ctx: BotSessionContext, command: string, cwd: string | undefined, shell: CommandShell) =>
+            harmlessHere(command, { shell, cwd, roots: [ctx.paths.scratch, ctx.paths.root], userHome: opts.parts?.userHome ?? homedir(), mossHome, os: hostOs(), reads: personReads }),
           // Windows (lane WS9): a read-only command of the fenced Bash runs with no card once the fence is set up, as the
           // runtime's own Bash does on macOS and Linux; asked at each call, so a fence removed meanwhile stops it.
           ...(winSpawner === undefined ? {} : { fencedReadOnlyCommands: () => winSpawner.available }),

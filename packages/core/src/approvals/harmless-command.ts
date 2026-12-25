@@ -11,8 +11,10 @@ import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
 import type { Os } from "@waifucave/moss-protocol";
 import { livePlaceOf } from "../fence/live-mounts";
 import { runLaterByName } from "../fence/sandbox-settings";
-import { secretPlaceOf } from "../fence/secret-reads";
-import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
+import { secretPlaceOf, secretPlacesUnder } from "../fence/secret-reads";
+import { personReadDenied, personReadDeniedForGrant, type PersonReadRules } from "../fence/person-reads";
+import { namesNetworkPath } from "./bot-check";
+import { harmlessPowerShell } from "./harmless-powershell";
 
 export interface HarmlessScope {
   /** Where the command starts; unknown: only what looks, and full paths, can be harmless. */
@@ -169,7 +171,7 @@ const TOOLS = words(`tsc tsgo eslint oxlint stylelint biome prettier vitest jest
 const SHIPS = /(?:^|[^a-z])(?:deploy|publish|release|ship|upload|push|promote|rollback|prod|production|migrate|migration|drop|seed|destroy|nuke|login|logout|token|notarize|sign|submit|install-global|uninstall)(?:$|[^a-z])/i;
 const ENV_OK = /^(?:NODE_ENV|CI|DEBUG|FORCE_COLOR|NO_COLOR|CLICOLOR|LANG|LC_[A-Z]+|TZ|PORT|HOST|TERM|COLUMNS|RUST_BACKTRACE|RUST_LOG|CGO_ENABLED|GOOS|GOARCH|GOFLAGS|PYTHONUNBUFFERED|PYTHONDONTWRITEBYTECODE|(?:VITE|NEXT_PUBLIC|REACT_APP|EXPO_PUBLIC)_[A-Z0-9_]+|[A-Z]+_TEST|TEST_[A-Z0-9_]+)$/;
 /** Files that hold a key by their name, wherever they are. */
-const KEY_NAME = /(?:^|\/)(?:\.env(?:\.(?!example|sample|template|dist)[^/]*)?|[^/]*\.(?:pem|p12|pfx|key|keystore|jks|kdbx|mobileprovision)|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*|credentials(?:\.[a-z]+)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|secrets?\.(?:json|ya?ml|toml|enc))$/i;
+export const KEY_NAME = /(?:^|\/)(?:\.env(?:\.(?!example|sample|template|dist)[^/]*)?|[^/]*\.(?:pem|p12|pfx|key|keystore|jks|kdbx|mobileprovision)|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*|credentials(?:\.[a-z]+)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|secrets?\.(?:json|ya?ml|toml|enc))$/i;
 
 const GIT_READS = words("status log diff show rev-parse describe blame ls-files ls-tree cat-file shortlog grep merge-base rev-list for-each-ref name-rev check-ignore diff-tree show-ref count-objects whatchanged range-diff cherry version help annotate diff-index diff-files var");
 const GIT_WRITES = words("add commit fetch init mv stash switch");
@@ -187,6 +189,27 @@ const GH: Readonly<Record<string, ReadonlySet<string>>> = {
   pr: words("view list diff checks status"), issue: words("view list status"), run: words("list view watch"), release: words("list view"), repo: words("view list"), workflow: words("list view"),
   search: words("repos issues prs code commits"), auth: words("status"), label: words("list"), gist: words("list view"),
 };
+
+/** Whether git's subcommand with these words only looks. */
+export function gitReads(sub: string, t: readonly string[]): boolean {
+  if (t.some((x) => GIT_OPTION.test(x))) return false;
+  if (GIT_READS.has(sub)) return true;
+  switch (sub) {
+    case "branch": return t.every((x) => /^(?:-a|-r|-v|-vv|--all|--remotes|--list|-l|--show-current|--merged|--no-merged|--contains|--sort=.*|--format=.*)$/.test(x)) || (t.some((x) => /^(?:-l|--list|--merged|--no-merged|--contains)$/.test(x)) && !t.some((x) => /^-[dDmMcCu]|^--(?:delete|move|copy|set-upstream|unset|edit)/.test(x)));
+    case "tag": return t.length === 0 || /^(?:-l|--list|--sort=.*|--points-at|--contains|-n\d*)$/.test(t[0]!);
+    case "remote": return t.length === 0 || /^(?:-v|--verbose|show|get-url)$/.test(t[0]!);
+    case "stash": return t[0] === "list" || t[0] === "show";
+    case "reflog": return t.length === 0 || t[0] === "show" || t[0]!.startsWith("-");
+    case "worktree": case "submodule": return t[0] === "list" || t[0] === "status";
+    case "config": return /^(?:--get|--get-all|--get-regexp)$/.test(t[0] ?? "") && !/token|password|header|credential/i.test(t.join(" "));
+  }
+  return false;
+}
+/** Whether a `gh` command with these words only looks. */
+export function ghReads(t: readonly string[]): boolean {
+  if (t[0] === "api") return !t.some((x) => /^(?:-X|--method|-f|-F|--field|--raw-field|--input|-H|--header)/.test(x)) && !/graphql|secrets|keys/.test(t[1] ?? "");
+  return GH[t[0] ?? ""]?.has(t[1] ?? "") === true && !t.some((x) => /^(?:--web|-w|--show-token|-t)$/.test(x));
+}
 
 class Judge {
   #cwd: string | undefined;
@@ -339,17 +362,8 @@ class Judge {
     }
     const sub = args[at], rest = args.slice(at + 1), t = rest.map((a) => a.text);
     if (sub === undefined || sub.dynamic || rest.some((a) => GIT_OPTION.test(a.text))) return false;
-    if (GIT_READS.has(sub.text)) return true;
-    switch (sub.text) {
-      case "branch": return t.every((x) => /^(?:-a|-r|-v|-vv|--all|--remotes|--list|-l|--show-current|--merged|--no-merged|--contains|--sort=.*|--format=.*)$/.test(x)) || (t.some((x) => /^(?:-l|--list|--merged|--no-merged|--contains)$/.test(x)) && !t.some((x) => /^-[dDmMcCu]|^--(?:delete|move|copy|set-upstream|unset|edit)/.test(x)));
-      case "tag": return t.length === 0 || /^(?:-l|--list|--sort=.*|--points-at|--contains|-n\d*)$/.test(t[0]!);
-      case "remote": return t.length === 0 || /^(?:-v|--verbose|show|get-url)$/.test(t[0]!);
-      case "stash": if (t[0] === "list" || t[0] === "show") return true; break;
-      case "reflog": return t.length === 0 || t[0] === "show" || t[0]!.startsWith("-");
-      case "worktree": case "submodule": return t[0] === "list" || t[0] === "status";
-      case "config": return /^(?:--get|--get-all|--get-regexp)$/.test(t[0] ?? "") && !/token|password|header|credential/i.test(t.join(" "));
-      case "checkout": return cwd !== undefined && this.#inside(cwd, { self: true }) && t[0] === "-b" && t.length <= 3;
-    }
+    if (gitReads(sub.text, t)) return true;
+    if (sub.text === "checkout") return cwd !== undefined && this.#inside(cwd, { self: true }) && t[0] === "-b" && t.length <= 3;
     if (!GIT_WRITES.has(sub.text) || rest.some((a) => GIT_FORCE.test(a.text)) || cwd === undefined || !this.#inside(cwd, { self: true })) return false;
     if (sub.text === "fetch") return !t.some((x) => /[:/\\]/.test(x));
     if (sub.text === "stash") return t.length === 0 || t[0] === "push" || t[0] === "-u" || t[0] === "save";
@@ -358,10 +372,7 @@ class Judge {
   }
 
   #gh(args: Word[]): boolean {
-    const t = args.map((a) => a.text);
-    if (args[0]?.dynamic || args[1]?.dynamic) return false;
-    if (t[0] === "api") return !t.some((x) => /^(?:-X|--method|-f|-F|--field|--raw-field|--input|-H|--header)/.test(x)) && !/graphql|secrets|keys/.test(t[1] ?? "");
-    return GH[t[0] ?? ""]?.has(t[1] ?? "") === true && !t.some((x) => /^(?:--web|-w|--show-token|-t)$/.test(x));
+    return !args[0]?.dynamic && !args[1]?.dynamic && ghReads(args.map((a) => a.text));
   }
 
   #curl(args: Word[]): boolean {
@@ -435,9 +446,12 @@ export function projectOf(folder: string, home: string, now = Date.now()): strin
 }
 
 const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+/** `unknown`: a program's agent on Windows doesn't say which of the two its command is for. */
+export type CommandShell = "bash" | "powershell" | "unknown";
+
 /** `harmlessCommand` on this computer: `roots` are the session's own folders (its scratch or project, the ones added to it); the temp folder and the git repository
  *  a command works in count too. */
-export function harmlessHere(command: string, o: { cwd: string | undefined; roots: readonly string[]; userHome: string; mossHome: string; os: Os; /** What the person's own read rules keep from bots: a place they name is the reviewer's to read, as one that keeps keys is. */ reads?: (() => PersonReadRules | undefined) | undefined; /** Default: the system's. */ temps?: readonly string[] }): boolean {
+export function harmlessHere(command: string, o: { /** The shell it is for; absent: bash. */ shell?: CommandShell | undefined; cwd: string | undefined; roots: readonly string[]; userHome: string; mossHome: string; os: Os; /** What the person's own read rules keep from bots: a place they name is the reviewer's to read, as one that keeps keys is. */ reads?: (() => PersonReadRules | undefined) | undefined; /** Default: the system's. */ temps?: readonly string[] }): boolean {
   const roots = [...new Set([...o.roots, ...(o.temps ?? [tmpdir(), "/tmp"])].flatMap((r) => [r, real(r)]))];
   // (Another environment's live folder goes by its name alone: its real path would have the engine wait for that environment, which judges what is opened there.)
   const live = (p: string): boolean => livePlaceOf(p, o.mossHome, o.os) !== undefined;
@@ -446,10 +460,20 @@ export function harmlessHere(command: string, o: { cwd: string | undefined; root
   const ruled = (p: string): boolean => rules !== undefined && personReadDenied(p, rules, { userHome: o.userHome, os: o.os }) !== undefined;
   // (Started in such a folder, a command needn't name it.)
   if (o.cwd !== undefined && !live(o.cwd) && ruled(o.cwd)) return false;
-  return harmlessCommand(command, {
+  const secret = (p: string): boolean => !live(p) && (secretPlaceOf(p, { userHome: o.userHome, os: o.os, cwd: o.cwd ?? o.userHome }) !== undefined || ruled(p));
+  const bash = (): boolean => harmlessCommand(command, {
     ...(o.cwd === undefined ? {} : { cwd: o.cwd }), roots, home: o.userHome, os: o.os,
-    secret: (p) => !live(p) && (secretPlaceOf(p, { userHome: o.userHome, os: o.os, cwd: o.cwd ?? o.userHome }) !== undefined || ruled(p)),
+    secret,
     runsLater: (p) => runLaterByName(p, { userHome: o.userHome, mossHome: o.mossHome, os: o.os }),
     project: (f) => projectOf(f, o.userHome),
   });
+  if (o.shell === undefined || o.shell === "bash") return bash();
+  if (o.cwd === undefined || o.os !== "windows" || namesNetworkPath(command)) return false;
+  const powershell = harmlessPowerShell(command, {
+    cwd: o.cwd, home: o.userHome, secret,
+    // (A rule for a name, wherever a file by it lies, may hold anywhere below.)
+    holds: (p) => live(p) || rules?.held.some((h) => h.pattern) === true || secretPlacesUnder(p, { userHome: o.userHome, os: o.os, cwd: p }) || personReadDeniedForGrant(p, rules, { userHome: o.userHome, os: o.os }) !== undefined,
+  });
+  // Where the shell isn't said, both must know it, and it must mean the same in the Command Prompt.
+  return powershell && (o.shell === "powershell" || (!/['^%]/.test(command) && bash()));
 }
