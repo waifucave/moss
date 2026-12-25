@@ -53,7 +53,8 @@ const ARM = `(() => {
     const units = document.querySelectorAll('.cl-conv__unit').length;
     const end = v ? (v.scrollHeight - v.clientHeight - v.scrollTop < 6 ? 'end' : 'up') : '-';
     const row = document.querySelector('.cl-sidebar__row[aria-current]');
-    const s = [document.querySelector('.cl-composer') ? 'box' : document.querySelector('.cv-start__field') ? 'start' : 'nobox', 'units ' + units, end, (row && row.innerText || '').split('\\n')[0].slice(0, 24)].join(' · ');
+    const fine = window.__walkFine && v ? ' top ' + Math.round(v.scrollTop) + ' of ' + v.scrollHeight + ', view ' + v.clientHeight + ', column ' + (v.querySelector('.cl-conv__column') || v).offsetHeight + ', dock ' + getComputedStyle(v).getPropertyValue('--cl-dock-height') + (v.querySelector('.cl-conv__stack') ? ', a card' : '') + ', jump ' + !!document.querySelector('.cl-conv__jump, .cl-conv [aria-label^=Jump]') : '';
+    const s = [document.querySelector('.cl-composer') ? 'box' : document.querySelector('.cv-start__field') ? 'start' : 'nobox', 'units ' + units, end, (row && row.innerText || '').split('\\n')[0].slice(0, 24)].join(' · ') + fine;
     if (s !== sig) { sig = s; if (w.seen.length < 30) w.seen.push(now() + ' ms ' + s); }
     requestAnimationFrame(tick);
   };
@@ -181,20 +182,23 @@ export async function run(ctx: Ctx): Promise<void> {
     ].join(", ");
   };
   // The same program all the time beside the day's work, so the engine's slow moments (its `[git]` lines have their time) stand beside what the machine takes in them.
-  const beside: { at: number; ms: number }[] = [];
+  // One alone, then six at once, in turn: the engine starts several together.
+  const beside: { at: number; ms: number; together: boolean }[] = [];
   let sampling = process.platform === "win32";
+  const gitOnce = () => new Promise<void>((done) => { const p = spawn("git", ["rev-parse", "HEAD"], { cwd: web, stdio: ["ignore", "pipe", "ignore"] }); p.stdout.resume(); p.on("close", () => done()); p.on("error", () => done()); });
   if (sampling) void (async () => {
     await sleep(3_000); // (The folder it asks about is made below.)
-    for (; sampling; await sleep(1_500)) {
+    for (let together = false; sampling; together = !together, await sleep(1_500)) {
       const at = Date.now(), t = performance.now();
-      await new Promise<void>((done) => { const p = spawn("git", ["rev-parse", "HEAD"], { cwd: web, stdio: ["ignore", "pipe", "ignore"] }); p.stdout.resume(); p.on("close", () => done()); p.on("error", () => done()); });
-      beside.push({ at, ms: Math.round(performance.now() - t) });
+      await Promise.all(Array.from({ length: together ? 6 : 1 }, gitOnce));
+      beside.push({ at, ms: Math.round(performance.now() - t), together });
     }
   })();
   const besideSaid = (): void => {
-    if (beside.length === 0) return;
-    const all = beside.map((b) => b.ms).sort((a, b) => a - b), slow = beside.filter((b) => b.ms >= 1_000);
-    say(`git beside the work: ${all.length} times, half within ${all[Math.floor(all.length / 2)]} ms, the longest ${all.at(-1)} ms; over a second ${slow.length}: ${slow.slice(0, 60).map((b) => `${new Date(b.at).toISOString().slice(11, 19)} ${b.ms}`).join(", ")}`);
+    for (const together of [false, true]) {
+      const of = beside.filter((b) => b.together === together), all = of.map((b) => b.ms).sort((a, b) => a - b), slow = of.filter((b) => b.ms >= 1_000);
+      if (all.length > 0) say(`git beside the work, ${together ? "six at once" : "one alone"}: ${all.length} times, half within ${all[Math.floor(all.length / 2)]} ms, the longest ${all.at(-1)} ms; over a second ${slow.length}: ${slow.slice(0, 60).map((b) => `${new Date(b.at).toISOString().slice(11, 19)} ${b.ms}`).join(", ")}`);
+    }
   };
   const station = async (name: string, ms: number, fn: () => Promise<void>): Promise<void> => {
     say(`== ${name}`);
@@ -511,8 +515,10 @@ export async function run(ctx: Ctx): Promise<void> {
     await station("pictures and files", 150_000, async () => {
       const { readdirSync } = await import("node:fs");
       const shots = readdirSync(OUT).filter((f) => f.endsWith("-2.jpg")).slice(0, 2).map((f, i) => ({ name: `page-${i + 1}.jpg`, type: "image/jpeg", data: readFileSync(join(OUT, f)) }));
+      await page("window.__walkFine = true");
       await step("Two pictures and a file pasted", () => paste([...shots, { name: "orders.csv", type: "text/csv", data: Buffer.from("order,total\n1,29.97\n2,12.00\n") }]), { settle: 1500, quiet: true });
       const covered = await page<number>("(() => { const v = document.querySelector('.cl-conv__viewport'); return Math.round(v.scrollHeight - v.clientHeight - v.scrollTop); })()");
+      await page("window.__walkFine = false");
       if (covered > 48) finding("B pictures in the box", `the box that grew covers the end of the conversation: ${covered} points`);
       await step("Words with them", () => type("What is on these pictures", 15));
       await step("Sent with pictures", send, { film: 4, settle: 700 });
