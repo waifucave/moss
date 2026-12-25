@@ -130,6 +130,10 @@ export class FakeSessionHost implements SessionHost {
     return [...(this.#sessions.get(id)?.wrote ?? [])];
   }
 
+  personWrote(id: string): boolean {
+    return this.#sessions.get(id)?.log.some((r) => r.type === "input" && r.input.from === "user") === true;
+  }
+
   /** `by: "user"`: the person's Stop, as the real host takes it: their own messages waiting in line come out of it (the real
    *  host also records each not run); another session's stay. */
   async interrupt(id: string, o: { by?: "user" } = {}): Promise<void> {

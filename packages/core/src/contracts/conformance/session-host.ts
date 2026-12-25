@@ -67,6 +67,19 @@ export function runSessionHostConformance(make: SessionHostFactory): void {
       expect(host.botsThatWrote("s_missing")).toEqual([]);
     });
 
+    test("whether the person wrote into a session: after their own message for good, and after none of a bot, another session, a plugin or a routine", async () => {
+      const { host } = setup();
+      openAgent(host);
+      for (const input of [
+        { from: "bot", bot: "alpha", session: "s_alpha", text: "the task" }, { from: "session", session: "s_alpha", text: "more of it" },
+        { from: "plugin", pluginId: "acme/ticker", text: "a tick" }, { from: "note", label: "Agent", text: "a note", by: { kind: "core" } },
+      ] as DeliveredInput[]) await host.deliver("s_agent", input);
+      expect(host.personWrote("s_agent")).toBe(false);
+      await host.sendUser("s_agent", { text: "do it this way", device: "d1", sentAt: 0, clientMessageId: "m-own" });
+      await host.deliver("s_agent", { from: "session", session: "s_alpha", text: "and more" });
+      expect([host.personWrote("s_agent"), host.personWrote("s_missing")]).toEqual([true, false]);
+    });
+
     test("the user's message starts a turn in an idle bot", async () => {
       const { host, botDriver } = setup();
       expect(host.get("s_alpha")?.status).toBe("ready");

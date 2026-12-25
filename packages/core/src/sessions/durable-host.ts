@@ -308,6 +308,8 @@ export interface SessionMeta {
    *  is accepted, for the session's life: it outlasts the bot's side thread that wrote and a restart, and goes with the session (an
    *  ended session takes nothing). At most `WROTE_BOTS_MAX`; a bot past it is not remembered (the reply stays closed). */
   wroteBy?: string[];
+  /** The person has written into it themselves (`personWrote`). Kept for a session a bot started; any other's records say it. */
+  personWrote?: true;
   /** Who gave its title: the person, a spawn, or the engine's titler. A title with none (from before revision 20) is
    *  never replaced by the engine. */
   titleBy?: TitleSource;
@@ -1168,6 +1170,7 @@ function readMeta(path: string): SessionMeta | undefined {
     if (ids.length === 0) delete meta.wroteBy;
     else meta.wroteBy = ids;
   }
+  if (meta.personWrote !== undefined && meta.personWrote !== true) delete meta.personWrote;
   return meta;
 }
 
@@ -1493,7 +1496,23 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** Who writes in a coding session has seen it up to their words, on whichever device they wrote. */
-  #wrote(s: Hosted, seq: number): void { if (s.meta.kind === "coding" || s.meta.kind === "agent") this.setOwn(s.meta.id, { seen: seq }); }
+  #wrote(s: Hosted, seq: number): void {
+    if (s.meta.kind === "coding" || s.meta.kind === "agent") this.setOwn(s.meta.id, { seen: seq });
+    this.#notePersonWrote(s);
+  }
+
+  /** Remembers, in the meta of a session a bot started, that the person wrote into it, once: an ended session's records aren't read at a start. */
+  #notePersonWrote(s: Hosted): void {
+    if (s.meta.kind !== "agent" || s.meta.personWrote === true || s.clientIds.size === 0) return;
+    const next: SessionMeta = { ...s.meta, personWrote: true };
+    try {
+      writeJsonAtomic(sessionMetaPath(this.#home, next.bot, next.id), next);
+      s.meta = next;
+    } catch (err) {
+      // Its records say it still, while it runs; never the message's failure.
+      this.#warn(`session ${s.meta.id}: that the person wrote into it wasn't written: ${errorText(err)}`);
+    }
+  }
 
   /** The person's own messages waiting for the session's next turn, in the order they go. */
   waitingMessages(id: string): { seq: number; text: string; images: number; files: number }[] {
@@ -1695,6 +1714,14 @@ export class DurableSessionHost implements SessionHost {
   /** The bots whose conversation or side thread has delivered a message to the session (see `SessionMeta.wroteBy`). */
   botsThatWrote(id: string): readonly string[] {
     return [...(this.#sessions.get(id)?.meta.wroteBy ?? [])];
+  }
+
+  /** Whether the person has written into the session themselves (their window, phone or command line), ever: no message of a bot, another session, a
+   *  plugin or a routine is one. It holds after a restart and wherever the session goes. A session a bot started begins sessions and asks the person
+   *  from then on (`agents/manager.ts`). */
+  personWrote(id: string): boolean {
+    const s = this.#sessions.get(id);
+    return s !== undefined && (s.meta.personWrote === true || s.clientIds.size > 0);
   }
 
   /** The environments an attached session has been attached to, as its record keeps them (`SessionMeta.attachedVisited`). */
@@ -3022,6 +3049,7 @@ export class DurableSessionHost implements SessionHost {
     hosted.queue = replay.queue;
     hosted.pending = replay.pending;
     for (const [k, v] of replay.clientIds) hosted.clientIds.set(k, v);
+    this.#notePersonWrote(hosted);
     for (const [k, v] of replay.deliveryIds) hosted.deliveryIds.set(k, v);
     hosted.questions.clear();
     for (const [k, q] of replay.questions) hosted.questions.set(k, q);
@@ -4414,6 +4442,7 @@ export class DurableSessionHost implements SessionHost {
     s.queue = replay.queue;
     s.pending = replay.pending;
     for (const [k, v] of replay.clientIds) s.clientIds.set(k, v);
+    this.#notePersonWrote(s);
     for (const [k, v] of replay.deliveryIds) s.deliveryIds.set(k, v);
     s.copy = this.#isCopy(meta, replay.copy === true);
     // A copy's owed deliveries are the computer running it's to deliver.
