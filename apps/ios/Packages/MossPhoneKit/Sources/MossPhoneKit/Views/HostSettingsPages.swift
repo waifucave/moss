@@ -257,14 +257,14 @@ private struct GroupChoice: View {
     let host: HostSettingsModel
     let server: String
     let part: HostToolPart
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var name: some View { Text("All \(part.tools.count) tools").foregroundStyle(Color.primary) }
+    private var menu: some View {
+        PermissionMenu(label: "\(part.title ?? ""): all \(part.tools.count) tools", permission: part.permission) { await host.setTools(server: server, part: part, permission: $0) }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text("All \(part.tools.count) tools").foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
-                PermissionMenu(label: "\(part.title ?? ""): all \(part.tools.count) tools", permission: part.permission) { await host.setTools(server: server, part: part, permission: $0) }
-            }
-            .frame(minHeight: 44)
+            if typeSize.isAccessibilitySize { name; menu } else { HStack(spacing: 8) { name; Spacer(minLength: 8); menu }.frame(minHeight: 44) }
             HostNote(text: host.note(server: server, part: part))
         }
         .accessibilityIdentifier("settings-tools-\(part.id)")
@@ -308,7 +308,7 @@ private struct ToolRuleRow: View {
     var body: some View {
         let who = host.botName(rule.bot), at = rule.environments.isEmpty ? "" : ", on \(rule.environments.joined(separator: ", ")) only"
         HStack(spacing: 8) {
-            Text(quiet ? "Always allowed: \(who)\(at)" : who + at).font(quiet ? .footnote : .body).foregroundStyle(quiet ? Theme.subtle : Color.primary).fadesWhenLong(wrapLines: 2)
+            Text(quiet ? "Always allowed: \(who)\(at)" : who + at).font(quiet ? .footnote : .body).foregroundStyle(quiet ? Theme.subtle : Color.primary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Button("Take back") { Task { await host.takeBack(server: server, tool: tool, bot: rule.bot) } }
                 .buttonStyle(.plain).font(quiet ? .footnote : .body).foregroundStyle(Theme.subtle).frame(minWidth: 44, minHeight: 44)
