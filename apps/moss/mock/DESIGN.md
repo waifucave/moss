@@ -33,7 +33,6 @@ The owner, 2026-12-24: "ok we are done with moss bot apps for now. can you get b
 **Open, for the owner** (with what this session would do)
 
 - A bot's own settings on the Mac: the same cards as Settings.
-- "Codex wasn't started: …" in the chat: hidden too, the bot says it.
 - The iPad and the iPhone show nothing of a sent message's pictures and files, and need words to send them: show them, and send without words, as the Mac.
 - The iPad's window dots, the right sidebar in a small iPad window, heads of long tables, shortcuts for Routines and Library.
 - Windows and Linux: no top bar and no file tabs yet, not designed. Android: has none of this.
@@ -374,7 +373,7 @@ One line in the messages' size (17; 15 on the Mac), grey, centred: what will be 
 
 An agent's end ("Codex finished", "crashed", "needs sign-in"), its messages while it works, and another bot's, session's or plugin's words are for the bot. Its chat doesn't show them; the bot says what matters itself. What the person sees of an agent is its session's card, when it is started. That card, a link's and a map's place are 340 wide on the Mac and the iPad and 280 on the iPhone, as wide as a bubble of plain words gets there (the owner's word), 60 high; a long name fades at its end. A routine's result still shows where its bot could not write it up.
 
-To build: the card must come from the start itself, whether or not the bot writes one (today only a bot's own session block draws it); the engine's messages stop reaching the chat at their source (`messageOf`, `CoreBinding.item`; in the mockup the windows leave them out: `isShown`, `ChatMessage.forBot`), and count for no unread mark and no notification; "Codex wasn't started: …" is still shown, not decided; their tests.
+To build: the card must come from the start itself, whether or not the bot writes one (today only a bot's own session block draws it); the engine's messages stop reaching the chat at their source (`messageOf`, `CoreBinding.item`; in the mockup the windows leave them out: `isShown`, `ChatMessage.forBot`), and count for no unread mark and no notification; "Codex wasn't started: …" is hidden too, the bot says it (the owner, 2026-12-24); their tests.
 
 ## Permission cards (all devices, the owner's word, 2026-12-24)
 

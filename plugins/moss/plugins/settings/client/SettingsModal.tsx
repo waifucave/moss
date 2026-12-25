@@ -988,7 +988,7 @@ export function SettingsModal(input: SettingsModalProps) {
     extras.delete(id);
   }
   for (const { id, title, icon, index } of extras.values()) {
-    const group = id === "menu-bar" || id === "voice" ? groups.app : code && /^moss[/-]usage#/.test(id) ? groups.account : id === "archived" ? groups.privacy : id === "coding.toolType" ? groups.coding : groups.extensions;
+    const group = id === "menu-bar" || id === "voice" ? groups.app : code && /^moss[/-]usage#/.test(id) ? groups.account : id === "archived" || id === "library" ? groups.privacy : id === "coding.toolType" ? groups.coding : groups.extensions;
     add({ id, title, icon: icon ?? (id === "menu-bar" ? <IconMenuBar /> : id === "voice" ? <IconVoice /> : <IconPlugin section={id} />) }, group, [...(index ?? []), ...(listed.get(id) ?? [])]);
   }
   const listedTabs = Object.values(groups).flatMap(group => all.filter(tab => tab.group === group));
