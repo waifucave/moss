@@ -1311,6 +1311,14 @@ async function ready(): Promise<void> {
         else if ((command === "front" || command === "back") && program === "host") hostDeps().front?.(command === "front");
         // The owner's Quit, as the Quit menu runs it (the engine told, the windows closed): Windows has no SIGTERM an app can answer, so a test's quit is a line here.
         else if (command === "quit") void requestQuit("menu");
+        // A notification as the engine asks for one, and the person's press on one this run kept instead of showing it (`notifications`).
+        else if (command === "notify") notifications.notify(JSON.parse(m[3] ?? "{}") as Parameters<typeof notifications.notify>[0], front());
+        else if (command === "notify-click") {
+          const press = heldNotifications.get(m[3] ?? "");
+          heldNotifications.delete(m[3] ?? "");
+          log(`test: notification ${m[3]} ${press === undefined ? "isn't there" : "pressed"}`);
+          press?.();
+        }
         else continue;
         log(`test: screen seam ${command}`);
       }
@@ -4555,9 +4563,12 @@ function front(): { focused: boolean; session?: string | null } {
   return { focused: true, session: activeSessions.get(w.id) ?? null };
 }
 
+/** The seam's: what a press on each notification a headless test run didn't show would do (`notify-click`). */
+const heldNotifications = new Map<string, () => void>();
 const notifications = new Notifications((req, onClick) => {
   // A headless run shows nothing and plays nothing.
   if (quiet || !Notification.isSupported()) {
+    if (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") heldNotifications.set(req.id, onClick);
     log(`notify: ${quiet ? "a headless run shows no notification" : "this desktop has no notifications"} (${req.id})`);
     return undefined;
   }
