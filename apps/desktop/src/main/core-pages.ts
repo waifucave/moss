@@ -26,7 +26,7 @@ export interface ProviderView {
   name: string;
   /** The provider's terms, shown before sign-in: a link, or a short text. */
   terms?: { url: string } | { text: string };
-  auth: { index: number; method: PluginAuthView["method"]; state: PluginAuthView["state"]; account?: string; help?: string; from?: PluginAuthView["from"]; renewsOn?: PluginAuthView["renewsOn"] }[];
+  auth: { index: number; method: PluginAuthView["method"]; state: PluginAuthView["state"]; account?: string; help?: string; reason?: string; from?: PluginAuthView["from"]; renewsOn?: PluginAuthView["renewsOn"] }[];
   /** The catalog providers the plugin serves (its manifest's `models[].provider`): added when setup counts one of them
    *  (2026-11-24: a local server that answers, which takes no key). */
   providers?: string[];
@@ -66,7 +66,7 @@ export async function listProviders(client: PageClient, lang: string): Promise<P
       ...(providers.length > 0 ? { providers } : {}),
       ...("local" in auth && auth.local !== undefined ? { local: { running: auth.local.running === true, models: Number(auth.local.models) || 0 } } : {}),
       ...(terms !== undefined ? { terms } : {}),
-      auth: auth.auth.map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
+      auth: auth.auth.map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
     });
   }
   return out;
@@ -334,6 +334,7 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
       const key = typeof p.key === "string" && p.key.trim() !== "" ? p.key.trim() : undefined;
       if (id === undefined || index === undefined) throw new Error("which sign-in?");
       if (key !== undefined && key.length > 8192) throw new Error("that key is too long");
+      const account = p.account === "discord" || p.account === "google" ? p.account : undefined;
       let r: { state: string; authorizeUrl?: string };
       try {
         r = await client.request<{ state: string; authorizeUrl?: string }>("plugin.auth.signIn", { id, index, ...(key !== undefined ? { key } : {}) }, 30_000);
@@ -344,6 +345,13 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
       let opened = false;
       if (typeof r.authorizeUrl === "string" && /^https:\/\//.test(r.authorizeUrl)) {
         await deps.openExternal(r.authorizeUrl);
+        opened = true;
+      }
+      // One reached with the person's MOSS account, which waits for their sign-in to it.
+      if (account !== undefined && r.state === "refreshing") {
+        const { url } = await client.request<{ url: string }>("account.signIn", { provider: account }, 15_000);
+        if (!/^https:\/\//.test(url)) throw new Error("the sign-in page isn't a secure web address");
+        await deps.openExternal(url);
         opened = true;
       }
       return { state: r.state, opened };

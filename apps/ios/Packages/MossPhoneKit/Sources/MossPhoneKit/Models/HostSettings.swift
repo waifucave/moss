@@ -152,21 +152,23 @@ public struct SavedSecret: Identifiable, Hashable, Sendable {
     public static func named(_ name: String) -> Bool { name.range(of: "^[A-Za-z0-9._-]{1,96}$", options: .regularExpression) != nil }
 }
 
-/// A provider that takes a key and has none yet (`plugin.auth.list`).
+/// A provider that takes a key and has none yet (`plugin.auth.list`), or one that is turned on on a computer.
 public struct KeylessProvider: Identifiable, Hashable, Sendable {
     public var id: String { "\(plugin)#\(index)" }
     public var plugin: String
     public var index: Int
     public var name: String
-    public init(plugin: String, index: Int, name: String) { self.plugin = plugin; self.index = index; self.name = name }
+    public var onComputer: Bool
+    public init(plugin: String, index: Int, name: String, onComputer: Bool = false) { self.plugin = plugin; self.index = index; self.name = name; self.onComputer = onComputer }
 }
 
-/// One of a plugin's sign-ins that takes a key.
+/// One of a plugin's sign-ins that takes a key, or that only a computer can do (`core`: with the person's MOSS account).
 public struct KeySignIn: Hashable, Sendable {
     public var index: Int
     public var secret: String?
     public var stored: Bool
-    public init(index: Int, secret: String? = nil, stored: Bool = false) { self.index = index; self.secret = secret; self.stored = stored }
+    public var onComputer: Bool
+    public init(index: Int, secret: String? = nil, stored: Bool = false, onComputer: Bool = false) { self.index = index; self.secret = secret; self.stored = stored; self.onComputer = onComputer }
 }
 
 /// A read rule, as the place it names (`~/Private`).
@@ -326,8 +328,8 @@ public extension HostRequest where Answer == [HostPlugin] {
 public extension HostRequest where Answer == [KeySignIn] {
     static func signIns(_ plugin: String) -> Self {
         make("plugin.auth.list", ["id": plugin]) { data, visible in
-            return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { $0.method == "api-key" && (0...31).contains($0.index) }
-                .map { KeySignIn(index: $0.index, secret: $0.secret.map(visible), stored: $0.state == "signed-in") }
+            return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { ($0.method == "api-key" || $0.method == "core") && (0...31).contains($0.index) }
+                .map { KeySignIn(index: $0.index, secret: $0.secret.map(visible), stored: $0.state == "signed-in", onComputer: $0.method == "core") }
         }
     }
 }

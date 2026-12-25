@@ -267,7 +267,7 @@ export async function ensureDaemonReachable(deps: {
     await deps.sleepMs(AUTOLAUNCH_POLL_MS);
   }
   if (await deps.endpointUp()) return "launched";
-  throw new Error("MOSS isn't responding — start MOSS, or run: moss daemon run");
+  throw new Error("MOSS isn't responding. Open MOSS, or run: moss daemon run");
 }
 
 /**
@@ -320,8 +320,8 @@ function v1CliCall(clientName: string) {
   });
 }
 
-async function connect(name: string, onEvent: (e: any) => void = () => {}): Promise<MossClient> {
-  await ensureDaemonReachable({
+async function reachEngine(): Promise<"already-up" | "launched" | "no-app"> {
+  return ensureDaemonReachable({
     endpointUp: () => endpointPresent(socketPath()),
     // The login unit serves the profile's default home; a CLI on any other home (a test's temp home)
     // never starts it.
@@ -334,6 +334,24 @@ async function connect(name: string, onEvent: (e: any) => void = () => {}): Prom
     now: () => Date.now(),
     noAutoLaunch: !!process.env.MOSS_NO_AUTOLAUNCH,
   });
+}
+
+/** `moss` alone: the chat with the person's bots (chat/run.ts). */
+async function runBotsChat(): Promise<number> {
+  try {
+    const up = await reachEngine();
+    const token = up === "no-app" ? undefined : await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
+    if (!token) { console.error("MOSS isn't running on this computer. Open MOSS, then run moss again."); return 1; }
+    const [{ runChat }, { openCliConnection }] = await Promise.all([import("./chat/run"), import("./v1-connection")]);
+    return await runChat({ connect: (closed) => openCliConnection(socketPath(), token, "moss-chat", closed), out: (line) => console.log(line), env: process.env });
+  } catch (err) {
+    console.error(`The chat couldn't be opened: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+}
+
+async function connect(name: string, onEvent: (e: any) => void = () => {}): Promise<MossClient> {
+  await reachEngine();
   // "no-app" falls through here unchanged: getToken() throws its existing dev-hint error below,
   // byte-identical to before this task (the daemon's actually-down error path is untouched).
   return MossClient.connect({ socketPath: socketPath(), token: await getToken(), clientName: name, onEvent });
@@ -937,7 +955,7 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
       // WS-23 review r1 I-3: one dim line -- what a model switch lost, or a summary before one.
       emit(`${DIM}note: ${String(e.text).split("\n").filter((l: string) => l.length > 0).join(" — ")}${RESET}\n`);
     } else if (e.type === "agent_error") {
-      console.error(`agent error: ${e.message}`);
+      console.error(String(e.message));
     } else if (e.type === "turn_completed" && e.threadId === "main") {
       // Task-4 review fix (MAIN-thread only — see turn_started above). This ALSO fixes a
       // pre-existing latent bug the review surfaced: a subagent CHILD's turn_completed always
@@ -1140,7 +1158,8 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
 // the USER-supplied args (i.e. `process.argv.slice(2)` — argv[0] is the first real arg, not the
 // binary/script path); `isTTY` is `process.stdin.isTTY && process.stdout.isTTY` from the caller.
 //
-//  - bare (`argv` empty) or a single bare `--auto`/`--plan` flag → "chat" (no sessionId): a fresh
+//  - bare (`argv` empty) → "bots": the chat with the person's bots, in the conversations MOSS shows.
+//  - a single bare `--auto`/`--plan` flag → "chat" (no sessionId): a fresh
 //    session, policy seeded by whichever flag is present — runTurnSession reads `--auto`/`--plan`
 //    back out of `process.argv` itself, so this route carries no policy field of its own.
 //  - `resume <id>` with nothing after it, or with EXACTLY one of `--auto`/`--plan` and nothing
@@ -1151,11 +1170,12 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
 //  - everything else (subcommands, `-p`, `resume` with no id, …) → "fallthrough": defer to the
 //    switch statement's existing handling, untouched.
 //
-// Finding 4: the two "chat" outcomes reachable with NO existing session (bare / --auto / --plan)
+// Finding 4: the outcomes reachable with NO existing session (bare / --auto / --plan)
 // require `isTTY` — a script piping into bare `moss` must keep seeing the original usage output,
 // not silently open a chat loop it can't drive. (`resume <id>` chat entry is pre-existing,
 // unflagged behavior and isn't gated here — see the fix report.)
 export type CliRoute =
+  | { kind: "bots" }
   | { kind: "chat"; existingSessionId?: string }
   | { kind: "resumeOneShot"; sessionId: string; text: string }
   | { kind: "version" }
@@ -1165,9 +1185,8 @@ const isPolicyFlag = (s: string | undefined): boolean => s === "--auto" || s ===
 
 export function routeCliInvocation(argv: string[], isTTY: boolean): CliRoute {
   const [cmd, sub, ...rest] = argv;
-  if (cmd === undefined || isPolicyFlag(cmd)) {
-    return isTTY ? { kind: "chat" } : { kind: "fallthrough" };
-  }
+  if (cmd === undefined) return isTTY ? { kind: "bots" } : { kind: "fallthrough" };
+  if (isPolicyFlag(cmd)) return isTTY ? { kind: "chat" } : { kind: "fallthrough" };
   // App→CLI handoff Task 2: a real version flag. LEADING position only — as a later argv word
   // (`resume <id> -v`) it's someone else's argument, unchanged. Deliberately NOT gated on isTTY:
   // scripts are exactly who asks for --version. The matching `switch (cmdKey)` case prints/exits.
@@ -3210,8 +3229,9 @@ if (import.meta.main) {
     // one-shot; never resolves normally — exits via process.exit()
     await runTurnSession({ chat: false, promptOverride: printArgs.prompt, ...(printModel !== undefined ? { printModel } : {}) });
   }
+  if (route.kind === "bots") process.exit(await runBotsChat());
   if (route.kind === "chat" && route.existingSessionId === undefined) {
-    // bare `moss`, or `moss --auto`/`--plan` (Finding 3) → persistent chat mode on a fresh
+    // `moss --auto`/`--plan` (Finding 3) → persistent chat mode on a fresh
     // session (loops until ctrl+C/ctrl+D); Finding 4 — routeCliInvocation already gated this on
     // isTTY, so a non-TTY bare/--auto/--plan invocation falls through to the switch below instead.
     await runTurnSession({ chat: true });
@@ -3620,7 +3640,7 @@ if (import.meta.main) {
     try {
       // Only daemon.status exposes engine uptime, version and endpoint. Installers read this exact line.
       const c = await openPluginDaemonDoor();
-      if (!c) throw new Error("MOSS isn't running or its token is unreadable.");
+      if (!c) throw new Error("MOSS isn't running, or this terminal can't sign in to it. Open MOSS and try again.");
       const s = await c.daemonStatus().finally(() => c.close());
       const profileTag = resolveMossProfile() === "dev" ? " (dev)" : "";
       console.log(`${AQUA}moss-core v${s.version}${profileTag}${RESET} ${DIM}up ${formatElapsed(s.uptimeMs)} · ${s.socketPath}${RESET}`);
@@ -4643,6 +4663,7 @@ if (import.meta.main) {
     const unknown = cmdKey !== "" && cmdKey !== "help" && cmdKey !== "--help" && cmdKey !== "-h" && cmdKey !== "--auto" && cmdKey !== "--plan";
     if (unknown) console.error(`moss: unknown command "${cmdKey}"`);
     (unknown ? console.error : console.log)(`moss ${CORE_VERSION} — commands:
+  (none)                                       talk with your bots in this terminal
   daemon run|start|stop|install|uninstall|status | daemon check-server --image <path> [--json]
   autostart enable|disable|stop|remove|refresh|start|status | supervise | server install|uninstall
   ping | sessions | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
@@ -4659,7 +4680,8 @@ if (import.meta.main) {
   code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]   start a coding session in a folder
   task start --bot <name|id> "<text>" | start --agent <backend> --folder <path> "<prompt>"   hand a task to a bot or a coding agent
   task status|result|cancel <id> | wait <id> [--timeout <s>]   (--json on each; exit 0 done, 1 failed, 2 timed out; a card waits for you in MOSS)
-  resume [id] [msg]   list sessions, or continue an existing one
+  --auto | --plan                              open a coding session in this folder, at that level (not the chat with your bots)
+  resume [id] [msg]                            list coding sessions, or open one again
   trust <dir> [--list] | trust list | trust remove <path>
   skills                                          list discovered skills for this directory
   mcp | mcp serve                              list MCP servers or serve MOSS over stdio

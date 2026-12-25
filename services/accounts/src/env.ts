@@ -18,7 +18,8 @@ export interface Env {
   /** Waifucave's Supabase project, whose sessions are the sign-in, and its public (anon) key. */
   AUTH_URL: string;
   AUTH_ANON_KEY: string;
-  /** The audiences tokens may be minted for, comma-separated: the hooks forwarder, push and the handshake. */
+  /** The audiences tokens may be minted for, comma-separated: the hooks forwarder, push and the handshake, and MOSS Cloud (services/cloud) as the
+   *  fourth where it is set up. */
   AUDIENCES: string;
   /** Seconds a token lives, at most 300 (the default). */
   TOKEN_TTL?: string;
@@ -36,9 +37,11 @@ export interface Env {
   HOOKS_URL?: string;
   PUSH_URL?: string;
   HANDSHAKE_URL?: string;
+  CLOUD_URL?: string;
   HOOKS_SERVICE?: Fetcher;
   PUSH_SERVICE?: Fetcher;
   HANDSHAKE_SERVICE?: Fetcher;
+  CLOUD_SERVICE?: Fetcher;
   /** Secret: the Supabase project's service-role key, for the one call that deletes the person's sign-in
    *  (`DELETE <AUTH_URL>/auth/v1/admin/users/<id>`). Unset, a deletion is refused (503) before anything is deleted. */
   AUTH_SERVICE_ROLE_KEY?: string;

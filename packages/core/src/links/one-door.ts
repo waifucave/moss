@@ -50,6 +50,8 @@ export interface OneDoorOptions {
   done?: Readonly<Record<string, (d: { computer: string; params: Record<string, unknown>; answer: unknown; caller: User } & With) => Promise<unknown> | unknown>>;
   /** Where the routines each environment last listed are kept, so they are shown while it is off (spec §8.5). */
   routines?: { read(): unknown; write(lists: LastLists): void };
+  /** A call that was sent to `computer` wasn't done there. */
+  failed?: Readonly<Record<string, (d: { computer: string; params: Record<string, unknown> }) => void>>;
   /** How long an environment is waited for in a list. */
   listMs?: number;
   log?(line: string): void;
@@ -146,6 +148,7 @@ export class OneDoor {
     } catch (err) {
       // Away or older: what is known here. A refusal is that environment's answer, and stands.
       const older = err instanceof OlderPlace;
+      this.o.failed?.[method]?.({ computer: keeper, params: (params ?? {}) as Record<string, unknown> });
       if (what !== undefined && err instanceof ContractError && err.code === "computer_offline") {
         this.#unheard.set(what, once!);
         while (this.#unheard.size > UNHEARD_MAX) this.#unheard.delete(this.#unheard.keys().next().value!);

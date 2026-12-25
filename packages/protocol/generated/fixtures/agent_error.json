@@ -4,5 +4,7 @@
   "ts": 1781270000000,
   "threadId": "main",
   "type": "agent_error",
-  "message": "provider unavailable"
+  "message": "Anthropic is busy or not working right now. Try again in a moment.",
+  "detail": "the provider is unavailable or overloaded: HTTP 529 — Overloaded",
+  "code": "server"
 }

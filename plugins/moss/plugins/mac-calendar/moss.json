@@ -1,0 +1,37 @@
+{
+  "manifest": 1,
+  "name": "Calendar",
+  "description": "Lets your bots look into the calendars on this Mac and keep your appointments: whatever accounts macOS knows (iCloud, Google, Outlook, Exchange). MOSS Connect does it, once macOS asked you.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "enabledByDefault": false,
+  "helper": {
+    "of": "moss/mac-connect",
+    "asks": "calendar"
+  },
+  "contributes": {
+    "mcpServers": {
+      "calendar": {
+        "type": "stdio",
+        "command": "bun",
+        "args": [
+          "${plugin}/server.ts"
+        ],
+        "env": {
+          "MOSS_CONNECT_SOCKET": "${helperSocket}"
+        },
+        "tools": {
+          "*": "on-demand"
+        },
+        "readOnly": [
+          "calendars",
+          "find_events"
+        ]
+      }
+    }
+  }
+}

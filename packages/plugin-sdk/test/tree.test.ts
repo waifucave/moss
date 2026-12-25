@@ -102,7 +102,7 @@ describe("a bot plugin with a child", () => {
     expect(r.issues.map((i) => `${i.refuses}:${i.code}:${i.path}`)).toEqual(["contribution:file_missing:/contributes/bot/instructions"]);
   });
 
-  test("a helper app not built yet: a not-yet plugin of MOSS's tree stays off with a warning; any other plugin is refused", async () => {
+  test("a helper app that isn't there: a warning for a plugin of MOSS's own tree, which also travels to systems it isn't built for; anybody else's plugin is refused", async () => {
     const child = (availability: boolean) => ({
       "moss.json": { manifest: 1, id: "moss", name: "MOSS" },
       "plugins/cu/moss.json": {
@@ -115,8 +115,11 @@ describe("a bot plugin with a child", () => {
     });
     const notYet = await validateTree(folder(child(true)), { folderName: "moss", bundled: true });
     expect([notYet.children[0]?.ok, notYet.issues.map((i) => `${i.severity}:${i.code}:${i.path}`)]).toEqual([true, ["warning:file_missing:/helper/bin/darwin-arm64"]]);
-    const other = await validateTree(folder(child(false)), { folderName: "moss", bundled: true });
-    expect([other.children[0]?.ok, other.issues.map((i) => `${i.severity}:${i.refuses}:${i.code}:${i.path}`)]).toEqual([false, ["error:plugin:file_missing:/helper/bin/darwin-arm64"]]);
+    const own = await validateTree(folder(child(false)), { folderName: "moss", bundled: true });
+    expect([own.children[0]?.ok, own.issues.map((i) => `${i.severity}:${i.code}:${i.path}`)]).toEqual([true, ["warning:file_missing:/helper/bin/darwin-arm64"]]);
+    const { "plugins/cu/moss.json": alone, "plugins/cu/bin/cu": bin } = child(false);
+    const other = await validateTree(folder({ "moss.json": { ...alone, id: "cu" }, "bin/cu": bin }), { folderName: "cu" });
+    expect([other.ok, other.issues.map((i) => `${i.severity}:${i.refuses}:${i.code}:${i.path}`)]).toEqual([false, ["error:plugin:file_missing:/helper/bin/darwin-arm64"]]);
   });
 
   test("a symlink out of the folder is refused where the reader says so", async () => {

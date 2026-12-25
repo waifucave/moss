@@ -20,6 +20,7 @@ import type { ChildProcess } from "node:child_process";
 import { instructionsEditRule, LEVELS, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
+import { barProblem, edgeProblem } from "./bar-look";
 import type { MossClient } from "./client";
 import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
@@ -44,13 +45,14 @@ export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine
 export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory folder's files listed as the engine serves them (memory.list), and a file opened shows its text as text (memory.read), read only";
 export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) tells her it failed and why as a notification she writes up in her conversation, with no raw result drawn";
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
+export const MOSS_SET_UP_STEP = "MOSS: her bot proposes a service the person sets up by hand (Suggest): a small card asks \"Set up Google?\"; a press on Set up opens Google's own page in MOSS's Settings, with its steps, its two fields and Turn on, and turns nothing on";
 export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
 export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through neither the strip of bots nor the conversation, in light and dark, each on its own solid ground; what scrolls under the conversation's head goes soft towards the window's edge and can't be read there, light and dark; the first message and the newest keep clear of the head; where the window has none, the strip is the same solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -153,6 +155,7 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_PANEL_STEP, () => panelRow(s));
     await row(MOSS_TICKS_STEP, () => ticksRow(s));
     await row(MOSS_TOOLS_STEP, () => toolsRow(s));
+    await row(MOSS_SET_UP_STEP, () => setUpRow(s));
     await row(MOSS_INSTRUCTIONS_STEP, () => instructionsRow(s));
     await row(MOSS_MAKE_STEP, () => makeRow(s));
     await row(MOSS_EDITOR_STEP, () => editorRow(s));
@@ -702,6 +705,27 @@ async function cardRow(s: UnitState): Promise<string> {
     return v !== undefined && ["idle", "ready"].includes(v.session.status) ? true : undefined;
   }, 500);
   return `the ${card.kind} card placed ${placeWords(place)} and drawn in her conversation; the frame's own script answering with no press: MOSS refused it (${refusedLine.replace(/^sealed: answer refused /, "").slice(0, 80)}) and said "${saidBeside.slice(0, 60)}" beside the card; signed as MOSS Code with MOSS's key: refused (${asCode.reason ?? "no reason"}); a real press on Approve accepted (${overlap?.replace(/^overlap: /, "") ?? "no overlap check off macOS"}), MOSS's key the engine's moss key for this device${landed ? "; the Write's turn went on and ended" : ""}`;
+}
+
+/** A service set up by hand, from her bot's card to its page in Settings. Nothing is asked of Google: no app id is there, and none is given. */
+async function setUpRow(s: UnitState): Promise<string> {
+  const a = await alpha(s.c);
+  await openBot(s, "alpha", "MOSS");
+  await s.w.waitFor("her earlier turn ended (no Stop on the composer)", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 150_000);
+  await turnInMoss(s, "MOSS", a.mainSession, callText("Glossary", { load: "Suggest" }), "ACCEPTANCE-DONE");
+  const before = await cardIds(s.c);
+  await sendInMoss(s, "MOSS", callText("Suggest", { id: "google", why: "read your calendar for tomorrow" }));
+  const card = await newCard(s, before, "the card that asks to set Google up", (k) => k.session === a.mainSession && k.kind === "plugin-ok");
+  const title = ((card.fields as { title?: { text?: string } } | undefined)?.title?.text) ?? "";
+  if (title !== "Set up Google?") s.x.fail(`the card asks "${title}"`);
+  await s.w.pressApprove(card.id);
+  const page = await s.w.waitFor<string>("Google's page in Settings with its steps", `(() => { const l = document.querySelector("[data-settings-layer]:not([hidden])"); return l?.querySelector("[data-guide]") ? l.innerText : null; })()`, 60_000);
+  const missing = ["Before it works", "Client ID", "App id", "App secret", "Turn on"].filter((w) => !page.includes(w));
+  if (missing.length > 0) s.x.fail(`the page lacks ${missing.join(", ")}: ${page.replace(/\s+/g, " ").slice(0, 400)}`);
+  const { plugin } = await s.c.request<{ plugin: { enabled: boolean } }>("plugin.get", { id: "moss/google" });
+  if (plugin.enabled) s.x.fail("the press turned Google on");
+  await closeDialogs(s);
+  return "her card asked to set Google up; the press opened Google's page in MOSS's Settings with its steps and fields, and Google is still off";
 }
 
 /** The raw 32 bytes of an Ed25519 private key's public half. */
@@ -1513,12 +1537,14 @@ async function glassRow(s: UnitState): Promise<string> {
     { name: "prefers-contrast", value: reduced ? "more" : "no-preference" },
     { name: "forced-colors", value: "none" },
   ] }, await w.main());
-  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; header: string; composer: string; edge: string }>(`(() => ({
+  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; plain: boolean; header: string; composer: string; composerGround: string; edge: string }>(`(() => ({
     reduced: matchMedia("(prefers-reduced-transparency: reduce)").matches,
     contrast: matchMedia("(prefers-contrast: more)").matches,
     forced: matchMedia("(forced-colors: active)").matches,
+    plain: document.documentElement.hasAttribute("data-opaque"),
     header: [...document.querySelectorAll(".soft-edge--top > i")].map((i) => getComputedStyle(i).backdropFilter).find((f) => f !== "none") ?? "none",
     composer: getComputedStyle(document.querySelector(".composer__box")).backdropFilter,
+    composerGround: getComputedStyle(document.querySelector(".composer__box")).backgroundColor,
     edge: [...document.querySelectorAll(".soft-edge--foot > i")].map((i) => getComputedStyle(i).backdropFilter).find((f) => f !== "none") ?? "none"
   }))()`);
   const scrollUnderGlass = async () => {
@@ -1542,7 +1568,9 @@ async function glassRow(s: UnitState): Promise<string> {
     await scrollUnderGlass();
     const native = await materials();
     console.log("MOSS_MATERIAL native " + JSON.stringify(native));
-    if (!(native.reduced || native.contrast || native.forced) && !native.header.includes("blur")) x.fail("the conversation's top has no blur with transparency enabled");
+    // The app's own word decides the look (bar-look.ts): soft and frosted with graphics, opaque without them.
+    const nativeLook = native.reduced || native.contrast || native.forced ? undefined : edgeProblem("the conversation's top", { plain: native.plain, filter: native.header });
+    if (nativeLook !== undefined) x.fail(nativeLook);
     // Run the unchanged glass checks under the normal preference, and independently require
     // solid controls when accessibility requests them. The runner may start in either state.
     await media(true);
@@ -1569,7 +1597,9 @@ async function glassRow(s: UnitState): Promise<string> {
     await scrollUnderGlass();
     const normal = await materials();
     console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
-    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || !normal.edge.includes("blur")) x.fail("no blur at the top, in the message box or at the foot with transparency enabled");
+    const normalLook = edgeProblem("the conversation's top", { plain: normal.plain, filter: normal.header }) ?? edgeProblem("the conversation's foot", { plain: normal.plain, filter: normal.edge })
+      ?? barProblem("the message box", { plain: normal.plain, filter: normal.composer, ground: normal.composerGround });
+    if (normalLook !== undefined) x.fail(normalLook);
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
       const g = await geometry();
@@ -1612,17 +1642,18 @@ async function glassRow(s: UnitState): Promise<string> {
     // under it are sharp below the soft edge and gone at the window's; a message there is one of the page's own and takes its presses.
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
-      const u = await w.eval<{ over: number; frost: string[]; through: boolean; edge: number; left: number; top: number; dpr: number }>(`(() => {
+      const u = await w.eval<{ over: number; frost: string[]; plain: boolean; through: boolean; edge: number; left: number; top: number; dpr: number }>(`(() => {
         const br = document.querySelector('.conversation__head').getBoundingClientRect(), r = document.querySelector('[data-glass-under]').getBoundingClientRect();
         const edge = document.querySelector('.soft-edge--top'), er = edge.getBoundingClientRect(), pane = document.querySelector('.conversation').getBoundingClientRect();
         const p = document.createElement("div");
         p.dataset.blurProbe = "";
         p.style.cssText = "position:fixed;pointer-events:none;left:" + (pane.left + 24) + "px;top:" + pane.top + "px;width:72px;height:220px;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
         document.querySelector('.conversation__head').before(p);
-        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), frost: [...edge.children].map((i) => getComputedStyle(i).backdropFilter),
+        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), frost: [...edge.children].map((i) => getComputedStyle(i).backdropFilter), plain: document.documentElement.hasAttribute("data-opaque"),
           through: getComputedStyle(edge).pointerEvents === "none", edge: er.bottom, left: pane.left + 60, top: pane.top, dpr: devicePixelRatio }; })()`);
       if (u.over < 30 || u.over > 70) x.fail(`the message couldn't be scrolled half under the head (${u.over}% of it is under)`);
-      if (u.frost.length === 0 || !u.frost.every((f) => f.includes("blur"))) x.fail(`the message under the head doesn't go soft (backdrop-filter: ${u.frost.join("; ")})`);
+      const soft = u.frost.length === 0 ? "the message under the head has no soft edge over it" : u.frost.map((f) => edgeProblem("the edge over the message", { plain: u.plain, filter: f })).find((p) => p !== undefined);
+      if (soft !== undefined) x.fail(soft);
       if (!u.through) x.fail("the soft edge takes the presses of the message under it");
       await sleep(250);
       const img = await shoot(`moss-glass-bar-${which}`);
@@ -1634,21 +1665,23 @@ async function glassRow(s: UnitState): Promise<string> {
       notes.push(`${which}: the message ${u.over}% under the head, stripes ${below} below the soft edge and ${at} at the window's top`);
     }
     // Distinguish real sampling from a translucent fill with an ignored filter.
-    // The high-frequency stripes behind each surface should disappear with blur.
+    // The high-frequency stripes behind each surface should disappear with blur, and not show at all through the opaque ground of an app that draws without
+    // graphics; there the reference takes the ground away as well, or it would show no stripes to compare with. (They lie UNDER the box, as the messages do: beside
+    // it in the same layer they were drawn over a box that has no blur, which has no layer of its own.)
     const probes = await w.eval<{ x: number; y: number; name: string; dpr: number }[]>(`[".composer__box"].map(name => {
       const target = document.querySelector(name);
       const r = target.getBoundingClientRect();
       const p = document.createElement("div");
       p.dataset.blurProbe = "";
       const x = Math.round(r.left + r.width * 0.62), y = Math.round(r.top + r.height / 2);
-      p.style.cssText = "position:fixed;pointer-events:none;left:" + (x-70) + "px;top:" + (y-20) + "px;width:140px;height:40px;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
+      p.style.cssText = "position:fixed;pointer-events:none;left:" + (x-70) + "px;top:" + (y-20) + "px;width:140px;height:40px;z-index:-1;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
       target.before(p);
       return { x, y, name, dpr: devicePixelRatio };
     })`);
     try {
       await sleep(250);
       const blurred = await shoot("moss-material-stripes");
-      await w.eval(`document.querySelectorAll(".composer__box").forEach(e => e.style.setProperty("backdrop-filter","none","important"))`);
+      const opaque = await w.eval<boolean>(`(() => { const plain = document.documentElement.hasAttribute("data-opaque"); document.querySelectorAll(".composer__box").forEach(e => { e.style.setProperty("backdrop-filter","none","important"); if (plain) e.style.setProperty("background","transparent","important"); }); return plain; })()`);
       await sleep(250);
       const plain = await shoot("moss-material-stripes-reference");
       for (const probe of probes) {
@@ -1658,11 +1691,12 @@ async function glassRow(s: UnitState): Promise<string> {
           return Math.max(...values) - Math.min(...values);
         };
         const before = range(plain), after = range(blurred);
-        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}`);
-        if (before < 4 || after > before / 2) x.fail(`${probe.name}: backdrop did not blur the stripe pattern (${before} to ${after})`);
+        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}${opaque ? " (opaque)" : ""}`);
+        if (before < 4 || after > before / 2) x.fail(`${probe.name}: ${opaque ? "the opaque ground did not cover" : "backdrop did not blur"} the stripe pattern (${before} to ${after})`);
+        if (opaque && after >= 4) x.fail(`${probe.name}: the stripe pattern shows through the opaque ground (${after} of 255)`);
       }
     } finally {
-      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".composer__box").forEach(e => e.style.removeProperty("backdrop-filter"))`);
+      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".composer__box").forEach(e => { e.style.removeProperty("backdrop-filter"); e.style.removeProperty("background"); })`);
     }
     if (process.platform === "darwin") await scrollMaterials(w);
     // The newest: scrolled to the end it stands clear above the composer (the bar covers the top only).

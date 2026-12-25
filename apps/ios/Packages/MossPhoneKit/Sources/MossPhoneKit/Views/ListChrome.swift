@@ -183,6 +183,7 @@ struct PhoneList<Content: View>: View {
         }
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 48)
+        .environment(\.headingStays, true)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemBackground))
         .scrollEdgeEffectStyle(.soft, for: .vertical)

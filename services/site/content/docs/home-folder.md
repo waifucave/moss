@@ -13,7 +13,7 @@ MOSS's engine keeps everything in one folder in your home: `~/.moss` (on Windows
 | :- | :- |
 | `bots/` | Each bot's record, its instructions, its memory (`memory/`) and what the coding agents it started did (`agents/`) |
 | `transcripts/` | Each bot's conversation and its side threads, such as routine runs, and MOSS Code's sessions and chats |
-| `sessions/` | Sessions you start by running `moss` alone in a terminal, and older ones |
+| `sessions/` | Sessions you start in a terminal with the options `-p`, `--auto` or `--plan`, and older ones |
 | `sdk/` | What MOSS's own agent uses: its settings, skills and plugins, and its notes on each project |
 | `library/` | On the main environment, the files sent in your conversations |
 | `routines/` | Each bot's routine files, in a folder per bot |

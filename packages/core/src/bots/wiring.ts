@@ -54,6 +54,7 @@ import { botSource, type BotSource } from "./source";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
 import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
+import type { EnvironmentNames } from "../tree/environment-names";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { deleteKeptHere, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
@@ -121,6 +122,7 @@ export interface BotSideOptions {
   settingsList?: RecordToolsDeps["settings"];
   /** This computer's name in the folder tree. */
   computer: string;
+  environments?: EnvironmentNames;
   /** Whether a bot's shell here has the other computers' files as a live folder (lane XC's mount). */
   canMount?: () => boolean;
   /** The person's stored `computers.mode`, live (`BotServiceOptions.shellMode`). */
@@ -541,7 +543,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   // So do the bots' questions still waiting for an answer: a restart would drop them.
   const offQuestions = updates?.register({ name: "bot-questions", count: () => questions.broker.pendingCount() });
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
-    home: o.home, computer: o.computer, routines,
+    home: o.home, computer: o.computer, routines, ...(o.environments === undefined ? {} : { environments: o.environments }),
     computers: o.routines.computers ?? (() => [{ name: o.computer, level: computerLevel() }]),
     ...(o.routines.writeRemote === undefined ? {} : { writeRemote: o.routines.writeRemote }),
   };
@@ -565,7 +567,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(grants === undefined ? {} : { grants }),
     questions,
     tools: (sessionId) => {
-      const defs = botToolDefs({ host, bots, limiter, ...(hooks === undefined ? {} : { agents: hooks.agents }) }, sessionId);
+      const defs = botToolDefs({ host, bots, limiter, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
       if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(routineToolDef(routineTool, { bot, level: () => bots.runLevel(sessionId) }));
       // The plugin workshop's tools: a bot's own sessions (its conversation and side threads), never an agent's.

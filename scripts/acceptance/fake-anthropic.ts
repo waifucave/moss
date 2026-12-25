@@ -458,7 +458,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const since = messages.slice(turnStart + 1);
       const usedSince = (name: string) => since.some((m) => m.role === "assistant" && Array.isArray(m.content) && (m.content as Block[]).some((b) => b.type === "tool_use" && (b as { name?: unknown }).name === name));
       const netDeferred = netTool !== undefined && (body.tools ?? []).some((t) => t.name === netTool && (t as { defer_loading?: unknown }).defer_loading === true);
-      const netLoaded = netTool !== undefined && messages.some((m) => m.role === "system" && Array.isArray(m.content) && (m.content as { type?: string; tool?: { name?: unknown } }[]).some((b) => b.type === "tool_addition" && b.tool?.name === netTool));
+      const netLoaded = netTool !== undefined && loadedBefore(messages, netTool);
       const glossary = record.tools.find((t) => t === "Glossary" || t.endsWith("__Glossary"));
       // Any tool by the end of its name, with the input the line gives (`ACCEPTANCE-CALL <suffix> <json>`), called once in
       // this turn; a deferred one is loaded through Glossary first, as a model does.
@@ -482,7 +482,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const callTool = callWant === undefined ? undefined : record.tools.find((t) => toolNamed(t, callWant.tool));
       const callInput = callWant?.input;
       const callDeferred = callTool !== undefined && (body.tools ?? []).some((t) => t.name === callTool && (t as { defer_loading?: unknown }).defer_loading === true);
-      const callLoaded = callTool !== undefined && messages.some((m) => m.role === "system" && Array.isArray(m.content) && (m.content as { type?: string; tool?: { name?: unknown } }[]).some((b) => b.type === "tool_addition" && b.tool?.name === callTool));
+      const callLoaded = callTool !== undefined && loadedBefore(messages, callTool);
       // A plugin's Review (the internal `reviewer.model` job, registry/plugin-review.ts): its report, naming the plugin
       // it was given, so the run sees the job got that plugin's tree.
       const reviewing = JSON.stringify((body as { system?: unknown }).system ?? "").includes("You review a plugin for MOSS");
@@ -521,7 +521,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         const blocks = callsWant.map((c, k) => ({ c, k, name: record.tools.find((t) => toolNamed(t, c.tool)) }));
         const missing = blocks.filter((b) => b.name === undefined).map((b) => b.c.tool);
         const deferred = (name: string) => (body.tools ?? []).some((t) => t.name === name && (t as { defer_loading?: unknown }).defer_loading === true);
-        const loaded = (name: string) => messages.some((m) => m.role === "system" && Array.isArray(m.content) && (m.content as { type?: string; tool?: { name?: unknown } }[]).some((b) => b.type === "tool_addition" && b.tool?.name === name));
+        const loaded = (name: string) => loadedBefore(messages, name);
         const loading = [...new Set(blocks.map((b) => b.name).filter((n): n is string => n !== undefined && deferred(n) && !loaded(n)))];
         const loadedThisTurn = (name: string) => since.some((m) => m.role === "assistant" && Array.isArray(m.content) && (m.content as Block[]).some((b) => b.type === "tool_use" && JSON.stringify((b as { input?: unknown }).input ?? {}).includes(name)));
         const toLoad = loading.find((n) => !loadedThisTurn(n));

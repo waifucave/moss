@@ -62,8 +62,9 @@ describe("the built site", () => {
       // Every load is a path on this site.
       for (const list of Object.values(c.loads)) for (const u of list) expect(u.startsWith("/")).toBe(true);
       // Links out go to the project's own GitHub pages only, and to WinFsp's repository: a link to it in the user docs is a
-      // condition of WinFsp's licence (its open-source exception), which MOSS ships on Windows (the computers page).
-      for (const u of c.outbound) expect(u.startsWith(base.repository) || u === "https://github.com/winfsp/winfsp").toBe(true);
+      // condition of WinFsp's licence (its open-source exception), which MOSS ships on Windows (the computers page). And to Anthropic's own terms,
+      // three pages by their whole address: whoever uses MOSS Cloud is held to them, so they have to be one press away.
+      for (const u of c.outbound) expect(u.startsWith(base.repository) || ["https://github.com/winfsp/winfsp", "https://www.anthropic.com/legal/aup", "https://www.anthropic.com/supported-countries", "https://www.anthropic.com/legal/commercial-terms"].includes(u)).toBe(true);
     }, 60_000);
   }
 
@@ -112,14 +113,14 @@ describe("the built site", () => {
     for (const path of ["/privacy/", "/terms/"]) expect(read(r, path)).toContain("coming with the first release");
   }, 60_000);
 
-  test("today's facts are said plainly: searches go to Exa, updates can't be turned off, a small model comes with it, 13 and older", async () => {
+  test("today's facts are said plainly: searches go to Exa, updates can't be turned off, a small model is downloaded once, 13 and older", async () => {
     const r = await build("unreleased", { state: "unreleased" });
     const text = (path: string) => read(r, path).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     const home = text("/");
     expect(home).toContain("Web searches go to Exa");
     expect(home).toContain("every 4 hours");
     expect(home).toContain("There is no switch to turn this off.");
-    expect(home).toContain("MOSS comes with a small model of its own");
+    expect(home).toContain("MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts.");
     expect(home).toContain("13 and older");
     expect(text("/docs/").length).toBeGreaterThan(0);
     expect(text("/docs/install/")).toContain("13 and older");

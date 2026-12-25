@@ -1474,6 +1474,8 @@ export function usePluginApi(): PluginApi {
         onDrop: (listener: (grants: unknown[], refused?: string) => void): Unsubscribe => onLayerMessage((m) => {
           if (m.type === "files-dropped") listener([...m.grants], m.refused);
         }),
+        // The app's own message box only (main answers no other part): what the person gave the app from outside for this session.
+        handed: (session: string) => call<unknown>("files.handed", { session }),
         url: (token: string) => {
           const id = /^grant:([0-9a-f-]{36})$/.exec(token)?.[1];
           if (id === undefined) throw new Error("not a file token");

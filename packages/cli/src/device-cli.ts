@@ -186,7 +186,7 @@ async function main(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
   if (named.length === 0) return { code: 1, output: `no paired device is named ${plain(name)}` };
   if (named.length > 1) return { code: 1, output: `${named.length} devices are named ${plain(name)}: rename one first` };
   const d = named[0]!;
-  if (d.runsCore !== true) return { code: 1, output: `${plain(d.name)} doesn't run the engine, so it can't be the main environment` };
+  if (d.runsCore !== true) return { code: 1, output: `${plain(d.name)} can't run bots, so it can't be the main environment` };
   const answer = io.ask === undefined ? undefined : await io.ask(`Make ${plain(d.name)} the main environment? Your bots run there from now on. [y/N] `);
   if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "not changed" };
   const r = await conn.request<{ applied?: boolean; card?: unknown }>("main.set", { device: d.id });

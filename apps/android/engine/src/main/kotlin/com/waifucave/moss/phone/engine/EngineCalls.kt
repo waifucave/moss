@@ -73,7 +73,7 @@ object Decode {
         val say = o["say"].obj()?.let { s ->
             text(s["ask"])?.ifBlank { null }?.let { ask ->
                 CardSay(clean(ask), (s["labels"].obj() ?: JsonObject(emptyMap())).mapNotNull { (k, v) -> text(v)?.ifBlank { null }?.let { k to clean(it) } }.toMap(),
-                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet())
+                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet(), line = text(s["line"])?.ifBlank { null }?.let { clean(it) })
             }
         }
         return Card(
@@ -156,7 +156,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 MoveStand.Thing(t["id"].str() ?: return@mapNotNull null, clean(t["name"].str() ?: return@mapNotNull null), t["kind"].str() ?: "file", t["size"].long() ?: 0, t["by"].str().orEmpty(),
                     t["why"].str()?.let(clean), t["where"].str()?.let(clean), t["ticked"].bool() == true)
             },
-            o["step"].str(), o["percent"].long()?.toInt(), o["copy"].str(), o["root"].str()?.let(clean), o["why"].str()?.let(clean))
+            o["step"].str(), o["percent"].long()?.toInt(), o["copy"].str(), o["root"].str()?.let(clean), o["why"].str()?.let(clean), o["left"].arr().mapNotNull { it.str()?.let(clean) })
     }
     suspend fun move(id: String, act: MoveAct): String? = when (act) {
         is MoveAct.Begin -> { call("session.move", if (act.asks) p("id" to id, "computer" to act.to) else p("id" to id, "computer" to act.to, "ask" to false)); null }

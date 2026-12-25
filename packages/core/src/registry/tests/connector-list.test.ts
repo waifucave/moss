@@ -1,23 +1,26 @@
 // The connectors MOSS knows by itself: what each entry has to say, and what is offered.
 import { PLUGINS_METHODS } from "@waifucave/moss-protocol";
 import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { CONNECTOR_PICTURES } from "../connector-pictures";
+import { join } from "node:path";
 import { beforePluginsOpen } from "../../plugin-host/registry-methods";
-import { CONNECTORS, connectorAt, connectorList } from "../connector-list";
+import { byBrowser, CONNECTORS, connectorAt, connectorList, MAC_PARTS, partList, setUpList } from "../connector-list";
 
 describe("the connectors MOSS knows", () => {
   test("each has the maker's https address and page, one sentence of what it is for, and the day the page was read; no two are the same", () => {
     for (const c of CONNECTORS) {
       expect([c.id, new URL(c.address).protocol, new URL(c.docs).protocol]).toEqual([c.id, "https:", "https:"]);
-      expect([c.id, /^[A-Z][^.]*(\.com)?[^.]*\.$/.test(c.about)]).toEqual([c.id, true]);
+      expect([c.id, /^[A-Z][^.]*(\.(com|do))?[^.]*\.$/.test(c.about)]).toEqual([c.id, true]);
       expect([c.id, /^\d{4}-\d{2}-\d{2}$/.test(c.read)]).toEqual([c.id, true]);
     }
     for (const of of [(c: typeof CONNECTORS[number]) => c.id, (c: typeof CONNECTORS[number]) => c.address, (c: typeof CONNECTORS[number]) => c.name]) expect(new Set(CONNECTORS.map(of)).size).toBe(CONNECTORS.length);
   });
 
-  test("the owner's nineteen are in it; one whose maker doesn't let MOSS in yet isn't offered", () => {
-    expect(CONNECTORS).toHaveLength(19);
+  test("the makers' own are in it; one whose maker doesn't let MOSS in yet isn't offered", () => {
+    expect(CONNECTORS).toHaveLength(29);
     const offered = connectorList([]).map((c) => c.id);
-    expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["dropbox"]);
+    expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["calendly", "zapier", "dropbox"]);
     expect(JSON.stringify(connectorList([]))).not.toContain("heldBack");
   });
 
@@ -26,8 +29,42 @@ describe("the connectors MOSS knows", () => {
     expect(connectors).toEqual(connectorList([]));
   });
 
+  test("the person's own apps are there on a Mac alone, and only the ones this copy has", () => {
+    const has = MAC_PARTS.slice(0, 3).map((p, i) => ({ id: p.plugin, state: i === 0 ? "running" : "off", enabled: i === 0 }) as never);
+    expect(partList(has, "darwin").map((p) => [p.name, p.on])).toEqual([["Apple Calendar", true], ["Apple Mail", false], ["iMessage", false]]);
+    expect([partList(has, "linux"), partList([], "darwin")]).toEqual([[], []]);
+  });
+
+  test("what the person sets up themselves is there on every system, with its page's steps", () => {
+    const has = ["moss/google", "moss/slack", "moss/github"].map((id) => ({ id, state: "off", enabled: false }) as never);
+    expect(setUpList(has).map((p) => [p.name, p.setUp, p.on])).toEqual([["Google", true, false], ["Slack", true, false], ["GitHub", true, false]]);
+    for (const p of setUpList(has)) {
+      const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../../../plugins", ...p.plugin.replace("moss/", "moss/plugins/").split("/"), "moss.json"), "utf8")) as { guide: { url?: string }[]; enabledByDefault: boolean };
+      expect([p.id, m.enabledByDefault, new URL(m.guide[0]!.url!).protocol]).toEqual([p.id, false, "https:"]);
+    }
+  });
+
+  test("a service with no way in is named, for the person's own browser", () => {
+    expect([byBrowser(["whatsapp", "gmail"]), byBrowser(["linear"])]).toEqual([["WhatsApp", "Gmail"], []]);
+  });
+
   test("an address is known with or without its last slash, and another path of the same maker isn't", () => {
     expect([connectorAt("https://mcp.vercel.com/")?.id, connectorAt("https://huggingface.co/mcp?login")?.id]).toEqual(["vercel", "hugging-face"]);
     expect([connectorAt("https://gitlab.com/someone"), connectorAt("not an address")]).toEqual([undefined, undefined]);
+  });
+
+  test("a maker's logo stands for its service where its page allows it, as the file the notices name; every other has its letter", () => {
+    const folder = join(import.meta.dir, "../connector-pictures"), notices = readFileSync(join(folder, "THIRD-PARTY.md"), "utf8");
+    const files = readdirSync(folder).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)).sort();
+    expect(files).toEqual(["atlassian", "cal-com", "context7", "github", "hugging-face", "linear", "neon", "supabase"]);
+    expect(Object.keys(CONNECTOR_PICTURES).sort()).toEqual(files);
+    for (const id of files) {
+      const png = readFileSync(join(folder, `${id}.png`));
+      expect([id, CONNECTOR_PICTURES[id] === png.toString("base64"), png.readUInt32BE(16), png.readUInt32BE(20), notices.includes(`| \`${id}.png\` |`)]).toEqual([id, true, 96, 96, true]);
+    }
+    expect(connectorList([]).filter((c) => c.picture !== undefined).map((c) => c.id).sort()).toEqual(files.filter((f) => f !== "github"));
+    const listed = (picture: string) => PLUGINS_METHODS.pluginConnectorList.result.safeParse({ connectors: [{ ...connectorList([])[0]!, picture }] }).success;
+    expect([listed(CONNECTOR_PICTURES.linear!), listed("A".repeat(65_540)), listed("https://logo.example/a.png")]).toEqual([true, false, false]);
+    expect(setUpList([{ id: "moss/github", state: "off", enabled: false } as never])[0]?.picture).toBe(CONNECTOR_PICTURES.github);
   });
 });

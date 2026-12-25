@@ -117,10 +117,27 @@ describe("off: in no model's list, and a call is refused", () => {
       expect(listed).toContain(`${ACME}__Render`);
       expect(listed).not.toContain(`${ACME}__Export`);
       const found = await agentGlossary(reach as never)("a1", { query: "Export" }, session);
-      expect(JSON.stringify(found)).not.toContain("Export");
+      // Nothing of it is found or loaded: only the word that was searched for comes back.
+      expect(found).toEqual({ results: [], loaded: [], note: 'No matches for "Export".' });
       // On again: it is back, in the same places.
       w.store.setAvailability(ACME, "Export", "on-demand");
       expect(Object.keys(w.loads("bot"))).toEqual(["Render", "Export"]);
+    } finally {
+      w.close();
+    }
+  });
+
+  test("a search loads what plainly fits only where a definition is added at the conversation's end; an agent with a list that changes is shown it", async () => {
+    const w = await world();
+    try {
+      const reach = { servers: (k: "agent" | "coding", b: string, bot?: string, o?: { keepOff?: boolean }) => w.mcp.servers(k, b, bot, o), registry: { entries: () => [], get: () => undefined, list: () => [], points: () => [] } };
+      const glossary = agentGlossary(reach as never);
+      const ask = (id: string, exposure: "host-search" | "list", q: { query?: string; load?: string }) => glossary(id, q, { id, kind: "agent", backend: "codex", bot: "luna", computer: "Studio", root: "/tmp", exposure });
+      const first = await ask("a1", "host-search", { query: "Export" });
+      expect([first.results.length, first.loaded.length, first.load?.length]).toEqual([1, 0, 1]);
+      const listed = await ask("a2", "list", { query: "Export" });
+      expect([listed.results.length, listed.loaded.length, listed.load]).toEqual([1, 0, undefined]);
+      expect((await ask("a2", "list", { load: first.load![0]! })).load).toEqual(first.load!);
     } finally {
       w.close();
     }

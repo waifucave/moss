@@ -2,6 +2,7 @@
 // Pure — no Electron import — so it is unit-tested under Bun (test/identity.test.ts).
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { CODE_ICON_FLAGS, iconAsk, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
 
 export type AppProfile = "dist" | "dev";
 
@@ -42,10 +43,13 @@ export interface LaunchArgs {
   safeMode: boolean;
   /** `--quit`: a second instance's way to ask the running app to Quit (the launcher's Quit on Linux). */
   quit: boolean;
+  /** `--open-session=<id>`, `--new-session`: a line of the menu on MOSS Code's icon (Windows' tasks, the Linux launcher's "New session"). */
+  ask?: IconAsk;
 }
 
 export function parseLaunchArgs(argv: readonly string[], env: Record<string, string | undefined> = {}): LaunchArgs {
   const smoke = argv.includes("--moss-smoke");
+  const ask = iconAsk(argv, CODE_ICON_FLAGS);
   const capture = argv.find((a) => a.startsWith("--moss-capture="))?.slice("--moss-capture=".length);
   return {
     smoke,
@@ -53,6 +57,7 @@ export function parseLaunchArgs(argv: readonly string[], env: Record<string, str
     ...(capture !== undefined && capture !== "" ? { capture } : {}),
     safeMode: argv.includes("--safe-mode"),
     quit: argv.includes("--quit"),
+    ...(ask !== undefined ? { ask } : {}),
   };
 }
 
