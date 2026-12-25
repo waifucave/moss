@@ -4,9 +4,11 @@
 //  1. Project A is made and saved: the person is asked where, and picks A.
 //  2. A new model from Home, then Save: the person is asked where. With no answer nothing is written; with B, B holds it.
 //  3. A open again, a model brought in with File › Import Model, then Save: asked again, and C holds it.
+//     Its export: asked where before it is made, and E holds the .moc3.
 //  4. A open again, a .mochi.zip dropped on the editor, then Save: asked again, and D holds it.
 // After each, every file of A is byte for byte what it was.
 //
+// Every one of these is pressed in the editor's own menus, since MOSS opens its picker only right after the person's own press.
 // The picker is the test build's: it answers from the unit's file, and an empty file is a person who cancels.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -58,36 +60,55 @@ function zipOf(folder: string, top: string): Buffer {
 /** The row, in a panel that is open and booted. */
 export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
   const root = join(ctx.userHome, "mochi-folders"), answers = join(ctx.root, UNIT_FILE_PICKS);
-  const [a, b, c, d] = ["A", "B", "C", "D"].map((n) => join(root, n)) as [string, string, string, string];
-  for (const p of [a, b, c, d]) mkdirSync(p, { recursive: true });
+  const [a, b, c, d, out] = ["A", "B", "C", "D", "E"].map((n) => join(root, n)) as [string, string, string, string, string];
+  for (const p of [a, b, c, d, out]) mkdirSync(p, { recursive: true });
   const editor = <T>(body: string) => inEditor<T>(ctx, PLUGIN, body);
-  const state = async () => JSON.parse((await editor<string>("return JSON.stringify({ dir: e.desktop.dir, dirty: e.desktop.dirty, name: e.editor.name, parameters: e.editor.view.ofKind('parameter').map((p) => p.exportId) });")) ?? fail("the editor gave no state")) as { dir: string | null; dirty: boolean; name: string; parameters: string[] };
-  const run = (id: string) => editor(`e.keymap.run('${id}'); return true;`);
+  const state = async () => JSON.parse((await editor<string>("return JSON.stringify({ dir: e.desktop.dir, dirty: e.desktop.dirty, name: e.editor.name, says: doc.querySelector('[data-testid=status]')?.textContent ?? '', parameters: e.editor.view.ofKind('parameter').map((p) => p.exportId) });")) ?? fail("the editor gave no state")) as { dir: string | null; dirty: boolean; name: string; says: string; parameters: string[] };
+  /** Presses what `find` (an expression over `doc`) names, as the person does. */
+  const press = async (what: string, find: string) => {
+    const at = await until(`${what} in the editor`, 20_000, async () => {
+      for (const l of await layerDocs(ctx.cdp, PLUGIN)) {
+        const p = await ctx.cdp.evaluate(l.session, `(() => { const f = document.querySelector('iframe'), doc = f?.contentDocument, el = doc && (${find}); if (!el || el.disabled) return ''; el.scrollIntoView({ block: 'nearest' }); const o = f.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.width > 0 ? JSON.stringify([o.left + r.left + r.width / 2, o.top + r.top + r.height / 2]) : ''; })()`).catch(() => "");
+        if (typeof p === "string" && p !== "") return { session: l.session, xy: JSON.parse(p) as [number, number] };
+      }
+      return undefined;
+    });
+    await ctx.cdp.click(at.session, at.xy[0], at.xy[1]);
+    await sleep(200);
+  };
+  const button = (testid: string) => `doc.querySelector('[data-testid="${testid}"]')`;
+  /** One entry of a menu: its button pressed, then the entry. */
+  const choose = async (menu: string, entry: string) => {
+    await press(`the menu ${menu}`, button(menu));
+    await press(`${entry} in the menu`, `[...doc.querySelectorAll('.panel-menu button')].find((x) => x.querySelector('.label')?.textContent === ${JSON.stringify(entry)})`);
+  };
   const mark = (id: string) => editor(`await w.mochi.run('Mark', [{ name: 'param.create', args: { exportId: '${id}', min: 0, max: 1, default: 0 } }]); return true;`);
   const pick = (folder: string | undefined) => writeFileSync(answers, folder === undefined ? "" : `folder=${folder}\n`);
   const holds = (folder: string, id: string) => existsSync(join(folder, "mochi-project.json")) && filesText(folder).includes(id);
   const filesText = (folder: string) => readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && f.name.endsWith(".json")).map((f) => readFileSync(join(f.parentPath, f.name), "utf8")).join("\n");
   /** Home's own New model, pressed. */
   const newModel = async () => {
-    await run("file.new");
-    await editor("doc.querySelector('[data-testid=home-new]').click(); return true;");
+    await choose("project-name", "New Model");
+    await press("Home's New model", button("home-new"));
   };
   /** Save, answered with a folder: the folder holds the marked model, and the editor says it is saved there. */
   const saveTo = async (folder: string, id: string, what: string) => {
     pick(folder);
-    await run("file.save");
+    await choose("project-name", "Save");
     await until(`${what} saved where the person picked`, 60_000, async () => (holds(folder, id) && !(await state()).dirty ? true : undefined),
       async () => `the editor: ${JSON.stringify(await state())}; the folder: ${filesOf(folder) || "empty"}`);
     pick(undefined);
   };
   const openA = async () => {
     pick(a);
-    await run("file.open");
+    await choose("project-name", "Open Project…");
     await until("A open again", 60_000, async () => { const s = await state(); return s.dir !== null && s.parameters.includes("ParamInA") ? true : undefined; });
     pick(undefined);
   };
   try {
     pick(undefined);
+    // Home lies over the panel as it opens.
+    await editor("doc.querySelectorAll('.dialog .float-close').forEach((x) => x.click()); return true;");
     await newModel();
     await mark("ParamInA");
     await saveTo(a, "ParamInA", "project A");
@@ -97,7 +118,7 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
     await newModel();
     await mark("ParamInB");
     if ((await state()).dir !== null) fail(`a new model still has a folder: ${JSON.stringify(await state())}`);
-    await run("file.save");
+    await choose("project-name", "Save");
     await sleep(2_000);
     const cancelled = await state();
     if (cancelled.dir !== null || !cancelled.dirty) fail(`Save with no folder picked: ${JSON.stringify(cancelled)}`);
@@ -111,15 +132,21 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
     if (sample !== "") {
       await openA();
       pick(sample);
-      await run("file.importModel");
-      await until("the import's notice or the model", 60_000, async () => {
-        await editor("doc.querySelector('.dialog button.primary')?.click(); return true;");
-        return (await state()).parameters.includes("ParamAngleZ") ? true : undefined;
-      });
+      await choose("project-name", "Import Model…");
+      // The first import says what may be imported; its button goes on to the picker.
+      if ((await editor<boolean>(`return ${button("model-notice-ok")} !== null;`)) === true) await press("the import's notice", button("model-notice-ok"));
+      await until("the imported model", 60_000, async () => ((await state()).parameters.includes("ParamAngleZ") ? true : undefined), async () => JSON.stringify(await state()));
+      // The import's report lies over the panel until it is closed.
+      await editor("doc.querySelectorAll('.dialog .float-close').forEach((x) => x.click()); return true;");
       if ((await state()).dir !== null) fail("an imported model still has A's folder");
       await saveTo(c, "ParamAngleZ", "the imported model");
       keptA("saving the imported model");
-      imported = "the imported one in C";
+      pick(out);
+      await press("Export", button("share"));
+      await press("the first export", "doc.querySelector('.panel-menu button')");
+      await until("the export where the person picked", 60_000, async () => (filesOf(out).includes(".moc3 ") ? true : undefined), async () => `the editor: ${JSON.stringify(await state())}; the folder: ${filesOf(out) || "empty"}`);
+      keptA("the export");
+      imported = "the imported one in C and its export in E";
     }
 
     await openA();

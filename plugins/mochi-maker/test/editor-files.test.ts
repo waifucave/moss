@@ -190,6 +190,32 @@ describe("exports", () => {
   });
 });
 
+describe("the folder asked for before the work", () => {
+  test("the person's save and export go where they picked first, and nobody is asked again; a cancelled pick is null", async () => {
+    files.picks.folder.length = 0;
+    files.picks.folder.push({ token: "grant:g6", name: "New" }, { token: "grant:g7", name: "Out" });
+    const asked = files.pickedFolderWriting.length;
+    const dir = await desktop.pickFolder("project");
+    expect(dir).toBe("New");
+    expect(await desktop.saveProject(dir, "Untitled", [["mochi-project.json", bytes("{}")]], "k")).toEqual({ dir: "New", name: "New" });
+    const out = await desktop.pickFolder("export");
+    expect(await desktop.exportToFolder([["a.moc3", bytes("x")]], out!)).toEqual({ dir: "Out" });
+    expect(files.writes).toContain("grant:g6/mochi-project.json");
+    expect(files.writes).toContain("grant:g7/a.moc3");
+    expect(files.pickedFolderWriting.slice(asked)).toEqual([true, true]);
+    expect(await desktop.pickFolder("project")).toBeNull();
+  });
+
+  test("a tool's export has its place already: the person is not asked", async () => {
+    await desktop.openProject();
+    desktop.exportInto = "export";
+    const asked = files.pickedFolderWriting.length;
+    const dir = await desktop.pickFolder("export");
+    expect(await desktop.exportToFolder([["Hana.moc3", bytes("moc")]], dir!)).toEqual({ dir: "Hana/export" });
+    expect(files.pickedFolderWriting.length).toBe(asked);
+  });
+});
+
 describe("recent projects, autosave and recovery", () => {
   test("a project opened or saved is in the recent list, which reaches the grant again", async () => {
     await desktop.openProject();

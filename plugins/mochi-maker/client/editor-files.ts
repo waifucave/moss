@@ -29,7 +29,9 @@ export interface DesktopApi {
   onArtChanged(fn: (path: string) => void): void;
   pickPhysics(): Promise<{ path: string; name: string; text: string } | null>;
   pickModel(): Promise<{ dir: string; name: string; files: Files } | null>;
-  exportToFolder(files: Files): Promise<{ dir: string } | null>;
+  exportToFolder(files: Files, dir?: string): Promise<{ dir: string } | null>;
+  /** Asked before the work whose result goes there: MOSS opens its picker only right after the person's own press. */
+  pickFolder(use: "project" | "export"): Promise<string | null>;
   recent(): Promise<string[]>;
   autosave(key: string, name: string, dir: string | null, files: Files): Promise<unknown>;
   recovery(): Promise<{ key: string; name: string; dir: string | null; time: number }[]>;
@@ -95,7 +97,7 @@ export class MossDesktop implements DesktopApi {
     return token;
   }
 
-  private async pickFolder(forWriting: boolean): Promise<{ token: string; label: string; name: string } | null> {
+  private async askFolder(forWriting: boolean): Promise<{ token: string; label: string; name: string } | null> {
     const r = await this.o.files.pickFolder(forWriting ? { forWriting: true } : undefined);
     if ("cancelled" in r) return null;
     const grant = r.grants[0];
@@ -147,7 +149,7 @@ export class MossDesktop implements DesktopApi {
   }
 
   async openProject(): Promise<{ dir: string; name: string; files: Files } | null> {
-    const picked = await this.pickFolder(false);
+    const picked = await this.askFolder(false);
     if (picked === null) return null;
     const r = await this.load(picked.token, picked.label, picked.name, CAPS.project);
     this.project = picked.label;
@@ -168,7 +170,7 @@ export class MossDesktop implements DesktopApi {
   }
 
   async pickModel(): Promise<{ dir: string; name: string; files: Files } | null> {
-    const picked = await this.pickFolder(false);
+    const picked = await this.askFolder(false);
     return picked === null ? null : this.load(picked.token, picked.label, picked.name, CAPS.model);
   }
 
@@ -211,7 +213,7 @@ export class MossDesktop implements DesktopApi {
     let token: string;
     let label: string;
     if (dir === null) {
-      const picked = await this.pickFolder(true);
+      const picked = await this.askFolder(true);
       if (picked === null) return null;
       ({ token, label } = picked);
     } else {
@@ -296,7 +298,13 @@ export class MossDesktop implements DesktopApi {
   /** What the last export wrote, for the tool that asked for it. */
   lastExport: { dir: string; files: string[] } | undefined;
 
-  async exportToFolder(files: Files): Promise<{ dir: string } | null> {
+  async pickFolder(use: "project" | "export"): Promise<string | null> {
+    // A tool's export has its place already (`exportInto`): nobody is asked.
+    if (use === "export" && this.exportInto !== undefined) return this.exportInto;
+    return (await this.askFolder(true))?.label ?? null;
+  }
+
+  async exportToFolder(files: Files, picked?: string): Promise<{ dir: string } | null> {
     for (const [p] of files) if (!isRelativeInside(p)) throw new Error(`${p} is not a relative path inside the folder.`);
     let token: string;
     let prefix = "";
@@ -308,10 +316,10 @@ export class MossDesktop implements DesktopApi {
       prefix = `${this.exportInto}/`;
       dir = `${this.project}/${this.exportInto}`;
     } else {
-      const picked = await this.pickFolder(true);
-      if (picked === null) return null;
-      token = picked.token;
-      dir = picked.label;
+      const label = picked ?? (await this.pickFolder("export"));
+      if (label === null) return null;
+      token = this.tokenOf(label);
+      dir = label;
     }
     for (const [p, bytes] of files) await this.writeFile(`${token}/${prefix}${p}`, bytes);
     this.lastExport = { dir, files: files.map(([p]) => p) };
