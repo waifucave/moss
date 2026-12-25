@@ -94,15 +94,13 @@ final class SettingsTests: XCTestCase {
             "ui.appearance",
             "model.default",
             "bot:alpha.name",
-            "key:anthropic#0",
-            "key:anthropic#0",
-        ])
+        ], "a key goes its own way, never by the plain call")
         XCTAssertEqual(calls[0].value, .bool(false))
         XCTAssertEqual(calls[1].value, .text("dark"))
         XCTAssertEqual(calls[2].value, .text("anthropic/claude-sonnet"))
         XCTAssertEqual(calls[3].value, .text("Alpha Prime"))
-        XCTAssertEqual(calls[4].value, .text(secretValue))
-        XCTAssertEqual(calls[5].value, .null)
+        let typed = await client.typedValuesTaken
+        XCTAssertEqual(typed, 1)
         XCTAssertTrue(calls.allSatisfy { !$0.confirmed })
 
         // Number in MOSS Code
@@ -232,6 +230,41 @@ final class SettingsTests: XCTestCase {
         await model.reloadTask?.value
         XCTAssertEqual(model.entry(id: "ui.appearance")?.value, .text("light"))
         XCTAssertEqual(model.selectedEnvironment, "Studio")
+    }
+
+    func testAnOlderMossTakesNoKeyFromThePhoneAndThePageSaysToUpdateIt() async throws {
+        let (client, model) = make(app: .moss)
+        await model.load()
+        await client.setTakesKeys(false)
+        let entry = try XCTUnwrap(model.entry(id: "key:anthropic#0"))
+        let saved = await model.setSecret(entry, value: "made-up-key")
+        XCTAssertFalse(saved)
+        XCTAssertEqual(model.error(for: entry), "Update MOSS on Studio first: it is too old to take a key from this phone.")
+        let typed = await client.typedValuesTaken, plain = await client.settingsSetCalls
+        XCTAssertEqual(typed, 0); XCTAssertTrue(plain.isEmpty)
+    }
+
+    func testBeforeTheEnvironmentAnswersSettingsSaysThatTheRestIsLoadingOrThatItIsOff() async throws {
+        let (_, waiting) = make(.loading)
+        XCTAssertEqual(waiting.waiting, .loading)
+        XCTAssertEqual(waiting.waitingText, "Loading your environment's settings")
+        let load = Task { await waiting.load() }
+        while waiting.computer == nil { await Task.yield() }
+        XCTAssertEqual(waiting.waitingText, "Loading \(try XCTUnwrap(waiting.computer?.name))'s settings")
+        load.cancel()
+
+        let (_, off) = make(.unreachable)
+        await off.load()
+        XCTAssertEqual(off.waiting, .away)
+        XCTAssertEqual(off.waitingText, "\(try XCTUnwrap(off.computer?.name)) is off or can't be reached. Its settings show here once it's back.")
+
+        let (client, model) = make(app: .moss)
+        await client.setFail(.init("no answer"))
+        await model.load()
+        XCTAssertEqual(model.waiting, .failed)
+        await model.reloadSettings(); await model.host.refresh()
+        XCTAssertNil(model.waiting)
+        XCTAssertNil(model.waitingText)
     }
 
     func testSettingsScreenConstructsForBothAppsAndUsesEnvironmentWord() {

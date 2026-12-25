@@ -35,6 +35,7 @@ import { shortFolder } from "./edit-folders";
 import type { HereJudgeOp } from "../tree/here-judge";
 import { toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { FOLDER_OPTION_ID, type MossApprovalBroker, type MossApprovalRequest } from "./broker";
+import type { ToolSettingAnswer } from "./tool-permissions";
 import type { BotSessionContext } from "../bots/service";
 import type { DeferredCommands } from "../bots/deferred-commands";
 import { FETCHES_PER_DOMAIN, FETCHES_PER_TURN, normalUrl, type FetchBudget } from "./seen-urls";
@@ -672,6 +673,9 @@ export function botApprovalCheck(
     /** A bot's commands run in a sandbox drawn from this computer's fence (#356, #362: no network, writes only to the
      *  level's roots, never outside it): each is contained, so at ask for risky actions it runs without asking. */
     commandsSandboxed?: boolean;
+    /** Whether the session works with no sandbox at its level now (`fence/open-level.ts`): nothing here holds its commands and file tools then; the broker's
+     *  level decides, and the person's own settings for a tool. */
+    open?: (ctx: BotSessionContext) => boolean;
     /** Whether the person has read rules that bind bots (`fence/person-reads.ts`): the card of a command outside the
      *  sandbox then says in one line that they won't hold for it (nothing outside the sandbox can be held to them). */
     readRulesHeld?: () => boolean;
@@ -698,12 +702,13 @@ export function botApprovalCheck(
      *  and unresolved-path rules. */
     readOnlyTool?: (ctx: BotSessionContext, tool: string) => boolean;
     /** What the user set for a plugin's tool in Settings (Tools): "allow" runs it with no card whatever it is given, "deny"
-     *  refuses it with no card and the message is what the bot is told; undefined is Ask, today's judging. Only a tool
+     *  refuses it with no card and the message is what the bot is told; "ask" (a connector's tool) is a card at every level below fully
+     *  automatic, with no reviewer; undefined is Ask of a plugin's own tool, judged at the level. Only a tool
      *  that is not one of the core's own is asked, and every check above it (fenced places, secrets, the sandbox flag)
      *  has already had its say. */
     /** Where the one line goes when a page's call runs with no card (the daemon's log). */
     log?: (line: string) => void;
-    toolSetting?: (ctx: BotSessionContext, tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
+    toolSetting?: (ctx: BotSessionContext, tool: string) => ToolSettingAnswer | undefined;
     /** Whether a plugin's tool here asks the person itself, app by app (`app-access.ts`): the call then needs no card of its own, at
      *  any level (one question per app, never two for one act). Told the level the call is judged at, which its own questions
      *  hold to: at read-only it only looks. The person's "Always block" for the tool still blocks it. */
@@ -934,7 +939,8 @@ export function botApprovalCheck(
     // refused with no card at every level, as `BOT_READ_DENIED` is (the runtime's sandbox denies them to Read, Grep, Glob
     // and the shell alike, so no card could open one). The driver's file fence says so first; this holds for every tool.
     // A write into one (an Edit's result or error could quote the file) is refused the same way.
-    if (opts.home !== undefined && !req.pathsUnresolved && (req.effect === "read" || req.effect === "search" || WRITE_EFFECTS.includes(req.effect))) {
+    const open = opts.open?.(ctx) === true && !req.pathsUnresolved;
+    if (!open && opts.home !== undefined && !req.pathsUnresolved && (req.effect === "read" || req.effect === "search" || WRITE_EFFECTS.includes(req.effect))) {
       const secrets = { userHome: opts.home, os: hostOsOf(), cwd: ctx.paths.scratch };
       // Each path as the input gives it (trimmed and resolved as the runtime opens it, and `~` expanded) and as resolved.
       for (const [i, path] of [...pathsOf(input), ...(req.paths ?? [])].entries()) {
@@ -949,7 +955,7 @@ export function botApprovalCheck(
     // A run-later place (the coordinator's ruling): a bot's file tools never write one. Refused here, before any card, the
     // reviewer or a rule: the runtime would refuse the write after a card's yes anyway (its sandbox write-denies it to
     // the file tools too). The bot is told what it can do instead.
-    if (FILE_WRITE_TOOL_PATH_KEY.has(tool) && isBuiltinTool(tool, hostTools)) {
+    if (!open && FILE_WRITE_TOOL_PATH_KEY.has(tool) && isBuiltinTool(tool, hostTools)) {
       if (!req.pathsUnresolved && opts.runsLater !== undefined) {
         // Each path once (the given one is often the resolved one), in the same order.
         const runsLater = opts.runsLater;
@@ -973,6 +979,7 @@ export function botApprovalCheck(
       const ctxFence = fenceContextFor(ctx.caller);
       const writes = WRITE_EFFECTS.includes(req.effect);
       for (const path of req.paths) {
+        if (open) break;
         const v = opts.fence.check({ op: writes ? "write" : "read", path }, ctxFence);
         if (!v.allowed) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: that place is fenced on this environment (MOSS's own folder, or a file no bot ${writes ? "writes" : "reads"}).` };
       }
@@ -1023,7 +1030,8 @@ export function botApprovalCheck(
     }
     // A shell call asking to leave the sandbox (`dangerouslyDisableSandbox`) is never contained and never answered
     // without its own card (below): only a call with the flag absent or `false` may run in it.
-    const escape: OutsideSandboxFlag = builtin ? outsideSandboxFlagOf(tool, input) : "off";
+    // (With no sandbox there is nothing to leave: the flag means nothing there.)
+    const escape: OutsideSandboxFlag = builtin && !open ? outsideSandboxFlagOf(tool, input) : "off";
     // A bot's own model's shell call in its main conversation (lane M4): a card for it doesn't hold the turn.
     const deferred = canHold && builtin && opts.deferred?.covers(ctx, tool) === true && !subagentCall(ctx, call) && page === undefined ? opts.deferred : undefined;
     const tab = builtin && OUTSIDE_SANDBOX_TOOLS.has(tool) ? (ctx as OutsideTabContext).outsideTab : undefined;
@@ -1088,9 +1096,9 @@ export function botApprovalCheck(
       // the other card fields. When absent, no line. The bot's `description` is its own word: the card's
       // sentence says so (card-words.ts `described`), and the command stands under it.
       if (typeof input.timeout === "number") req.fields.detail = { type: "text", text: outsideSandboxTimeoutLine(input.timeout) };
-    } else if (opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
+    } else if (!open && opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
     // A command that stays in the sandbox (`dangerouslyDisableSandbox` absent or `false`) is contained, as before.
-    else if (tab === undefined && opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
+    else if (tab === undefined && !open && opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
     // Windows (lane WS9): a read-only command of MOSS's fenced Bash, or of its PowerShell by that shell's equal rule, runs
     // with no card, as the runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which since agent SDK
     // 0.0.86 no host tool of that name gets). Only
@@ -1115,6 +1123,11 @@ export function botApprovalCheck(
         return { behavior: "allow", updatedInput: input };
       }
       if (perApp && page === undefined) return { behavior: "allow", updatedInput: input };
+      if (set?.setting === "ask") {
+        req.asksPerson = true;
+        // Its server's mark: it reads, so read only doesn't refuse it, it asks.
+        if (set.readOnly) req.effect = "read";
+      }
     }
     // The file tools at accept edits write freely only where the bot's shell does (the owner's ruling, 2026-12-01; lane XC's
     // finding of 11-30): a path outside the shell's drawn write roots (`shellRoots`: at this level the home's ordinary

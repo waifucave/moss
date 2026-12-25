@@ -94,6 +94,10 @@ const LINES: Lines = [
   // (A bot's conversation alone has reactions; the log is written where the bots run.)
   [{ of: "session", key: "id", bot: true }, "session.react"],
   [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread"],
+  // (A tool's page, shown in the window here: its connector and its approvals are where the session is kept.)
+  [{ of: "session", key: "session" }, "mcpApp.open mcpApp.request"],
+  // (The page itself, of a connector that runs on another environment than the session.)
+  [{ of: "environment", key: "environment" }, "mcpApp.read"],
   // (A talk: the microphone, the voice and what is open are this device's. The session may be any of the person's: what they say goes there as their message does.)
   [{ of: "here" }, "talk.open talk.end talk.list talk.allow"],
   [{ of: "session", key: "id", older: "end" }, "session.stop"],
@@ -200,7 +204,7 @@ const LINES: Lines = [
   [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit ui.keyTaken computers.atWork settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computers.mountStatus"],
   [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.index.list plugin.index.add plugin.index.remove plugin.index.search plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],
   [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.replacesPhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.status account.signIn account.signOut account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
-  [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set mcpApp.open mcpApp.request home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],
+  [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],
   [{ of: "here" }, "card.confirm browser.stream.data browser.report presence.report card.placement host.ready host.exiting host.menu host.surfaces host.status host.tab.frame browser.view.open browser.view.close browser.view.input activity.list picture.list picture.open picture.close screen.permissions screen.ask stream.open stream.write stream.ack stream.end stream.cancel"],
 ];
 

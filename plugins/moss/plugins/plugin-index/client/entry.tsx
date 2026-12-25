@@ -7,6 +7,7 @@ import { useCore, useKept, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { type CoreAnswers, type TypedCore, typedCore } from "./core-answers";
 import type { IndexEntryView, IndexView, PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { plain } from "./local";
+import type { ToolsOfPlugins } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Add } from "./Add";
 import { WithMenu } from "./controls";
@@ -80,6 +81,7 @@ const OK_WORDS: Record<string, string> = {
   browser: "Drives the MOSS Browser",
   "usage.read": "Reads your usage",
   "logs.read": "Reads MOSS's logs",
+  "tools.permissions": "Shows and changes what each tool may do",
   notify: "Sends you notifications",
   audio: "Can hear your microphone",
   "devices.read": "Sees your devices",
@@ -206,10 +208,21 @@ export function commandKeys(d: PluginDetail, listed: readonly { name: string; pl
   return out;
 }
 
+/** What a plugin's tools may do, its children's as its own (MOSS's own tree aside, whose parts have pages of their own). A kept rule names its bot
+ *  by its id: this window reads none of the bots' data. */
+function toolGroupsOf(id: string, raw: CoreAnswers["tool.permissions"]): ToolsOfPlugins {
+  const own = <T extends { pluginId: string }>(rows: readonly T[]): T[] => rows.filter((p) => p.pluginId === id || (id !== MOSS_TREE && p.pluginId.startsWith(`${id}/`))).map((p) => ({ ...p, pluginId: id }));
+  const named = (bot: string): string => { const last = bot.split("/").pop() ?? bot; return last.charAt(0).toUpperCase() + last.slice(1); };
+  return {
+    plugins: own(raw.plugins).map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: r.bot === undefined ? "" : named(r.bot) })) })) })),
+    unconnected: own(raw.unconnected ?? []),
+  };
+}
+
 /** One plugin opened, from `plugin.get`, its settings, its sign-ins and its log. */
 export function toDetail(
   d: PluginDetail,
-  more: { childTools?: string[]; parts?: { name: string; labels: string[] }[]; settings?: SettingRow[]; auth?: { index: number; method: string; state: string; name?: string; account?: string }[]; local?: { running: boolean; models: number }; log?: string[]; muted?: boolean; grants?: GrantRow[]; commands?: { name: string; pluginId: string; keyState?: { state: string; what?: string; with?: string[] } }[] },
+  more: { childTools?: string[]; parts?: { name: string; labels: string[] }[]; settings?: SettingRow[]; auth?: { index: number; method: string; state: string; name?: string; account?: string }[]; local?: { running: boolean; models: number }; log?: string[]; muted?: boolean; grants?: GrantRow[]; tools?: CoreAnswers["tool.permissions"]; commands?: { name: string; pluginId: string; keyState?: { state: string; what?: string; with?: string[] } }[] },
   lang = "en",
   icons: Readonly<Record<string, string>> = {},
 ): PluginDetailView {
@@ -261,6 +274,7 @@ export function toDetail(
     muted: more.muted === true,
     adult: d.adult,
     grants: more.grants ?? [],
+    ...(more.tools !== undefined ? { toolGroups: toolGroupsOf(d.id, more.tools) } : {}),
     commandKeys: commandKeys(d, more.commands),
   };
 }
@@ -401,8 +415,9 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       quiet(core.call("notify.mutes", {})),
       quiet(core.call("plugin.grant.list", { pluginId: open })),
       quiet(core.call("command.list", {})),
+      quiet(core.call("tool.permissions", {})),
     ]).then(
-      ([{ d, childTools, parts }, settings, auth, logs, mutes, grants, cmds]) => { if (!live) return; setOpenFailed(undefined); setDetail(toDetail(d.plugin, { childTools, parts, ...(settings ? { settings: settings.settings } : {}), ...(auth ? { auth: auth.auth, ...(auth.local !== undefined ? { local: auth.local } : {}) } : {}), ...(logs ? { log: logs.lines } : {}), muted: mutedIn(mutes, open), ...(grants ? { grants: grants.grants.map((g) => ({ token: g.token, path: g.path, kind: g.kind, access: g.access })) } : {}), ...(cmds ? { commands: cmds.commands } : {}) }, "en", icons)); },
+      ([{ d, childTools, parts }, settings, auth, logs, mutes, grants, cmds, tools]) => { if (!live) return; setOpenFailed(undefined); setDetail(toDetail(d.plugin, { childTools, parts, ...(settings ? { settings: settings.settings } : {}), ...(auth ? { auth: auth.auth, ...(auth.local !== undefined ? { local: auth.local } : {}) } : {}), ...(logs ? { log: logs.lines } : {}), muted: mutedIn(mutes, open), ...(grants ? { grants: grants.grants.map((g) => ({ token: g.token, path: g.path, kind: g.kind, access: g.access })) } : {}), ...(cmds ? { commands: cmds.commands } : {}), ...(tools ? { tools } : {}) }, "en", icons)); },
       (err: unknown) => {
         if (!live) return;
         // The plugin went (removed meanwhile): back to the list. Any other failure (a call refused while the window's
@@ -462,7 +477,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     // A plugin appeared, changed or went (the registry's events, `plugins.watch`: ids and states only), or a setting beside them
     // changed elsewhere (an index, a pin, a picked folder MOSS was asked about in a chat): read again.
     const again = () => setRevision((n) => n + 1);
-    const offs = ["plugin_changed", "plugin_removed", "plugin_found", "moss.settings.invalidate"].map((e) => core.on(e, again));
+    const offs = ["plugin_changed", "plugin_removed", "plugin_found", "tool_settings_changed", "moss.settings.invalidate"].map((e) => core.on(e, again));
     // A yes that couldn't do what its card asked: why, where that card's result shows (its tab's status line).
     offs.push(core.on("plugin_card_note", (e) => {
       const note = typeof e.note === "string" ? e.note : undefined;
@@ -780,6 +795,8 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
           onSetting={(key, value, asks) => act(() => core.call("plugin.settings.set", { id, key, value }), asks ? S.settingAsked : undefined)}
           {...(adultConfirmed !== undefined ? { adultConfirmed } : {})}
           onConfirmAdult={() => act(() => core.call("plugin.confirmAdult", {}))}
+          onSetTools={(server, tools, permission) => act(() => core.call("tool.setPermission", { server, ...(tools.length === 1 ? { tool: tools[0]! } : { tools: [...tools] }), permission }))}
+          onTakeBackRule={(server, tool, bot) => act(() => core.call("tool.takeBackRule", { server, tool, ...(bot === undefined ? {} : { bot }) }))}
           onGrantRemove={(token) => act(() => core.call("plugin.grant.remove", { pluginId: id, token }))}
           {...(status ? { status } : {})}
         />

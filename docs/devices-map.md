@@ -23,6 +23,14 @@ computers. "Live check" means only a person with two machines can show it.
   both; a live check that a QR scanned on machine B reaches machine A over a real network. The short code goes through the
   handshake service (`services/handshake`), which is deployed.
 
+## An entry of the device list counts by its seal
+- Exists: `devices/entry-seal.ts`. A device comes in by a confirmed pairing, the group's signed word or the person's account; the registry then
+  seals its entry with this device's link key (its key, kind, app and answer keys; not its name or dates), one seal per entry in
+  `registry.json`. One without a good seal is let in nowhere: `unconfirmed` of `device.list`, shown in Devices with Pair again and Remove. The
+  key store holds that the list was sealed once (`device:list-sealed`); the first start without it seals the list as it is.
+- With no answer from the key store at a start, a list without seals goes on for that run, and nothing is signed or passed on for it.
+- Proven: `devices/tests/entry-seal.test.ts`, and two starts over the links in `devices/tests/main-methods.test.ts`.
+
 ## The person's devices are one group (§8.1)
 - Exists: `devices/belong.ts` (the signed statements and how they are read) and `links/one-group.ts` (each environment keeps the whole set,
   tells it over its links and brings its device registry to it). Paired with one member, confirmed once, a device is on every member's

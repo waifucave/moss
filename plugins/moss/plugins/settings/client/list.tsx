@@ -1,6 +1,7 @@
 // What Settings draws from the engine's settings list and its neighbours, for both apps: one row per entry with the control its
 // kind takes, the searchable pick for a long list, a plugin's own page, another environment's page, the private files and the
 // saved secrets. The entry gives the words, the choices and the value; places.ts says which page an entry is on.
+import { hasToolGroups, toolGroupsHelp, PluginTools, TOOL_WORDS } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
@@ -9,7 +10,7 @@ import { placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, Saves, Subhead, TextBox, Toggle } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
 import { S } from "./strings";
-import type { SettingsPlugin } from "./types";
+import type { SettingsModalProps, SettingsPlugin } from "./types";
 import { unsaved, usePressBeside } from "./unsaved";
 
 /** This environment's entry with this id, when the list has it. */
@@ -245,8 +246,8 @@ export const pluginEntries = (door: SettingsDoor | undefined, app: SettingsAppNa
 const mossOwn = (id: string): boolean => id === "moss" || id.startsWith("moss/");
 export const hasPluginPage = (door: SettingsDoor | undefined, app: SettingsAppName, p: SettingsPlugin): boolean => door !== undefined && p.notYet !== true && (pluginEntries(door, app, p.id).length > 0 || (!mossOwn(p.id) && !p.id.includes("/")));
 
-/** One plugin's settings: its own fields, its notifications, and removing it (the engine asks on its card). */
-export function PluginPage({ plugin, door, app, item, onBack }: { plugin: SettingsPlugin; door: SettingsDoor; app: SettingsAppName; item?: string | undefined; onBack: () => void }) {
+/** One plugin's settings: its own fields, its notifications, what its tools may do, and removing it (the engine asks on its card). */
+export function PluginPage({ plugin, door, app, item, tools, onSetTool, onTakeBackRule, onBack }: { plugin: SettingsPlugin; door: SettingsDoor; app: SettingsAppName; item?: string | undefined; tools?: SettingsModalProps["tools"] | undefined; onSetTool?: SettingsModalProps["onSetTool"] | undefined; onTakeBackRule?: SettingsModalProps["onTakeBackRule"] | undefined; onBack: () => void }) {
   const here = ownEnvironment(door)!;
   const mutable = !mossOwn(plugin.id) && !plugin.id.includes("/");
   const [mutes, setMutes] = useState<string[] | undefined>(undefined);
@@ -269,6 +270,12 @@ export function PluginPage({ plugin, door, app, item, onBack }: { plugin: Settin
             <Toggle label={S.pluginMuted} path="muted" on={!mutes.includes(plugin.id)} onChange={(on) => mute.run(async () => { await door.setMuted(plugin.id, !on); setMutes(await door.mutes()); })} />
           </Row>
         </Saves.Provider>
+      ) : null}
+      {tools !== undefined && hasToolGroups(tools, plugin.id) ? (
+        <section className="cl-settings__plugin-tools" aria-label={TOOL_WORDS.title}>
+          <Subhead title={TOOL_WORDS.title} help={toolGroupsHelp(tools, plugin.id)} />
+          <PluginTools view={tools} pluginId={plugin.id} onSet={onSetTool} onTakeBack={onTakeBackRule} />
+        </section>
       ) : null}
       {mutable && plugin.bundled !== true ? (
         <Row label={S.pluginRemove} {...(remove.state.note !== undefined ? { detail: remove.state.note } : remove.state.failed ? { detail: S.choiceFailed(plugin.name) } : {})}>

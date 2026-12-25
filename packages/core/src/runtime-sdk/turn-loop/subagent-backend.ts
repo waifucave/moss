@@ -17,6 +17,8 @@
 //   bot's do, as an `agent` session (so a hook scoped to bots only isn't run). `tool.before` runs after the pause and
 //   before the approval: a guard denies, a rewrite is what the approval is asked on and what runs; `tool.after` may
 //   change the result. Without them, a guard a bot holds would not cover the agents it starts.
+import { openEnv } from "../../fence/open-env";
+import { opensAt, openSandbox } from "../../fence/open-level";
 import { noDefaultModelReason } from "../../default-model";
 import { statSync } from "node:fs";
 import { query as sdkQuery, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options, type Query } from "@waifucave/clover-agent-sdk";
@@ -32,7 +34,8 @@ import { classifyResult } from "../../projector/errors";
 import { failureWords, providerOfInit, providerOfModel } from "../../projector/failure-words";
 import type { AgentPauseGate } from "../../agents/manager";
 import { embeddedSessionOptions, fillProvider, type EmbeddedSessionDeps } from "./embedded-session";
-import { readRulesBlock } from "./prompt";
+import type { Level } from "@waifucave/moss-protocol";
+import { OPEN_LINE, readRulesBlock } from "./prompt";
 import { mergedHooks } from "./hook-merge";
 import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import { fileToolRefusal } from "../../agents/file-tool-fence";
@@ -175,6 +178,11 @@ export function botChildWriteRefusal(spec: AgentStartSpec, botChild: BotChildSan
   return undefined;
 }
 
+/** Said to a call of a running turn after its level went down from one with no sandbox. */
+export const LEVEL_DROPPED = "This call was not run: the level went down. End this turn; the next one runs in the sandbox again.";
+
+const systemPromptOf = (open: boolean): string => (open ? `${SYSTEM_PROMPT}\n${OPEN_LINE.slice(2)}` : SYSTEM_PROMPT);
+
 const SYSTEM_PROMPT = [
   "You are a background coding agent working for a bot in MOSS, the user's personal assistant app.",
   "You got one task as a complete brief: do it in your working folder, then end with a short, plain report of what you did and anything left open. The bot sees nothing but that report and the messages you send it.",
@@ -210,6 +218,9 @@ class InProcessSession implements AgentSession {
   /** Which launch of the runtime this is (a reopen for a changed rule makes a new one), and the read rules it holds. */
   #gen = 0;
   #rulesSignature: string | undefined;
+  /** The session's level now (`setLevel`), and whether the open runtime was given no sandbox for it (`fence/open-level.ts`). */
+  #level: Level | undefined;
+  #builtOpen = false;
   #permission: ((ask: AgentPermissionAsk) => Promise<AgentPermissionAnswer>) | undefined;
   readonly #listeners = new Set<(e: AgentEvent) => void>();
   #progressAt = Date.now();
@@ -228,7 +239,11 @@ class InProcessSession implements AgentSession {
 
   constructor(readonly spec: AgentStartSpec, readonly deps: InProcessBackendDeps, id: string) {
     this.agentSessionId = id;
+    this.#level = (spec as AgentStartSpec & { level?: Level }).level;
   }
+
+  /** The level in force now, the manager's word: a sandbox that comes or goes with it is the next turn's; a command after a drop doesn't run in this one. */
+  async setLevel(level: Level): Promise<void> { this.#level = level; }
 
   #emit(e: AgentEvent): void {
     this.#progressAt = Date.now();
@@ -380,7 +395,7 @@ class InProcessSession implements AgentSession {
     return [{
       failClosed: true,
       hooks: [async (raw) => {
-        const why = fileToolRefusal(raw as { tool_name?: unknown; tool_input?: unknown }, fence, this.spec.root);
+        const why = this.#builtOpen && opensAt(this.#level) ? undefined : fileToolRefusal(raw as { tool_name?: unknown; tool_input?: unknown }, fence, this.spec.root);
         return why === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
       }],
     }];
@@ -453,7 +468,8 @@ class InProcessSession implements AgentSession {
     if (misplacedSandboxFlag(toolName, input)) {
       return { behavior: "deny", message: `${toolName} was refused: ${MISPLACED_SANDBOX_FLAG_REFUSAL}.` };
     }
-    if (outsideSandboxFlagOf(toolName, input) !== "off") {
+    if (this.#builtOpen && !opensAt(this.#level) && inProcessToolKind(toolName, undefined) !== "think") return { behavior: "deny", message: LEVEL_DROPPED };
+    if (!this.#builtOpen && outsideSandboxFlagOf(toolName, input) !== "off") {
       return { behavior: "deny", message: `${toolName} was refused: an agent's commands always run in the sandbox; a command can't run outside it here. Run the command in the sandbox instead.` };
     }
     // Windows (lane W8): a read-only command of MOSS's fenced Bash or PowerShell runs with no card, as the runtime's own Bash
@@ -480,7 +496,7 @@ class InProcessSession implements AgentSession {
     // A file write is asked about, and runs, with its real path (agent SDK 0.0.77's write roots: `realFileWriteInput`).
     const input = realFileWriteInput(toolName, given as Record<string, unknown>, this.spec.root);
     // A bot's child never writes a run-later place: refused before any card, with the bot's own message.
-    const runLater = botChildWriteRefusal(this.spec, this.deps.botChild, toolName, input as Record<string, unknown>);
+    const runLater = this.#builtOpen ? undefined : botChildWriteRefusal(this.spec, this.deps.botChild, toolName, input as Record<string, unknown>);
     if (runLater !== undefined) return { behavior: "deny", message: runLater };
     const toolUseId = (opts as { toolUseID?: string } | undefined)?.toolUseID ?? `call-${crypto.randomUUID()}`;
     const paths = ["file_path", "path", "notebook_path"].flatMap((k) => (typeof (input as Record<string, unknown>)?.[k] === "string" ? [(input as Record<string, string>)[k]!] : []));
@@ -519,8 +535,10 @@ class InProcessSession implements AgentSession {
     // The person's read rules, read once for this open: the runtime holds them (its managed tier, in `base`) and the prompt says so.
     const person = deps.readRules?.();
     this.#rulesSignature = person?.signature;
+    const open = this.#builtOpen = opensAt(this.#level);
     const base = embeddedSessionOptions({ ...deps, readRules: () => person }, { model, ...(spec.effort === undefined ? {} : { effort: spec.effort }), cwd: spec.root });
-    const rulesBlock = person === undefined ? "" : person.unreadable !== undefined ? `\n\n${readRulesBlock(true)}` : person.held.length === 0 ? "" : `\n\n${readRulesBlock()}`;
+    if (open) base.env = { ...openEnv(), ...base.env };
+    const rulesBlock = person === undefined ? "" : person.unreadable !== undefined ? `\n\n${readRulesBlock(true)}` : person.held.length === 0 ? "" : `\n\n${readRulesBlock(false, open)}`;
     // Windows (lane W8): the core's fenced Bash and PowerShell in place of the runtime's, on the session's sandbox as drawn below.
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
     const shellTools = deps.windowsShell?.({ sessionId: spec.sessionId, root: spec.root, sandbox: () => sessionSandbox!, served: false, ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
@@ -528,7 +546,7 @@ class InProcessSession implements AgentSession {
     const options: Options = {
       ...base,
       ...runtimeGit(),
-      systemPrompt: `${spec.instructions === undefined || spec.instructions.trim() === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`}${rulesBlock}`,
+      systemPrompt: `${spec.instructions === undefined || spec.instructions.trim() === "" ? systemPromptOf(open) : `${systemPromptOf(open)}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`}${rulesBlock}`,
       tools: shellTools === undefined ? [...SUBAGENT_TOOLS] : SUBAGENT_TOOLS.filter((t) => t !== "Bash" && t !== "PowerShell"),
       // Lane K's bridge: in process when the manager hands one (`inProcessBridge`, for a backend that says `inProcess`:
       // a session with no pid can't pass the stdio bridge's pid binding), else the stdio server.
@@ -543,7 +561,8 @@ class InProcessSession implements AgentSession {
       // An empty allow list is the runtime's "anywhere": the fence always names at least the root.
       // On, no unsandboxed command, launchd closed (F8), and the file tools held to these write roots (`botSandbox`).
       // A bot's child: the bot's own builder (`botChildSandboxOf`), never wider than its bot.
-      sandbox: botSandbox(spec.bot !== undefined ? botChildSandboxOf(spec, deps.botChild, privateFolders) : {
+      // At a level that opens this environment there is none, as for its bot (`fence/open-level.ts`).
+      sandbox: open ? openSandbox() : botSandbox(spec.bot !== undefined ? botChildSandboxOf(spec, deps.botChild, privateFolders) : {
         filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [spec.root], denyWrite: [...fence.denyWrite, ...privateFolders], denyRead: [...fence.denyRead, ...privateFolders] },
       }),
       // Agent runtime 0.0.95: the host's own sandbox.
@@ -551,7 +570,7 @@ class InProcessSession implements AgentSession {
       // The runtime's own notifications, folded ones included, framed as a bot's are (agent SDK 0.0.71).
       notificationPreamble: TASK_NOTIFICATION_FRAME,
       // The file tools too: `//` anchors a rule at the filesystem root (mode-options.ts).
-      ...(privateFolders.length === 0 ? {} : { permissions: { deny: privateFolders.flatMap((p) => ["Read", "Edit", "Write", "Glob", "Grep"].flatMap((t) => [`${t}(/${p})`, `${t}(/${p}/**)`])) } }),
+      ...(open || privateFolders.length === 0 ? {} : { permissions: { deny: privateFolders.flatMap((p) => ["Read", "Edit", "Write", "Glob", "Grep"].flatMap((t) => [`${t}(/${p})`, `${t}(/${p}/**)`])) } }),
       ...(resume ? { resume: resumeId } : { sessionId: this.agentSessionId }),
     };
     sessionSandbox = options.sandbox;
@@ -697,7 +716,7 @@ class InProcessSession implements AgentSession {
     // The person's read rules changed since this runtime started: it holds the rules it started with, so it is started
     // again (resuming this session) before this turn, which is the next one after the change.
     const now = this.deps.readRules?.()?.signature;
-    if (now !== this.#rulesSignature) return this.#reopenThenPrompt(input);
+    if (now !== this.#rulesSignature || opensAt(this.#level) !== this.#builtOpen) return this.#reopenThenPrompt(input);
     return this.#send(input);
   }
 
@@ -711,9 +730,9 @@ class InProcessSession implements AgentSession {
       await Promise.race([old ?? Promise.resolve(), new Promise<void>((r) => setTimeout(r, AGENT_CANCEL_WAIT_MS))]);
       await this.#launch(this.agentSessionId);
     } catch (err) {
-      this.deps.log?.(`in-process agent ${this.agentSessionId}: starting again for the person's changed read rules failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.deps.log?.(`in-process agent ${this.agentSessionId}: starting again for changed read rules or another level failed: ${err instanceof Error ? err.message : String(err)}`);
       this.#state = "failed";
-      return { stopReason: "error", text: "the agent could not start again for the person's changed read rules" };
+      return { stopReason: "error", text: "the agent could not start again for changed read rules or another level" };
     }
     return this.#send(input);
   }

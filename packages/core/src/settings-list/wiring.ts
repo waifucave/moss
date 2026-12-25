@@ -18,6 +18,7 @@ import type { SecretStore } from "../contracts/secret-store";
 import { during } from "../loop-watch";
 import { queuedText, queueFileWrite } from "../file-writes";
 import { RecordStream } from "../sync/record-stream";
+import { setUpList } from "../registry/connector-list";
 import type { SettingsSources } from "./entries";
 import { mountSettingsLink } from "./rpc";
 import { SettingsList, type SettingsRecordStore, type StoredSettingsRecord, type SettingsListOptions } from "./service";
@@ -149,9 +150,10 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
   let facts: { settings: string[]; keyed: { id: string; name: string }[] } | undefined;
   const pluginFacts = () => {
     if (facts !== undefined) return facts;
-    const on = o.plugins().filter((r) => r.enabled);
+    const all = o.plugins(), on = all.filter((r) => r.enabled);
     return facts = {
-      settings: on.filter((r) => r.manifest?.settings !== undefined && Object.keys(r.manifest.settings).length > 0).map((r) => r.id),
+      // What the person sets up by hand has its fields while it is off: it can't be on without them.
+      settings: all.filter((r) => r.enabled || setUpList([r]).length > 0).filter((r) => r.manifest?.settings !== undefined && Object.keys(r.manifest.settings).length > 0).map((r) => r.id),
       keyed: on.filter((r) => (r.manifest?.auth ?? []).some((a) => a.method === "api-key")).map((r) => ({ id: r.id, name: name(r) })),
     };
   };

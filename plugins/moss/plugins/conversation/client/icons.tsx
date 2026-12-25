@@ -2,6 +2,7 @@ import { iconComponent, MossBrandMark, MossIcon } from "@waifucave/moss-plugin-s
 
 export const IconCheck = iconComponent("check", 16, "cl-conv-icon");
 export const IconCross = iconComponent("close", 16, "cl-conv-icon");
+export const IconLarger = iconComponent("expand", 16, "cl-conv-icon");
 export const IconDash = iconComponent("minus", 16, "cl-conv-icon");
 export const IconDots = iconComponent("more", 16, "cl-conv-icon");
 export const IconPause = iconComponent("pause", 16, "cl-conv-icon");

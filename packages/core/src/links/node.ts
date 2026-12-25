@@ -23,6 +23,7 @@ import { AccountLeaseScope, GroupLeaseScope, type LeaseScope } from "../lease/sc
 import { SharedClock, type TimeSource } from "../clock/shared-clock";
 import { AccountDirectory } from "./account-directory";
 import { DirectoryDriver, type DirectoryDriverOptions } from "./directory-driver";
+import { DeviceListSeal } from "../devices/entry-seal";
 import { FileDeviceRegistry, type FileDeviceRegistryOptions, type PeerProgramKeys } from "../devices/registry";
 import { publicKeyFromBase64 } from "../identity/keys";
 import { DialPolicy, type NatMapping } from "./dial-policy";
@@ -201,7 +202,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   const registry = await FileDeviceRegistry.open({
     // A revocation's rotation list: the plugins' synced secrets here, until the key sync is up and names the named
     // store's keys and sign-ins too (`startKeySync`).
-    home: o.home, key, clock: o.clock, self: o.self, rotationItems: () => rotationItems({ contract: o.store }),
+    home: o.home, key, seal: new DeviceListSeal(key, o.store), clock: o.clock, self: o.self, log: (line) => (o.log ?? console.error)(line), rotationItems: () => rotationItems({ contract: o.store }),
   });
   registry.setBoxKey(key.id, boxKey.publicKeyBase64Url);
   o.onRegistry?.(registry);

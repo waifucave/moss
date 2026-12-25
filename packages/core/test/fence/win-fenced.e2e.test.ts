@@ -1098,7 +1098,10 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     for (const r of [found.r, ps.r]) expect(r.text.replace(/\\/g, "/").toLowerCase()).toContain("temp-place-project");
     expect(wrote.looks).toBeGreaterThan(10);
     expect([...wrote.other, ...found.other, ...ps.other]).toEqual([]);
-    // Left running in the background: the same for as long as it runs.
+    // Left running in the background: the same for as long as it runs. A protected place appears just before it, while the stamps of the command before it
+    // still stand, so the profile's grant can't take the place in yet: it is shut to this command from its start, and no reason to end it.
+    const appeared = profileExcludeCandidates(fence).find((p) => !existsSync(p))!;
+    mkdirSync(appeared, { recursive: true });
     const bg = await watched(async () => {
       const id = /win_bg_[0-9a-f]+/.exec((await call(t.Bash!, { command: "echo bg > \"$TMPDIR/bg.txt\"; sleep 60", run_in_background: true }, { noSettle: true })).text)?.[0];
       await Bun.sleep(8_000);
@@ -1106,6 +1109,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       if (id !== undefined) await stopWindowsBackground(agent.sessionId, id);
       return { id, running };
     });
+    rmSync(appeared, { recursive: true, force: true });
     expect([bg.r.id === undefined, bg.r.running, bg.other]).toEqual([false, 1, []]);
     expect(listing()).toEqual(before);
     // A bot's: its scratch folder is its temp folder, and its home stands there while it runs, as before.

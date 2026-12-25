@@ -8,6 +8,7 @@
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import type { Level } from "@waifucave/moss-protocol";
 import type { BotSessionContext } from "../../bots/service";
+import { pageResult } from "../../mcp-apps/bridge";
 import type { AppSite } from "../../mcp-apps/service";
 import type { McpRunner } from "./servers";
 import type { HereJudge } from "../../tree/here-judge";
@@ -63,7 +64,7 @@ export function botPageCalls(o: {
       const here = doors.here?.(served, signal);
       const sessionLevel = o.level?.();
       const r = await runner.run(server.server, name, args, { session: ctx.sessionId, as: ctx.caller, callId, signal, ...(here === undefined ? {} : { here }), ...(sessionLevel === undefined ? {} : { sessionLevel }) });
-      const out = { content: Array.isArray(r.result.content) ? r.result.content : [], ...(r.result.isError === true ? { isError: true } : {}) };
+      const out = pageResult(Array.isArray(r.result.content) ? r.result.content : [], r.result.isError === true, r.result);
       const post = ((await doors.postTool({ tool_name: served, tool_input: args, tool_response: out, tool_use_id: callId }, callId, signal)) as HookOut).hookSpecificOutput;
       const changed = post?.updatedMCPToolOutput;
       return changed !== undefined && changed !== null && Array.isArray(changed.content) ? { content: changed.content, ...(changed.isError === true ? { isError: true } : {}) } : out;

@@ -194,8 +194,13 @@ export class KeptStore {
     return this.#inTurn(async () => {
       const k = this.#kept.get(id);
       this.#kept.delete(id);
-      if (k !== undefined && !this.#held(k.sha)) { this.#damaged.delete(k.sha); this.#sound.delete(k.sha); await rm(this.pathOf(k), { force: true }).catch(() => {}); }
+      if (k !== undefined && !this.#held(k.sha)) { this.#damaged.delete(k.sha); this.#sound.delete(k.sha); await this.#clear(k); }
     });
+  }
+
+  /** A content nobody has any more. False: the system still holds it (on Windows a file somebody reads), and the next start takes it away. */
+  #clear(k: Kept): Promise<boolean> {
+    return rm(this.pathOf(k), { force: true }).then(() => true, (err: unknown) => { this.#log(`${k.id} was let go and its content couldn't be removed yet: ${said(err)}`); return false; });
   }
 
   #copy(c: Copying, fill?: (part: string) => Promise<void>): Promise<Kept | undefined> {
@@ -260,6 +265,9 @@ export class KeptStore {
     const file = join(this.#dir, "kept.jsonl"), text = await readFile(file, "utf8").catch(() => "");
     if (text === "") return;
     const copying = new Map<string, Copying>();
+    /** Let go of by a line of the record, by content. */
+    const left = new Map<string, Kept>();
+    const letGo = (id: string) => { copying.delete(id); const k = this.#kept.get(id); if (k !== undefined) left.set(k.sha, k); this.#kept.delete(id); };
     let lines = 0;
     for (const raw of text.split("\n")) {
       if (raw === "") continue;
@@ -270,14 +278,18 @@ export class KeptStore {
       else if ("kept" in line) { copying.delete(line.kept.id); this.#kept.set(line.kept.id, line.kept); }
       else if ("damaged" in line) this.#damaged.add(line.damaged);
       else if ("mended" in line) this.#damaged.delete(line.mended);
-      else if ("gone" in line) { copying.delete(line.gone.id); this.#kept.delete(line.gone.id); this.#gone.set(line.gone.id, line.gone.at); }
-      else { copying.delete(line.drop); this.#kept.delete(line.drop); this.#gone.delete(line.drop); }
+      else if ("gone" in line) { letGo(line.gone.id); this.#gone.set(line.gone.id, line.gone.at); }
+      else { letGo(line.drop); this.#gone.delete(line.drop); }
     }
     for (const sha of this.#damaged) if (!this.#held(sha)) this.#damaged.delete(sha);
     for (const k of this.#kept.values()) if (!this.#damaged.has(k.sha) && (await stat(this.pathOf(k)).catch(() => undefined))?.size !== k.size) await this.#spoiled(k.sha);
     // What came in part from another environment goes on; the rest of that folder is begun again.
     for (const name of await readdir(join(this.#dir, "incoming")).catch(() => [])) if (!name.endsWith(".part")) await rm(join(this.#dir, "incoming", name), { force: true }).catch(() => {});
-    if (lines > 200 && lines > 2 * (this.#kept.size + this.#gone.size)) {
+    // One that was let go of and is still there (the engine ended between the two, or the system held the file): gone now. Only what the record itself let go
+    // of, never a content it doesn't know; and while one stays, the record keeps the line that says so.
+    let cleared = true;
+    for (const k of left.values()) if (!this.#held(k.sha) && !(await this.#clear(k))) cleared = false;
+    if (cleared && lines > 200 && lines > 2 * (this.#kept.size + this.#gone.size)) {
       const now: z.input<typeof Line>[] = [...[...this.#kept.values()].map((kept) => ({ kept })), ...this.gone().map((gone) => ({ gone })), ...[...this.#damaged].map((damaged) => ({ damaged })), ...[...copying.values()].map((c) => ({ copying: c }))];
       await writeFile(`${file}.new`, now.map((l) => `${JSON.stringify(l)}\n`).join(""), { mode: 0o600 });
       await rename(`${file}.new`, file);

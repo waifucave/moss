@@ -64,6 +64,8 @@ export const HOST_SCRIPT = `(() => {
       if (out && Array.isArray(out.messages)) for (const m of out.messages) post(m);
     } catch (e3) { /* the host is gone */ }
   });
+  // What the app itself tells the page (its place or the theme changed).
+  window.__mossSay = post;
   window.__mossTeardown = () => new Promise((resolve) => {
     const id = "teardown-" + Date.now();
     const done = (ev) => { const f = frameOf(); if (f && ev.source === f.contentWindow && ev.data && ev.data.id === id) { window.removeEventListener("message", done); resolve(); } };

@@ -24,7 +24,11 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
     var rules by mutableStateOf(emptyList<ReadRule>()); private set
     var muted by mutableStateOf<List<String>?>(null); private set
     var tools by mutableStateOf<List<HostToolGroup>?>(null); private set
+    /** The connectors that list no tools until they are connected. */
+    var waitingTools by mutableStateOf<List<HostToolGroup>>(emptyList()); private set
     var secrets by mutableStateOf<List<SavedSecret>?>(null); private set
+    /** The sign-ins of the connectors that have some, by plugin; read while its page is open. */
+    var signIns by mutableStateOf<Map<String, List<ServiceSignIn>>>(emptyMap()); private set
     var providers by mutableStateOf<List<KeylessProvider>?>(null); private set
     private var bots by mutableStateOf(emptyMap<String, String>())
     var busy by mutableStateOf(emptySet<String>()); private set
@@ -39,7 +43,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
         turn++
         checked = false; offered = false
         plugins = emptyList(); devices = emptyList(); rules = emptyList(); bots = emptyMap()
-        muted = null; tools = null; secrets = null; providers = null
+        muted = null; tools = null; waitingTools = emptyList(); secrets = null; providers = null; signIns = emptyMap()
         busy = emptySet(); notes = emptyMap(); raisedCard = null
     }
 
@@ -77,10 +81,11 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
     }
     suspend fun loadMuted() = read(HostCalls.muted) { muted = it }
     suspend fun loadTools() {
-        read(HostCalls.tools) { tools = it }
+        read(HostCalls.tools) { all -> tools = all.filter { !it.waits }; waitingTools = all.filter { it.waits } }
         // A kept rule names its bot by its id; MOSS shows the bot's name.
         if (app == PhoneApp.moss) try { bots = client.bots().associate { it.id to it.name } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
+    suspend fun loadSignIns(plugin: String) = read(HostCalls.serviceSignIns(plugin)) { signIns = signIns + (plugin to it) }
     suspend fun loadSecrets() { if (app == PhoneApp.moss) read(HostCalls.secrets) { secrets = it } }
 
     /** Every provider that takes a key and has none: each plugin that is on says its own sign-ins, a few at a time. */
@@ -99,7 +104,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
         if (mine == turn) providers = found.sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
     }
 
-    fun botName(id: String) = bots[id] ?: id.substringAfterLast('/').replaceFirstChar { it.uppercase() }
+    fun botName(id: String) = if (id.isEmpty()) "Coding sessions" else bots[id] ?: id.substringAfterLast('/').replaceFirstChar { it.uppercase() }
 
     // Changing
 
@@ -150,6 +155,15 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
         change(toolRow(server, tool), "The tool") { client.host(HostCalls.setTool(server, tool, permission)).also { editTools(server, tool) { it.copy(permission = permission, isNew = false) } } }
         loadTools()
     }
+    /** Every tool of one group at once (`part`: the group, for the line its row keeps). */
+    suspend fun setTools(server: String, part: HostToolPart, permission: ToolPermission) {
+        val names = part.tools.map { it.name }
+        change(toolRow(server, "group:${part.id}"), "The tools") {
+            client.host(HostCalls.setTools(server, names, permission)).also { editTools(server, null) { if (it.name in names) it.copy(permission = permission, isNew = false) else it } }
+        }
+        loadTools()
+    }
+    fun partNote(server: String, part: HostToolPart) = toolNote(server, "group:${part.id}")
     suspend fun setTool(server: String, tool: String?, availability: ToolAvailability) {
         change(toolRow(server, tool), "The tool") { client.host(HostCalls.setTool(server, tool, availability)).also { editTools(server, tool) { it.copy(availability = availability) } } }
         loadTools()

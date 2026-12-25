@@ -367,8 +367,15 @@ export class MossWindow {
       p.scrollTop += (fr.top + y) - (pr.top + pr.height / 2);
       return true;
     })(${JSON.stringify(cardId)}, ${at.y})`);
-    await sleep(400);
-    const now = await this.x.until(`the card ${cardId}'s box ${boxId}`, 15_000, () => this.cdp.centerOf(doc.session, sel), 250);
+    // Pressed once the box holds still: a part of the card that arrives late (what else it approves, the review) moves what is under it, and a click where the
+    // box was lands on something else.
+    let last: { x: number; y: number } | undefined, same = 0;
+    const now = await this.x.until(`the card ${cardId}'s box ${boxId} holding still`, 15_000, async () => {
+      const c = await this.cdp.centerOf(doc.session, sel);
+      same = c !== undefined && last !== undefined && Math.abs(c.x - last.x) < 1 && Math.abs(c.y - last.y) < 1 ? same + 1 : 0;
+      last = c;
+      return same >= 3 ? c : undefined;
+    }, 200);
     await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: now.x, y: now.y, button: "none", buttons: 0 }, doc.session).catch(() => undefined);
     await this.cdp.click(doc.session, now.x, now.y);
     await sleep(200);

@@ -264,7 +264,8 @@ describe("who started the turn", () => {
       .toEqual(["Change this bot?", { Bot: "Pip", ID: "pip", "New name": "Juniper", "Visual answers": "Off", Color: "mint", ...by }]);
     expect(await card("device.relay.set", { mode: "custom", url: "https://relay.example.com" })).toEqual(["Change the relay your devices use?", { Relay: "Your own server", Address: "https://relay.example.com", ...by }]);
     // One that has a card of ours in any turn has one here too, not two.
-    expect(await card("tool.setPermission", { server: "files", permission: "allow" })).toEqual(["Always allow these tools?", { "Tools of": "files", ...by }]);
+    expect(await card("tool.setPermission", { server: "files", permission: "allow" }, { "tool.permissions": { plugins: [{ pluginId: "files", server: "files", name: "Files", tools: [{ name: "Look", permission: "ask" }] }] } }))
+      .toEqual(["Always allow these tools?", { Plugin: "Files", Tools: "Look", Now: "Ask", To: "Always allow", ...by }]);
     expect(await card("reads.remove", { rule: "Read(~/Private/**)" })).toEqual(["Remove this read restriction?", { Rule: "Read(~/Private/**)", ...by }]);
   });
 

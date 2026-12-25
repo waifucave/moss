@@ -34,7 +34,7 @@ import { readReviewTree, REVIEW_CHANGED, type PluginReviews, type ReviewTree } f
 import { folderTreeHash } from "../registry/tree";
 import { manifestPathIn } from "../old-names";
 import { homedir } from "node:os";
-import { connectorAt, connectorList, partList, setUpList } from "../registry/connector-list";
+import { connectorAt, connectorList, macPart, partList, setUpList } from "../registry/connector-list";
 import { installWrapped } from "../registry/wrap";
 import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, removingMarkIsBound, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
@@ -58,6 +58,16 @@ export function pluginLogTail(home: string, pluginId: string, n: number): string
   return lines.slice(Math.max(0, lines.length - n)).map((l) => l.slice(0, 4000));
 }
 
+/** What the person does by hand first, as its manifest's `guide` says it, and whether macOS asks. */
+function setUpOf(r: PluginRecord): Pick<PluginSummary, "setUp" | "macAsks"> {
+  if (macPart(r.id) !== undefined) return process.platform === "darwin" ? { macAsks: true } : {};
+  const connector = setUpList([r])[0]?.id;
+  const m = (r.manifest ?? {}) as { guide?: NonNullable<PluginSummary["setUp"]>["steps"]; contributes?: { mcpServers?: Record<string, { oauth?: unknown }> } };
+  if (connector === undefined || m.guide === undefined) return {};
+  const signIn = Object.values(m.contributes?.mcpServers ?? {}).some((s) => s.oauth !== undefined);
+  return { setUp: { steps: m.guide, connector, ...(signIn ? { signIn: true as const } : {}) } };
+}
+
 /** A listed description's length, per language. */
 const DESCRIPTION_MAX = 500;
 
@@ -76,7 +86,7 @@ export function summaryOf(r: PluginRecord, kept?: string): PluginSummary {
   // Its own icon (a top plugin's, from its manifest, a path inside its folder): the app serves it as a picture only.
   // One with none has the one its server gave, once it is connected (`connector-icons.ts`).
   const icon = r.parent === undefined ? manifestIconOf(r.manifest) ?? kept : undefined;
-  return PluginSummary.parse({ ...r, ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
+  return PluginSummary.parse({ ...r, ...setUpOf(r), ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
 }
 
 function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string): PluginDetail {

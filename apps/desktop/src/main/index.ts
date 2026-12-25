@@ -1164,7 +1164,8 @@ async function ready(): Promise<void> {
       void webViews.place(windowId, mount, web.plugin, spec, bounds).catch((err) => log(`web: ${why(err)}`));
     },
     // An MCP Apps page's view: the engine reads the page and answers its messages (`mcpApp.*`, the window's own door).
-    appFrame: (windowId, key, call, bounds, note) => webViews.placeApp(windowId, key, call, bounds, note),
+    appFrame: (windowId, key, call, bounds, note, larger) => webViews.placeApp(windowId, key, call, bounds, note, larger),
+    appKnown: (key) => webViews.appKnown(key),
     appGone: (key) => webViews.dropApp(key),
   }, log, ipcStats);
   startCensus(runtime);
@@ -1352,6 +1353,7 @@ async function ready(): Promise<void> {
   }
   syncAppearance();
   nativeTheme.on("updated", syncAppearance);
+  nativeTheme.on("updated", () => webViews.themeChanged());
   // A card page's scheme is the app's word, told to every card page, shown or not (sealed-scheme.ts): a hidden or offscreen frame does
   // not re-read `prefers-color-scheme` when the Theme changes.
   // A frame the page is removing (a panel just closed) is left out (live-frames.ts, lane CE12): reading it threw out of this listener,
@@ -4588,6 +4590,8 @@ const webViews = new WebViews((windowId) => {
       request: async (session, callId, message, pressed) => (madePageOf(callId) === undefined ? client.request("mcpApp.request", { session, callId, message, pressed }, 90_000) : { messages: [] }),
     };
   },
+  dark: () => nativeTheme.shouldUseDarkColors,
+  locale: () => app.getLocale(),
   // A page's link goes the way every other address the app is asked to open goes (`show`'s url kind: the headless
   // "would open" line, http and https only). The engine accepted it only inside the person's press in that view.
   openLink: (url) => {
@@ -5037,8 +5041,11 @@ async function smoke(): Promise<void> {
     const others = new Set(layers.filter((f) => f.origin !== "moss-plugin://moss").map((f) => f.origin));
     webFacts = await probeWeb();
     const texts = [...[...frames, ...surfaceFacts.flatMap((x) => x.frames)].map((f) => f.text), ...webFacts.map((w) => w.text)];
-    // `MOSS_SMOKE_WAIT_PARTS=1`: until each plugin's frame has told its height too (the shell's own fills the window and tells none).
-    const drawn = (process.env.MOSS_SMOKE_WAIT_PARTS !== "1" || frames.every((f) => f.parts.every((p) => p.told || p.layer === "moss"))) && shell?.shell === true && shell.composer && others.size >= wanted && layers.every((f) => f.rendered);
+    // `MOSS_SMOKE_WAIT_PARTS=1`: until each plugin's frame has told its height too (the shell's own fills the window and tells none); `tall`: and stands at one.
+    const parts = process.env.MOSS_SMOKE_WAIT_PARTS;
+    // A look counts only with the window's own document in it: one that didn't answer in time is left out of `frames`, and the facts below are the last look's.
+    const drawn = frames.some((f) => f.origin === "moss-core://app")
+      && (parts === undefined || frames.every((f) => f.parts.every((p) => p.layer === "moss" || (p.told && (parts !== "tall" || p.height > 0))))) && shell?.shell === true && shell.composer && others.size >= wanted && layers.every((f) => f.rendered);
     // The compositor case (`MOSS_SMOKE_UNRESPONSIVE=1`): the main window is said to be unresponsive while every
     // document in it answers.
     if (drawn && !hung && process.env.MOSS_SMOKE_UNRESPONSIVE === "1") {

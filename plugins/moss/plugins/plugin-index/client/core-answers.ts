@@ -1,5 +1,6 @@
 // What the core answers the Plugins page's calls (the core's own results, written out here: a part types its answers
 // itself, F2b; the SDK's `CoreClient` is untyped). Kept by hand; the core's schemas are the source.
+import type { GroupedTool } from "@waifucave/moss-plugin-sdk/tool-groups";
 import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
 
 export interface CoreAnswers {
@@ -419,6 +420,20 @@ export interface CoreAnswers {
   };
   "notify.setMuted": {
     ok: true;
+  };
+  "tool.permissions": {
+    plugins: {
+      pluginId: string;
+      name: string;
+      server: string;
+      connector?: boolean;
+      unmarked?: boolean;
+      tools: (Omit<GroupedTool, "cardRules"> & { cardRules: { bot?: string; computers: string[] }[] })[];
+    }[];
+    unconnected?: {
+      pluginId: string;
+      name: string;
+    }[];
   };
 }
 

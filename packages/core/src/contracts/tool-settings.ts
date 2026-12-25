@@ -35,7 +35,7 @@ export interface ToolSettings {
   list(): ToolSettingRow[];
   row(server: string, tool: string): ToolSettingRow | undefined;
   setAvailability(server: string, tool: string | undefined, availability: ToolAvailability): void;
-  setPermission(server: string, tool: string | undefined, permission: ToolPermission): void;
+  setPermission(server: string, tool: string | readonly string[] | undefined, permission: ToolPermission): void;
   exposure(server: string, tool: string, to: { agent?: { toolSearch: boolean; holdsBack?: boolean } }): ToolExposure;
   watch(fn: (row: ToolSettingRow) => void): Unsubscribe;
 }

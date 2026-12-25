@@ -50,6 +50,18 @@
           "prefersBorder": {
             "type": "boolean"
           },
+          "modes": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "inline",
+                "fullscreen",
+                "pip"
+              ]
+            }
+          },
           "maxHeight": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -143,6 +155,86 @@
         },
         "required": [
           "messages"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "mcpApp.read": {
+      "doc": "A connector's page (`ui://`) as its own server on that environment gives it: what a session kept elsewhere shows of a tool that ran there. It reads and changes nothing.",
+      "owner": "E",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "server": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "tool": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "uri": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^ui:\\/\\/[!-~]+$",
+            "minLength": 6
+          }
+        },
+        "required": [
+          "environment",
+          "server",
+          "tool",
+          "uri"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contents": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uri": {
+                  "type": "string"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "blobBase64": {
+                  "type": "string"
+                },
+                "_meta": {}
+              },
+              "required": [
+                "uri"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "contents"
         ],
         "additionalProperties": false
       }

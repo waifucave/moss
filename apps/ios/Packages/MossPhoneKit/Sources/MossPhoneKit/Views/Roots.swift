@@ -57,6 +57,9 @@ public struct AppLaunch {
             case "connectService": l.scenario = .connectService
             case "connectSetUp": l.scenario = .connectSetUp
             case "connectToken": l.scenario = .connectToken
+            case "connectTokenKept": l.scenario = .connectTokenKept
+            case "settingsWait": l.scenario = .settingsWait
+            case "settingsOff": l.scenario = .settingsOff
             case "connectAll": l.scenario = .connectAll
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
@@ -571,6 +574,7 @@ public struct MossRoot: View {
                     environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
+                .modifier(OpensSetUp(cards: cards, others: $showCards) { settingsAt = $0; showSettings = true })
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
@@ -710,6 +714,8 @@ public struct MossCodeRoot: View {
     @State private var pairing: PairingModel
     @State private var settings: SettingsModel
     @State private var paired: PairedComputer?
+    /// The page of Settings a yes on a card leads to.
+    @State private var settingsAt: String?
     @State private var showSettings: Bool
     @State private var showNew: Bool
     @State private var showNewProject = false
@@ -1120,6 +1126,7 @@ public struct MossCodeRoot: View {
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? "A session" }, onDone: { showCards = false })
                 }
+                .modifier(OpensSetUp(cards: cards, others: $showCards) { settingsAt = $0; showSettings = true })
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
@@ -1130,6 +1137,8 @@ public struct MossCodeRoot: View {
                         onUnpaired: { switchToHost(nil) },
                         onDone: { showSettings = false }
                     )
+                    .environment(\.settingsOpensAt, settingsAt ?? launch.settingsTab)
+                    .onDisappear { settingsAt = nil }
                 }
                 .sheet(isPresented: $showNewProject) {
                     ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in
@@ -1248,3 +1257,22 @@ public struct MossCodeRoot: View {
     }
 }
 
+/// A yes to "Set up GitHub?" opens that connector's page in Settings, where its steps and fields are; the sheet the card was in goes first.
+private struct OpensSetUp: ViewModifier {
+    let cards: CardsModel
+    @Binding var others: Bool
+    let open: (String) -> Void
+    func body(content: Content) -> some View {
+        content.onChange(of: cards.setUpAsked) { _, plugin in
+            guard let plugin else { return }
+            cards.setUpOpened()
+            let wait = others
+            others = false
+            Task {
+                // One sheet leaves before the next comes.
+                if wait { try? await Task.sleep(for: .milliseconds(600)) }
+                open("plugins|" + plugin)
+            }
+        }
+    }
+}

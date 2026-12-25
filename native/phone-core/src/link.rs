@@ -487,9 +487,10 @@ impl Session {
         }
         let _unregister = Unregister(self, id);
         let mut msg = json!({ "jsonrpc": "2.0", "id": id, "method": method });
+        let private = crate::engine::is_private(method, &params);
         msg["params"] = params;
         let frame = serde_json::to_vec(&msg).map_err(|_| CoreError::protocol("could not encode request"))?;
-        if crate::engine::PRIVATE_CALLS.contains(&method) {
+        if private {
             for field in ["value", "key"] {
                 if let Some(Value::String(value)) = msg.get_mut("params").and_then(|p| p.get_mut(field)) {
                     zeroize::Zeroize::zeroize(value);
@@ -1424,7 +1425,7 @@ impl Inner {
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
-        if method == "phone.push" || crate::engine::PRIVATE_CALLS.contains(&method) {
+        if method == "phone.push" || crate::engine::is_private(method, &params) {
             // Never wait for a dial or retry on a replacement transport.
             let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("private entry needs a live link"))?;
             return live.request(method, params, Some(Duration::from_secs(15))).await;
@@ -1663,10 +1664,14 @@ impl Connection {
 
     /// Calls a method the engine lets a `remote` client call; `params_json` and the answer are JSON.
     pub async fn call(&self, method: String, params_json: String) -> Result<String, CoreError> {
+        let typed = || CoreError::refused("use the typed private entry call");
         if method == "phone.push" || crate::engine::PRIVATE_CALLS.contains(&method.as_str()) {
-            return Err(CoreError::refused("use the typed private entry call"));
+            return Err(typed());
         }
         let params: Value = serde_json::from_str(&params_json).map_err(|_| CoreError::invalid("params aren't JSON"))?;
+        if crate::engine::is_private(&method, &params) {
+            return Err(typed());
+        }
         let inner = self.inner.clone();
         crate::runtime::spawn(async move { inner.call(&method, params).await.map(|v| v.to_string()) }).await
     }
@@ -1961,6 +1966,10 @@ impl Connection {
     /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
     pub async fn settings_set(&self, computer: String, id: String, value: crate::engine::SettingValue, confirmed: bool) -> Result<crate::engine::SettingsEntry, CoreError> {
         typed!(self, |i| crate::engine::settings_set(&*i, &computer, &id, value, confirmed))
+    }
+    /// `settings.set` for a setting that is a key: the value, or None to remove it. Sent once, on the live link; a failure says a fixed sentence.
+    pub async fn settings_secret(&self, computer: String, id: String, value: Option<String>) -> Result<crate::engine::SettingsEntry, CoreError> {
+        typed!(self, |i| crate::engine::settings_secret(&*i, &computer, &id, value))
     }
     /// The ids of the cards pending now (`card.list`).
     pub async fn pending_card_ids(&self) -> Result<Vec<String>, CoreError> {
