@@ -142,6 +142,8 @@ const SET_UP: readonly (Omit<KnownPart, "on"> & Pick<Entry, "finds">)[] = [
   { id: "meta", plugin: "moss/meta", name: "Meta", about: "Your ads on Facebook and Instagram, through a Meta app of your own. Ads it starts cost money; it can't write posts.", asks: "Meta lets only registered apps in. You make one for yourself on its page and paste its number here.", setUp: true, finds: "facebook instagram ads ad campaign adverts marketing" },
   { id: "render", plugin: "moss/render", name: "Render", about: "Your web services, databases and their logs on Render, with a key of your own. What it starts there costs money.", asks: "You make a key on Render's page and paste it here.", setUp: true, finds: "hosting deploy" },
 ];
+/** The words a connector or a service set up once is found by, beside its name; they stay here (`word-match.ts` weighs them). */
+export const foundBy = (id: string): string => [...CONNECTORS, ...SET_UP].find((c) => c.id === id)?.finds ?? "";
 /** What a bot is told of one that is set up when its tools aren't there: a token has an end, which nothing here is told of. */
 const NOT_THERE: Readonly<Record<string, string>> = {
   github: "If they aren't there, its token has most likely run out (GitHub's page proposes 90 days): say so, and that the user makes a new one with the steps in MOSS, Settings, Plugins, GitHub.",

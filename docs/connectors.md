@@ -86,6 +86,12 @@ under that environment's level and cards; it names every environment that has it
 person means the other. `Suggest` offers none that is connected on an environment that is on. What an environment has is known from its last hello while this engine runs: after a restart of
 this engine an environment that is off is known again once it was on.
 
+## What a search finds first
+
+`Suggest` and `Glossary` weigh every connector, the person's own apps and what is set up once by the same rule (`registry/word-match.ts`): whole words, then beginnings of words, and a piece
+inside a word only when nothing fits better and never one of three letters or fewer. The name and the words a service is found by (`finds`) count before the sentence about it. What fits best
+is said first; where two fit alike, the person's own apps come first. A new service gets the words somebody would say for it, and a row in `suggest.test.ts` where one of them is another's too.
+
 ## Set up once by the person: Google and GitHub
 
 `plugins/moss/plugins/google` reaches Gmail, Google Calendar and Google Drive with a Google app the person makes for themselves, on Google's one page for it

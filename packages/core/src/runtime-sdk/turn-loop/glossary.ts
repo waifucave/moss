@@ -27,7 +27,8 @@ import { pluginText, textsWithLoad } from "./plugin-texts";
 import { RUN_TOOL_NAME } from "../../tree/run-tool-call";
 import { SUGGEST_NAME } from "../../registry/suggest";
 import { heldIn, heldWords, type HeldTools } from "../../agents/held-tools";
-import { connectorList, partList, setUpList } from "../../registry/connector-list";
+import { connectorList, foundBy, partList, setUpList } from "../../registry/connector-list";
+import { fitting } from "../../registry/word-match";
 
 export const GLOSSARY_TOOL_NAME = "Glossary";
 
@@ -225,7 +226,7 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
   if (reg === undefined) return items;
   // Only where the session can propose one; in memory, and no field but these: a picture of one is up to 64 KiB.
   if (items.some((i) => i.kind === "tool" && i.name === SUGGEST_NAME)) {
-    const plugins = reg.list(), open = [...partList(plugins).filter((p) => !p.on && !connected.has(p.plugin)), ...setUpList(plugins).filter((p) => !p.on).map((p) => ({ ...p, finds: "" })), ...connectorList(plugins).filter((c) => c.plugin === undefined).map((c) => ({ id: c.id, name: c.name, about: c.about, finds: "" }))];
+    const plugins = reg.list(), open = [...partList(plugins).filter((p) => !p.on && !connected.has(p.plugin)), ...setUpList(plugins).filter((p) => !p.on).map((p) => ({ ...p, finds: foundBy(p.id) })), ...connectorList(plugins).filter((c) => c.plugin === undefined).map((c) => ({ id: c.id, name: c.name, about: c.about, finds: foundBy(c.id) }))];
     for (const { id, name, about, finds } of open) items.push({ kind: "connector", name: id, description: `${name}, not connected. ${about}`.slice(0, 300), body: `${name} isn't connected. ${about} ${CONNECT_HINT}`, searchText: `${finds} connect` });
   }
   for (const c of reg.entries("skills")) {
@@ -391,7 +392,11 @@ export function searchGlossary(items: readonly GlossaryItem[], query: string, ma
   const words = wordsOf(query);
   if (words.length === 0) return [];
   const scored: { item: GlossaryItem; score: number }[] = [];
+  // What could be connected goes by whole words, as `Suggest` finds it.
+  const open = items.filter((i) => i.kind === "connector"), fits = fitting(words, open.map((i) => ({ name: `${i.name} ${i.searchText ?? ""}`, about: i.description })));
+  open.forEach((item, i) => { if (fits[i]! > 0) scored.push({ item, score: fits[i]! + (item.name === query.trim().toLowerCase() ? 20 : 0) }); });
   for (const item of items) {
+    if (item.kind === "connector") continue;
     const name = item.name.toLowerCase();
     const desc = item.description.toLowerCase();
     const rest = (item.searchText ?? "").toLowerCase();

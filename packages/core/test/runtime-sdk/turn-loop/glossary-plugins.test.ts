@@ -232,6 +232,14 @@ describe("Glossary: a search loads what plainly fits", () => {
     expect(await search(true)).not.toContain("(connector)");
   });
 
+  test("a service that isn't connected is found by whole words first, and by the words somebody would say for it", async () => {
+    const off = ["google", "google-cloud", "meta", "github"].map((id) => ({ id: `moss/${id}`, name: id, state: "off", enabled: false, children: [], provenance: { by: "core" }, manifest: {} }));
+    const tool = glossaryTool({ tools: () => [held("Suggest", "Find a connector or plugin")], registry: { entries: () => [], get: () => undefined, list: () => off, points: () => [] } as never, searchLoads: () => true });
+    const found = async (query: string) => [...(await tool.run({ query })).text.matchAll(/^- (\S+) \(connector\)/gm)].map((m) => m[1]!);
+    for (const [query, id] of Object.entries({ "facebook ads": "meta", ads: "meta", "google cloud": "google-cloud", google: "google", "google drive": "google", s3: "aws", bigquery: "google-cloud", notion: "notion", jira: "atlassian", github: "github", "3d model": "tripo" })) expect([query, (await found(query))[0]]).toEqual([query, id]);
+    expect(await found("ads")).toEqual(["meta"]);
+  });
+
   test("the list of what could be connected carries words only, no picture", async () => {
     const registry = { entries: () => [], get: () => undefined, list: () => [], points: () => [] } as never;
     const all = glossaryIndex({ tools: () => [{ name: "Suggest" }], registry }).filter((i) => i.kind === "connector");
