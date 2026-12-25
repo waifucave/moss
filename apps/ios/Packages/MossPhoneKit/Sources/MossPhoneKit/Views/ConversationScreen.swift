@@ -398,8 +398,9 @@ public struct ConversationScreen: View {
                     withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
                 }
             }
-            // Under an open thread the chat can't be touched, so it isn't read out either.
-            .accessibilityHidden(model.openThread != nil)
+            // Under an open thread the chat can't be touched, so it isn't read out either. (Not `accessibilityHidden(false)` without one: that
+            // would show VoiceOver what a part of the page hides by itself, the ground behind a session's title.)
+            .accessibilityHidden(true, isEnabled: model.openThread != nil)
             .overlay {
                 if model.openThread != nil {
                     let thread = model.thread
