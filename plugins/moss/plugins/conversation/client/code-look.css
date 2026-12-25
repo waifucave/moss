@@ -1914,6 +1914,15 @@ button.cl-conv-started__row:hover {
   color: var(--moss-color-text-muted);
 }
 
+/* Written as an answer is, its headings too, over the card's whole width. */
+.cl-conv__column .cl-conv-plan__text .cl-conv-md {
+  padding-inline: 0;
+}
+
+.cl-conv__column .cl-conv-plan__text .cl-conv-md > * {
+  max-width: none;
+}
+
 .cl-conv-plan__level {
   position: relative;
   margin-inline-end: auto;

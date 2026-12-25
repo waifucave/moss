@@ -30,7 +30,7 @@ export function PlanCard({ item, ctx, plan, initialWords = "", initialMenu = fal
   const [failed, setFailed] = useState(false);
   const [menu, setMenu] = useState(initialMenu);
   const opener = useRef<HTMLButtonElement>(null);
-  const text = <MarkdownText text={plan} onOpenLink={ctx.actions.onOpenLink} onOpenFile={ctx.actions.onOpenFile} onCopy={ctx.actions.onCopy} />;
+  const text = <div className="cl-conv-md"><MarkdownText text={plan} onOpenLink={ctx.actions.onOpenLink} onOpenFile={ctx.actions.onOpenFile} onCopy={ctx.actions.onCopy} /></div>;
   if (item.state !== "pending") {
     const said = item.state === "answered" ? item.answers?.[item.questions[0]!.question] ?? "" : "";
     const started = said === START, none = said === "" || said === KEEP;

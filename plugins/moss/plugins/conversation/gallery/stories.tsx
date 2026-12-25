@@ -195,11 +195,13 @@ const PERSON = { "--cl-person": "#EF6B81", "--cl-person-mark": PERSON_PAINT.ink,
 /** How that call can end: each question with its answer, or why it has none. */
 const over = (id: string, more: Partial<QuestionItem>): QuestionItem => ({ ...QUESTION_OWN, id: `${QUESTION_OWN.id}-${id}`, state: "answered", ...more });
 const [ENVIRONMENTS, TIME] = QUESTION_OWN.questions as [Question, Question];
-const PLAN_TEXT = `## Dark mode for the settings page
+const PLAN_TEXT = `# Dark mode for the settings page
 
 1. Move the colours of \`settings.css\` onto the theme's tokens. Today eleven of them are written out.
 2. Follow the system's choice, with a switch for **Light**, **Dark** and **System**.
 3. Test both, and take pictures of every tab.
+
+## Not sure yet
 
 The page's layout stays as it is. What I am least sure of: the charts keep colours of their own.`;
 const plan = (id: string, more: Partial<QuestionItem> = {}): QuestionItem => ({
