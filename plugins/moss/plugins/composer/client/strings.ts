@@ -101,7 +101,7 @@ export const S = {
     // MOSS's words (apps/moss's Settings). A detail the label already says is left empty, and the menu draws none.
     ask: { label: "Ask before every action", detail: "" },
     "ask-risky": { label: "Ask before risky actions", detail: "" },
-    "accept-edits": { label: "Ask before risky actions, edits allowed", detail: "Edits files freely, asks for the rest" },
+    "accept-edits": { label: "Ask before risky actions, edits allowed", detail: "Edits files freely, asks before other risky actions" },
     automatic: { label: "Fully automatic", detail: "Works without asking, as you would yourself." },
   } as const,
   levelPlan: { label: "Plan", detail: "Looks around and writes a plan; nothing changes until you start it" },

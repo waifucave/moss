@@ -6556,7 +6556,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Once the person allows one on its card, it runs by itself in the background (lane M16), through `approvedRuns`.
           ...(broker === undefined ? {} : { deferred: waitingCommands ??= deferredCommands({
             broker, clock: partsClock, warn: (line) => console.error(`[approvals] ${line}`), runs: approvedRuns,
-            again: (ctx, command) => openSession(ctx) && touchesLiveFolders(command, ctx.paths.scratch, [ctx.paths.scratch]),
+            again: (ctx, command) => openSession(ctx as BotSessionContext) && touchesLiveFolders(command, ctx.paths.scratch, [ctx.paths.scratch]),
             // The bot side's host, read at each use (it comes up with the bots).
             host: {
               get: (id) => side()?.host.get(id),

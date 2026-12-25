@@ -10,7 +10,7 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
     ReadOnly("read-only", "Read only", "Looks around, never changes anything"),
     Ask("ask", "Ask before every action", "Asks before it does anything"),
     AskRisky("ask-risky", "Ask before risky actions", "Asks only before actions that could do harm"),
-    AcceptEdits("accept-edits", "Ask before risky actions, edits allowed", "Edits files freely, asks for the rest"),
+    AcceptEdits("accept-edits", "Ask before risky actions, edits allowed", "Edits files freely, asks before other risky actions"),
     Automatic("automatic", "Fully automatic", "Works without asking, as you would yourself.");
 
     /** The one level that asks once, plainly, before it applies (and then goes with `confirmed: true`). */

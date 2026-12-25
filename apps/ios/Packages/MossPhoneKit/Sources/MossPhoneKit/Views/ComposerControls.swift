@@ -27,7 +27,7 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .readOnly: "Looks around, never changes anything"
         case .ask: "Asks before it does anything"
         case .askRisky: "Asks only before actions that could do harm"
-        case .acceptEdits: "Edits files freely, asks for the rest"
+        case .acceptEdits: "Edits files freely, asks before other risky actions"
         case .automatic: "Works without asking, as you would yourself."
         }
     }
