@@ -107,7 +107,7 @@ import { formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAg
 import { agentPaths, namesUnlistedPaths } from "./paths";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
-import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
+import { inLiveFolders, inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
 import type { StartLook, StartPlace } from "./start-check";
 import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
@@ -269,6 +269,8 @@ export interface AgentManagerOptions {
    *  Otherwise, and without this, every command a bot's agent asks to run asks on a card (the coordinator's ruling on
    *  stage 2's review: a child is never wider than its bot). Asked at each command. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: this one. */
+  opensOn?: () => Os;
   /** Test seam: the PATH folders a bot's agent's exec sandbox holds by name (`execSandboxOf`). Default: this machine's, read at each draw
    *  (agents/bot-child.ts `hostShellHeldFolders`). */
   pathFolders?: () => readonly string[];
@@ -2759,7 +2761,7 @@ export class AgentManager {
     const work = this.#ownRoot(e.rootPath, e.bot);
     // (Where the level opens this environment, `fence/open-level.ts`, neither this nor the next holds: the agent works as the person does.)
     // At a level that judges risk such a place is the reviewer's to read (`careful`), with any command that isn't plainly harmless.
-    const open = e.chat !== true && opensAt(this.#levelOf(e));
+    const open = e.chat !== true && opensAt(this.#levelOf(e), this.#o.opensOn?.());
     const homeOf = this.#o.userHome;
     const careful = open && homeOf !== undefined && resolved.paths.some((p) => secretPlaceOf(p, { userHome: homeOf, os: hostOsOf(), cwd: e.rootPath }) !== undefined
       || (homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && this.#ownRoot(p, e.bot) === undefined)
@@ -2768,7 +2770,10 @@ export class AgentManager {
     const startsIn = takeCommandStart(e.id, raw.toolCallId) ?? (typeof said.cwd === "string" ? said.cwd : undefined);
     const harmless = open && homeOf !== undefined && typeof said.command === "string"
       && harmlessHere(said.command, { cwd: startsIn, roots: [e.rootPath, ...this.#foldersOf(e)], userHome: homeOf, mossHome: this.#o.home, os: hostOsOf() });
-    if (!open && resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))) {
+    // What holds at every level: the folders where other environments' appear in its bot's work folder.
+    const realHome = e.bot === undefined ? undefined : realOf(() => realpathSync.native(this.#o.home));
+    const misplaced = realHome !== undefined && WRITE_EFFECTS.includes(effectOf(raw.toolKind)) && resolved.paths.some((p) => inLiveFolders(p, realHome, e.bot!, hostOsOf()));
+    if (misplaced || (!open && resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined)))) {
       e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "moss-home" });
       const reject = raw.options.find((o) => o.kind === "reject_once");
       return reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
@@ -2953,7 +2958,7 @@ export class AgentManager {
    *  the bot's builder (`drawsBotChildSandbox`), and only while the bot holds its root. False on any doubt. */
   async #childCommandsHeld(e: Entry): Promise<boolean> {
     if (e.bot === undefined) return false;
-    if (opensAt(this.#levelOf(e))) return true;
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return true;
     if ((e.backend as { drawsBotChildSandbox?: boolean }).drawsBotChildSandbox !== true) return false;
     try {
       // The root still leads where it led at the start: its real path recorded then is still a real path, and the
@@ -2969,7 +2974,7 @@ export class AgentManager {
   /** Whether a bot's agent's change of `path` is a run-later place: the names always (`runLaterByName`), and the
    *  child's drawn denies and the path classes when `childRunsLater` is given. True on any doubt. */
   #childRunsLater(e: Entry, path: string): boolean {
-    if (opensAt(this.#levelOf(e))) return false;
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return false;
     try {
       if (this.#o.userHome !== undefined && runLaterByName(path, { os: hostOsOf(), userHome: this.#o.userHome, mossHome: this.#o.home })) return true;
       if (this.#o.childRunsLater === undefined || e.bot === undefined) return false;
@@ -3815,7 +3820,7 @@ export class AgentManager {
     const e = this.#entries.get(sessionId);
     // (A chat's commands are its own runtime's: `agents/chat.ts`.)
     if (e === undefined || e.peer !== undefined || e.chat === true) return undefined;
-    if (opensAt(this.#levelOf(e))) return openSandbox();
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return openSandbox();
     const fence = this.#fenceOf(e);
     if (e.bot === undefined) {
       // Its notes' folder is open to it as to its Bash (which on Windows keeps the whole home closed, and never opens it to the local model).

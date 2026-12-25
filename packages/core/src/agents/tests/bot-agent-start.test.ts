@@ -384,7 +384,7 @@ describe("what holds the child to its bot", () => {
   // the child by the bot's own builder AND the bot holds the child's root by a grant, decided at each command.
   const commandRequests = async (o: { level: Level; draws: boolean; held: () => boolean; commands?: number }) => {
     const steps = Array.from({ length: o.commands ?? 1 }, (_, i) => ({ tool: { kind: "execute" as const, title: `make ${i}`, rawInput: { command: `make ${i}` } } }));
-    const w = make({ level: o.level, childCommandsHeld: () => o.held(), script: [[...steps, { say: "Built." }]] });
+    const w = make({ level: o.level, held: o.level !== "automatic", childCommandsHeld: () => o.held(), script: [[...steps, { say: "Built." }]] });
     if (o.draws) (w.backend as { drawsBotChildSandbox?: boolean }).drawsBotChildSandbox = true;
     const seen: ApprovalRequest[] = [];
     const real = w.approvals.request.bind(w.approvals);
@@ -451,7 +451,7 @@ describe("what holds the child to its bot", () => {
     const n = o.commands ?? 1;
     const steps = Array.from({ length: n }, (_, i) => ({ tool: { kind: "execute" as const, title: `make ${i}`, rawInput: { command: `make ${i}` } } }));
     let held: ReturnType<typeof realHeld> | undefined;
-    const w = make({ level, childCommandsHeld: (c) => held!(c), script: [[...steps, { say: "Built." }]] });
+    const w = make({ level, held: true, childCommandsHeld: (c) => held!(c), script: [[...steps, { say: "Built." }]] });
     held = realHeld(w);
     (w.backend as { drawsBotChildSandbox?: boolean }).drawsBotChildSandbox = true;
     const seen: ApprovalRequest[] = [];
@@ -475,7 +475,7 @@ describe("what holds the child to its bot", () => {
   // The owner's "tie them" ruling reaches a bot's OWN coding agent too (lane mq-25): at accept edits a file edit is free only where the agent's sandbox writes
   // (a relative path is the agent's own root; an absolute one under /etc is outside every folder it writes).
   const editRequests = async (level: Level, paths: string[]) => {
-    const w = make({ level, script: [[{ tool: { kind: "edit" as const, title: "Edit a file", rawInput: {}, paths } }, { say: "Done." }]] });
+    const w = make({ level, held: true, script: [[{ tool: { kind: "edit" as const, title: "Edit a file", rawInput: {}, paths } }, { say: "Done." }]] });
     const seen: ApprovalRequest[] = [];
     const real = w.approvals.request.bind(w.approvals);
     (w.approvals as { request: typeof real }).request = async (r, opts) => { seen.push(r); return real(r, opts); };
@@ -521,7 +521,7 @@ describe("what holds the child to its bot", () => {
     const n = o.commands ?? 1;
     const steps = Array.from({ length: n }, (_, i) => ({ tool: { kind: "execute" as const, title: `make ${i}`, rawInput: { command: `make ${i}` } } }));
     let granted = "";
-    const w = make({ level: "ask-risky", childCommandsHeld: (c) => grantsCover([granted], c.rootPath, process.platform === "darwin" ? "macos" : "linux"), script: [[...steps, { say: "Built." }]] });
+    const w = make({ level: "ask-risky", held: true, childCommandsHeld: (c) => grantsCover([granted], c.rootPath, process.platform === "darwin" ? "macos" : "linux"), script: [[...steps, { say: "Built." }]] });
     granted = w.project; // the user's one RequestAccess grant
     (w.backend as { drawsBotChildSandbox?: boolean }).drawsBotChildSandbox = true;
     const { name, target } = o.link(w);
@@ -583,10 +583,27 @@ describe("what holds the child to its bot", () => {
     expect(w.approvals.cards()).toEqual([]);
   });
 
-  test("a bot's agent's change of a run-later place is refused before any card below fully automatic, and not held back there; an ordinary file still asks", async () => {
+  // With no sandbox (the owner's word of 25 December 2026): a harmless command at once, any other read by the reviewer with where it starts, no card before that.
+  test.skipIf(process.platform === "win32")("at ask if risky and accept edits a bot's agent's command is marked harmless or left to the reviewer, whatever its bot was granted", async () => {
+    for (const level of ["ask-risky", "accept-edits"] as const) {
+      const command = (c: string) => ({ tool: { kind: "execute" as const, title: c, rawInput: { command: c, cwd: "" } } });
+      const w = make({ level, childCommandsHeld: () => false, reviewer: async () => "safe", script: [[command("ls -la && git status"), command("git push"), { say: "Built." }]] });
+      const seen: ApprovalRequest[] = [];
+      const real = w.approvals.request.bind(w.approvals);
+      (w.approvals as { request: typeof real }).request = (r, opts) => (seen.push(r), real(r, opts));
+      await w.delegate();
+      const commands = await waitFor(() => { const all = seen.filter((r) => r.kind === "agent-permission" && r.effect === "execute"); return all.length >= 2 ? all : undefined; }, "the agent's command requests");
+      expect(commands.map((r) => [level, r.contained === true, (r as { cardAlways?: boolean }).cardAlways])).toEqual([[level, true, undefined], [level, false, undefined]]);
+      expect(w.approvals.cards()).toEqual([]);
+      await world?.close();
+      world = undefined;
+    }
+  });
+
+  test("a bot's agent's change of a run-later place is refused before any card where it is held to its folders, and not held back at fully automatic; an ordinary file still asks", async () => {
     for (const level of ["ask-risky", "automatic"] as const) {
       const targets = [".husky/pre-commit", ".claude/settings.json", ".git/hooks/pre-commit", "mirror.git/hooks/post-checkout", ".vscode/tasks.json", ".envrc"];
-      const w = make({ level, script: [[
+      const w = make({ level, held: level !== "automatic", script: [[
         ...targets.map((t) => ({ tool: { kind: "edit" as const, title: `Write ${t}`, rawInput: { file_path: t } } })),
         { tool: { kind: "edit" as const, title: "Write notes.md", rawInput: { file_path: "notes.md" } } },
         { say: "Done." },

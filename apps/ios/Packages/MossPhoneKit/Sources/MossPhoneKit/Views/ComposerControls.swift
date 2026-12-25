@@ -636,7 +636,7 @@ struct AutomaticConfirmation: View {
             MossGlyph(.shieldAlert, size: 40, relativeTo: .title).foregroundStyle(Theme.waitingText).padding(.top, 24)
             Text("Switch to fully automatic?").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             Text(chat ? "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it."
-                 : "This session will run commands and change files without asking, in any folder, on the network and with the tools you are signed in to.")
+                 : "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to.")
                 .font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.horizontal, 8)
             VStack(spacing: 10) {
                 Button(action: onConfirm) {
