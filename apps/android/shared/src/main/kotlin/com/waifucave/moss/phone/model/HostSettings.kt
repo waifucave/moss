@@ -192,7 +192,7 @@ object HostCalls {
     fun removeSecret(name: String) = saved("secret.remove", of("name" to name))
 
     val devices get() = HostRequest("device.list") { o, visible ->
-        (o.rows("devices").map { it to false } + o.rows("unconfirmed").map { it to true }).mapNotNull { (r, unconfirmed) ->
+        (o.rows("devices").map { it to false } + (if (o.has("unconfirmed")) o.rows("unconfirmed") else emptyList()).map { it to true }).mapNotNull { (r, unconfirmed) ->
             val apps = r.optJSONArray("apps")?.words() ?: listOfNotNull(r.text("app"))
             HostDevice(r.text("id") ?: return@mapNotNull null, visible(r.text("name") ?: return@mapNotNull null),
                 when (r.text("kind")) { "phone" -> HostDevice.Kind.Phone; "browser" -> HostDevice.Kind.Browser; else -> HostDevice.Kind.Environment },
