@@ -57,6 +57,12 @@ export function exportFormat(path: string): { ext: (typeof LIBRARY_EXPORTS)[numb
 /** What an export to a name that is already a file says: Export writes a new file, never over the photo the library took in. */
 export const exportExists = (name: string): string => `Export writes a new file, never over an existing one (the photo the library took in included): ${name} already exists. Choose another name.`;
 
+/** What the panel says of files the editor made that wait for a place. */
+export function madeText(names: readonly string[]): string {
+  if (names.length === 1) return `${names[0]} is ready.`;
+  return `${names.length} ${names.every((n) => /\.(jpe?g|png|webp|tiff?)$/i.test(n)) ? "photos" : "files"} are ready.`;
+}
+
 /** What an image file's first bytes say it is ("" when none of the types known here). */
 export function magicOf(b: Uint8Array): "jpg" | "png" | "webp" | "tif" | "zip" | "" {
   const at = (i: number, str: string): boolean => str.split("").every((c, k) => b[i + k] === c.charCodeAt(0));

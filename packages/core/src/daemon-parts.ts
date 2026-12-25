@@ -73,7 +73,7 @@ import { sentRootOf } from "./bots/staged-files";
 import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
-import { whatWasAsked } from "./approvals/what-was-asked";
+import { askedIn } from "./approvals/what-was-asked";
 import { hostOs } from "./tree/names";
 import { AttachmentBook } from "./tree/computer-tools";
 import type { PhoneEnvironment } from "./tree/route";
@@ -633,6 +633,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let side: BotSide | undefined;
     /** A coding routine's own text. */
     let codeRoutineText: ((id: string) => string | undefined) | undefined;
+    /** What a session's running turn was asked, for the safety reviewer here and on the environment a call goes to. */
+    const askedOf = (session: string): string | undefined => askedIn(side?.host, session, (id) => side?.routines?.file(id)?.body ?? codeRoutineText?.(id));
     let usageLedger: UsageLedger | undefined;
     const nodeLinks = links ? computerNodeLinks(links) : undefined;
     const computer = nodeLinks?.self.name;
@@ -719,7 +721,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         computer: () => node?.registry.self().name ?? nodeLinks.self.name,
         // The broker below, bound late: it needs the node's own registry for each computer's level.
         approvals: input.approvals ?? lateApprovals,
-        ...(input.reviewer ? { reviewer: input.reviewer } : {}),
+        ...(input.reviewer ? { reviewer: input.reviewer, readRules: () => personReads().held.map((r) => r.rule) } : {}),
         // `temp`: the one fence's temp folder, which the fence lets every runner write: TMPDIR for every Bash run here
         // except a bot's own, which gets its scratch folder instead (`fencedExecutor`, from `mossHome`).
         // Another computer's command runs on a view of the same fence whose one write root is the call's own temp folder
@@ -761,6 +763,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...own,
         ...(phoneFolders === undefined ? {} : { phones: { list: phones, link: phoneFolders } }),
         ...(input.node ?? {}),
+        asked: askedOf,
         // A test's own shell launcher keeps the paste card.
         terminals: { ...own.terminals, ...(input.node ? input.node.terminals ?? {} : {}) },
         // Cloud computers: every card is the daemon's own broker's, bound late like the node's other cards. A card that
@@ -842,10 +845,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           return heldFolderOfAny(paths, { os, pathFolders: held.pathFolders.map((f) => realOrSelf(f)), toolHomes: held.toolHomes.map((f) => realOrSelf(f)) });
         },
         routineRun: (session) => codingRoutineRun(side?.host.get(session)),
-        reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`), () => personReads().held.map((r) => r.rule), (req) => {
-          const host = side?.host, view = req.session === undefined ? undefined : host?.get(req.session);
-          return view === undefined ? undefined : whatWasAsked(view, host!.turnInputs(view.id, req.sentOffBy), (id) => side?.routines?.file(id)?.body ?? codeRoutineText?.(id));
-        }),
+        reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`), () => personReads().held.map((r) => r.rule), (req) => (req.session === undefined ? undefined : askedOf(req.session))),
         log: (line) => log(`[approvals] ${line}`),
       });
       // With the cards of the person's coding sessions on their other environments beside its own, for this computer's apps.

@@ -627,8 +627,14 @@ export class AcpAgentSession implements AgentSession {
   /** Whether the call `id` is a step of an agent in the background. */
   ofAgentAway(id: string): boolean { const by = this.#scripts?.agentOf(id); return by !== undefined && (this.#away.has(by) || this.ofAgentAway(by)); }
 
-  /** The session's own call an agent's step goes back to, through the agents that sent each other off. */
-  #sentOffBy(id: string): string | undefined { const by = this.#scripts?.agentOf(id); return by === undefined ? undefined : this.#sentOffBy(by) ?? by; }
+  /** Of a step of an agent in the background: what the session itself did to send it off (its call; of many at once, their task), through the agents that sent
+   *  each other off. */
+  sentOffBy(id: string | undefined): string | undefined {
+    if (id === undefined || !this.ofAgentAway(id)) return undefined;
+    let by = this.#scripts!.agentOf(id)!;
+    for (let up = this.#scripts!.agentOf(by); up !== undefined; up = this.#scripts!.agentOf(by)) by = up;
+    return by;
+  }
 
   /** What `driver.ts` starts a turn for (MOSS's own agent's alone). */
   onLate(fn: () => void): Unsubscribe { return this.#inProcess?.onLate(fn) ?? (() => {}); }
@@ -1061,8 +1067,7 @@ export class AcpAgentSession implements AgentSession {
     const r = this.#calls.get(call.id) ?? this.#merge(call.id, { title: call.name, kind: call.kind, rawInput: call.input }, true);
     const mcp = this.#mcpCallOf?.(call.id, { title: r.title, kind: r.kind });
     const options: AgentPermissionAsk["options"] = [{ optionId: "allow_once", name: "Allow", kind: "allow_once" }, { optionId: "allow_always", name: "Always allow", kind: "allow_always" }, { optionId: "reject_once", name: "Reject", kind: "reject_once" }];
-    const sentOffBy = this.#sentOffBy(call.id);
-    const answer = await this.#judged(r, { toolCallId: call.id, toolKind: r.kind, title: r.title, rawInput: call.input, ...(sentOffBy === undefined ? {} : { sentOffBy }), ...(mcp === undefined ? {} : { mcp }), options, paths: pathsOf(r.fields, call.input) }, undefined, signal, true);
+    const answer = await this.#judged(r, { toolCallId: call.id, toolKind: r.kind, title: r.title, rawInput: call.input, ...(mcp === undefined ? {} : { mcp }), options, paths: pathsOf(r.fields, call.input) }, undefined, signal, true);
     return answer.outcome === "selected" && options.find((o) => o.optionId === answer.optionId)?.kind !== "reject_once";
   }
 

@@ -77,7 +77,8 @@ import { EditWatch } from "../edits";
 import { mergedHooks } from "../../runtime-sdk/turn-loop/hook-merge";
 import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import { personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
-import { coreToolsServer, type CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
+import { coreToolsServer, toolUseIdOf, type CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
+import { sentOffServer, underSentOff } from "../../approvals/sent-off";
 import { ASK_USER_QUESTION_TOOL } from "../../runtime-sdk/question-bridge";
 import { GO_ON, ManyAgents, manyQuestion, manyWords, type ManyAgentStart } from "../many-agents";
 import { projectRootsOffLoop } from "../../runtime-sdk/project-keys";
@@ -971,7 +972,7 @@ export class MossCodeBackend implements AgentBackend {
     const query: AcpQueryFn = (args) => {
       const o = args.options as unknown as Options & { canUseTool: CanUseTool; mcpServers?: Record<string, unknown> };
       const servers = {
-        ...(bridge && !small ? { ...(o.mcpServers ?? {}), [bridge.name]: bridge as McpSdkServerConfigWithInstance } : {}),
+        ...(bridge && !small ? { ...(o.mcpServers ?? {}), [bridge.name]: sentOffServer(bridge as McpSdkServerConfigWithInstance, spec.shellSession, (extra) => spec.session?.()?.sentOffBy(toolUseIdOf(extra))) } : {}),
         ...(shellServer === undefined ? {} : { [shellServer.name]: shellServer }),
       };
       const checked = (ask: CanUseTool): CanUseTool => async (name, given, opts) => {
@@ -1051,7 +1052,8 @@ export class MossCodeBackend implements AgentBackend {
       const canUseTool = checked(async (name, input, opts) => {
         const session = spec.session?.();
         if (session?.ofAgentAway(opts.toolUseID) !== true) return o.canUseTool!(name, input, opts);
-        const ok = await session.agentPermission({ id: opts.toolUseID, name, kind: toolKindOf(name), input }, AbortSignal.any([opts.signal, abort.signal]));
+        const ok = await underSentOff(spec.shellSession, session.sentOffBy(opts.toolUseID), () =>
+          session.agentPermission({ id: opts.toolUseID, name, kind: toolKindOf(name), input }, AbortSignal.any([opts.signal, abort.signal])));
         return ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "The user refused this." };
       });
       // The session's own temp folder is a socket root too (tools keep their sockets under TMPDIR): the runtime always grants it to the command as a write root, and its path is

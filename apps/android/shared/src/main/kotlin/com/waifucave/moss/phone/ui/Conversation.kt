@@ -642,9 +642,9 @@ fun ConversationScreen(
                     } else if (q != null) key(q.callId) {
                         // Answers and a skip carry the call the composer drew: the model refuses them for another one.
                         val plan = q.questions.firstOrNull()?.plan
-                        if (plan != null) PlanComposer(q, plan, PermissionLevel.then(model.level), onThen = { model.setPlanThen(it, confirmed = it.needsConfirmation) }, onAnswer = { callId, answers -> model.answerQuestion(callId, answers) })
+                        if (plan != null) PlanComposer(q, plan, PermissionLevel.then(model.level), onThen = { model.setPlanThen(it, confirmed = it.needsConfirmation) }, onAnswer = { callId, answers -> model.answerQuestion(callId, answers) }, run = model.codeRunOf(q))
                         else CodeQuestion(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
-                            onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
+                            onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null, run = model.codeRunOf(q))
                     } else if (bot != null && (boxCard != null || boxed)) {
                         PermissionBox(boxCard, boxHold, cards, replyAccent) { boxed = false; if (backToKeys) { backToKeys = false; keysAgain++ } }
                     } else {
@@ -1136,21 +1136,21 @@ internal fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: 
 
 /**
  * A coding session's question that is over, where it was asked: a thin frame, the question in grey, and what the person gave in a filled
- * row of its own under it, with a tick. Several choices are a row each, own words one more; without an answer the row says why in grey.
+ * row of its own under it, with a tick in its middle. Several choices and own words are one text; without an answer the row says why in grey.
  */
 @Composable
 internal fun AnsweredQuestionRow(question: AskedQuestion, asker: String, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
     val given = question.given.orEmpty()
     val parts = question.parts.ifEmpty { given.map { AskedQuestion.Part(text = it.question) } }
-    val rows = parts.map { p -> given.firstOrNull { it.question == p.text }?.answer?.takeIf { it.isNotEmpty() }?.let(p::rows).orEmpty() }
-    val answered = rows.any { it.isNotEmpty() }
+    val rows = parts.map { p -> given.firstOrNull { it.question == p.text }?.answer?.takeIf { it.isNotEmpty() }?.let(p::given) }
+    val answered = rows.any { it != null }
     val ended = question.state.status?.title ?: "Closed"
     // Why there is none: at each question left out of an answer, or once under the last.
-    fun none(i: Int) = when { parts.getOrNull(i)?.plan != null && rows[i].isEmpty() -> "Not started"; rows.getOrNull(i)?.isNotEmpty() == true -> null; answered -> "Skipped"; i >= parts.lastIndex -> ended; else -> null }
+    fun none(i: Int) = when { parts.getOrNull(i)?.plan != null && rows[i] == null -> "Not started"; rows.getOrNull(i) != null -> null; answered -> "Skipped"; i >= parts.lastIndex -> ended; else -> null }
     // A long answer is kept short in the conversation; a press shows the rest of it.
     var whole by rememberSaveable(question.callId) { mutableStateOf(false) }
-    val said = if (parts.isEmpty()) ended else parts.indices.joinToString(" ") { i -> parts[i].text + " " + (rows[i].joinToString(", ").ifEmpty { none(i) ?: "" }) }
+    val said = if (parts.isEmpty()) ended else parts.indices.joinToString(" ") { i -> parts[i].text + " " + (rows[i] ?: none(i) ?: "") }
     Column(
         modifier.widthIn(max = 480.dp).fillMaxWidth().border(1.dp, c.text.copy(alpha = if (c.dark) .12f else .1f), RoundedCornerShape(18.dp))
             .testTag("answered-question")
@@ -1165,7 +1165,7 @@ internal fun AnsweredQuestionRow(question: AskedQuestion, asker: String, modifie
                 // A plan that is over: its first part, and the rest at a press. Its headings are as they were while it waited, the words' own size.
                 if (part.plan != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).then(if (whole) Modifier else Modifier.heightIn(max = 140.dp)).clipToBounds()) { MarkdownText(part.plan, bubble = true) }
                 else Text(part.text, style = MossType.body, color = c.secondary, modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp))
-                rows[i].forEach { AnswerRow(it, given = true, whole) }
+                rows[i]?.let { AnswerRow(it, given = true, whole) }
                 none(i)?.let { AnswerRow(it, given = false, whole) }
             }
         }
@@ -1176,12 +1176,14 @@ internal fun AnsweredQuestionRow(question: AskedQuestion, asker: String, modifie
 private fun AnswerRow(text: String, given: Boolean, whole: Boolean) {
     val c = MossTheme.colors
     Row(
-        Modifier.fillMaxWidth().background(c.text.copy(alpha = if (c.dark) .1f else .06f), RoundedCornerShape(12.dp)).padding(start = 10.dp, top = 12.dp, end = 14.dp, bottom = 12.dp)
+        Modifier.fillMaxWidth().background(c.text.copy(alpha = if (c.dark) .1f else .06f), RoundedCornerShape(12.dp))
+            // One line is 45 high, two are 54.
+            .heightIn(min = 45.dp).padding(start = 10.dp, top = 6.dp, end = 14.dp, bottom = 6.dp)
             .testTag(if (given) "answer-given" else "answer-none"),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         FadingText(text, MossType.body, if (given) c.text else c.secondary, Modifier.weight(1f), maxLines = if (whole) Int.MAX_VALUE else 8)
-        if (given) Icon(MossIcon.Check.vector, null, tint = c.secondary, modifier = Modifier.padding(top = 2.dp).size(17.dp))
+        if (given) Icon(MossIcon.Check.vector, null, tint = c.secondary, modifier = Modifier.size(17.dp))
     }
 }
 

@@ -127,6 +127,19 @@ describe("a project with its clip beside it", () => {
     expect(clipsIn(w.fs.store.get(path)!)).toBe(3);
   });
 
+  test("a Save as whose press came too late for the picker says so; the project stays unsaved, and the next one saves it", async () => {
+    const w = await world(files());
+    await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" });
+    await w.tool("MediaExecute", { command: "sequence.addEdit", params: { seconds: 1 } });
+    for (let i = 0; i < 100 && !w.ctl.view.dirty; i++) await w.editor.refresh();
+    w.picks.late = true;
+    expect(await w.ctl.saveAs()).toMatchObject({ saved: false });
+    expect(w.ctl.view).toMatchObject({ dirty: true, note: { text: "Not saved yet: use Save as… to choose where.", error: true } });
+    w.picks.late = false;
+    w.picks.save = { grants: [{ token: "home/S/work/As.fcproj", name: "As.fcproj", kind: "file", access: "write" }] };
+    expect(await w.ctl.saveAs()).toMatchObject({ saved: true, name: "As.fcproj" });
+  });
+
   test("a Save as reads as saved, though the editor calls the project it copied changed; the next edit is unsaved", async () => {
     const w = await world(files());
     await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" });

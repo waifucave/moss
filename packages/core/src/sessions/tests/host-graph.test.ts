@@ -55,6 +55,28 @@ describe("who started a session", () => {
   });
 });
 
+test("what the turn had been asked when it sent an agent off is kept for that agent, those it starts and those of a task of many, whatever the session is told since", async () => {
+  const { host } = hostOn();
+  const driver = new FakeSessionDriver({ canFold: false });
+  host.open({ id: "s_code", kind: "coding", computer: "Studio" }, driver);
+  const asked = (by?: string) => host.turnInputs("s_code", by).map((i) => (i as { text?: string }).text);
+  await host.sendUser("s_code", user("one"));
+  await flush();
+  host.taskStarted("s_code", "task_a", { title: "A", kind: "agent", call: "call_a" });
+  host.taskStarted("s_code", "task_m", { title: "Many", kind: "agent", many: "call_m" });
+  driver.end();
+  await flush();
+  host.taskStarted("s_code", "task_m1", { title: "First of many", kind: "agent", of: "task_m" });
+  expect([asked(), asked("task_a"), asked("task_m"), asked("task_m1")]).toEqual([[], ["one"], ["one"], ["one"]]);
+  await host.sendUser("s_code", user("two"));
+  await flush();
+  expect([asked(), asked("task_a"), asked("task_m1")]).toEqual([["two"], ["one"], ["one"]]);
+  // One ends: the other's stays. All ended: the next that is sent off begins anew.
+  host.taskEnded("s_code", "task_a");
+  host.taskStarted("s_code", "task_b", { title: "B", kind: "agent", call: "call_b" });
+  expect([asked("task_m1"), asked("task_b")]).toEqual([["one"], ["two"]]);
+});
+
 describe("waiting", () => {
   test("a bot's conversation waits on its agent until it ends; a background task counts until it ends; both survive as views", async () => {
     const { host } = hostOn();

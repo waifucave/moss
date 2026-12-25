@@ -219,8 +219,6 @@ export interface AgentPermissionAsk {
   mcp?: { server: string; tool: string };
   options: readonly AgentPermissionOption[];
   paths: readonly string[];
-  /** Of a step of an agent in the background: the session's own call that sent it off. */
-  sentOffBy?: string;
 }
 
 /** The tool kind a backend hands for a built-in tool it can't classify: the manager cards it every time, at every

@@ -24,6 +24,7 @@ import { pressSaveKey, savedByKey } from "./save-key";
 
 export const CREATIVE_PDF_STEP = "creative: the PDF panel's bundled editor starts with no press and no download; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
 export const CREATIVE_VECTOR_STEP = "creative: the Vector panel's bundled editor starts with no press and no download (its API appearing is its start); an .svg opened by the bot, a rectangle added (CreativeExecute), saved as an .svg at a path of its own (CreativeSave): the original is unchanged, the new file is an .svg holding the added shape, and the panel's unsaved dot is gone; CreativeScreenshot answers a picture";
+export const CREATIVE_VECTOR_FIT_STEP = "creative: Vector shows a drawing's whole artboard when it opens beside the conversation, fits it again when the panel fills the window and when it goes back, and leaves a zoom chosen since then as it is";
 export const CREATIVE_REFUSAL_STEP = "creative: an .ai, an .eps and a .pdf opened in Vector are never saved in place: the bot's CreativeSave to the file's own path is refused and the file on disk is byte-identical, while a Save as .svg beside it is written";
 export const CREATIVE_SVG_STEP = "creative: an .svg opened in Vector: the panel's Save as… shows the sheet \"The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change\", and on Continue writes over the same file; the bot's CreativeSave to the same path overwrites it too";
 export const CREATIVE_DISCARD_STEP = "creative: in each panel, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true, and the editor's own list holds B and not A";
@@ -43,6 +44,7 @@ export const CREATIVE_LARGE_DESIGN_STEP = "creative: a design with a large pictu
 export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel open, a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
 export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave leave the PNG that was opened as it is and write a .psd beside it, whose copy as a PNG has every pixel really inverted; no PhotoCraft application is running and no panel opened";
 export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
+export const CREATIVE_PHOTO_LOWER_STEP = "creative: PhotoExecute with `layer` works on that layer, by the real command-line program: of two new layers the stroke is on the lower one in the .psd and not on the top one; a layer that isn't there is refused with the names of those that are";
 export const CREATIVE_PHOTO_LAYERS_STEP = "creative: two PhotoExecute calls on a .png build on one another, by the real command-line program: the first makes a layer, the second paints on it; the .psd PhotoSave writes holds both layers, the stroke on the new one; an export as .png is one flat picture with the stroke in it, and the picture that was opened is unchanged";
 export const CREATIVE_PHOTO_OWN_STEP = "creative: two coding sessions with a picture each: each one's PhotoExecute and PhotoSave land in its own .psd, by the real command-line program; a save over the other's file, and over a .psd the other saved since, is refused; with one session's picture open and changed in the Photo panel, the other's CreativeOpen makes a copy of its own, is refused with show: true while that work isn't saved, and shows its picture there after";
 export const CREATIVE_LIBRARY_ADD_STEP = "creative: the Photo library panel's bundled editor starts with no press and no download, empty, and the once-only sentence about where the photos live is shown; a JPEG and a PNG added by the bot (LibraryAdd), an exposure edit (LibraryExecute): the originals on disk are byte-identical";
@@ -54,7 +56,7 @@ export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an 
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
 export const CREATIVE_LIBRARY_NAME_STEP = "creative: a .pdf of the person's own, open beside the library's list with a change that isn't saved, gets another name in its editor: the page, the list, the disk and a later opening go by it, the change stays and is saved there; a name that is taken is said and changes nothing";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_LAYERS_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_VECTOR_FIT_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_LAYERS_STEP, CREATIVE_PHOTO_LOWER_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -512,6 +514,56 @@ export async function creativeVectorStep(ctx: ExampleCtx): Promise<string> {
     out(`screenshot ${picture}`);
     if (picture.startsWith("none")) fail(`CreativeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
     return `creative ${osName()}: the Vector panel's editor fetched through the engine and started (ready in ${ms} ms); ${LOGO} opened by the bot, a rectangle added, CreativeSave to Logo-out.svg said "${saved.text.slice(0, 60)}": the new file is an .svg with ${now} shapes (${was} before), ${LOGO} on disk unchanged, no unsaved dot after; a picture (${picture})`;
+  })();
+}
+
+/** How the drawing's first artboard lies in Vector's canvas, in the panel's points, as the editor itself says. */
+async function artboardIn(ctx: ExampleCtx): Promise<{ zoom: number; room: { w: number; h: number }; left: number; top: number; w: number; h: number } | undefined> {
+  const got = await inLayer<string>(ctx, `(async () => {
+    const [ui, doc] = [await window.vectorcraft.inspect(), await window.vectorcraft.docInspect()], a = doc.artboards[0], [, , w, h] = ui.canvasRect, z = ui.view.zoom;
+    return JSON.stringify({ zoom: z, room: { w, h }, left: w / 2 + (a.x - ui.view.center.x) * z, top: h / 2 + (a.y - ui.view.center.y) * z, w: a.width * z, h: a.height * z });
+  })()`);
+  return got === undefined ? undefined : JSON.parse(got.value);
+}
+
+/** Vector: the whole artboard fits until the person zooms. */
+export async function creativeVectorFitStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("vector-fit", async () => {
+    const folder = need();
+    writeFileSync(join(folder, "Fit.svg"), smallSvg("Fit"));
+    await editorUp(ctx, VECTOR);
+    const opened = await tool(ctx, "CreativeOpen", { path: await treePath(ctx, "Fit.svg"), app: "vector", discard: true });
+    if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
+    await named(ctx, VECTOR, "Fit.svg");
+    let last = "";
+    /** The whole artboard in sight, and as large as its room lets it be. */
+    const whole = async (where: string, asked: (at: NonNullable<Awaited<ReturnType<typeof artboardIn>>>) => boolean) => {
+      const at = await until(`the whole artboard ${where}`, 20_000, async () => {
+        const at = await artboardIn(ctx);
+        last = JSON.stringify(at) ?? "Vector doesn't say how its drawing lies";
+        if (at === undefined) return undefined;
+        const inside = at.left >= 0 && at.top >= 0 && at.left + at.w <= at.room.w && at.top + at.h <= at.room.h;
+        return asked(at) && inside && (at.w > 0.85 * at.room.w || at.h > 0.7 * at.room.h) ? at : undefined;
+      }, async () => last);
+      out(`fit ${where}: ${last}`);
+      return at;
+    };
+    const beside = await whole("beside the conversation", () => true);
+    await fillWindow(ctx, true);
+    const full = await whole("over the whole window", (at) => at.room.w > beside.room.w + 50);
+    await fillWindow(ctx, false);
+    await whole("beside the conversation again", (at) => Math.abs(at.room.w - beside.room.w) < 2);
+    if (full.zoom <= beside.zoom) fail(`the drawing is no larger over the whole window (${full.zoom}) than beside the conversation (${beside.zoom})`);
+    // Two stops: the first can be a hair above the fitted size.
+    for (let i = 0; i < 2; i++) await tool(ctx, "CreativeExecute", { app: "vector", command: "view.zoomIn" });
+    const chosen = await until("the chosen zoom", 10_000, async () => { const at = await artboardIn(ctx); return at !== undefined && at.zoom > beside.zoom * 1.1 ? at.zoom : undefined; });
+    await fillWindow(ctx, true);
+    const kept = await until("the wider canvas", 20_000, async () => { const at = await artboardIn(ctx); return at !== undefined && at.room.w > beside.room.w + 50 ? at : undefined; });
+    await fillWindow(ctx, false);
+    out(`fit chosen=${chosen} kept=${kept.zoom}`);
+    if (Math.abs(kept.zoom / chosen - 1) > 0.001) fail(`the chosen zoom ${chosen} became ${kept.zoom} when the panel changed`);
+    return `creative ${osName()}: Vector showed the whole artboard beside the conversation (${Math.round(beside.room.w)} px, zoom ${beside.zoom.toFixed(2)}) and over the window (${Math.round(full.room.w)} px, ${full.zoom.toFixed(2)}); a zoom of ${chosen.toFixed(2)} chosen then stayed`;
   })();
 }
 
@@ -1584,6 +1636,31 @@ export async function creativePhotoLayersStep(ctx: ExampleCtx): Promise<string> 
   })();
 }
 
+/** The layer a command names is the one it works on, though it isn't the top one. */
+export async function creativePhotoLowerStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("photo-lower", async () => {
+    const folder = need();
+    if (!photoPlaced(ctx)) fail("needs the rows before (PhotoCraft's command-line program isn't placed)");
+    writeFileSync(join(folder, "Lower.png"), solidPng(40, 30, PHOTO_RGB));
+    const path = await treePath(ctx, "Lower.png");
+    for (const name of ["Low", "High"]) await tool(ctx, "PhotoExecute", { command: "layer.new.layer", params: { name }, path });
+    const stroke = { command: "paint.stroke", params: { points: [[4, 15, 1], [30, 15, 1]], size: 6, hardness: 1, color: "#00ff00" } };
+    const none = await tool(ctx, "PhotoExecute", { ...stroke, layer: "Middle" }, true);
+    if (!none.isError || !/Lower\.png has no layer "Middle", so nothing was changed\. Its layers, top first: \d+ "High", \d+ "Low", /.test(none.text)) fail(`a layer that isn't there answered: ${none.text.slice(0, 300)}`);
+    const by = await tool(ctx, "PhotoExecute", { ...stroke, layer: "Low" });
+    if (by.text.includes("layer.select") || !by.text.includes("paint.stroke")) fail(`the answer isn't the stroke's own: ${by.text.slice(0, 300)}`);
+    const saved = await tool(ctx, "PhotoSave", {});
+    if (!saved.text.startsWith("Saved Lower.psd")) fail(`PhotoSave: ${saved.text.slice(0, 200)}`);
+    const layers = psdLayers(bytesOf(join(folder, "Lower.psd"))), said = layers.map((l) => `${l.name} ${l.width}x${l.height}`).join(", ");
+    out(`lower layers_in_the_psd=${said}`);
+    const [, low, high] = layers;
+    if (layers.length !== 3 || low?.name !== "Low" || high?.name !== "High") fail(`Lower.psd holds ${said}, not the picture, Low and High`);
+    if (low!.width < 20 || low!.height < 4 || (low!.width === 40 && low!.height === 30) || high!.width * high!.height !== 0) fail(`the stroke isn't on Low alone (${said})`);
+    return `creative ${osName()}: paint.stroke with layer "Low" under an empty layer High: Lower.psd holds ${said}; layer "Middle" was refused with the names of the layers there are`;
+  })();
+}
+
 /** Whose copy, which file: two sessions at once with the real program, then the Photo panel with unsaved work. */
 export async function creativePhotoOwnStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
@@ -1733,8 +1810,10 @@ export async function creativeLibraryAddStep(ctx: ExampleCtx): Promise<string> {
       const r = await tool(ctx, "LibraryExecute", { command, params }, true);
       if (r.isError || !starts.test(r.text)) fail(`LibraryExecute ${command}: ${r.text.slice(0, 200)}`);
     }
-    // Whether the page's own door lists the commands (a fact for the evidence; nothing hangs on it).
-    out(`library lists_its_commands=${!(await tool(ctx, "LibraryExecute", { command: "engine.commands" }, true)).isError}`);
+    // The editor's own list of commands, with what each takes.
+    const rate = await tool(ctx, "LibraryCommands", { search: "photo.rate" }, true);
+    out(`library commands=${rate.text.replace(/\n/g, " | ").slice(0, 300)}`);
+    if (rate.isError || !/^\d+ of \d{3,} commands matching "photo\.rate":\n(?:.*\n)*photo\.rate {2}\S.*rating/.test(rate.text)) fail(`LibraryCommands photo.rate: ${rate.text.slice(0, 300)}`);
     const edit = await tool(ctx, "LibraryExecute", { command: "develop.set", params: { values: { "light.exposure": 0.8 }, ids: [lib.jpgId] } });
     out(`library edit=${edit.text.slice(0, 100)}`);
     const seen = (await tool(ctx, "LibraryInspect", { id: lib.jpgId })).text;

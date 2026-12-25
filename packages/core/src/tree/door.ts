@@ -9,6 +9,7 @@ import { isPictureName, writtenPlace, type ReplyFilesDeps } from "../sessions/re
 import { sendFileTool, showFiles, type SendFileToolDeps } from "../sessions/send-file-tool";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
+import { opensAt } from "../fence/open-level";
 import type { BotSessionContext } from "../bots/service";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { HookSession, TurnHooks } from "../runtime-sdk/turn-loop/hooks";
@@ -196,6 +197,13 @@ export class TreeDoor {
     return strictestLevel(levels) ?? "read-only";
   }
 
+  /** This computer's own floor for a file tool's write there (`remoteFloor`). None where the level has no sandbox on that environment: there it judges the
+   *  write itself, as it does a command's and as this computer does its own (`tree/peer-open.ts`). */
+  #floor(computer: string, tool: string, input: unknown, cwd?: string): string | undefined {
+    const os = this.#tree.directory.get(computer)?.os;
+    return os !== undefined && opensAt(this.#levelFor([computer]), os) ? undefined : this.#tree.remoteFloor?.(tool, input, cwd);
+  }
+
   /** THE DOOR's body: a call that goes to another computer, whichever way it came (the runtime's hook, `#handOff`, or a
    *  direct call, `dispatchRoutedCall`). One place for this computer's checks before anything runs there (its floor for a
    *  write that runs later, the pause and the lease, a plugin's card), the level, the tree context and the holder's own
@@ -218,7 +226,7 @@ export class TreeDoor {
     if (!route.online) return { kind: "answered", text: `Error: environment offline: ${route.computer} is offline`, isError: true };
     // This computer's own floors for the call, before anything runs there (the review's should-fix 3): a write by a
     // file tool to a place that runs later is refused by name, as bot-check refuses it for a path it can't resolve.
-    const floor = this.#tree.remoteFloor?.(name, input, route.cwd);
+    const floor = this.#floor(route.computer, name, input, route.cwd);
     if (floor !== undefined) return { kind: "denied", reason: floor };
     // The pause and the lease again, right before the call goes (the earlier hooks took time).
     const held = await this.#h.gate(signal);
@@ -388,7 +396,7 @@ export class TreeDoor {
       remove: async (p) => { forThis(p); return bare.remove(p); },
     };
     const floor = (path: string): void => {
-      const refused = this.#tree.remoteFloor?.("Write", { file_path: path }, route.cwd);
+      const refused = this.#floor(route.computer, "Write", { file_path: path }, route.cwd);
       if (refused !== undefined) throw new Error(refused);
     };
     // A patch's path is read as a file tool's is (`TreeRouter.route` on a Write): `/…`, `~` and `C:\\…` are the computer's own (its disk, as

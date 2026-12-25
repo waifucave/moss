@@ -10,7 +10,7 @@ import com.waifucave.moss.phone.model.QuestionDraft
  * A bot's open question while it is answered in the conversation: a card for each of its questions, where a press answers one, and all go
  * once each has its own. Whoever would rather say something else writes it in the message box: that is the answer then ([withWords]).
  */
-class QuestionRun(val question: AskQuestion) {
+class QuestionRun(override val question: AskQuestion) : WaitingAnswer {
     var draft by mutableStateOf(QuestionDraft(question))
         private set
     /** The questions that have their answer; it may still be changed while another waits. */

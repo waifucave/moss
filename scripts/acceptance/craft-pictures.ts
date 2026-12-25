@@ -22,7 +22,7 @@ import { dirname, join, resolve } from "node:path";
 import { answerOf, callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
-import { designRestJson, onePagePdf, paintedPng, smallSvg, solidPng } from "./creative-step";
+import { designRestJson, onePagePdf, paintedPng, smallSvg, solidPng, UNIT_FILE_PICKS } from "./creative-step";
 import { smallPng } from "./media-step";
 import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
@@ -116,6 +116,66 @@ const pressInLayer = (ctx: ExampleCtx, plugin: string, what: string, selector: s
 
 const isOpen = (ctx: ExampleCtx, e: EditorSpec): Promise<boolean> => inTreeHas(ctx, selectorsOf(e).view);
 const stateOf = (ctx: ExampleCtx, e: EditorSpec): Promise<string | undefined> => inLayer<string>(ctx, e.plugin, `(document.querySelector(${JSON.stringify(selectorsOf(e).root)}) || {}).getAttribute?.(${JSON.stringify(selectorsOf(e).stateAttr)}) || ''`);
+
+/** The photo library's question for files its export made (plugins/creative/client/library.ts, `saveMade`). */
+const PHOTOS_MADE = "photos-made";
+const MADE = "[data-library-made]";
+
+/** The editor's own export of the photos in the library, each to a file, as its export window makes them: the panel then asks where they go. */
+async function photosMade(ctx: ExampleCtx, plugin: string): Promise<void> {
+  const asked = await inLayer<string>(ctx, plugin, `(async () => {
+    if (window.lightcraft === undefined) return '';
+    const run = async (id, params) => JSON.parse(await window.lightcraft.command(id, JSON.stringify(params)));
+    const { photos } = await run('catalog.query', { limit: 10 });
+    for (const p of photos) await run('app.export', { path: p.fileName.replace(/\\.[^.]*$/, '') + '.jpg', ids: [p.id] });
+    return photos.length + ' exported';
+  })()`);
+  await until("the panel's question for the exported photos", 60_000, async () => ((await inLayer<string>(ctx, plugin, `(document.querySelector('${MADE} p') || {}).textContent || ''`)) === "2 photos are ready." ? true : undefined),
+    async () => `${asked ?? "nothing exported"}; the question: ${(await inLayer<string>(ctx, plugin, `(document.querySelector('${MADE}') || {}).textContent || ''`)) ?? "none"}`);
+}
+
+/** The contrast of the words on each of the question's buttons with what is behind them (WCAG's ratio): a main button whose
+ *  words can't be read in one of the two looks is a problem, as it was in dark with a colour name MOSS doesn't give. */
+async function photosMadeReadable(ctx: ExampleCtx, plugin: string): Promise<{ line: string; low: string[] }> {
+  const said = await inLayer<string>(ctx, plugin, `(() => {
+    const px = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = (c) => { px.clearRect(0, 0, 1, 1); px.fillStyle = c; px.fillRect(0, 0, 1, 1); return [...px.getImageData(0, 0, 1, 1).data]; };
+    const light = (c) => { const [r, g, b] = c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const card = document.querySelector('${MADE}');
+    if (card === null) return '[]';
+    return JSON.stringify([...card.querySelectorAll('p, button')].map((el) => {
+      const own = rgba(getComputedStyle(el).backgroundColor), ground = own[3] > 250 ? own : rgba(getComputedStyle(card).backgroundColor);
+      const a = light(rgba(getComputedStyle(el).color)), b = light(ground);
+      return [el.textContent, Math.round(10 * (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) / 10];
+    }));
+  })()`);
+  const all = JSON.parse(said || "[]") as [string, number][];
+  return { line: all.map(([t, r]) => `"${t}" ${r}`).join(", ") || "no question", low: all.length === 0 ? ["no question"] : all.filter(([, r]) => r < 4.5).map(([t, r]) => `"${t}" ${r}`) };
+}
+
+/** Closing the panel meanwhile asks; kept open, the press on Save them… puts both into the folder picked, and the question is gone. */
+async function photosMadeSaved(ctx: ExampleCtx, e: EditorSpec): Promise<string> {
+  const folder = join(ctx.userHome, "photos-made"), picks = join(ctx.root, UNIT_FILE_PICKS);
+  mkdirSync(folder, { recursive: true });
+  await pressInTree(ctx, "the panel's close mark", `button.cl-panel-tabs__close[aria-label="Close ${e.title}"]`);
+  const question = await until("the question before the panel closes", 20_000, async () => {
+    for (const d of await treeDocs(ctx.cdp)) {
+      const said = String(await ctx.cdp.evaluate(d.session, "(document.querySelector('[data-close-confirm] .cl-confirm__text') || {}).textContent || ''").catch(() => ""));
+      if (said !== "") return said;
+    }
+    return undefined;
+  });
+  await pressInTree(ctx, "Keep open", "[data-close-confirm] button", "Keep open");
+  writeFileSync(picks, `folder=${folder}\n`);
+  try {
+    await pressInLayer(ctx, e.plugin, "Save them…", `${MADE} button`, "Save them…");
+    await until("both photos in the picked folder", 60_000, async () => (readdirSync(folder).filter((f) => f.endsWith(".jpg") && readFileSync(join(folder, f)).length > 100).length === 2 ? true : undefined), async () => `the folder: ${readdirSync(folder).join(", ") || "empty"}`);
+    await until("the question gone", 20_000, async () => ((await inLayer<boolean>(ctx, e.plugin, `document.querySelector('${MADE}') === null && document.querySelector('[data-library-photos]') !== null`)) ? true : undefined));
+  } finally {
+    writeFileSync(picks, "");
+  }
+  return `closing the panel with two exported photos waiting asked "${question}"; kept open, Save them… wrote ${readdirSync(folder).sort().join(" and ")} into the folder picked`;
+}
 
 /** The question a panel with unsaved work asks when it is closed: answered "Close anyway", as a person who is done with it would. */
 async function answerCloseQuestion(ctx: ExampleCtx): Promise<boolean> {
@@ -878,6 +938,11 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         const b = JSON.parse(bar);
         if (b.headers !== 1 || (strip.chrome !== undefined && b.chrome !== strip.chrome) || b.buttons !== strip.buttons || !b.fits || !b.fills || !b.undo) into.problems.push(`${name}: strip ${bar}`);
       }
+      if (name0 === PHOTOS_MADE && plugin !== undefined) {
+        const { line, low } = await photosMadeReadable(ctx, plugin);
+        say(`${name} the question's contrast ${line}`);
+        if (low.length > 0) into.problems.push(`${name}: words of the question that can't be read well: ${low.join(", ")}`);
+      }
       // Sheets' editor is told MOSS's look with each change (its theme message): the appearance it was last sent follows the switch.
       if (panel?.key === "sheets" && plugin !== undefined) {
         const sent = await until(`Sheets' editor told the ${scheme} appearance`, 20_000, async () => {
@@ -893,7 +958,7 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       writeFileSync(join(o.out, name), png);
       // The named fixtures only, as in the other desktop picture jobs. Keep both appearances with
       // their original pixels even if a different panel fails after this one has been photographed.
-      if (process.env.GITHUB_ACTIONS === "true" && width === "column" && /^[a-z0-9-]+-column-(light|dark)\.png$/.test(name)) {
+      if (process.env.GITHUB_ACTIONS === "true" && (width === "column" || name0 === PHOTOS_MADE) && /^[a-z0-9-]+-(460|column|full)-(light|dark)\.png$/.test(name)) {
         const data = Buffer.from(png).toString("base64");
         console.log(`@@BEGIN craft ${name} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
         for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
@@ -1173,13 +1238,24 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
         m.facts.push(kept);
         await openMochi(ctx, e.plugin);
       }
+      if (e.key === "photos") {
+        await photosMade(ctx, e.plugin);
+        await pictureWidth(ctx, o, e, PHOTOS_MADE, "drawer", version, taken);
+        await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
+        await pictureWidth(ctx, o, e, PHOTOS_MADE, "column", version, taken);
+      }
       // The third layout: the panel at its full size, by its own button, over the conversation (the Files panel closed).
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
       await setFiles(ctx, false);
       await openOwnPanel(ctx.cdp, e.title);
       try {
         await fillWindow(ctx, true);
-        await pictureWidth(ctx, o, e, e.key, "full", version, taken);
+        await pictureWidth(ctx, o, e, e.key === "photos" ? PHOTOS_MADE : e.key, "full", version, taken);
+        if (e.key === "photos") {
+          m.facts.push(await photosMadeSaved(ctx, e));
+          say(`photos fact: ${m.facts.at(-1)}`);
+          await pictureWidth(ctx, o, e, e.key, "full", version, taken);
+        }
       } finally {
         await fillWindow(ctx, false);
         await setFiles(ctx, true);

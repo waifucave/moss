@@ -6,6 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
 import type { Level } from "@waifucave/moss-protocol";
+import { answersFor, makePhone } from "../../../test/tree/answer-support";
+import { Cluster } from "../../../test/tree/cluster-support";
+import { askedIn } from "../../approvals/what-was-asked";
+import { fencedExecutor } from "../../computers/fenced-executor";
+import { hostOsOf } from "../../runtime-sdk/turn-loop/home-deny";
+import type { PeerReviewer } from "../../tree/judge";
+import type { BridgeToolSource } from "../bridge/tools";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { FakeFence } from "../../contracts/fakes/fence";
 import { botQuestions } from "../../bots/questions";
@@ -109,11 +116,12 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
   const host = () => world!.host as unknown as DurableSessionHost;
   const started: unknown[] = [];
   /** A session of the person's (or a bot's), told the secret and GO, once its turn is over. */
-  const run = async (api: { url: string }, o: { by?: "bot"; level?: Level; model?: string; provider?: string; agents?: { name: string; pluginId: string; markdown: string }[] } = {}): Promise<string> => {
+  const run = async (api: { url: string }, o: { by?: "bot"; level?: Level; model?: string; provider?: string; agents?: { name: string; pluginId: string; markdown: string }[]; tools?: BridgeToolSource } = {}): Promise<string> => {
     const model = o.model ?? WIRES[0]![2];
     started.length = 0;
     const w: World = world = new World({
       durableHost: true, bridgeServerName: BRIDGE, ...(o.level === undefined ? {} : { level: o.level }),
+      ...(o.tools === undefined ? {} : { pluginTools: o.tools }),
       ...(o.agents === undefined ? {} : { pluginParts: { parts: async () => ({ skills: [], agents: o.agents!, hooks: [] }) } }),
       sessionCalls: async () => ({ sessions: [] }), sessionStart: async (p) => { started.push(p); return { session: "s_new" }; },
       glossary: (id, q, s) => agentGlossary({ registry: { entries: () => [], get: () => undefined, list: () => [], points: () => [] } as never, servers: () => [] } as never)(id, q, s),
@@ -211,6 +219,44 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
     const id = await run(api, { level: "read-only" });
     await over(id);
     expect([api.ofCopy().length > 1, existsSync(plan())]).toEqual([true, false]);
+  }, 60_000);
+
+  // (On Windows a command from another environment keeps its sandbox at this level, and no reviewer reads it.)
+  test.skipIf(process.platform === "win32")("works on another of the person's environments, whose reviewer is told what its own turn was asked, not what the person has said since", async () => {
+    const phone = await makePhone(), read: Parameters<PeerReviewer>[0][] = [], cluster = new Cluster();
+    try {
+      const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask, asked: (session) => askedIn(host(), session, () => undefined) });
+      const beta = await cluster.add("Beta", {
+        answers: () => answersFor(phone), askUser: () => phone.ask, reviewer: () => async (c) => { read.push(c); return "safe"; },
+        executor: (_n, home) => {
+          const held = { available: true, run: async () => ({ kind: "refused" as const, reason: "held to its folder" }) }, temp = join(home, "tmp"), mossHome = join(home, ".moss"), os = hostOsOf();
+          mkdirSync(temp, { recursive: true });
+          return fencedExecutor({ spawner: held, home, temp, mossHome, os, peerSpawner: () => held, peerFloor: { userHome: home, mossHome, os, pathFolders: () => [] } });
+        },
+      });
+      await studio.node.registry.setLevel("Studio", "automatic", { via: "terminal" });
+      await beta.node.registry.setLevel("Beta", "ask-risky", { via: "terminal" });
+      await cluster.join();
+      mkdirSync(join(beta.home, "Projects", "app"), { recursive: true });
+      const tools: BridgeToolSource = {
+        tools: async () => [{ name: "elsewhere", description: "Runs a command on Beta.", inputSchema: { type: "object", properties: { command: { type: "string" } } }, preload: true }],
+        call: async (session, c) => {
+          const { command } = c.input as { command: string };
+          const r = await studio.node.tools.run("Bash", { command: `cd home/Beta/Projects/app && ${command}` }, { session, sessionKind: "coding", cwd: "home/Studio", callId: c.callId, level: "automatic" });
+          return { content: [{ type: "text", text: JSON.stringify(r.output) }], isError: r.isError };
+        },
+      };
+      const gate = Promise.withResolvers<void>();
+      const id = await run(provider("messages", [sendCopy()], [[`mcp__${BRIDGE}__elsewhere`, { command: "sh -c 'printf walnut > made.txt'" }]], gate.promise), { tools });
+      const ends = () => host().history(id).filter((r) => r.type === "turn_ended").length;
+      await waitFor(() => host().get(id)?.status === "idle" && ends() === 1, "the turn's end");
+      await host().sendUser(id, { text: "Now something else.", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: world!.clock.now() });
+      await waitFor(() => ends() === 2 && host().get(id)?.status === "idle", "the next turn");
+      gate.resolve();
+      await over(id);
+      expect(read.map((c) => [c.method, c.asked])).toEqual([["tool.run", `The user, in their own last message: "${SECRET} GO"`]]);
+      expect(readFileSync(join(beta.home, "Projects", "app", "made.txt"), "utf8")).toBe("walnut");
+    } finally { cluster.close(); }
   }, 60_000);
 
   test("a session a bot started has it too", async () => {
