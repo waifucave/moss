@@ -56,6 +56,9 @@ final class BasicReplyUITests: XCTestCase {
         for _ in 0..<2 {
             row.withOffset(CGVector(dx: page.maxX - 60, dy: before.midY)).press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: 60, dy: before.midY)))
         }
+        // One swipe more than there are photos answers nothing.
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "reply-thread").firstMatch.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["Cancel reply"].exists)
         XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertLessThan(first.frame.minX, before.minX)
         XCTAssertLessThanOrEqual(last.frame.maxX, page.maxX + 1)

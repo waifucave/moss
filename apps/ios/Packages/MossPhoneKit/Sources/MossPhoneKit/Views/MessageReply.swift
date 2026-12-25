@@ -75,7 +75,7 @@ struct MessageActions: ViewModifier {
                         .opacity(min(1, -offset / 48)).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
-                .gesture(HorizontalPan(leftward: true, enabled: !model.gone, changed: { moved, gone in
+                .gesture(HorizontalPan(leftward: true, enabled: !model.gone, past: true, changed: { moved, gone in
                     offset = max(-80, min(0, moved))
                     if gone <= -56, !crossed {
                         crossed = true

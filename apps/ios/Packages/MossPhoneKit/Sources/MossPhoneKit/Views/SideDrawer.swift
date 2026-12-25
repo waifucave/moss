@@ -14,11 +14,13 @@ extension EnvironmentValues {
 
 /// Decide once, before the page starts moving. A horizontal scroller with room to
 /// travel in this direction, an editor, or an active text selection keeps its pan.
+/// With `past` one keeps it at its end too: who swipes through photos and goes on once more means the photos.
 /// How far a swipe went counts from where the finger went down: the system's own distance begins only where it recognised the
 /// swipe, and what the finger did before is missing from it, most of a quick swipe when the app was busy just then.
 struct HorizontalPan: UIGestureRecognizerRepresentable {
     let leftward: Bool
     let enabled: Bool
+    var past = false
     /// `moved` since the swipe was recognised, for what moves with the finger; `gone` since the finger went down, for what it decides.
     let changed: (_ moved: CGFloat, _ gone: CGFloat) -> Void
     /// `gone` as above, and where its speed would take it.
@@ -27,6 +29,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var leftward = false
         var enabled = true
+        var past = false
         var began: TimeInterval = 0
         /// Where the finger went down, in the window: what it lies on may move.
         var down: CGFloat = 0
@@ -47,7 +50,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
                     let left = -inset.left
                     let right = scroll.contentSize.width + inset.right - scroll.bounds.width
                     let canScroll = leftward ? scroll.contentOffset.x < right - 1 : scroll.contentOffset.x > left + 1
-                    if right > left + 1, canScroll {
+                    if right > left + 1, canScroll || past {
                         return false
                     }
                 }
@@ -81,6 +84,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.leftward = leftward
         context.coordinator.enabled = enabled
+        context.coordinator.past = past
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
