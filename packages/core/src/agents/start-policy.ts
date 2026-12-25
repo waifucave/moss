@@ -47,6 +47,7 @@ import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { callRefusal, checkAgentStart, modelName, splitWorker, type CheckedStart, type StartCheckOptions } from "./start-check";
 import { environmentOf } from "../tree/environment-names";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
+import { checkHeldStart } from "./held-tools";
 import { AGENTS_PER_BOT_DEFAULT, AGENTS_PER_BOT_TITLE } from "../settings";
 
 /** How many of the user's messages' worth of starts a conversation has between two of them. */
@@ -244,6 +245,9 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     if (named !== undefined && def === undefined) return refused(`Agent was refused: no agent definition ${named.slice(0, 120)} (Glossary lists them as <plugin>:<id>)`);
     const unreadable = callRefusal(input);
     if (unreadable !== undefined) return refused(`Not started: ${unreadable}.`);
+    const held = (elsewhere?: string): AgentStartClass | undefined => { try { checkHeldStart(def?.held, { backend, ...(elsewhere === undefined ? {} : { elsewhere }) }); return undefined; } catch (err) { return refused(`Not started: ${(err as Error).message}`); } };
+    const kept = held();
+    if (kept !== undefined) return kept;
     const contained = await o.contained(backend);
     if (contained && !CONTAINED_ORIGINS.has(origin)) return refused(`Agent was refused: an agent starts only from the person's message, an agent's report or a routine's run, not from a ${origin} message`);
     if (!contained && (origin !== "user" || ctx.kind !== "bot")) {
@@ -275,6 +279,8 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
       return refused(`Not started: ${err instanceof Error ? err.message : String(err)}.`);
     }
     const computer = place.computer === "" ? ctx.computer : place.computer;
+    const there = computer === ctx.computer ? undefined : held(computer);
+    if (there !== undefined) return there;
     // The call as it was checked is the call that runs.
     const call = { ...asked, worker: place.worker, root: place.root, ...(place.computer === "" ? (where === undefined ? {} : { environment_id: where }) : { environment_id: place.computer }) };
     const wish: AgentWish = { backend, computer, text, root: place.root, ...(place.key === undefined ? {} : { key: place.runs!.model }) };

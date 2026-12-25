@@ -24,7 +24,7 @@ import { startedId } from "../started-id";
 import { agentMethods, lateAgentMethods, movedThere, startedThere } from "../rpc";
 import type { MethodHandler } from "../../rpc/handler";
 import { Handed, HandOver } from "../hand-over";
-import { markMoving, readAgentRecord } from "../records";
+import { markMoving, readAgentRecord, writeAgentRecord } from "../records";
 import { SentFiles } from "../sent-files";
 import { sessionMetaPath } from "../../sessions/ids";
 import { peerSessionMethods, sessionsMethods, stagePictureHere } from "../../bots/rpc";
@@ -207,7 +207,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
         if (box.lost?.(call) === true) { p.net.partition(STUDIO, LAPTOP); throw new ContractError("computer_offline", `${computer} can't be reached now.`); }
         return r as never;
       },
-      agent: (id) => { const m = w.manager.movable(id); return m && { movable: box.stuck?.has(id) !== true, ...(box.others?.has(id) ? { saved: "fake" } : {}), name: m.name, ...(m.folders === undefined ? {} : { folders: m.folders }), ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
+      agent: (id) => { const m = w.manager.movable(id); return m && { movable: box.stuck?.has(id) !== true, ...(m.held === undefined ? {} : { held: m.held }), ...(box.others?.has(id) ? { saved: "fake" } : {}), name: m.name, ...(m.folders === undefined ? {} : { folders: m.folders }), ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
     });
     let moves = makeMoves();
     /** As the engine starts again: what a move keeps in memory is gone. */
@@ -1812,6 +1812,14 @@ describe("a session of an agent that keeps its conversations itself", () => {
     expect((await settled(w, id, "ready", "failed")).state).toBe("ready");
   });
 
+  test("a session whose agent is held to some tools stays: another environment doesn't keep to the list yet", async () => {
+    const w = world();
+    const { id } = await begun(w);
+    writeAgentRecord(w.p.a.mossHome, { ...readAgentRecord(w.p.a.mossHome, id)!, held: { only: ["Read"] } });
+    expect(() => w.moves.start(id, "Laptop", true)).toThrow("is held to some tools");
+    oneKeeper(w, id, "Studio");
+  });
+
   test("one that is open outside MOSS isn't moved, whenever that shows, and nothing is left there", async () => {
     const w = world();
     const { id, sid } = await begun(w);
@@ -2130,6 +2138,12 @@ describe("a project goes to another environment", () => {
     expect((await ready(w, lead)).project).toMatchObject({ sessions: 0, stays: [{ session: codex, why: "program", agent: "fake, which isn't on Laptop" }] });
     w.moves.stop(lead);
     w.box.noAgent = [];
+    // One held to some tools stays too.
+    const record = readAgentRecord(w.p.a.mossHome, codex)!;
+    writeAgentRecord(w.p.a.mossHome, { ...record, held: { only: ["Read"] } });
+    expect((await ready(w, lead)).project!.stays).toMatchObject([{ session: codex, why: "program", agent: "fake, which is held to some tools" }]);
+    w.moves.stop(lead);
+    writeAgentRecord(w.p.a.mossHome, record);
     // One whose record its agent has cleared away, or that can't go along whole, stays for that reason, and holds nobody back.
     const file = join(w.p.a.userHome, rel);
     rmSync(file);

@@ -242,6 +242,19 @@ describeWithEmbeddedRuntime("MOSS's own agent", (spawn) => {
     expect(t.host.get(id)?.planning).toEqual({ then: "ask" });
   });
 
+  test("a session held to some tools puts its plan to the person all the same, and once started has the tools of its list and no more", async () => {
+    const t = own();
+    const id = await t.start(MOSS_CODE_ID, { model: MODEL, definition: { pluginId: "acme", id: "reader" }, held: { only: ["Read"] } });
+    await t.w.manager.setLevel(id, "accept-edits");
+    await t.w.manager.setLevel(id, "read-only", {});
+    await t.say(id, `${call("ExitPlanMode", { plan: PLAN })}\n${call("Write", { file_path: t.file, content: "x" })}`);
+    const card = await t.asked(id);
+    expect(card.questions).toEqual([expect.objectContaining({ plan: PLAN })]);
+    t.answer(id, card.callId, PLAN_START);
+    await t.idle(id, 2);
+    expect([t.host.get(id)?.level, t.host.get(id)?.planning, existsSync(t.file)]).toEqual(["accept-edits", undefined, false]);
+  });
+
   test("a plan it began by itself is the same card, and no card to allow a tool; where it only reads nobody is asked", async () => {
     const t = own();
     const id = await t.start(MOSS_CODE_ID, { model: MODEL });

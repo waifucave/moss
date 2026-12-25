@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { LEVELS, type Level } from "@waifucave/moss-protocol";
 import type { SessionFork } from "../contracts/agent-backend";
+import { heldKept, type HeldTools } from "./held-tools";
 
 export interface DaemonAgentRecord {
   v: 1;
@@ -63,6 +64,8 @@ export interface DaemonAgentRecord {
   first?: string;
   /** The plugin agent definition it started from, `<plugin>:<id>`. */
   definition?: string;
+  /** The tools that definition holds the session to (held-tools.ts), as they were when it started. */
+  held?: HeldTools;
   /** A chat (`agents/chat.ts`): it sees its own folder alone. */
   chat?: true;
   /** The person opened it from MOSS's own window (`agent.start` from the app), which draws what an agent writes in
@@ -169,6 +172,8 @@ export function readAgentRecordFully(home: string, sessionId: string, read: (pat
   if (r.level !== undefined && !(LEVELS as readonly string[]).includes(r.level)) return { kind: "malformed" };
   if (r.chosen !== undefined && !(LEVELS as readonly string[]).includes(r.chosen)) delete r.chosen;
   if (r.first !== undefined && typeof r.first !== "string") delete r.first;
+  // (A list that can't be read holds it to nothing, never to everything.)
+  if (r.held !== undefined) r.held = heldKept(r.held)!;
   if (r.fork !== undefined && !SavedFork.safeParse(r.fork).success) return { kind: "malformed" };
   // A name of any other shape is dropped, not trusted: the session then gets a new one.
   if (r.bridge !== undefined && !(typeof r.bridge === "string" && BRIDGE_NAME_RE.test(r.bridge))) delete r.bridge;

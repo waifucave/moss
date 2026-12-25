@@ -56,6 +56,8 @@ import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
 import { GLOSSARY } from "../bridge/tools";
 import { failureWords } from "../../projector/failure-words";
+import { mayHave } from "../held-tools";
+import { helpersOf } from "./helpers";
 import { ScriptCalls } from "../../projector/script-calls";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
 import { ownSocketSandbox, runtimeSessionTemp } from "../../fence/runtime-sockets";
@@ -699,7 +701,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "coordinating" | "planAsked">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -778,7 +780,7 @@ export class MossCodeBackend implements AgentBackend {
     // Agents of its own only in the person's sessions: a bot sends off its agents itself, with its own limit on how many.
     // Sending an agent off does nothing yet, so it is never asked about: each step of that agent is judged as the session's own are. It works in
     // the background unless the call says otherwise, so the person writes on meanwhile. A chat has no repository, so its agents work in its folder.
-    const sendsAgents = spec.bot === undefined && spec.served !== true && spec.coordinating !== true && !small;
+    const sendsAgents = spec.bot === undefined && spec.served !== true && spec.coordinating !== true && !small && mayHave(spec.held, "Agent", true);
     const agentHook: HookCallbackMatcher[] = !sendsAgents ? [] : [{
       matcher: "Agent",
       failClosed: true,
@@ -867,18 +869,23 @@ export class MossCodeBackend implements AgentBackend {
     const sendFile = chat === undefined || small ? undefined : deps.chatFiles?.({ sessionId: spec.shellSession, folder: chat.folder });
     const deleteFile = chat === undefined || small ? undefined : chatDeleteTool(chat);
     const servedTools = [...(shellTools ?? []), ...(small ? [] : routing?.tools ?? []), ...(sendFile === undefined ? [] : [sendFile]), ...(deleteFile === undefined ? [] : [deleteFile])].filter((t) =>
-      !spec.coordinating || ["Bash", "PowerShell", "exec_command", "write_stdin"].includes(t.name));
-    const nativeTools = spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : [...(chat !== undefined ? chatTools(denyOs) : MOSS_CODE_TOOLS), ...(sendsAgents ? ["Agent"] : []), ...(workflows ? ["Workflow"] : [])];
+      mayHave(spec.held, t.name, true) && (!spec.coordinating || ["Bash", "PowerShell", "exec_command", "write_stdin"].includes(t.name)));
+    const nativeTools = (spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : [...(chat !== undefined ? chatTools(denyOs) : MOSS_CODE_TOOLS), ...(sendsAgents ? ["Agent"] : []), ...(workflows ? ["Workflow"] : [])]).filter((t) => mayHave(spec.held, t, true));
     const shellServer = servedTools.length === 0 ? undefined : coreToolsServer(() => servedTools);
     // The runtime's capability switch and its explicit built-in list must both offer exec.
-    const script = !small && chat === undefined && spec.served !== true && deps.execTool?.(spec.bot) === true;
+    const script = !small && chat === undefined && spec.held === undefined && spec.served !== true && deps.execTool?.(spec.bot) === true;
+    const helpers = !sendsAgents || !spec.helpers?.length ? undefined : helpersOf(spec.helpers, {
+      own: [...new Set([...nativeTools, ...servedTools.map((t) => t.name)])], ...(bridge === undefined ? {} : { server: bridge.name }),
+      bridge: (spec.bridge?.tools ?? []).map((name) => ({ name, ...(spec.bridgeFull?.[name] === undefined ? {} : { full: spec.bridgeFull[name] }) })), ...(deps.log ? { log: deps.log } : {}),
+    });
     const options: Options = {
       ...base,
+      ...(helpers === undefined ? {} : { agents: helpers }),
       ...runtimeGit(),
       ...(spec.folders?.length ? { additionalDirectories: [...spec.folders] } : {}),
       ...(spec.compactAt === undefined ? {} : { compactionThreshold: spec.compactAt }),
       ...(gateOfMany === undefined ? {} : { workflowAgents: { atOnce: many!.atOnce, onStart: (agent: ManyAgentStart, { signal }: { signal: AbortSignal }) => gateOfMany.may(agent, signal) } }),
-      tools: small ? SMALL_TOOLS.filter((t) => nativeTools.includes(t)) : [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL]), ...(script ? ["exec"] : [])],
+      tools: small ? SMALL_TOOLS.filter((t) => nativeTools.includes(t)) : [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined || !mayHave(spec.held, ASK_USER_QUESTION_TOOL, true) ? [] : [ASK_USER_QUESTION_TOOL]), ...(script ? ["exec"] : [])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.
       ...(small ? {

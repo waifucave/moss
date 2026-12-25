@@ -27,6 +27,8 @@ export interface BridgeToolDef {
   /** A plugin tool's declared title (its listing's `title`, plain and bounded), for the conversation only: never listed
    *  to the agent (`listedBridgeTool`). */
   displayTitle?: string;
+  /** A plugin tool's whole name (`<server>__<tool>`) where `name` is a short form of it. Never listed to the agent. */
+  full?: string;
   /** Agent SDK 0.0.120: a PER-CALL concurrency answer for this tool, as `CoreToolDef.concurrentWhen` is for a core
    *  tool: a synchronous pure function of one call's input, in memory only, exactly `true` only when THAT call may
    *  run beside the round's other calls. Only `run_tool` carries one (`agents/plugin-reach.ts`), because whether
@@ -72,6 +74,8 @@ export interface AgentSessionFacts {
   root: string;
   /** The plugins the person turned off for this session. */
   off?: readonly string[];
+  /** The tools its agent definition holds it to (held-tools.ts). */
+  held?: import("../held-tools").HeldTools;
   /** How this agent is given an on-demand tool (`agents/exposure.ts`); absent: up front, as every tool was. */
   exposure?: import("../exposure").AgentExposure;
   /** The model it runs on now, as the catalog names it. */
