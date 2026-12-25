@@ -27,6 +27,8 @@ export interface MainComputerOptions {
   /** Whether the core watches for wakes itself (the boot clock against the awake clock); on by default. */
   watchSleep?: boolean;
   userActive?: () => boolean;
+  /** `LeaseCoordinatorOptions.paired`. */
+  paired?: () => Promise<void>;
   /** `LeaseCoordinatorOptions.lead`. */
   lead?: () => Promise<void>;
   /** What keeps the machine awake while work runs; the OS's by default. */
@@ -90,6 +92,7 @@ export function startMainComputer(o: MainComputerOptions): MainComputerHandle {
   coordinator = new LeaseCoordinator({
     self: o.self, lease, choice, registry: o.registry, transport: o.transport, clock,
     ...(o.userActive ? { userActive: o.userActive } : {}),
+    ...(o.paired ? { paired: o.paired } : {}),
     ...(o.lead ? { lead: o.lead } : {}),
     ...(o.log ? { log: o.log } : {}),
     ...pick(o.timings ?? {}, ["renewEveryMs", "readEveryMs", "takeoverDelayMs", "nudgeWaitMs", "reachTimeoutMs", "retryMs", "noScopeGraceMs", "makeMainWaitMs", "handOverConfirmMs"]),

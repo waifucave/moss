@@ -11,7 +11,7 @@
 // one passed it, with the changes that came in between: one of them made it red. A run in which the job or the row did not run says nothing either way; at most RUNS_BACK runs are looked at.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { BRANCH, isRunOf, type Target, TARGETS } from "./full-run";
+import { BRANCH, isRunOf, SET_BRANCH, type Target, TARGETS } from "./full-run";
 
 export const RUNS_BACK = 12;
 const WHY_MAX = 240;
@@ -84,8 +84,8 @@ export function readReds(d: Doors, repo: string, targets: readonly Target[] = TA
     }
   };
   const parsed = <T>(text: string): T[] => text.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as T);
-  const runs = [1, 2, 3].flatMap((page) => parsed<Run>(ask(["api", "--method", "GET", `repos/${repo}/actions/runs`, "-f", `branch=${BRANCH}`, "-f", "event=workflow_dispatch", "-f", "per_page=100", "-f", `page=${page}`,
-    "--jq", ".workflow_runs[] | {id, path, display_title, head_sha, status, conclusion, created_at, html_url}"])))
+  const runs = [BRANCH, SET_BRANCH].flatMap((branch) => [1, 2, 3].flatMap((page) => parsed<Run>(ask(["api", "--method", "GET", `repos/${repo}/actions/runs`, "-f", `branch=${branch}`, "-f", "event=workflow_dispatch", "-f", "per_page=100", "-f", `page=${page}`,
+    "--jq", ".workflow_runs[] | {id, path, display_title, head_sha, status, conclusion, created_at, html_url}"]))))
     .filter((r) => r.status === "completed" && !["cancelled", "skipped"].includes(r.conclusion ?? "")).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   const jobs = new Map<number, Job[]>(), logs = new Map<number, string>();
   const jobsOf = (r: Run): Job[] => {

@@ -5,7 +5,7 @@ description: A routine runs a bot with saved instructions on a schedule or when 
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-A routine runs a bot with saved instructions when something happens: a time comes round, or a service calls the routine's webhook.
+A routine runs a bot with saved instructions when something happens: a time comes round, or a service calls the routine's webhook. This page is about your bots' routines, in MOSS. Coding work that comes back has [routines of its own](/docs/moss-code/#routines) in MOSS Code.
 
 ## Making one
 
@@ -23,7 +23,7 @@ Open the bot's side panel, from the button at the top right of its conversation.
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
-- **Edit** changes its name, its schedule, what it does and the model its runs go on.
+- **Edit** changes its name, its schedule, what it does, the model its runs go on, and what a run does [with no internet](#with-no-internet).
 
 ## A routine is a file
 
@@ -46,6 +46,7 @@ Read my inbox and post a short brief.
 - `timezone` is optional, such as `Europe/London`: the zone its schedule is read in.
 - `missed` is what happens to runs missed while the environment was off: `run-once` (the default) runs one of them when it's back, `skip` drops them.
 - `model` and `effort` are optional. By default, the routine uses the bot’s model and effort. To use a different model for this job, choose it under **Edit** or put its full ID in `model`. If it’s unavailable, the run uses the bot’s model and the report says so.
+- `offline` is optional: `wait`, `local` or `skip` ([with no internet](#with-no-internet)).
 - Everything after the second `---` is the instructions.
 
 MOSS adds an `id` line when it first reads a file without one. Keys never go in the file.
@@ -67,6 +68,10 @@ A cron line is five fields: minute, hour, day of the month, month and day of the
 A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine. The routine's key is kept in your system's secret store, never in the file. A webhook routine's card says that anyone with the address can start it.
 
 What the service sends reaches the bot marked as outside text it shouldn't take orders from. The call comes through a WaifuCave forwarder by default: [What leaves your environment](/docs/privacy/#webhook-routines) says what it sees and how long it holds a call.
+
+## With no internet
+
+A run that can't reach its model because the environment has no connection never asks you. It waits, and runs once when the connection is back. You can choose otherwise for all of them in MOSS's **Settings**, **Models**, **Routines with no internet**, or for one routine under **Edit**: run on the [small model MOSS brings](/docs/setup/#the-small-model-moss-brings), or skip the run.
 
 ## Its approval level
 
