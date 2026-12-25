@@ -3,11 +3,12 @@
   "owner": "C",
   "methods": {
     "card.list": {
-      "doc": "Every pending card with its sealed fields, for the app's main process and the iOS app.",
+      "doc": "Every pending card with its sealed fields, for the app's main process and the iOS app; to the person's own terminal those of the conversations it follows, to read.",
       "owner": "C",
       "direction": "to-daemon",
       "roles": [
         "app",
+        "cli",
         "remote"
       ],
       "noSessions": true,

@@ -28,7 +28,8 @@ export const ENV_NAMES: readonly EnvName[] = [
   // The sign-in project (accounts)
   { name: "MOSS_SUPABASE_URL", kind: "var", required: true },
   { name: "MOSS_SUPABASE_ANON_KEY", kind: "var", required: true },
-  { name: "MOSS_SUPABASE_SERVICE_ROLE_KEY", kind: "secret", required: true },
+  // Optional: it switches on the deletion of accounts, which waits for the hooks and push services too, so it is set once those run.
+  { name: "MOSS_SUPABASE_SERVICE_ROLE_KEY", kind: "secret", required: false },
   { name: "MOSS_SIGNING_JWKS", kind: "secret", required: true, generate: "signing-jwks" },
   // Webhook forwarder
   { name: "MOSS_TAG_KEYS", kind: "secret", required: true, generate: "tag-keys" },
@@ -136,7 +137,7 @@ export const SERVICES: readonly ServiceSpec[] = [
     after: [],
     why: "the others hold a service binding to it (Cloudflare refuses a binding to a Worker that does not exist) and read its keys at their first request",
     // The second deletes a person's sign-in with their account; without it the Worker refuses every deletion.
-    secrets: [secret("SIGNING_JWKS", "MOSS_SIGNING_JWKS"), secret("AUTH_SERVICE_ROLE_KEY", "MOSS_SUPABASE_SERVICE_ROLE_KEY")],
+    secrets: [secret("SIGNING_JWKS", "MOSS_SIGNING_JWKS"), secret("AUTH_SERVICE_ROLE_KEY", "MOSS_SUPABASE_SERVICE_ROLE_KEY", false)],
     vars: (s) => ({
       ISSUER: s.issuer,
       PATH_PREFIX: s.accountsPrefix,
