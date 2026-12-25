@@ -12,6 +12,8 @@ export interface CardMeta {
   /** Who raised it (`user`: the person's own change); absent in a meta that doesn't say. */
   origin?: string;
   subject?: string;
+  /** The session it belongs to; absent when that session isn't one of this environment's. */
+  session?: string;
   bot?: string;
   computer: string | null;
   /** The environment that takes its answer, while it can't be reached from here. */
@@ -30,7 +32,7 @@ export interface StripBotInfo {
 
 /** A pending card as the island draws it: a subset of the island's `IslandCard`, kept in sync by the layer build. */
 export type IslandStripCard =
-  | { id: string; kind: "approval"; tool?: boolean; titled?: true; access?: "app" | "foreground"; source?: StripBotInfo; computer?: string; away?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always"; more?: true }[] }
+  | { id: string; kind: "approval"; tool?: boolean; titled?: true; session?: string; access?: "app" | "foreground"; source?: StripBotInfo; computer?: string; away?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always"; more?: true }[] }
   | { id: string; kind: "link"; source?: StripBotInfo; computer?: string; away?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] };
 
 /** Pairing words belong in a local window. */
@@ -56,6 +58,6 @@ export function islandCards(cards: readonly CardMeta[], bots: readonly StripBotI
       ...options,
     };
     if (c.kind === "elicitation") return { ...base, kind: "link" as const };
-    return { ...base, kind: "approval" as const, ...(c.kind === "tool" || c.kind === "agent-permission" ? { tool: true } : {}), ...(c.kind === "plugin-ok" || (c.kind === "change" && (c.subject === "local-model" || c.subject === "default-model")) ? { titled: true as const } : {}), ...(c.access !== undefined ? { access: c.access } : {}) };
+    return { ...base, kind: "approval" as const, ...(c.kind === "tool" || c.kind === "agent-permission" ? { tool: true } : {}), ...(c.kind === "agent-permission" && c.session !== undefined ? { session: c.session } : {}), ...(c.kind === "plugin-ok" || (c.kind === "change" && (c.subject === "local-model" || c.subject === "default-model")) ? { titled: true as const } : {}), ...(c.access !== undefined ? { access: c.access } : {}) };
   });
 }

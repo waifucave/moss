@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ISLAND, LIQUID, islandRect, stripRect, topInset } from "../src/model/geometry";
 import { housingOf, islandMode, islandPlacement, overlayWindow, OVERLAY, ISLAND_WINDOW, toWindowRect, type SurfaceEnvironment } from "../src/model/placement";
 import { IslandSurface, type SurfaceHostApi } from "../src/ui/IslandSurface";
+import { fakeCore } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { openSessionWith } from "../src/ui/hosted";
 import { IslandApp, IslandHostContext, useIslandHost, type IslandHost } from "../src/ui/host";
 import { mockSealedKit } from "../src/mock-kit";
 import { SealedKitContext } from "../src/ui/sealed";
@@ -231,9 +233,19 @@ describe("the entries the manifest names", () => {
   test("every component the manifest names is an export of the client entry", () => {
     for (const entry of manifest.contributes.ui) expect(typeof (client as Record<string, unknown>)[entry.component]).toBe("function");
     // What an island does for every card, on top of everything: its OK card says so (the same capabilities a copy holds).
-    expect(manifest.capabilities).toEqual(["approvals", "approvals.all", "bots.read", "activity.read.bots", "overlay"]);
+    expect(manifest.capabilities).toEqual(["approvals", "approvals.all", "bots.read", "activity.read.bots", "overlay", "shell.control"]);
     // The island declares the slot and draws its own Needs you; every other tab (Usage, Devices) is another plugin's entry.
     expect(manifest.contributes.ui.map((e) => e.spot)).toEqual(["app.surface"]);
+  });
+
+  test("a card's session is asked of the app by its place alone, and a refusal is a no", async () => {
+    let opened = true;
+    const core = fakeCore({ "app.openIn": () => (opened ? { opened, started: false } : { opened, refused: "MOSS Code didn't open it." }) });
+    expect(await openSessionWith(core, "agent_1")).toBe(true);
+    opened = false;
+    expect(await openSessionWith(core, "agent_1")).toBe(false);
+    expect(await openSessionWith(undefined, "agent_1")).toBe(false);
+    expect(core.calls[0]).toEqual({ method: "app.openIn", params: { what: { kind: "session", session: "agent_1" } } });
   });
 
   test("IslandApp reads the host; without one it draws nothing", async () => {

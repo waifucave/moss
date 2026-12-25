@@ -20,7 +20,7 @@
 // `card.answer` and `card.confirm` are on no list: a card is answered only on the sealed path. A part's OWN plugin's
 // settings are not here: every part reads and writes them through the plugin API (`settings.get`/`set`, the core's
 // `plugin.layer.call`), at every scope, as its host half does.
-import { LEVELS, NOT_A_SETTING, PLAN_KEEP, PLAN_QUESTION, PLAN_START, RECENT_FOLDERS_MAX, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type ChatReach, type SessionKind } from "@waifucave/moss-protocol";
+import { LEVELS, NOT_A_SETTING, PLAN_KEEP, PLAN_QUESTION, PLAN_START, RECENT_FOLDERS_MAX, SessionId, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type ChatReach, type SessionKind } from "@waifucave/moss-protocol";
 import { withImplied } from "@waifucave/moss-plugin-sdk";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
 import { resend } from "./resend";
@@ -662,6 +662,8 @@ export interface TreeRoute {
   /** Shows a session's tab in the window (a part started it on the person's press; one press is spent by the start, so the
    *  window itself takes the new session's tab). */
   openSession?(windowId: number, session: string): void;
+  /** Brings MOSS Code forward at a session, from wherever the part is drawn (`app.openIn`). */
+  showSession?(session: string): Promise<void>;
   /** Whether the engine has private chats (`PRIVATE_CHATS_FEATURE`). */
   privateChats?(): boolean;
   /** The picked folders' tokens (the Plugins page's); absent, `ui.pick` and a picked install are refused. */
@@ -1175,7 +1177,9 @@ const OTHER_PROGRAM = "moss";
 
 /** `app.openIn` from a part: `{ what: { kind: "window" } }` or `{ what: { kind: "bot", bot } }` and nothing else; the program is
  *  the other one, never the page's word. A bot needs the read of bots as well (it names one). The engine starts MOSS when it
- *  isn't running and answers `{ opened, started }` or `{ opened: false, refused }`. */
+ *  isn't running and answers `{ opened, started }` or `{ opened: false, refused }`.
+ *  `{ what: { kind: "session", session } }` is MOSS Code's own place, for a part that has no tabs around it (a surface on the screen, which the
+ *  background host may draw): main brings MOSS Code forward at it. As with `shell.go`, a session takes no read: nothing of it is told. */
 async function openIn(r: TreeRoute, part: string, has: (cap: string) => boolean): Promise<unknown> {
   const raw = obj(r.params);
   if (Object.keys(raw).some((k) => k !== "what")) throw r.refuse("Open in names a place only");
@@ -1185,7 +1189,14 @@ async function openIn(r: TreeRoute, part: string, has: (cap: string) => boolean)
     if (!has("bots.read")) throw r.refuse("opening a bot takes the bots.read capability as well as shell.control");
     return r.request("app.openIn", { program: OTHER_PROGRAM, what: { kind: "bot", bot: what.bot } });
   }
-  throw r.refuse("MOSS opens its window or a bot's conversation");
+  if (what.kind === "session" && Object.keys(what).length === 2 && SessionId.safeParse(what.session).success) {
+    if (r.showSession === undefined) throw r.refuse("no window shows a session here");
+    try { await r.showSession(what.session as string); return { opened: true, started: false }; } catch (err) {
+      r.log(`tree: ${part}: a session wasn't shown: ${err instanceof Error ? err.message : String(err)}`);
+      return { opened: false, refused: "MOSS Code didn't open it." };
+    }
+  }
+  throw r.refuse("a window, a bot's conversation or a session");
 }
 
 /** `agent.recent` from a part: the person's last agent, model, effort and computer, never a folder (a page gets those as
