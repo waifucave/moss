@@ -14,6 +14,8 @@ export interface ProgramAnswer {
   /** Its exit code; null when it couldn't be started or was ended at its limit. */
   code: number | null;
   stdout: string;
+  /** It was ended at its limit: no answer, which is another thing than a program that isn't there. */
+  late?: true;
 }
 export interface ProgramAsk { cwd?: string; env?: Readonly<Record<string, string | undefined>>; limitMs: number }
 
@@ -30,6 +32,9 @@ function answerFile(): { folder: string; file: string; fd: number } | undefined 
   }
 }
 
+const ended = (r: { status: number | null; error?: Error }, stdout: string): ProgramAnswer =>
+  ({ code: r.error === undefined ? r.status : null, stdout, ...((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT" ? { late: true as const } : {}) });
+
 /** Blocking: for a thread that isn't the engine's main one, a program's own start, and the command line. */
 export function programAnswer(command: string, args: readonly string[], o: ProgramAsk): ProgramAnswer {
   const shared = { ...(o.cwd !== undefined ? { cwd: o.cwd } : {}), ...(o.env !== undefined ? { env: { ...o.env } } : {}), timeout: o.limitMs, killSignal: "SIGKILL" as const, windowsHide: true };
@@ -37,10 +42,10 @@ export function programAnswer(command: string, args: readonly string[], o: Progr
   try {
     if (to === undefined) {
       const r = spawnSync(command, [...args], { ...shared, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-      return { code: r.error === undefined ? r.status : null, stdout: `${r.stdout ?? ""}` };
+      return ended(r, `${r.stdout ?? ""}`);
     }
     const r = spawnSync(command, [...args], { ...shared, stdio: ["ignore", to.fd, "ignore"] });
-    return { code: r.error === undefined ? r.status : null, stdout: readFileSync(to.file, "utf8") };
+    return ended(r, readFileSync(to.file, "utf8"));
   } finally {
     if (to !== undefined) {
       try { closeSync(to.fd); } catch { /* closed */ }
@@ -59,7 +64,7 @@ export async function programAnswerLater(command: string, args: readonly string[
     const limit = setTimeout(() => { late = true; child.kill("SIGKILL"); }, o.limitMs);
     const code = await child.exited;
     clearTimeout(limit);
-    return { code: late || child.signalCode !== null ? null : code, stdout: await readFile(to.file, "utf8") };
+    return { code: late || child.signalCode !== null ? null : code, stdout: await readFile(to.file, "utf8"), ...(late ? { late: true as const } : {}) };
   } catch {
     return { code: null, stdout: "" };
   } finally {

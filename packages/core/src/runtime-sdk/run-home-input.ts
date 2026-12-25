@@ -25,6 +25,7 @@ import { assistantMemoryDirFor, liveFolderRootOf, memoryDirFor, repoRootFor } fr
 import { sdkAutoMemory, type Settings } from "../settings";
 import type { RunHomeInput, RunLeg, RunMode } from "./host";
 import { CORE_BRAND } from "./brand";
+import { passOnSlow } from "../platform/git-ask";
 import { askGitTop, gitTopKey } from "./git-top";
 
 export interface RunHomeInputDeps {
@@ -155,11 +156,12 @@ export function projectScopeRootFor(cwd: string, gitRoot: (cwd: string) => strin
 /**
  * R.3 I-1 (controller ruling): whether the cwd's project tier loads at all. The trust decision stays keyed
  * on `repoRootFor(cwd)` — a linked worktree of a trusted repository is trusted — and a directory the user
- * trusted by its own path (or under one) stays trusted.
+ * trusted by its own path (or under one) stays trusted. Git that gives no answer in time is thrown (`GitSlow`), never taken for "not trusted": the
+ * project's deny rules would go unread with it.
  */
 export function projectScopeTrusted(cwd: string, trust: Pick<TrustStore, "isTrusted">): boolean {
   if (trust.isTrusted(cwd)) return true;
-  try { return trust.isTrusted(repoRootFor(cwd)); } catch { return false; }
+  try { return trust.isTrusted(repoRootFor(cwd)); } catch (err) { passOnSlow(err); return false; }
 }
 
 /** R.3 residual: `trust` as the project-scope readers see it — a `{ isTrusted }` whose answer for a project

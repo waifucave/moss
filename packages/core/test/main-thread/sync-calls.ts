@@ -24,9 +24,10 @@ export const LIST = join(import.meta.dir, "sync-calls.txt");
 const FS_SYNC = new Set(Object.keys(fs).filter((k) => k.endsWith("Sync")));
 const CP_SYNC = new Set(["execSync", "execFileSync", "spawnSync"]);
 const MODULES: Record<string, Set<string>> = { "node:fs": FS_SYNC, fs: FS_SYNC, "node:child_process": CP_SYNC, child_process: CP_SYNC };
-/** MOSS's own blocking question to a program (`platform/program-answer.ts`), counted where it is asked: its callers would leave the list otherwise. */
-const OWN_SYNC = new Set(["programAnswer"]);
-const syncOf = (specifier: string): Set<string> | undefined => MODULES[specifier] ?? (/(^|\/)program-answer$/.test(specifier) ? OWN_SYNC : undefined);
+/** MOSS's own blocking questions to a program (`platform/program-answer.ts`) and to git (`platform/git-ask.ts`), counted where they are asked: their callers
+ *  would leave the list otherwise. */
+const OWN_SYNC = new Set(["programAnswer", "askGit"]);
+const syncOf = (specifier: string): Set<string> | undefined => MODULES[specifier] ?? (/(^|\/)(program-answer|git-ask)$/.test(specifier) ? OWN_SYNC : undefined);
 const BUN_SYNC = new Set(["spawnSync", "sleepSync", "which"]);
 /** System library functions called through FFI that open, look at, change or wait on a file, a folder or a process. */
 export const FFI_CALLS = new Set([

@@ -2,8 +2,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { realpathSync } from "node:fs";
 import { storeHomeFor } from "./paths";
-import { gitProgram } from "../platform/git-program";
-import { programAnswer } from "../platform/program-answer";
+import { askGit, GitSlow } from "../platform/git-ask";
 
 /**
  * File-based memory (MEMDIR, T1) — project-key derivation + the per-project memory directory
@@ -89,6 +88,8 @@ export function knowRepoRoot(cwd: string, root: string): void {
  * and then the cwd's `--show-toplevel` (a `--separate-git-dir` checkout, re-review N3) are accepted
  * only when they CONTAIN the cwd — a checkout root, never another project's. Anything else falls back
  * to the cwd, with one log line (memoized with the answer).
+ *
+ * Git that gives no answer in time is none of these: `GitSlow` is thrown and nothing is kept.
  */
 export function repoRootFor(cwd: string): string {
   const live = liveFolderRoot(cwd);
@@ -120,15 +121,13 @@ export function repoRootFor(cwd: string): string {
         else console.error(`memory-dir: ${key}'s git dir resolves to ${commonDir}, which neither contains it nor registers it as a worktree — using the directory itself as its project root`);
       }
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof GitSlow) throw err;
     // git unavailable (ENOENT spawning it, etc.) — non-repo fallback, same as a nonzero exit.
   }
   repoRootCache.set(key, root);
   return root;
 }
-
-/** One question to git, that always comes back (`program-answer.ts`), with the limit `git-top.ts` has. */
-const askGit = (args: readonly string[]) => programAnswer(gitProgram(), args, { limitMs: 20_000 });
 
 /** `path` is `dir` or lies beneath it (both canonical). */
 function within(path: string, dir: string): boolean {

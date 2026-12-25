@@ -30,7 +30,7 @@ for (const [how, ask] of [["blocking", async (...a: Parameters<typeof programAns
     expect((await ask(bun, [leaves], { limitMs: 11_000 })).stdout.trim()).toBe("answer");
     expect(Date.now() - at).toBeLessThan(8_000);
     at = Date.now();
-    expect((await ask(bun, [script("never.ts", "await Bun.sleep(30_000);")], { limitMs: 1_000 })).code).toBeNull();
+    expect((await ask(bun, [script("never.ts", "await Bun.sleep(30_000);")], { limitMs: 1_000 }))).toEqual({ code: null, stdout: "", late: true });
     expect(Date.now() - at).toBeLessThan(10_000);
   }, 60_000);
 }
