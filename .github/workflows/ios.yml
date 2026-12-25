@@ -361,10 +361,10 @@ jobs:
           PY
           printf 'command script import %s/look.py\nlook\ndetach\nquit\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/look.lldb"
           RUN="$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)"; n=0
-          for T in MOSSAudits/testLargestAccessibilitySize_composer MOSSAudits/testLargestAccessibilitySize_conversation AuditRulesTests MOSSAudits/testLargestAccessibilitySize_composer MOSSAudits/testLargestAccessibilitySize_conversation MOSSAudits/testLargestAccessibilitySize_home MOSSAudits/testLargestAccessibilitySize_routines AuditBoxUITests MOSSAudits/testDefaultSize_composer; do
+          for T in MOSSAudits/testDefaultSize_empty MOSSAudits/testLargestAccessibilitySize_composer MOSSAudits/testLargestAccessibilitySize_conversation MOSSAudits/testLargestAccessibilitySize_composer MOSSAudits/testLargestAccessibilitySize_conversation MOSSAudits/testLargestAccessibilitySize_composer MOSSAudits/testDefaultSize_appAccess MOSSAudits/testLargestAccessibilitySize_composer; do
             n=$((n+1)); echo "IW RUN $n $T $(date -u +%T)"
             perl -e 'alarm 170; exec @ARGV' xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$SIM" -collect-test-diagnostics never -only-testing:MOSSUITests/$T > "$RUNNER_TEMP/run-$n.log" 2>&1 || true
-            grep -a "IW AUDIT SLIVER\|IW AUDIT SCROLLED\|IW audit time\|Test Case.*ed (\|error:" "$RUNNER_TEMP/run-$n.log" | cut -c1-260 || true
+            grep -a "IW AUDIT SLIVER\|IW AUDIT EDGE\|IW AUDIT SCROLLED\|IW audit time\|Test Case.*ed (\|error:" "$RUNNER_TEMP/run-$n.log" | cut -c1-260 || true
             if grep -aq "complete in time" "$RUNNER_TEMP/run-$n.log" || ! grep -aq "Test Case.*passed (" "$RUNNER_TEMP/run-$n.log"; then
               grep -a "IW EL " "$RUNNER_TEMP/run-$n.log" | tail -60 | cut -c1-180 || true
               pid="$(ps -Ao pid,pcpu,comm | awk '/RuntimeRoot.*testmanagerd/ && $2>50 {print $1; exit}')"
