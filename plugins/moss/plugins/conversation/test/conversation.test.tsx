@@ -1244,7 +1244,7 @@ describe("a coding agent's finished plan", () => {
   test("it stands whole, and Start is one press that counts once; the level it goes on with is named and can be changed", async () => {
     const said: unknown[] = [], levels: string[] = [];
     renderView({ items: [PLAN], planThen: "ask-risky", onAnswerPlan: async (...a: unknown[]) => void said.push(a), onPlanLevel: async (l: string) => void levels.push(l) });
-    expect(document.querySelector(".cl-conv-plan strong")!.textContent).toBe("Move");
+    expect(document.querySelector(".cl-conv-plan .cl-conv-md strong")!.textContent).toBe("Move");
     await press(/goes on with: Ask if risky/);
     await act(async () => void fireEvent.click(screen.getByRole("menuitemradio", { name: /edits allowed/ })));
     expect(levels).toEqual(["accept-edits"]);
