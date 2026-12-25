@@ -4423,7 +4423,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The person's lists beside the settings list (Settings reads them again on the same event): no values in it.
   /** What MOSS's window keeps itself, one of them set first; undefined while it is closed. */
   const windowSettings: NonNullable<SettingsTools["window"]> = async (set) => {
-    const app = mossServer?.connections().find((c) => c.role === "app" && c.program === "moss");
+    const app = placeWindow(mossServer?.connections() ?? [], "moss");
     if (!app) return undefined;
     const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
     return r.success ? r.data.settings : undefined;
@@ -6433,7 +6433,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
             step: async params => {
-              const app = mossServer?.connections().find(c => c.role === "app" && c.program === "moss");
+              const app = placeWindow(mossServer?.connections() ?? [], "moss");
               if (!app) return { ok: false };
               return mossServer!.ask(app, "app.setupStep", params, 45_000);
             },
