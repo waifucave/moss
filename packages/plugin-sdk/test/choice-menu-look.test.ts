@@ -27,5 +27,5 @@ test("a row with nothing at its end keeps no room for it, so a menu is as wide a
 });
 
 test("a menu's keys name the Windows font that has their signs, so none has to be looked for", () => {
-  expect(rule(".cl-menu__end")).toContain('"Segoe UI Symbol"');
+  expect(css).toMatch(/\n\.cl-menu__end \{[^}]*font-family: var\(--moss-font-sans[^;]*"Segoe UI Symbol";/);
 });
