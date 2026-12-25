@@ -40,6 +40,16 @@ describe("key origin on the setup guide's sign-in rows", () => {
     expect(renewsKind({ computer: "Studio", self: false, waiting: "off" })).toBe("off");
   });
 
+  test("after a month the date is the day of the one who looks", () => {
+    const was = process.env.TZ, at = Date.UTC(2026, 9, 27, 23, 30);
+    try {
+      for (const [zone, day] of [["Europe/Berlin", "2026-10-28"], ["America/Los_Angeles", "2026-10-27"]] as const) {
+        process.env.TZ = zone;
+        expect(relativeTime(at, at + 40 * 86_400_000)).toBe(day);
+      }
+    } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+  });
+
   test("a row with nothing from elsewhere shows no origin line", async () => {
     const { host } = await draw([{ index: 0, method: "oauth-pkce", state: "signed-in" }]);
     expect(host.querySelector("[data-moss-key-from]")).toBeNull();
