@@ -46,6 +46,9 @@ import { S } from "./strings";
 import { buildTimeline, keepUnchanged, sameData, shortened, streamingText, withEdits, type MessageItem, type Unit, countOn, type TokenCount, writtenSince } from "./timeline";
 import { goSmoothly, NewLine, useFresh, type Fresh } from "./fresh";
 import { JumpButton } from "./JumpButton";
+
+/** How long a view stands still before it counts as resting where it is. */
+const REST_MS = 400;
 import type {
   AgentReportItem,
   ApprovalItem,
@@ -526,8 +529,7 @@ export function ConversationView(props: ConversationViewProps) {
     settled.current = setTimeout(() => {
       if (goneTo.current === undefined) return;
       goneTo.current = undefined;
-      following.current = isAtBottom(el);
-      if (following.current) setShowJump(false);
+      endIfThere();
     }, 1_000);
   };
   const toBottom = (el: HTMLElement) => {
@@ -558,6 +560,25 @@ export function ConversationView(props: ConversationViewProps) {
     hold.drop();
     if (following.current) toBottom(el);
   };
+  // A view that rests at its end follows it, however it came there: opened at a message found by a search, or put back where the reader was, it can stand at the end with
+  // no scroll of the reader's to say so. Looked at only once it rests: rows drawn for the first time still change their height, and would take it away from that message.
+  const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const more = useRef(false);
+  more.current = hasLater === true;
+  const endIfThere = () => {
+    const el = viewport.current;
+    // (A message gone to is held where it is for a moment first: `standAt`.)
+    if (!el || el.clientHeight === 0 || goneTo.current !== undefined || more.current || hold.holds() || !isAtBottom(el)) return;
+    following.current = true;
+    pinnedTop.current = el.scrollTop;
+    setShowJump(false);
+    freshLook.current?.();
+  };
+  const rests = () => {
+    clearTimeout(resting.current);
+    if (!following.current) resting.current = setTimeout(endIfThere, REST_MS);
+  };
+  useEffect(() => () => clearTimeout(resting.current), []);
   // At the end only while nothing is held back below: what came meanwhile is counted, not taken as read.
   const atEnd = useRef({ get current() { return following.current && !hold.holds(); } }).current;
   // Another view changes the height of everything: the reader keeps the row they were at (measured while the old rows still stand), or,
@@ -638,9 +659,18 @@ export function ConversationView(props: ConversationViewProps) {
     const el = viewport.current;
     const inner = column.current;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
+    let height = inner.offsetHeight, changed = performance.now();
     const observer = new ResizeObserver(() => {
+      // Exactly what it grew by lies between it and the end now: it stood at the end, at rest, and goes on there. (More than that, and it grew above: an earlier page came in.)
+      const now = performance.now(), grew = inner.offsetHeight - height, quiet = now - changed >= REST_MS;
+      height = inner.offsetHeight;
+      changed = now;
       if (goneTo.current !== undefined) standAt(el, { key: goneTo.current.key, ...(goneTo.current.top === undefined ? {} : { top: goneTo.current.top }) });
-      else if (!held(el) && following.current) toBottom(el);
+      else {
+        if (!following.current && quiet && grew > 0 && !more.current && !hold.holds() && Math.abs(distanceFromBottom(el) - grew) <= 1) following.current = true;
+        if (!held(el) && following.current) toBottom(el);
+        else rests();
+      }
       // A tab that had no size when its first page came has one now.
       readBackNow.current();
     });

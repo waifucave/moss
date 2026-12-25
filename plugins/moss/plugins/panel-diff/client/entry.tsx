@@ -95,14 +95,23 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
   useEffect(() => {
     if (!core || !props.session) return;
     let live = true;
-    core.call("session.diff", { id: props.session, ...(base ? { base } : {}), ...(target ? { target } : {}) }).then(
-      (d) => {
-        if (!live) return;
-        setRefused(undefined);
-        setDiff({ ...d, files: d.files as DiffFile[], ...(ask !== undefined ? { asked: ask.n } : {}) });
-      },
-      (err: unknown) => live && setRefused(err instanceof Error ? err.message : String(err)),
-    );
+    const id = props.session;
+    // One that took too long is asked for once more (its environment may only have been busy); then it is said in words of ours, not the connection's.
+    const read = (again: boolean): void => {
+      core.call("session.diff", { id, ...(base ? { base } : {}), ...(target ? { target } : {}) }).then(
+        (d) => {
+          if (!live) return;
+          setRefused(undefined);
+          setDiff({ ...d, files: d.files as DiffFile[], ...(ask !== undefined ? { asked: ask.n } : {}) });
+        },
+        (err: unknown) => {
+          if (!live) return;
+          const why = err instanceof Error ? err.message : String(err), late = / took longer than \d+ ms/.test(why);
+          if (late && again) read(false); else setRefused(late ? S.tooLong : why);
+        },
+      );
+    };
+    read(true);
     return () => {
       live = false;
     };
