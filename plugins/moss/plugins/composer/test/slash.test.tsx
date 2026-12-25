@@ -385,3 +385,11 @@ describe("the menu over the box", () => {
     expect(box().value).toBe("");
   });
 });
+
+test("a plugin's skill goes by its own name in the menu, its whole name where two share it, and is always written whole", () => {
+  const skill = (name: string): SlashEntry => ({ id: name, name, skill: true, run: () => undefined }) as never;
+  const rows = slashGroups({ entries: ["moss/builder:plugin-host", "moss/builder:charts", "acme/kit:charts"].map(skill), commands: [], recent: [], token: "", rest: "", named: false, onLine: () => undefined, onCommand: () => undefined }).groups[0]!.rows;
+  expect(rows.map((r) => [r.label, r.line])).toEqual([
+    ["plugin-host", "/moss/builder:plugin-host "], ["moss/builder:charts", "/moss/builder:charts "], ["acme/kit:charts", "/acme/kit:charts "],
+  ]);
+});
