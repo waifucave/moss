@@ -1113,7 +1113,7 @@ async function questionKeptParts(s: UnitState): Promise<string> {
   await holds("the choices as they were left, back from the other bot", one, "pending", ["Search", "Orders"]);
   await s.w.click("[data-person]");
   await s.w.click(".list__bottom .nav-item", "Plugins");
-  await s.w.waitFor("the Plugins page in place of the conversation", `document.querySelector('main.conversation[aria-label="MOSS\'s conversation"]') === null ? 'there' : null`, 20_000);
+  await s.w.waitFor("the Plugins page in place of the conversation", `document.querySelector(${JSON.stringify(`main.conversation[aria-label="MOSS's conversation"]`)}) === null ? 'there' : null`, 20_000);
   await openBot(s, "alpha", "MOSS");
   await holds("the choices as they were left, back from the Plugins page", one, "pending", ["Search", "Orders"]);
   await s.w.waitFor("the own words in the message box again", `document.querySelector(${JSON.stringify(box)})?.value === ${JSON.stringify(words)} ? 'there' : null`, 20_000);
