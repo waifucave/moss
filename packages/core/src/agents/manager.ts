@@ -1944,6 +1944,7 @@ export class AgentManager {
     } as Entry;
     if (backend.id === MOSS_CODE_ID && !peer) {
       entry.background = new AgentBackground({
+        id,
         live: async () => { if (await this.#holdForBridge(id) !== entry) throw new ContractError("closed", "This agent session ended."); },
         model: () => entry.model,
         offered: (name) => entry.bridgeTools.includes(name),

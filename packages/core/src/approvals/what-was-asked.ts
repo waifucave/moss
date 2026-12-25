@@ -3,6 +3,7 @@
 // what a page, a file, a tool's answer, a plugin, a webhook or another bot said.
 import { isUserTurn, type SessionStarter, type SessionView } from "@waifucave/moss-protocol";
 import { originOf, type TurnInput } from "../contracts/session-host";
+import { sentOffNow } from "./sent-off";
 import { plainOf } from "./strings";
 
 /** The most of the words it is handed: how they begin and how they end, where a long message says what is wanted. */
@@ -43,4 +44,11 @@ export function whatWasAsked(view: Pick<SessionView, "id" | "kind" | "bot" | "st
   if (first?.from === "bot" && view.kind !== "bot" && starter?.kind === "bot" && starter.bot === first.bot) return `The bot ${plainOf(first.bot)} started this session and gave it its task. The bot's words, not the user's: ${quoted(first.text)}`;
   if (first?.from === "session" && starter?.kind === "session" && starter.session === first.session) return `Another session's agent started this session and gave it its task. That agent's words, not the user's: ${quoted(first.text)}`;
   return NOBODY;
+}
+
+/** The same for a session of `host`, for the reviewer here and on the environment a call goes to: what its running turn was asked, or for an act of an agent it
+ *  sent off (`sent-off.ts`) what the turn that sent it had been asked. */
+export function askedIn(host: { get(id: string): SessionView | undefined; turnInputs(id: string, sentOffBy?: string): TurnInput[] } | undefined, session: string, routine: (id: string) => string | undefined): string | undefined {
+  const view = host?.get(session);
+  return view === undefined ? undefined : whatWasAsked(view, host!.turnInputs(view.id, sentOffNow(view.id)), routine);
 }

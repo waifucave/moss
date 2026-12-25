@@ -4,6 +4,7 @@ import type { CanUseTool, Options, query } from "@waifucave/clover-agent-sdk";
 import { BackgroundChildren, type BackgroundParent } from "../runtime-sdk/turn-loop/background";
 import { ContractError } from "../contracts/common";
 import type { TaskInfo } from "../sessions/work/tasks";
+import { sentOffServer, underSentOff } from "../approvals/sent-off";
 
 interface Active {
   options(model: string): Promise<Options>;
@@ -28,6 +29,8 @@ export class AgentBackground {
   }
 
   constructor(readonly session: Pick<BackgroundParent, "save" | "wake"> & {
+    /** The session's id. */
+    id: string;
     live(): Promise<void>;
     offered(name: string): boolean;
     model(): string | undefined;
@@ -41,6 +44,7 @@ export class AgentBackground {
     if (!active || active.signal.aborted) throw new ContractError("closed", "The calling session ended.");
     const child = this.children.start(request, {
       ...tools, save: this.session.save, query: active.query,
+      server: (...of) => sentOffServer(tools.server(...of), this.session.id, () => child.taskId),
       options: async (chosen, signal) => {
         await this.session.live();
         signal.throwIfAborted();
@@ -54,7 +58,7 @@ export class AgentBackground {
         return { ...base, canUseTool: async (name, input, opts) => {
           const mapped = bridgeName(name);
           if (!mapped) return { behavior: "deny", message: "This tool is unavailable." };
-          return active.check(mapped, input, opts);
+          return underSentOff(this.session.id, child.taskId, () => active.check(mapped, input, opts));
         } };
       },
       wake: (w) => {
