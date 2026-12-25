@@ -39,7 +39,8 @@ final class SetUpOnPhoneUITests: XCTestCase {
             let lines = app.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label).joined(separator: " | ")
             let notices = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.allElementsBoundByIndex.map(\.label)
             keep("set-up-phone-not-ready")
-            return XCTFail("the yes takes no press: enabled \(yes.isEnabled), hittable \(yes.isHittable), at \(yes.frame), app state \(app.state.rawValue), system notices \(notices), on screen: \(lines)")
+            let why = app.staticTexts.allElementsBoundByIndex.map(\.label).first { $0.hasPrefix("Wait a moment") || $0.hasPrefix("Scroll") || $0.hasPrefix("Open the") } ?? "nothing"
+            return XCTFail("the yes takes no press, and says \(why): enabled \(yes.isEnabled), hittable \(yes.isHittable), at \(yes.frame), app state \(app.state.rawValue), system notices \(notices), on screen: \(lines)")
         }
         yes.tap()
         XCTAssertTrue(app.navigationBars["GitHub"].waitForExistence(timeout: 15), "the yes opens GitHub's page in Settings")

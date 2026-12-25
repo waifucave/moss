@@ -158,6 +158,18 @@ public final class CardsModel {
         surfaces[id] = s
         requestFrame(id)
     }
+    /// Answers a surface's request for a frame, and any that was made while that frame was on its way. A view is told once of what changes twice in one
+    /// frame, so the later request may reach nobody: it is found here, or the surface would never settle and the card take no yes.
+    func present(_ id: String, from first: Int, frame: () async -> Void) async {
+        var ticket = first
+        while true {
+            await frame()
+            guard !Task.isCancelled else { return }
+            framePresented(id, ticket: ticket)
+            guard let next = frameRequest[id], next != ticket else { return }
+            ticket = next
+        }
+    }
     /// The view's word that a frame was presented after the request `ticket`. A request made before the surface last
     /// changed is stale and ignored. An unsettled surface whose layout held settles; a settled one counts its reports.
     public func framePresented(_ id: String, ticket: Int) {
