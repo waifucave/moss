@@ -2110,7 +2110,7 @@ export class BotSessionDriver implements SessionDriver {
     // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
-    const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined);
+    const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote || this.#builtOpen) : undefined].filter((l): l is string => l !== undefined);
     if (failedHere) { const j = this.#junctionHint(input.tool_input, input.tool_response); if (j !== undefined) lines.push(j); }
     if (!remote && name === "Bash" && typeof input.tool_response === "string") { const c = this.#closedLine(input.tool_input, input.tool_response, failedHere); if (c !== undefined) lines.push(c); }
     const hidden = this.#privateLine(name, input.tool_response);
@@ -2154,7 +2154,7 @@ export class BotSessionDriver implements SessionDriver {
   #closedLine(toolInput: unknown, output: string, failed: boolean): string | undefined {
     const { command, dangerouslyDisableSandbox } = (toolInput ?? {}) as { command?: unknown; dangerouslyDisableSandbox?: unknown };
     const { userHome, os = this.#hostOs() } = this.#denyFormsHome();
-    if (userHome === undefined || typeof command !== "string" || dangerouslyDisableSandbox === true) return undefined;
+    if (this.#builtOpen || userHome === undefined || typeof command !== "string" || dangerouslyDisableSandbox === true) return undefined;
     const at = blocking("bot driver: closed place look", () => closedPlaceOf({ command, output, userHome, os, failed }));
     return at === undefined ? undefined : closedPlaceLine(at, { ...this.#ways(), outside: this.#ctx.kind === "bot" });
   }
@@ -2252,7 +2252,7 @@ export class BotSessionDriver implements SessionDriver {
       // The dropped-roots line reaches the model once: in the added context, unless a plugin's replacement already holds it.
       const lineInContext = droppedLine !== undefined && !(typeof replaced === "string" && replaced.includes(droppedLine)) ? droppedLine : undefined;
       // A command another computer ran says where it ran once, in its own result (`#handOff`): never "ran on <this computer>" too.
-      const lines = input.tool_name === "Bash" ? [lineInContext, remote ? undefined : this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
+      const lines = input.tool_name === "Bash" ? [lineInContext, remote ? undefined : this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote || this.#builtOpen) : undefined].filter((l): l is string => l !== undefined) : [];
       if (!remote && input.tool_name === "Bash") { const j = this.#junctionHint(input.tool_input, said); if (j !== undefined) lines.push(j); }
       if (!remote && input.tool_name === "Bash" && typeof said === "string") { const c = this.#closedLine(input.tool_input, said, true); if (c !== undefined) lines.push(c); }
       const hidden = this.#privateLine(input.tool_name ?? "", said);
