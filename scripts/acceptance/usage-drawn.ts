@@ -23,6 +23,17 @@ export function settingsDrawnProblem(text: string): string | undefined {
   return undefined;
 }
 
+/** The person's own day a moment falls on, as the island's "Today" counts it (from midnight on this computer's clock). */
+const dayOf = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
+
+/** A look at what "Today" shows, right at any hour: `look` makes a small use of its own and reads. One that failed while the day changed since it began
+ *  (its use was made at 23:59, and Today is empty again) is done once more, use and all; what it finds then stands, as does every other look. */
+export async function lookAtToday<T>(look: () => Promise<T>, failed: (seen: T) => boolean, now: () => number = Date.now): Promise<{ seen: T; again: boolean }> {
+  const began = now();
+  const seen = await look();
+  return failed(seen) && dayOf(began) !== dayOf(now()) ? { seen: await look(), again: true } : { seen, again: false };
+}
+
 const treeDocs = async (cdp: Cdp) => (await cdp.documents()).filter((d) => d.url.startsWith("moss-plugin://moss/") || d.url.startsWith("moss-plugin://alpha"));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
