@@ -60,9 +60,6 @@ export async function convertsLineEnds(dir: string): Promise<boolean> { return (
 /** A read is over: the next one that waits takes its place. */
 function done(): void { const next = waiting.shift(); if (next !== undefined) next(); else reading--; }
 
-// Each program here is started with `windowsHide`: the engine has no console, and on Windows one was made for every git (about 200 ms, in which this thread stood
-// still and all beside it waited: 280 ms a read against 64 with it, measured in turn in one walk on 2026-12-25).
-
 /** One git command in `dir`: its output, or undefined when it failed (or ran too long, or said too much). */
 export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 * 1024): Promise<{ out: string; cut: boolean } | undefined> {
   const env: Record<string, string> = {};
@@ -84,7 +81,9 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
   let ended: number | undefined;
   let proc: ReturnType<typeof Bun.spawn>;
   try {
-    proc = Bun.spawn([gitProgram(), "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...own, ...args], { cwd: dir, env, windowsHide: true, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    // (Without `windowsHide`: an installed engine on Windows has a console without a window, which its gits share. The flag makes a new one for each, 9 ms for one git
+    // and 25 for six at once.)
+    proc = Bun.spawn([gitProgram(), "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
   } catch {
     clearInterval(clock);
     done();
@@ -134,7 +133,7 @@ export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; 
   const called = [basename(argv[0]!), argv.slice(1).find((a, i, all) => /^[a-z][a-z-]*$/.test(a) && all[i - 1] !== "-c")].filter(Boolean).join(" ");
   let proc: ReturnType<typeof Bun.spawn>;
   try {
-    proc = Bun.spawn(argv, { windowsHide: true, ...(o.cwd === undefined ? {} : { cwd: o.cwd }), env, stdin: o.input === undefined ? "ignore" : new TextEncoder().encode(o.input), stdout: "pipe", stderr: "pipe" });
+    proc = Bun.spawn(argv, { ...(o.cwd === undefined ? {} : { cwd: o.cwd }), env, stdin: o.input === undefined ? "ignore" : new TextEncoder().encode(o.input), stdout: "pipe", stderr: "pipe" });
   } catch {
     return { ok: false, out: "", err: "", missing: true };
   }

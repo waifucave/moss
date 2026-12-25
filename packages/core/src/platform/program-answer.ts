@@ -81,7 +81,7 @@ export async function programAnswerLater(command: string, args: readonly string[
 /** After its program's end an output is over once nothing came of it in this many looks, one after the other: what a program wrote before it ended is in the pipe,
  *  so each look finds the next of it. Looks, not a time: a thread that stood still meanwhile has read nothing. */
 const QUIET_LOOKS = 8, LOOK_MS = 25;
-/** What was left behind may go on writing: no longer than this many looks. */
+/** What was left behind may go on writing: no longer than this many looks. Those in which what came is still being taken don't count, however long that takes. */
 const MOST_LOOKS = 400;
 const HELD_SAID_MAX = 50;
 let heldSaid = 0;
@@ -93,7 +93,8 @@ function whenQuiet(came: () => number | undefined, over: () => void): () => void
     const now = came();
     quiet = now !== undefined && now === before ? quiet + 1 : 0;
     before = now;
-    if (quiet >= QUIET_LOOKS || ++looks >= MOST_LOOKS) over();
+    if (now !== undefined) looks++;
+    if (quiet >= QUIET_LOOKS || looks >= MOST_LOOKS) over();
     else timer = setTimeout(look, LOOK_MS);
   };
   timer = setTimeout(look, LOOK_MS);
