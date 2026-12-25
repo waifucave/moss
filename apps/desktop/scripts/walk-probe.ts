@@ -9,7 +9,7 @@
 // look at with the pictures beside it. A station that can't be reached is said (`NOT WALKED`) and fails the job at its end.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Cdp } from "../../../scripts/acceptance/cdp";
 import type { MossClient } from "../../../scripts/acceptance/client";
@@ -261,7 +261,7 @@ export async function run(ctx: Ctx): Promise<void> {
   seam("MOSS_TEST_APPEARANCE_FILE", "light");
   seam("MOSS_TEST_WINDOW_SIZE_FILE", "1440x900");
   const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? "Studio";
-  const start = async (dir: string, prompt: string): Promise<string> => (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work/${dir.split("/").pop()}`, model: MODEL, prompt }, 60_000)).session;
+  const start = async (dir: string, prompt: string): Promise<string> => (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work/${basename(dir)}`, model: MODEL, prompt }, 60_000)).session;
   const status = async (id: string) => (await rpc.request<{ session: { status?: string } }>("session.get", { id })).session.status;
   const ended = (id: string, ms = 120_000) => until(`the end of ${id}'s turn`, ms, async () => ((await status(id)) === "idle" ? true : undefined), 300);
   const row = (id: string) => `.cl-sidebar__row[data-session="${id}"]`;
