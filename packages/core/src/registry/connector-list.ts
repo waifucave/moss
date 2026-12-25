@@ -18,13 +18,13 @@ interface Entry extends Omit<KnownConnector, "plugin"> {
   finds?: string;
 }
 
-const signIn = (id: string, name: string, address: string, about: string, docs: string, more: Pick<Entry, "limit" | "heldBack"> = {}): Entry => ({ id, name, address, about, access: "sign-in", docs, read: "2026-12-23", ...more });
+const signIn = (id: string, name: string, address: string, about: string, docs: string, more: Pick<Entry, "limit" | "heldBack" | "finds"> = {}): Entry => ({ id, name, address, about, access: "sign-in", docs, read: "2026-12-23", ...more });
 const open = (id: string, name: string, address: string, about: string, docs: string): Entry => ({ id, name, address, about, access: "none", docs, read: "2026-12-23" });
 
 /** The everyday ones (the owner, 2026-12-24). Each maker's page says any app may sign in, and each sign-in was begun once from MOSS as far as the maker's own page,
  *  with nobody's account (`scripts/connector-sign-ins.ts`). Nobody has gone further yet. */
-const everyday = (id: string, name: string, address: string, about: string, docs: string, limit?: string): Entry =>
-  ({ ...signIn(id, name, address, about, docs, limit === undefined ? {} : { limit }), read: "2026-12-24" });
+const everyday = (id: string, name: string, address: string, about: string, docs: string, limit?: string, more: Pick<Entry, "finds"> = {}): Entry =>
+  ({ ...signIn(id, name, address, about, docs, limit === undefined ? {} : { limit }), read: "2026-12-24", ...more });
 
 
 /** What people build and create with (the owner, 2026-12-25). Read and begun as the everyday ones. Where one costs money or reaches the public, its `limit` says so. */
@@ -33,33 +33,33 @@ const building = (id: string, name: string, address: string, about: string, docs
 
 export const CONNECTORS: readonly Entry[] = [
   signIn("notion", "Notion", "https://mcp.notion.com/mcp", "Reads and changes the pages of your Notion workspace.", "https://developers.notion.com/docs/get-started-with-mcp"),
-  signIn("linear", "Linear", "https://mcp.linear.app/mcp", "Finds, writes and updates your Linear issues, projects and comments.", "https://linear.app/docs/mcp"),
+  signIn("linear", "Linear", "https://mcp.linear.app/mcp", "Finds, writes and updates your Linear issues, projects and comments.", "https://linear.app/docs/mcp", { finds: "issues issue" }),
   signIn("atlassian", "Atlassian", "https://mcp.atlassian.com/v2/mcp", "Searches and updates your work in Jira, Confluence and Bitbucket.",
-    "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/"),
+    "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/", { finds: "jira confluence bitbucket wiki" }),
   signIn("sentry", "Sentry", "https://mcp.sentry.dev/mcp", "Looks up the errors of your apps in Sentry and helps you sort them.", "https://mcp.sentry.dev/"),
   signIn("intercom", "Intercom", "https://mcp.intercom.com/mcp", "Reads and answers your customers' conversations, contacts and help articles in Intercom.", "https://developers.intercom.com/docs/guides/mcp",
     { limit: "For workspaces hosted in the US. One hosted in the EU has another address." }),
-  signIn("vercel", "Vercel", "https://mcp.vercel.com", "Shows your Vercel projects, their deployments and logs.", "https://vercel.com/docs/mcp/vercel-mcp"),
+  signIn("vercel", "Vercel", "https://mcp.vercel.com", "Shows your Vercel projects, their deployments and logs.", "https://vercel.com/docs/mcp/vercel-mcp", { finds: "hosting deploy deployments" }),
   signIn("cloudflare", "Cloudflare", "https://mcp.cloudflare.com/mcp", "Looks after what you run on Cloudflare and searches its documentation.",
     "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/"),
   signIn("supabase", "Supabase", "https://mcp.supabase.com/mcp", "Queries and manages your Supabase projects and their databases.", "https://supabase.com/docs/guides/getting-started/mcp"),
-  signIn("hugging-face", "Hugging Face", "https://huggingface.co/mcp?login", "Finds models, datasets, apps and papers on Hugging Face.", "https://github.com/huggingface/hf-mcp-server"),
-  signIn("todoist", "Todoist", "https://ai.todoist.net/mcp", "Reads, adds and finishes your Todoist tasks.", "https://developer.todoist.com/api/v1/todoist-mcp.md"),
+  signIn("hugging-face", "Hugging Face", "https://huggingface.co/mcp?login", "Finds models, datasets, apps and papers on Hugging Face.", "https://github.com/huggingface/hf-mcp-server", { finds: "models model datasets" }),
+  signIn("todoist", "Todoist", "https://ai.todoist.net/mcp", "Reads, adds and finishes your Todoist tasks.", "https://developer.todoist.com/api/v1/todoist-mcp.md", { finds: "tasks todo to-do list" }),
   signIn("airtable", "Airtable", "https://mcp.airtable.com/mcp", "Reads and changes the records of your Airtable bases.", "https://support.airtable.com/docs/using-the-airtable-mcp-server"),
   signIn("monday", "monday.com", "https://mcp.monday.com/mcp", "Reads and updates your boards on monday.com.", "https://developer.monday.com/api-reference/docs/integrate-with-monday-mcp",
-    { limit: "An administrator of your monday.com account may have to allow it first." }),
+    { limit: "An administrator of your monday.com account may have to allow it first.", finds: "boards board" }),
   signIn("webflow", "Webflow", "https://mcp.webflow.com/mcp", "Works on the sites in your Webflow account.", "https://developers.webflow.com/mcp/reference/getting-started",
     { limit: "A workspace hosted in the EU has another address." }),
   signIn("gitlab", "GitLab", "https://gitlab.com/api/v4/mcp", "Works with your projects, issues and merge requests on GitLab.com.", "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/",
-    { limit: "An owner of your group on GitLab has to allow it first." }),
+    { limit: "An owner of your group on GitLab has to allow it first.", finds: "issues merge requests" }),
   signIn("neon", "Neon", "https://mcp.neon.tech/mcp", "Manages your Neon databases and runs queries in them.", "https://neon.com/docs/ai/neon-mcp-server"),
-  signIn("clickup", "ClickUp", "https://mcp.clickup.com/mcp", "Finds, adds and updates tasks and documents in ClickUp.", "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server"),
-  everyday("fastmail", "Fastmail", "https://api.fastmail.com/mcp", "Finds, reads and writes your mail in Fastmail, with its calendars and contacts.", "https://www.fastmail.com/help/articles/15869557281295"),
+  signIn("clickup", "ClickUp", "https://mcp.clickup.com/mcp", "Finds, adds and updates tasks and documents in ClickUp.", "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server", { finds: "tasks" }),
+  everyday("fastmail", "Fastmail", "https://api.fastmail.com/mcp", "Finds, reads and writes your mail in Fastmail, with its calendars and contacts.", "https://www.fastmail.com/help/articles/15869557281295", undefined, { finds: "mail email e-mail calendar inbox" }),
   signIn("calendly", "Calendly", "https://mcp.calendly.com", "Looks up and books the meetings in your Calendly.", "https://developer.calendly.com/calendly-mcp-server",
     { heldBack: "Calendly takes only apps whose way back from its sign-in is a website; an app on one's own computer is refused." }),
   everyday("cal-com", "Cal.com", "https://mcp.cal.com/mcp", "Looks up, books and moves the meetings in your Cal.com account.", "https://cal.com/docs/mcp-server"),
-  everyday("ticktick", "TickTick", "https://mcp.ticktick.com", "Reads, adds and finishes your TickTick tasks.", "https://help.ticktick.com/articles/7438129581631995904"),
-  everyday("any-do", "Any.do", "https://mcp.any.do/mcp", "Reads, adds and finishes your tasks and lists in Any.do.", "https://www.any.do/developers"),
+  everyday("ticktick", "TickTick", "https://mcp.ticktick.com", "Reads, adds and finishes your TickTick tasks.", "https://help.ticktick.com/articles/7438129581631995904", undefined, { finds: "tasks todo to-do list" }),
+  everyday("any-do", "Any.do", "https://mcp.any.do/mcp", "Reads, adds and finishes your tasks and lists in Any.do.", "https://www.any.do/developers", undefined, { finds: "tasks todo to-do list" }),
   everyday("evernote", "Evernote", "https://mcp.evernote.com/mcp", "Searches, reads and writes your notes in Evernote.", "https://evernote.com/mcp", "It needs a paid Evernote plan or its trial."),
   everyday("granola", "Granola", "https://mcp.granola.ai/mcp", "Looks up the notes of your meetings in Granola.", "https://docs.granola.ai/help-center/sharing/integrations/mcp"),
   everyday("readwise", "Readwise", "https://mcp2.readwise.io/mcp", "Searches your highlights in Readwise and what you saved in Reader.", "https://docs.readwise.io/tools/mcp"),
@@ -142,6 +142,8 @@ const SET_UP: readonly (Omit<KnownPart, "on"> & Pick<Entry, "finds">)[] = [
   { id: "meta", plugin: "moss/meta", name: "Meta", about: "Your ads on Facebook and Instagram, through a Meta app of your own. Ads it starts cost money; it can't write posts.", asks: "Meta lets only registered apps in. You make one for yourself on its page and paste its number here.", setUp: true, finds: "facebook instagram ads ad campaign adverts marketing" },
   { id: "render", plugin: "moss/render", name: "Render", about: "Your web services, databases and their logs on Render, with a key of your own. What it starts there costs money.", asks: "You make a key on Render's page and paste it here.", setUp: true, finds: "hosting deploy" },
 ];
+/** The words a connector or a service set up once is found by, beside its name; they stay here (`word-match.ts` weighs them). */
+export const foundBy = (id: string): string => [...CONNECTORS, ...SET_UP].find((c) => c.id === id)?.finds ?? "";
 /** What a bot is told of one that is set up when its tools aren't there: a token has an end, which nothing here is told of. */
 const NOT_THERE: Readonly<Record<string, string>> = {
   github: "If they aren't there, its token has most likely run out (GitHub's page proposes 90 days): say so, and that the user makes a new one with the steps in MOSS, Settings, Plugins, GitHub.",
