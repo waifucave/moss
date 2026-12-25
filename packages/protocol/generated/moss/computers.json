@@ -19230,6 +19230,64 @@
         "additionalProperties": false
       }
     },
+    "terminal.runLine": {
+      "doc": "Runs a shell command an agent wrote in a block of its own, at the person's press: in a terminal tab beside the session (`SessionView.terminals`, `line`), in the person's shell and the session's folder. Pressed again once it has ended, it runs in the same tab.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "line": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "session",
+          "seq",
+          "at",
+          "line"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "terminalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "terminalId"
+        ],
+        "additionalProperties": false
+      }
+    },
     "terminal.write": {
       "doc": "What lane E's runtime derived from the user's key presses or a paste in the terminal panel.",
       "owner": "J",

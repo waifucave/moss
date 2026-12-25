@@ -7,14 +7,14 @@
 import { LIVES } from "./lives";
 
 export const PHONE_LACKS = {
-  terminal: { why: "It shows no terminal.", calls: "terminal.join terminal.open terminal.write terminal.resize terminal.close" },
+  terminal: { why: "It shows no terminal.", calls: "terminal.join terminal.runLine terminal.open terminal.write terminal.resize terminal.close" },
   disk: { why: "It takes a file by its place on the disk of the environment it is pressed at. A phone sends the bytes (session.stageFile).", calls: "session.putFile" },
   picture: { why: "It moves a view in a window of that environment's own app. A phone watches and takes over the same page or screen as a live picture (browser.stream, screen.watch).", calls: "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp" },
   key: { why: "It shows a key, once, to paste at that computer. No key is ever sent to a phone.", calls: "routine.webhookKey" },
   forGood: { why: "What is deleted for good is deleted at a computer, on the card that says what goes.", calls: "session.delete bot.delete" },
   program: { why: "It is what a plugin wrote for whoever mends it, read at a computer.", calls: "plugin.logs" },
   /** Nothing about a phone stands against these. This list only gets shorter. */
-  later: { why: "The phones have no page for it yet.", calls: "library.preview bot.edit bot.remove bot.restore bot.pluginSettings bot.setUserLayer bot.archived bot.home bot.move.status memory.list memory.read plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list signins.renewHere models.setDefault main.handOver" },
+  later: { why: "The phones have no page for it yet.", calls: "bot.edit bot.remove bot.restore bot.pluginSettings bot.setUserLayer bot.archived bot.home bot.file bot.move.status plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list signins.renewHere models.setDefault main.handOver" },
 } as const;
 export type PhoneLack = keyof typeof PHONE_LACKS;
 

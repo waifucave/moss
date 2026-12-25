@@ -14,6 +14,8 @@
     "./ui/shards": "./src/ui/shards/index.tsx",
     "./daybreak/choices": "./src/ui/daybreak/choices.tsx",
     "./code-colours": "./src/ui/code-colours.tsx",
+    "./shell-line": "./src/shell-line.ts",
+    "./terminal-screen": "./src/ui/terminal-screen.ts",
     "./choice-menu": "./src/ui/choice-menu/index.ts",
     "./page": "./src/ui/page/index.ts",
     "./window-over": "./src/ui/window-over/index.ts",

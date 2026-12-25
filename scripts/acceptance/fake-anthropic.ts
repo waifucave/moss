@@ -44,6 +44,7 @@
 //   ACCEPTANCE-SEARCH → a `tool_use` of the tool whose name ends in `WebSearch` (the bundled web plugin's), which the
 //                       run's fake search backend answers (fake-exa.ts)
 //   ACCEPTANCE-TAG-<id> → the text `ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-<id>` (a reply only this turn can have caused)
+//   the words of `answersTo` → the reply a row gave for them (a conversation that is photographed holds nothing but people's words)
 //   ACCEPTANCE-SLOW   → a turn that keeps running: the stream starts (`ACCEPTANCE-SLOW-PARTIAL`) and doesn't end for two
 //                       minutes, or until the daemon drops the request (the reopen steps quit the app mid-turn)
 //   ACCEPTANCE-STREAM → a reply of about 300 words streamed two words at a time, 40 ms apart (about 6 s), ending
@@ -227,7 +228,7 @@ export function requestRefusal(body: WireBody, betaHeader: string | null): strin
 export const withoutNotifications = (text: string): string => text
   .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g, "")
   .replace(/<task-notification[\s\S]*?(?:<\/task-notification>|$)/g, "");
-const DIRECTIVE = /ACCEPTANCE-(?:CALLS|CALL|NETPROBE|NETCMD|ROUTINE|SLOW|STREAM|HOLDTOOL|ECHO|STDIO|FETCH|SEARCH|WRITE|EDIT|BASH|READ|TAG|REPLY|AGENT|CHILD|SHELL|FAIL)\b/;
+const DIRECTIVE = /ACCEPTANCE-(?:CALLS|CALL|NETPROBE|NETCMD|ROUTINE|SLOW|STREAM|HOLDTOOL|ECHO|STDIO|FETCH|SEARCH|WRITE|EDIT|BASH|READ|TAG|REPLY|AGENT|CHILD|SHELL|FAIL|SAY)\b/;
 
 /** The echo plugin's tool on an agent's bridge: `mcp__<the session's bridge, moss_ and 16 hex>__<its server's key>__Echo`. */
 export const BRIDGE_ECHO = /^mcp__moss_[0-9a-f]{16}__acceptance-echo-echo__Echo$/;
@@ -282,6 +283,10 @@ export function newestDirective(text: string): string {
   for (const m of text.matchAll(new RegExp(DIRECTIVE.source, "g"))) at = m.index;
   return at < 0 ? text : text.slice(at);
 }
+
+const ANSWERS = new Map<string, { reply: string; title: string }>();
+/** From now on a message that is `words` gets `reply`, word for word, and its conversation is called `title`. */
+export function answersTo(words: string, reply: string, title: string): void { ANSWERS.set(words, { reply, title }); }
 
 export function startFakeAnthropic(o: { key: string; writePath: string; writeContent: string; ordinaryWritePath?: string; composedFetchUrl?: string; linkedFetchUrl?: string; hitFetchUrl?: string;
   /** The live preview's (scripts/preview): the title a session's title request gets, by the request's text (`USER MESSAGE:` and the first message); undefined answers as always. */
@@ -723,6 +728,10 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         stop = "end_turn";
       } else if (failTag !== undefined) {
         content = [{ type: "text", text: `ACCEPTANCE-REPLY-OK ACCEPTANCE-FAIL-${failTag}` }];
+        stop = "end_turn";
+      } else if ((record.job === undefined || record.job === "title") && [...ANSWERS.keys()].some((words) => said.includes(words))) {
+        const { reply, title } = ANSWERS.get([...ANSWERS.keys()].find((words) => said.includes(words))!)!;
+        content = [{ type: "text", text: record.job === undefined ? reply : title }];
         stop = "end_turn";
       } else if (/ACCEPTANCE-TAG-[A-Z0-9]+/.test(said)) {
         content = [{ type: "text", text: `ACCEPTANCE-REPLY-OK ${/ACCEPTANCE-TAG-[A-Z0-9]+/.exec(said)![0]}` }];

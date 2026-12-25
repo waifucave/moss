@@ -14,6 +14,7 @@ export const IconQuestion = iconComponent("help", 16, "cl-conv-icon");
 export const IconClock = iconComponent("clock", 16, "cl-conv-icon");
 export const IconAgent = iconComponent("agent", 16, "cl-conv-icon");
 export const IconTerminal = iconComponent("terminal", 16, "cl-conv-icon");
+export const IconPlay = iconComponent("play", 16, "cl-conv-icon");
 export const IconInfo = iconComponent("info", 16, "cl-conv-icon");
 export const IconWarning = iconComponent("warning", 16, "cl-conv-icon");
 export const IconError = iconComponent("alert", 16, "cl-conv-icon");

@@ -27,6 +27,12 @@ public enum FetchedFiles {
     static func at(_ id: String) -> URL? {
         (try? FileManager.default.contentsOfDirectory(at: place(id).appendingPathComponent("whole"), includingPropertiesForKeys: nil))?.first
     }
+    /// The small picture of one the person sent, beside the file itself: it goes with it.
+    static func small(_ id: String) -> Data? { try? Data(contentsOf: place(id).appendingPathComponent("small")) }
+    static func keep(small bytes: Data, of id: String) {
+        try? FileManager.default.createDirectory(at: place(id), withIntermediateDirectories: true)
+        try? bytes.write(to: place(id).appendingPathComponent("small"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
     /// It was opened now.
     static func touch(_ url: URL) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path) }
     /// How much of it came before.

@@ -1,0 +1,116 @@
+// A message under the right button: it is lifted over the darkened window, with the reactions over it and what can be done with it under it,
+// as a held one on the iPad and the iPhone. One bubble, one file or one list at a time.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { bridge } from "../bridge";
+
+/** The environment keeps reactions and what answers what: only then are they offered. */
+export const keepsReplies = (): boolean => bridge().react !== undefined;
+
+/** What was pressed: which message it is of, which piece of it, and what of it is copied. */
+export interface Held { message: string; key: string; words: string; mine: boolean; piece: HTMLElement; file?: { name: string; n: number; seq: number } }
+
+const PIECE = ".bubble, .reply-files__chip, .basic-reply:not([data-part=photos])";
+/** Every piece of a message, in order: the place of one is its name. */
+const piecesOf = (row: Element): HTMLElement[] => [...row.querySelectorAll<HTMLElement>(PIECE)].filter((p) => p.parentElement?.closest(PIECE) === null);
+
+/** The piece under the pointer. `chosen`: words that were selected before the press. */
+export function heldAt(target: EventTarget, chosen: string): Held | undefined {
+  if (!(target instanceof Element)) return undefined;
+  const row = target.closest<HTMLElement>("[data-message]"), message = row?.dataset.message;
+  if (row === null || message === undefined) return undefined;
+  const pieces = piecesOf(row), piece = pieces.find((p) => p.contains(target));
+  if (piece === undefined) return undefined;
+  const { n, seq } = piece.dataset;
+  const words = piece.matches(".reply-files__chip") ? piece.title : piece.innerText.replace(/\n{3,}/g, "\n\n").trim();
+  return { message, key: `${message}/${pieces.indexOf(piece)}`, words: chosen !== "" && words.includes(chosen) ? chosen : words, mine: row.matches(".bubble-row--user"), piece,
+    ...(n !== undefined && seq !== undefined ? { file: { name: piece.title, n: Number(n), seq: Number(seq) } } : {}) };
+}
+
+const FIRST = ["❤️", "👍", "👎", "😂", "‼️", "✅"];
+const MORE = [..."😀😄😅🥹😊😍😘😎🤔🙄😴😢😭😡🤯🥳🙏👏👌🤝💪👀🎉🔥✨💡⭐️💯🚀🤷".matchAll(/\p{Extended_Pictographic}\uFE0F?/gu)].map(([e]) => e);
+/** What a reaction on the piece takes under it. */
+const markOf = (piece: HTMLElement): number => (piece.dataset.reaction === undefined ? 0 : 10);
+const GAP = 8, BAR = 46, SIDE = 10;
+
+export function MessageMenu({ held, bot, chosen, onReact, onReply, onClose }: { held: Held; bot: string; /** The reaction it has. */ chosen?: string; onReact: (emoji: string) => void; /** `by`: how far down the piece was moved. */ onReply: (by: number) => void; onClose: () => void }) {
+  const layer = useRef<HTMLDivElement>(null), slot = useRef<HTMLDivElement>(null), menu = useRef<HTMLDivElement>(null);
+  const [from] = useState(() => held.piece.getBoundingClientRect());
+  const [at, setAt] = useState<{ y: number; scale: number }>(), [more, setMore] = useState(false), [leaving, setLeaving] = useState<"back" | "over">();
+  // `over`: the thread takes the piece from where it is.
+  const close = useCallback((how: "back" | "over" = "back"): void => { setLeaving(how); setTimeout(onClose, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 160); }, [onClose]);
+  useLayoutEffect(() => {
+    // Over everything, the bots and the top bar too, and still drawn with the conversation's own styles.
+    layer.current?.showPopover();
+    const copy = held.piece.cloneNode(true) as HTMLElement;
+    copy.inert = true; copy.style.margin = "0"; copy.style.width = `${Math.ceil(from.width) + 1}px`; copy.style.maxWidth = "none"; copy.style.boxSizing = "border-box";
+    slot.current?.replaceChildren(copy);
+    held.piece.style.visibility = "hidden";
+    const under = (menu.current?.offsetHeight ?? 80) + markOf(held.piece), room = innerHeight - 2 * SIDE - BAR - under - 2 * GAP;
+    const scale = Math.min(1, Math.max(0.2, room / from.height));
+    setAt({ scale, y: Math.min(Math.max(from.top, SIDE + BAR + GAP), innerHeight - SIDE - under - GAP - from.height * scale) });
+    menu.current?.querySelector("button")?.focus({ preventScroll: true });
+    return () => { held.piece.style.visibility = ""; };
+  }, [held, from]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape" && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === "Escape") { close(); return; }
+      const all = [...(menu.current?.querySelectorAll("button") ?? [])], i = all.indexOf(document.activeElement as HTMLButtonElement);
+      all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
+    };
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("resize", onClose);
+    return () => { window.removeEventListener("keydown", key, true); window.removeEventListener("resize", onClose); };
+  }, [close, onClose]);
+  const y = at?.y ?? from.top, scale = at?.scale ?? 1;
+  const edge: CSSProperties = held.mine ? { right: Math.max(SIDE, innerWidth - from.right) } : { left: Math.max(SIDE, from.left) };
+  const emoji = (e: string): ReactNode => <button key={e} type="button" aria-label={`React with ${e}`} aria-pressed={chosen === e} onClick={() => { onReact(e); close(); }}>{e}</button>;
+  const reveal = (f: NonNullable<Held["file"]>): void => { const door = bridge(); void (door.openReplyFile !== undefined ? door.openReplyFile(bot, f.seq, f.n, "reveal") : door.openShown?.({ bot, name: f.name, kind: "file", seq: f.seq, n: f.n }, "reveal")); };
+  const act = (what: () => void) => () => { what(); close(); };
+  return (
+    <div ref={layer} popover="manual" className="held" role="dialog" aria-label="Message" data-mine={held.mine || undefined} data-leaving={leaving}
+      onPointerDown={(e) => { if (!(e.target instanceof Element) || e.target.closest(".held__bar, .held__menu") === null) close(); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+      <div ref={slot} className={`held__piece bubble-row bubble-row--${held.mine ? "user" : "bot"}`} aria-hidden="true" style={{ left: held.mine ? from.right - from.width * scale : from.left, top: from.top, translate: `0 ${y - from.top}px`, scale: String(scale) }} />
+      {keepsReplies() ? <div className="held__bar" data-more={more || undefined} role="group" aria-label="Reactions" style={{ ...edge, bottom: innerHeight - y + GAP, maxHeight: Math.max(BAR, y - GAP - SIDE) }}>
+        {FIRST.map(emoji)}
+        <button type="button" className="held__other" aria-label="Another reaction" title="Another reaction" aria-expanded={more} onClick={() => setMore((m) => !m)}><MossIcon name="smile" size={22} /></button>
+        {more ? MORE.map(emoji) : null}
+      </div> : null}
+      <div ref={menu} className="held__menu" role="menu" style={{ ...edge, top: y + from.height * scale + GAP + markOf(held.piece) }}>
+        {keepsReplies() ? <button type="button" role="menuitem" onClick={() => { onReply(y - from.top); close("over"); }}><MossIcon name="reply" size={18} />Reply</button> : null}
+        <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.words))}><MossIcon name="copy" size={18} />Copy</button>
+        {held.file !== undefined && (bridge().openReplyFile ?? bridge().openShown) !== undefined ? <button type="button" role="menuitem" onClick={act(() => reveal(held.file!))}><MossIcon name="folder" size={18} />Show in folder</button> : null}
+      </div>
+    </div>
+  );
+}
+
+/** The person's reactions on the pieces of one message, each on its piece's lower outer corner. */
+export function Reactions({ row, message, all, onRemove }: { row: React.RefObject<HTMLElement | null>; message: string; all: Readonly<Record<string, string>>; onRemove: (key: string) => void }) {
+  const mine = Object.entries(all).filter(([key]) => key.startsWith(`${message}/`));
+  const name = (key: string): string => `--piece-${key.replace(/[^\w]/g, "-")}`;
+  // Each time it is drawn: a reply that is written again has new pieces.
+  useLayoutEffect(() => {
+    const pieces = row.current === null ? [] : piecesOf(row.current), on = mine.flatMap(([key]) => { const p = pieces[Number(key.slice(message.length + 1))]; return p === undefined ? [] : [[p, name(key)] as const]; });
+    for (const [p, anchor] of on) { p.style.setProperty("anchor-name", anchor); p.style.marginBottom = "16px"; }
+    return () => { for (const [p] of on) { p.style.removeProperty("anchor-name"); p.style.marginBottom = ""; } };
+  });
+  return <>{mine.map(([key, e]) => <button key={key} type="button" className="reaction reaction--own" style={{ positionAnchor: name(key) } as CSSProperties} title="Take it away" aria-label={`Your reaction: ${e}. Take it away`} onClick={() => onRemove(key)}>{e}</button>)}</>;
+}
+
+/** The right button over a conversation. A press of it can select the word under it: what was selected before is what counts. */
+export function useHeld(): { held: Held | undefined; let: () => void; on: { onPointerDownCapture: (e: { button: number }) => void; onContextMenuCapture: (e: MouseEvent) => void } } {
+  const [held, setHeld] = useState<Held>(), before = useRef("");
+  return { held, let: useCallback(() => setHeld(undefined), []), on: {
+    onPointerDownCapture: (e) => { if (e.button === 2 || e.button === 0) before.current = getSelection()?.toString().trim() ?? ""; },
+    onContextMenuCapture: (e) => {
+      const now = heldAt(e.target, before.current);
+      if (now === undefined) return;
+      e.preventDefault(); e.stopPropagation();
+      if (before.current === "") getSelection()?.removeAllRanges();
+      setHeld(now);
+    },
+  } };
+}
