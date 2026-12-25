@@ -230,7 +230,7 @@ function liveHandler(remote: Record<string, string[]>, fail?: (cmd: readonly str
 }
 const LIVE = { CLOUDFLARE_API_TOKEN: `${SENTINEL}-token`, CLOUDFLARE_ACCOUNT_ID: "acct-0123456789abcd" };
 const CONFIRM = "deploy abcd";
-const deploys = (runs: { cmd: readonly string[] }[]) => runs.filter((r) => r.cmd.includes("deploy") && !r.cmd.includes("--dry-run"));
+const deploys = <R extends { cmd: readonly string[] }>(runs: R[]) => runs.filter((r) => r.cmd.includes("deploy") && !r.cmd.includes("--dry-run"));
 
 describe("a real deploy", () => {
   test("is refused without its conditions: no credential, no domain, a name unset, and nothing runs", async () => {
