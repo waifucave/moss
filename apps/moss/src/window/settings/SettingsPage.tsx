@@ -16,7 +16,7 @@ import { ScreenCard } from "./ScreenCard";
 import { sizeOf } from "../../../../../plugins/moss/plugins/panel/client/library/strings";
 import { filesOf, watchCopying, type LibrarySpace } from "../../../../../plugins/moss/plugins/settings/client/copying";
 import { KeyField, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
-import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall } from "../../../../../plugins/moss/plugins/settings/client/door";
+import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall, toolChange, type ToolsAnswer, toolsView } from "../../../../../plugins/moss/plugins/settings/client/door";
 import { OwnRow, ownEntry, ownEnvironment } from "../../../../../plugins/moss/plugins/settings/client/list";
 import { WhoListens, whyNot, type Listener } from "../../../../../plugins/moss/plugins/voice/client/section";
 import { S } from "../../../../../plugins/moss/plugins/settings/client/strings";
@@ -240,9 +240,9 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       saves={saves}
       {...(listed.tools !== undefined ? { tools: listed.tools } : {})}
       {...(call !== undefined ? {
-        onSetTool: (server, tool, permission) => act("tool.setPermission", { server, ...(tool !== undefined ? { tool } : {}), permission }, listed.reload, "The tool wasn't changed. Try again."),
+        onSetTool: (server, tool, permission) => act("tool.setPermission", toolChange(server, tool, permission), listed.reload, "The tool wasn't changed. Try again."),
         onSetAvailability: (server, tool, availability) => act("tool.setAvailability", { server, ...(tool !== undefined ? { tool } : {}), availability }, listed.reload, "The tool wasn't changed. Try again."),
-        onTakeBackRule: (server, tool, bot) => act("tool.takeBackRule", { server, tool, bot }, listed.reload, "The rule wasn't taken back. Try again."),
+        onTakeBackRule: (server, tool, bot) => act("tool.takeBackRule", { server, tool, ...(bot === undefined ? {} : { bot }) }, listed.reload, "The rule wasn't taken back. Try again."),
         onMakeMain: (device) => act("main.set", { device }, load, "The main environment wasn't changed. Try again."),
         onLeave: () => act("device.leave", {}, load, "Nothing was changed. Try again."),
         onAddBack: (id) => act("device.addBack", { id }, load, "The device wasn't added. Try again."),
@@ -473,7 +473,7 @@ interface Listed {
 }
 
 /** What the pages draw from the engine through main's one gate (main/settings-calls.ts): the settings list, the plugins, and the
- *  tools while their page is open. Read again whenever a setting changed, here or anywhere else. */
+ *  tools while their page, or a plugin's, is open. Read again whenever a setting changed, here or anywhere else. */
 function useListed(settingsRev: number, devicesRev: number, section: string, bots: readonly BotRow[]): Listed {
   const call = useMemo<SettingsCall | undefined>(() => {
     const b = bridge();
@@ -485,14 +485,14 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   }, []);
   const [environments, setEnvironments] = useState<ListedEnvironment[]>([]);
   const [plugins, setPlugins] = useState<SettingsValues["plugins"]>([]);
-  const [raw, setRaw] = useState<{ plugins: ToolsView["plugins"] } | undefined>(undefined);
+  const [raw, setRaw] = useState<ToolsAnswer | undefined>(undefined);
   const [points, setPoints] = useState<OneAtATimeView[] | undefined>(undefined);
   const at = useRef(section);
   at.current = section;
   // The newest read of each kind wins; a slower older one is let go.
   const turn = useRef(0);
   const readTools = useCallback(async (): Promise<void> => {
-    if (at.current === "tools") setRaw((await call?.("tool.permissions", {})) as typeof raw);
+    if (at.current === "tools" || at.current === "plugins") setRaw((await call?.("tool.permissions", {})) as typeof raw);
   }, [call]);
   const reload = useCallback(async (): Promise<void> => {
     if (call === undefined) return;
@@ -511,7 +511,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
     signOut: async (id, index) => { if (!(await bridge().signOut(id, index))) throw new Error(""); return S.cardNote; },
   })), [call, environments, reload]);
   const nameOf = (id: string): string => bots.find((b) => b.id === id)?.name ?? id;
-  const tools = raw && { plugins: raw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: nameOf(r.bot) })) })) })) };
+  const tools = raw && toolsView(raw, nameOf);
   return { call, door, plugins, tools, oneAtATime: points, reload };
 }
 

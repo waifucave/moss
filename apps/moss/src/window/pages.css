@@ -36,11 +36,17 @@
 .ma2-tools__head { padding: 0 0 6px; color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 .ma2-tools__head span:nth-child(2), .ma2-tools__head span:nth-child(3) { padding-left: 2px; }
 .ma2-tool { padding: 8px 0; border-top: 1px solid var(--line); }
+/* Read only, and what can change things: each a heading with one choice for all of its tools. */
+.ma2-tools__group { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 14px 0 8px; }
+.ma2-tools__group h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.ma2-tools__group h3 span { margin-inline-start: 6px; color: var(--faint); font-weight: 400; }
+.ma2-tool__rule { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: 12px; }
 .ma2-tool__name { font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .ma2-seg button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.ma2-seg--permission button.is-on.ma2-seg__deny { background: var(--danger-bg); color: var(--danger); box-shadow: none; }
-.ma2-seg--permission button.is-on[data-value="allow"] { color: var(--chip-on-text); }
+:is(.ma2-seg--permission, .ma2-seg--group) button.is-on.ma2-seg__deny { background: var(--danger-bg); color: var(--danger); box-shadow: none; }
+:is(.ma2-seg--permission, .ma2-seg--group) button.is-on[data-value="allow"] { color: var(--chip-on-text); }
 .ma2-seg--availability button.is-on.ma2-seg__off { background: var(--chip-off); color: var(--text); box-shadow: none; }
+.ma2-tool__name .ma2-default-mark { margin-left: 6px; }
 .ma2-default-mark { display: inline-block; padding: 0 5px; border-radius: 5px; font-size: 9.5px; font-weight: 600; line-height: 15px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); background: var(--selected); }
 
 /* ---- Settings ---- */
@@ -249,6 +255,11 @@
   .cl-settings__row:has(+ .cl-settings__folded)::after { content: ""; position: absolute; inset: auto 0 0 16px; height: 1px; background: var(--card-rim); }
   .cl-settings__folded { position: relative; margin: 0; padding: 0 0 0 16px; border: 0; border-radius: 0 0 var(--set-corner) var(--set-corner); corner-shape: superellipse(1.65); background: var(--bot-bg); }
   .cl-settings__folded .cl-settings__row { border-radius: 0 !important; background: none; }
+  .cl-settings__folded .cl-tools { padding-inline-end: 16px; }
+  /* A connector's tools on its own page: each service a card of the same kind. */
+  .cl-settings__plugin-tools { margin-block: 28px 16px; }
+  .cl-settings__plugin-tools .cl-tools__service { padding: 8px 16px 14px; border-radius: var(--set-corner); corner-shape: superellipse(1.65); background: var(--bot-bg); }
+  .cl-tools__choice { background: color-mix(in srgb, var(--text) 7%, transparent); }
   :is(section:has(+ section > .cl-settings__row:first-child) > .cl-settings__folded:last-child, .cl-settings__folded:has(+ .cl-settings__row)) { border-radius: 0; }
   section:has(+ section > .cl-settings__row:first-child) > .cl-settings__folded:last-child::after { content: ""; position: absolute; inset: auto 0 0 16px; height: 1px; background: var(--card-rim); }
   :is(section:has(> .cl-settings__folded:last-child) + section > .cl-settings__row:first-child, .cl-settings__folded + .cl-settings__row) { border-start-start-radius: 0; border-start-end-radius: 0; }

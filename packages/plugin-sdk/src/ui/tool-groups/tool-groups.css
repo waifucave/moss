@@ -1,0 +1,182 @@
+/* A connector's tools in their two groups (ToolGroups.tsx), the same in MOSS Code and in MOSS. Names at the left, the choice at the right; where
+   both don't fit beside each other the choice goes under the name, as wide as the row. */
+.cl-tools {
+  container-type: inline-size;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-label);
+  line-height: var(--moss-font-line-tight);
+}
+
+.cl-tools__group + .cl-tools__group {
+  margin-top: var(--moss-space-xl);
+}
+
+/* One plugin's several services, each under its name. */
+.cl-tools__service + .cl-tools__service {
+  margin-top: var(--moss-space-xl);
+}
+
+.cl-tools__service-name {
+  margin: 0 0 var(--moss-space-xs);
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+  font-weight: var(--moss-font-weight-medium);
+}
+
+.cl-tools__waiting {
+  margin: 0;
+  color: var(--moss-color-text-secondary);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-tools__head,
+.cl-tools__tool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--moss-space-m);
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 6px 0;
+}
+
+.cl-tools__title {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  font-size: inherit;
+  font-weight: var(--moss-font-weight-medium);
+}
+
+.cl-tools__count,
+.cl-tools__rule {
+  color: var(--moss-color-text-secondary);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-tools__count {
+  margin-inline-start: 4px;
+}
+
+.cl-tools__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-tools__tool {
+  border-top: 1px solid var(--moss-color-hairline);
+}
+
+.cl-tools__name {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cl-tools__new {
+  margin-inline-start: 8px;
+  padding: 1px 6px;
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-selected);
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+  white-space: nowrap;
+}
+
+.cl-tools__controls {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px var(--moss-space-m);
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+.cl-tools__choice {
+  display: inline-flex;
+  flex: 0 1 auto;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--moss-color-hover);
+}
+
+.cl-tools__choice button {
+  all: unset;
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 4px 9px;
+  border-radius: 6px;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cl-tools__choice button:hover:not(:disabled) {
+  color: var(--moss-color-text);
+}
+
+.cl-tools__choice button:disabled {
+  cursor: default;
+}
+
+/* (No heavier letters: the choices of all rows stand under each other.) */
+.cl-tools__choice button[aria-checked="true"] {
+  background: var(--moss-color-selected);
+  color: var(--moss-color-text);
+}
+
+.cl-tools__choice button[data-value="deny"][aria-checked="true"] {
+  color: var(--moss-color-danger);
+}
+
+/* What a plugin declares, where the choice is whether a tool is offered. */
+.cl-tools__choice button[data-default] {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.cl-tools__choice button:focus-visible,
+.cl-tools__take-back:focus-visible {
+  outline: 2px solid var(--moss-color-focus);
+  outline-offset: 1px;
+}
+
+.cl-tools__rule {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-tools__take-back {
+  all: unset;
+  color: var(--moss-color-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+@container (max-width: 440px) {
+  .cl-tools__title,
+  .cl-tools__name,
+  .cl-tools__controls,
+  .cl-tools__choice {
+    flex: 1 1 100%;
+  }
+
+  .cl-tools__head,
+  .cl-tools__tool {
+    padding: 10px 0;
+  }
+}

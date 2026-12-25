@@ -1605,16 +1605,27 @@ export class MossEngine {
   async plugins(): Promise<PluginRow[] | { waiting: true }> {
     const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list");
     if (list === undefined) return { waiting: true };
-    const perms = await this.read<{ plugins: { pluginId: string; server: string; tools: { name: string; permission: "allow" | "ask" | "deny"; availability?: ToolRow["availability"]; declared?: "preload" | "on-demand" }[] }[] }>("tools", "tool.permissions");
+    const perms = await this.read<{ plugins: { pluginId: string; name: string; server: string; connector?: boolean; tools: { name: string; title?: string; permission: "allow" | "ask" | "deny"; availability?: ToolRow["availability"]; declared?: "preload" | "on-demand"; readOnly?: boolean; isNew?: boolean; cardRules?: { bot?: string; computers: string[] }[] }[] }[]; unconnected?: { pluginId: string; name: string }[] }>("tools", "tool.permissions");
     const toolsOf = new Map<string, ToolRow[]>();
+    const named = (bot: string): string => { const n = this.records.get(bot)?.name; return n === undefined ? bot : textOf(n); };
+    // MOSS's own parts stand in one tree, not one by one; but a connector among them (Google, Slack, an app of this Mac) has a page of its own once it is on.
+    const connector = (p: { id: string; enabled: boolean }) => p.enabled && ((perms?.plugins ?? []).some((x) => x.pluginId === p.id && x.connector === true) || (perms?.unconnected ?? []).some((x) => x.pluginId === p.id));
+    const servicesOf = (id: string): Pick<PluginRow, "services" | "unconnected"> => {
+      const own = (perms?.plugins ?? []).filter((p) => p.pluginId === id), waiting = (perms?.unconnected ?? []).filter((p) => p.pluginId === id).map((p) => p.name);
+      return { ...(own.length + waiting.length > 1 ? { services: own.map((p) => ({ server: p.server, name: p.name })) } : {}), ...(waiting.length > 0 ? { unconnected: waiting } : {}) };
+    };
     for (const p of perms?.plugins ?? []) {
       const rows = p.tools.map((t) => {
         const declared = t.declared === undefined ? undefined : t.declared === "on-demand" ? "on-demand" as const : "always" as const;
-        return { server: p.server, tool: t.name, permission: t.permission, availability: t.availability ?? declared ?? "always", ...(declared !== undefined ? { declared } : {}) };
+        return {
+          server: p.server, tool: t.name, permission: t.permission, availability: t.availability ?? declared ?? "always", ...(declared !== undefined ? { declared } : {}),
+          ...(t.title !== undefined ? { title: t.title } : {}), ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}), ...(t.isNew === true ? { isNew: true } : {}),
+          ...(t.cardRules !== undefined && t.cardRules.length > 0 ? { cardRules: t.cardRules.map((r) => ({ ...r, botName: r.bot === undefined ? "" : named(r.bot) })) } : {}),
+        };
       });
       toolsOf.set(p.pluginId, [...(toolsOf.get(p.pluginId) ?? []), ...rows]);
     }
-    return list.plugins.filter((p) => p.parent === undefined).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, tools: toolsOf.get(p.id) ?? [] }));
+    return list.plugins.filter((p) => p.parent === undefined || connector(p)).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, tools: toolsOf.get(p.id) ?? [], ...servicesOf(p.id) }));
   }
 
   async setAvailability(server: string, tool: string, availability: ToolRow["availability"]): Promise<boolean> {

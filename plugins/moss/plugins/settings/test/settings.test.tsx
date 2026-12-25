@@ -4,7 +4,9 @@ import { DEFAULT_SHARD } from "@waifucave/moss-plugin-sdk/ui";
 import { filesOf } from "../client/copying";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SECTIONS, SettingsModal, sectionsMatching } from "../client/SettingsModal";
+import { type SettingsDoor, toolsView } from "../client/door";
 import type { SettingsModalProps } from "../client/types";
+import { connectorAnswer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { LANGUAGES, VALUES } from "../gallery/fixtures";
 import { S } from "../client/strings";
 
@@ -492,7 +494,7 @@ describe("the Tools tab", () => {
   };
 
   test("each plugin is one row that sets all its tools; its tools open under it by their own names, three choices each", () => {
-    const onSetTool = mock((_s: string, _t: string | undefined, _p: string) => undefined);
+    const onSetTool = mock((_s: string, _t: string | readonly string[] | undefined, _p: string) => undefined);
     setup({ section: "tools", tools, onSetTool });
     expect(screen.getByText("Reel")).toBeTruthy();
     expect(screen.queryByText("Export")).toBeNull();
@@ -511,7 +513,9 @@ describe("the Tools tab", () => {
     setup({ section: "tools", tools });
     const row = screen.getByRole("radiogroup", { name: "What every tool of Reel may do" });
     expect(within(row).getAllByRole("radio").map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
-    expect(screen.getByText("New: asks until you set it")).toBeTruthy();
+    expect(screen.getByText("It has new tools")).toBeTruthy();
+    unfold();
+    expect(screen.getByText("New")).toBeTruthy();
     expect(screen.getAllByText(/Always allow runs a tool without asking/)).toHaveLength(1);
   });
 
@@ -586,12 +590,42 @@ describe("the Tools tab", () => {
   });
 
   test("a card's Always allow for one bot is on the tool's row and is taken back there", () => {
-    const onTakeBackRule = mock((_s: string, _t: string, _b: string) => undefined);
+    const onTakeBackRule = mock((_s: string, _t: string, _b: string | undefined) => undefined);
     setup({ section: "tools", tools, onTakeBackRule });
     unfold();
     expect(screen.getByText("Always allowed for Alpha, on Delta only")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Take back Alpha's Always allow for Export" }));
     expect(onTakeBackRule).toHaveBeenCalledWith("reel-reel", "Export", "alpha");
+  });
+
+  test("where the engine marks what only reads, the tools stand in two groups and a whole group is set with one press", () => {
+    const onSetTool = mock((_s: string, _t: string | readonly string[] | undefined, _p: string) => undefined);
+    setup({ section: "tools", tools: toolsView(connectorAnswer({ set: true }), () => "Juniper"), item: "mcp-notes", onSetTool });
+    const group = (name: string) => screen.getByRole("region", { name });
+    expect([group("Read only"), group("Can change things")].map((g) => g.querySelectorAll("[data-tool]").length)).toEqual([11, 14]);
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Read only: what every tool of Notes here may do" })).getByRole("radio", { name: "Ask" }));
+    const [server, names, to] = onSetTool.mock.calls.at(-1)!;
+    expect([server, (names as string[]).length, (names as string[])[0], to]).toEqual(["notes", 11, "search", "ask"]);
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "What Search may do" })).getByRole("radio", { name: "Always block" }));
+    expect(onSetTool).toHaveBeenLastCalledWith("notes", "search", "deny");
+  });
+});
+
+describe("a connector's own page", () => {
+  const door = { environments: [{ computer: "Studio", self: true, entries: [] }], mutes: async () => [], setMuted: async () => {}, removePlugin: async () => undefined } as unknown as SettingsDoor;
+  const plugin = (id: string, name: string) => ({ id, name, source: "Added by you", state: "running" as const, enabled: true });
+
+  test("its tools stand there in their two groups with what a card kept; one that isn't connected yet says when they show", () => {
+    const onTakeBackRule = mock((_s: string, _t: string, _b: string | undefined) => undefined);
+    const props = { section: "plugins" as const, door, tools: toolsView(connectorAnswer({ set: true }), () => "Juniper"), onSetTool: mock(() => undefined), onTakeBackRule };
+    setup({ ...props, item: "plugin:mcp-notes.", values: { ...VALUES, plugins: [plugin("mcp-notes", "Notes")] } });
+    expect(screen.getAllByRole("radiogroup")).toHaveLength(27);
+    expect(screen.getByText("Always allowed for coding sessions, on Studio only")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Take back coding sessions' Always allow for Add a row" }));
+    expect(onTakeBackRule).toHaveBeenLastCalledWith("notes", "add_row", undefined);
+    cleanup();
+    setup({ ...props, item: "plugin:moss/slack.", values: { ...VALUES, plugins: [plugin("moss/slack", "Slack")] } });
+    expect(screen.getByText("Its tools show here once it's connected.")).toBeTruthy();
   });
 });
 

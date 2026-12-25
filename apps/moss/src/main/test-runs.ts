@@ -932,6 +932,22 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only === "design") return SCENES.filter((x) => ["conversation", "long-scrolled", "question", "ma2-panel", "ma2-panel-routines", "ma2-panel-library", "ma2-panel-names", "ma2-bell", "ma2-file-tabs", "ma2-replies", "ma2-replies-thread", "ma2-replies-held", "settings-screen", "ma2-settings-bot"].includes(x.name))
     // The first window's card takes a moment to say how high it is.
     .map((x) => x.name !== "conversation" || x.run !== undefined ? x : { ...x, run: `(async () => { for (let i = 0; i < 100 && !(document.querySelector(".card iframe")?.offsetHeight > 100); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 600)); })()` });
+  // A connector of 25 tools (render.ts gives the fake engine one): on the Plugins page, on its page in Settings and on the Tools tab, each from
+  // the start and at what can change things; and one that isn't connected yet.
+  if (only?.startsWith("connector")) {
+    const at = (selector: string): string => `(async () => { for (let i = 0; i < 80; i++) { const e = document.querySelector(${JSON.stringify(selector)}); if (e) { await new Promise((r) => setTimeout(r, 300)); e.style.scrollMarginTop = "72px"; e.scrollIntoView({ block: "start" }); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("not there: ${selector.replace(/["`\\]/g, "'")}"); })()`;
+    const plugins = { page: "plugins", strip: false } as const, settings = { page: "settings", section: "plugins", item: "plugin:mcp-notes.", strip: false } as const, tools = { page: "settings", section: "tools", item: "mcp-notes", strip: false } as const;
+    const all: Scene[] = [
+      { name: "connector-plugins", go: plugins, run: at("[data-plugin=mcp-notes]") },
+      { name: "connector-plugins-changes", go: plugins, run: at("[data-plugin=mcp-notes] [data-group=can-change]") },
+      { name: "connector-plugins-waiting", go: plugins, run: at("[data-plugin='moss/slack']") },
+      { name: "connector-settings", go: settings, run: at(".cl-settings__plugin-tools") },
+      { name: "connector-settings-changes", go: settings, run: at(".cl-settings__plugin-tools [data-group=can-change]") },
+      { name: "connector-tools", go: tools, run: at("[data-item=mcp-notes]") },
+      { name: "connector-tools-changes", go: tools, run: at("[data-item=mcp-notes] [data-group=can-change]") },
+    ];
+    return all.filter((s) => s.name.startsWith(only));
+  }
   // The bot in the neutral colour: in the list between the others, over its conversation with a card in its colour, in its own
   // settings, and in the menu bar's panel.
   if (only === "face-ink") return [

@@ -10,6 +10,8 @@ import { foldSessionEvents, isSecondaryApprove, type SessionSceneStep } from "@w
 export { SAMPLE_SESSION_SCENE, foldSessionEvents, sceneAt } from "@waifucave/moss-protocol";
 export type { SessionSceneStep, SessionGraphState } from "@waifucave/moss-protocol";
 // In-memory streams (a host half and component frames), and a connected channel pair, for a plugin's channel tests.
+// A connector of 25 tools in its two groups, for the pages that draw `tool.permissions`.
+export { connectorAnswer, type ConnectorAnswer } from "./tool-groups/sample";
 export { channelPair, fakeStreams, type FakeFrameStreams, type FakeStreams } from "../channel/testing";
 import type { BotView, CardMeta, ComputerView, DeviceView, PluginDetail, PluginSummary, SessionView } from "../views";
 import type { TokenValue } from "../catalogs/tokens";

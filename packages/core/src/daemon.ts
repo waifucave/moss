@@ -118,7 +118,9 @@ import { MossFence } from "./fence/fence";
 import { sessionSockets } from "./fence/socket-table";
 import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-grants";
 import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
-import { dropPluginServers, migrateBrowserPermission, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
+import { toolPermissionTools } from "./settings-list/tool-change";
+import { dropPluginServers, migrateBrowserPermission, noteFirstListing, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
+import { connectorsWithoutTools, permissionOf } from "./approvals/connector-tools";
 import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
 import { createMossServer, isCodeWindow, laneMethodHandlers, MossRpcError, personMethods, type MossHandler, type MossServer } from "./ipc/moss";
 import { placeWindow } from "./ipc/program-opener";
@@ -4363,7 +4365,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return (pluginMcp?.toolListing() ?? []).filter((l) => l.tools.length > 0).slice(0, 64).map((l) => {
         const name = partsRegistry?.registry.get(l.plugin)?.name;
         return { pluginId: l.plugin, name: typeof name === "string" ? name : l.plugin, server: l.server,
-          tools: l.tools.map((t) => ({ permission: table[l.server]?.[t.name] ?? "ask" })) };
+          tools: l.tools.map((t) => ({ permission: permissionOf(table[l.server]?.[t.name], l.connector, t.readOnly) })) };
       });
     },
     apps: () => appAccess.settingRows(), setApp: (row, answer) => appAccess.setRow(row, answer),
@@ -4441,7 +4443,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return typeof n === "string" ? n.trim() || undefined : n?.en;
       },
       ...(environmentsNow === undefined ? {} : { environments: environmentsNow }),
-      list: settingsListWire.list, changed: listChanged, window: windowSettings, step: async () => ({ ok: false }), dispatch: async () => { throw new Error("not from here"); },
+      list: settingsListWire.list, changed: listChanged, window: windowSettings, step: async () => ({ ok: false }),
+      // Of everything `SettingsAction` reaches, what a connector's tools may do alone: read, and changed after the card's yes (`tool-change.ts`).
+      dispatch: async (method, params) => {
+        if ((method !== "tool.permissions" && method !== "tool.setPermission") || mossServer === undefined) throw new Error("not from here");
+        return mossServer.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" });
+      },
       request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
     };
   };
@@ -4742,6 +4749,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }
   Object.assign(mossLaneHandlers, laneMethodHandlers(toolPermissionMethods({
     listing: () => pluginMcp?.toolListing() ?? [],
+    unconnected: () => connectorsWithoutTools(partsRegistry?.registry.list() ?? [], pluginMcp?.toolListing() ?? []),
     toolSettings,
     pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
     loadSettings: () => loadSettings(dirs.settingsPath),
@@ -5906,17 +5914,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     point("plugins: plugin MCP made next");
     const pruneListed = () => {
       try {
-        const next = pruneDroppedTools(loadSettings(dirs.settingsPath), pluginMcp?.toolListing() ?? []);
+        const now = loadSettings(dirs.settingsPath), listing = pluginMcp?.toolListing() ?? [];
+        const pruned = pruneDroppedTools(now, listing);
+        const next = noteFirstListing(pruned ?? now, listing) ?? pruned;
         if (next !== undefined) { saveSettings(dirs.settingsPath, next); connectorPermissions.noteWritten(next); toolSettings.noteWritten(next); }
       } catch (err) { console.error(`tool permissions: couldn't drop values for tools no longer listed: ${(err as Error).message}`); }
     };
     pluginMcp = new PluginMcp({
       // The user's tool setting: the one input to what a model is offered and to whether a call to a tool runs.
       availability: (server, tool) => toolSettings.availabilityOf(server, tool),
-      // A listing that no longer names a tool drops the user's value and "seen" mark for it, so the tool, listed again, is new at Ask.
+      // A listing that no longer names a tool drops the user's value and "seen" mark for it, so the tool, listed again, is new and starts by
+      // the rule; and what a connector lists the first time is kept, so what it adds later is new.
       onListed: pruneListed,
       prepareListed: async () => {
-        // Only a possible deletion needs the validated, uninterrupted read-modify-write. Never save the async snapshot.
+        // Only a possible deletion (or a connector's first listing) needs the validated, uninterrupted read-modify-write. Never save the async snapshot.
         const revision = authorityRevision(dirs.settingsPath);
         const homeRevision = authorityRevision(mossHome);
         const text = await readSettingsFile(dirs.settingsPath, "utf8");
@@ -5924,7 +5935,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return () => {
           if (snapshot?.schemaVersion !== 3 || revision !== authorityRevision(dirs.settingsPath) || homeRevision !== authorityRevision(mossHome)) return pruneListed();
           try {
-            if (pruneDroppedTools(snapshot, pluginMcp?.toolListing() ?? []) === undefined) return;
+            const listing = pluginMcp?.toolListing() ?? [];
+            if (pruneDroppedTools(snapshot, listing) === undefined && noteFirstListing(snapshot, listing) === undefined) return;
           } catch { /* malformed input goes through the normal settings reader */ }
           pruneListed();
         };
@@ -7364,7 +7376,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
                 return { setting: "deny" as const, message: "Browsing is turned off in Settings, so the built-in browser isn't available. Do not retry it; tell the user if you need it." };
               }
               const migrated = toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], "mcp__opensky__js", (server, name) => toolSettings.availabilityOf(server, name));
-              if (migrated !== undefined) return migrated;
+              if (migrated !== undefined && migrated.setting !== "ask") return migrated;
               const legacy = connectorPermissions.table()["browser"]?.["Browser"];
               if (legacy === "allow") return { setting: "allow" as const };
               if (legacy === "deny") return { setting: "deny" as const, message: "Browsing is set to always block in Settings, so the built-in browser isn't available. Do not retry it; tell the user if you need it." };
@@ -7428,8 +7440,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           sessionStart: ({ title, ...params }, by) => startFor(params, { by, named: title === undefined ? {} : { title } }),
           proposals: () => proposals,
-          // Its `Settings`: the default bot's own tools for them, with its cards; the levels, the secrets and `SettingsAction` stay the person's.
-          settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : settingsTools(deps); },
+          // Its `Settings`: the default bot's own tools for them, with its cards; what a connector's tools may do too, each change on a
+          // card; the levels, the secrets and the rest of `SettingsAction` stay the person's.
+          settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : [...settingsTools(deps), ...toolPermissionTools(deps)]; },
           // MOSS's list, the project's and the person's additions to it, and the web plugin's own setting: what its WebFetch never reads.
           closedSite: (url, root) => {
             let more: unknown;

@@ -1742,7 +1742,7 @@
       }
     },
     "tool.permissions": {
-      "doc": "Settings' Tools tab: every installed plugin that gives bots tools, each with its tools, this computer's value for each (Always allow, Ask, Always block) and the card rules saved for single bots. The user's own view: a plugin, a bot or an agent never reads it.",
+      "doc": "Settings' Tools tab and a connector's own page: every installed plugin that gives bots tools, each with its tools (whether it only reads, this computer's value: Always allow, Ask, Always block) and the card rules saved for single bots. The user's own view: a plugin, a bot or an agent never reads it.",
       "owner": "A",
       "direction": "to-daemon",
       "roles": [
@@ -1780,6 +1780,9 @@
                   "minLength": 1,
                   "maxLength": 256
                 },
+                "connector": {
+                  "type": "boolean"
+                },
                 "tools": {
                   "maxItems": 1024,
                   "type": "array",
@@ -1802,6 +1805,9 @@
                           "ask",
                           "deny"
                         ]
+                      },
+                      "readOnly": {
+                        "type": "boolean"
                       },
                       "isNew": {
                         "type": "boolean"
@@ -1844,7 +1850,6 @@
                             }
                           },
                           "required": [
-                            "bot",
                             "computers"
                           ],
                           "additionalProperties": false
@@ -1868,6 +1873,29 @@
               ],
               "additionalProperties": false
             }
+          },
+          "unconnected": {
+            "maxItems": 512,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pluginId": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "pluginId",
+                "name"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -1877,7 +1905,7 @@
       }
     },
     "tool.setPermission": {
-      "doc": "Always allow (no card, whatever the call is given), Ask (what the approval level decides) or Always block (refused, with no card, and the bot is told the user blocked it in Settings), for every bot on this computer. Takes effect on the next call. Only the user sets it.",
+      "doc": "Always allow (no card, whatever the call is given), Ask (what the approval level decides; for a connector a card at every level below fully automatic) or Always block (refused, with no card, and the bot is told the user blocked it in Settings), for every bot on this computer. Takes effect on the next call. Only the user sets it.",
       "owner": "A",
       "direction": "to-daemon",
       "roles": [
@@ -1899,6 +1927,16 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256
+          },
+          "tools": {
+            "minItems": 1,
+            "maxItems": 1024,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
           },
           "permission": {
             "type": "string",
@@ -2014,8 +2052,7 @@
         },
         "required": [
           "server",
-          "tool",
-          "bot"
+          "tool"
         ]
       },
       "result": {

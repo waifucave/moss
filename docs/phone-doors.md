@@ -169,7 +169,8 @@ does too, always on the environment it is linked to (none of these names another
 - Plugins: `plugin.list`; `plugin.setEnabled` with the id and on or off only; `plugin.settings.set` for a plain field that asks on a card
   (never a key: a key goes through the list's own entry); `plugin.remove`, which from a phone always carries `card: true` and so always asks
   on the engine's card; `notify.mutes` and `notify.setMuted`.
-- One tool at a time: `tool.permissions`, `tool.setPermission`, `tool.setAvailability`, `tool.takeBackRule`.
+- What a connector's or a plugin's tools may do: `tool.permissions`, `tool.setPermission` (one tool, several at once, or all),
+  `tool.setAvailability`, `tool.takeBackRule`.
 - Private files: `reads.list`, `reads.deny`, `reads.remove`.
 - What MOSS's coding agent is told and noted: `coding.list`, `coding.get`, `coding.set`.
 - Saved secrets: `secret.saved` (names, purposes and last use), `secret.save`, `secret.remove`. No answer holds a value.

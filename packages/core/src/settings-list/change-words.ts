@@ -1,10 +1,14 @@
 // What a card says of a change MOSS would make in a turn the person's own message didn't start: a question in plain words and what it would
 // set, row by row, with the name the person knows a thing by. And for every action, whose card asks: none (it reads), the engine's own, or ours.
 import type { SETTINGS_ACTIONS, SettingsTools } from "./bot-tools";
+import type { ToolPermission } from "../contracts/tool-settings";
 
 type Action = keyof typeof SETTINGS_ACTIONS;
 type Params = Record<string, unknown>;
 type Dispatch = Pick<SettingsTools, "dispatch">;
+
+/** The question of a card that changes what tools may do, by what they would be. */
+export const TOOLS_ASK: Readonly<Record<ToolPermission, string>> = { allow: "Always allow these tools?", ask: "Ask before these tools?", deny: "Never allow these tools?" };
 
 /** `engine`: the engine asks on every path of it. A question: ours asks it. */
 type Asks = "reads" | "engine" | string | ((p: Params) => string);
@@ -39,7 +43,7 @@ export const ACTION_ASKS: Readonly<Record<Action, Asks>> = {
   "device.rename": "Rename this device?",
   "device.relay.set": "Change the relay your devices use?",
   "main.set": "Change the main environment?",
-  "tool.setPermission": (p) => (p.permission === "allow" ? "Always allow these tools?" : p.permission === "deny" ? "Never allow these tools?" : "Ask before these tools?"),
+  "tool.setPermission": (p) => TOOLS_ASK[p.permission as ToolPermission] ?? "Change these tools?",
   "tool.setAvailability": "Change when bots have these tools?",
   "tool.takeBackRule": "Take back what you always allowed this bot?",
   "notify.setMuted": (p) => (p.muted === true ? "Mute this plugin's notifications?" : "Let this plugin notify you again?"),

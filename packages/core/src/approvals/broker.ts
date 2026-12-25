@@ -75,6 +75,9 @@ export interface MossApprovalRequest extends ApprovalRequest {
    *  reach it, and it asks on a small card (one path, no input JSON), no reviewer first; a saved "always" for that file
    *  still answers it, as at ask for risky actions. */
   outsideWriteRoots?: boolean;
+  /** A connector's tool the person has at Ask (`tool-permissions.ts`): below fully automatic a card, with no reviewer first and whatever the level
+   *  would let run; a saved "always" for the tool still answers it. At read only a tool that changes things stays refused. */
+  asksPerson?: boolean;
   /** With `outsideWriteRoots`: the folder the card offers as its second answer, "Any file in <folder>" (a real folder the bot check chose, never one the requester names): the answer
    *  `FOLDER_OPTION_ID` lets the bot's file tools write there with no card for the rest of the session. */
   folderOffer?: string;
@@ -412,9 +415,9 @@ export class MossApprovalBroker implements ApprovalBroker {
     return this.#rules.filter((r) => r.keyHash === keyHash).map((r) => ({ computers: [...r.computers], ...(r.bot === undefined ? {} : { bot: r.bot }) }));
   }
 
-  /** Takes back the saved rules of one key for one bot (the user's, from the Tools tab); the file is written at once.
+  /** Takes back the saved rules of one key for one bot, or for the person's own coding sessions (no bot), from the Tools tab; the file is written at once.
    *  Returns how many went. */
-  forgetSaved(keyHash: string, bot: string): number {
+  forgetSaved(keyHash: string, bot: string | undefined): number {
     const before = this.#rules.length;
     for (let i = this.#rules.length - 1; i >= 0; i--) if (this.#rules[i]!.keyHash === keyHash && this.#rules[i]!.bot === bot) this.#rules.splice(i, 1);
     const removed = before - this.#rules.length;
@@ -502,7 +505,8 @@ export class MossApprovalBroker implements ApprovalBroker {
     if (level === "read-only" && levelDecision(level, req.effect) !== "allow") return { allowed: false, by: "level", level };
     if (this.#unresolved(req)) return undefined; // paths no one resolved: a card every time, whatever rule or level
     if ((req as MossApprovalRequest).cardAlways === true) return undefined; // a card every time (#353's S3)
-    if (level === "read-only" && !bound) return { allowed: true, by: "level", level };
+    const asks = (req as MossApprovalRequest).asksPerson === true && level !== "automatic";
+    if (level === "read-only" && !bound && !asks) return { allowed: true, by: "level", level };
     if (writesRunLater(req, this.#fence)) return { allowed: false, by: "fence" }; // rule 3: no bot or agent writes there
     // A file change in one of the person's PATH folders or tool homes (what their shells run by name): a card at every
     // level, fully automatic included; refused where nobody can answer (only a turn the user started may ask, as for a
@@ -525,6 +529,7 @@ export class MossApprovalBroker implements ApprovalBroker {
       const rule = this.#rules.find((r) => r.keyHash === hash && r.bot === req.bot && r.computers.length > 0 && req.computers.every((c) => r.computers.includes(c)));
       if (rule) return { allowed: true, by: "rule" };
     }
+    if (asks) return undefined;
     // At accept edits a bot's file tool writes freely only where its shell does (the owner's ruling, 2026-12-01): a path
     // outside the shell's write roots asks on a card, with no reviewer first (a saved rule above still answers it).
     if (level === "accept-edits" && req.effect === "edit" && (req as MossApprovalRequest).outsideWriteRoots === true) return undefined;

@@ -710,10 +710,8 @@
   max-inline-size: 100%;
 }
 
-/* Tools: a plugin's group, each tool with its three-way control and, under it, a card's saved rule for one bot. */
-
-/* A tool's row: the label keeps a readable width, and controls that do not fit beside it wrap onto their own line under it, at the
-   end; a card's rule sits on a line of its own under the controls. */
+/* Tools: a plugin's row, its tools open under it in their two groups (the SDK's tool-groups.css). The label keeps a readable width, and
+   controls that do not fit beside it wrap onto their own line under it, at the end. */
 .cl-settings__tool-group .cl-settings__row {
   flex-wrap: wrap;
 }
@@ -730,9 +728,12 @@
   margin-inline-start: auto;
 }
 
-.cl-settings__tool-group .cl-settings__tool-rule {
-  flex-basis: 100%;
-  justify-content: flex-end;
+.cl-settings__plugin-tools {
+  margin-block: var(--moss-space-l);
+}
+
+.cl-settings__folded .cl-tools {
+  padding-block: var(--moss-space-s) var(--moss-space-l);
 }
 
 .cl-settings__three {
@@ -759,24 +760,6 @@
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
   font-weight: var(--moss-font-weight-medium);
-}
-
-.cl-settings__three-option[data-value="deny"][aria-checked="true"] {
-  color: var(--moss-color-danger);
-}
-
-.cl-settings__three-option[data-default] {
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-
-.cl-settings__tool-rule {
-  display: flex;
-  align-items: center;
-  gap: var(--moss-space-s);
-  margin-block-start: var(--moss-space-xs);
-  color: var(--moss-color-text-secondary);
-  font-size: var(--moss-font-size-caption);
 }
 
 /* The picture of a pairing's text for a phone to scan, on white whatever the theme (a camera needs the contrast), and the text under it. */

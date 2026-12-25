@@ -77,7 +77,8 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** One picture: which app, what it was launched to show, and the text scale. `waitFor` is a text the screen shows once its work off the main thread is done. */
-data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null, val scroll: String? = null, val path: List<String> = emptyList())
+data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null, val scroll: String? = null, val path: List<String> = emptyList(),
+                   /** The last of `path` is only brought into view. */ val show: Boolean = false)
 
 private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null, waitFor: String? = null, path: List<String> = emptyList()) = Picture("moss-$name", false, launch.still(), fontScale, press, waitFor, path = path)
 private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFor: String? = null) = Picture("code-$name", true, launch.still(), fontScale, waitFor = waitFor)
@@ -91,6 +92,13 @@ val PICTURES = listOf(
     host("settings"),
     host("plugins", "tab-plugins"),
     host("plugin", "tab-plugins", "plugin-weather"),
+    // A connector of 25 tools on its own page, from the start and at what can change things; one that isn't connected yet; and on the Tools tab.
+    host("connector", "tab-plugins", "plugin-mcp-notes"), host("connector", "tab-plugins", "plugin-mcp-notes", code = true),
+    host("connector-changes", "tab-plugins", "plugin-mcp-notes", "tool-row-move_page").copy(show = true), host("connector-changes", "tab-plugins", "plugin-mcp-notes", "tool-row-move_page", code = true).copy(show = true),
+    host("connector-end", "tab-plugins", "plugin-mcp-notes", "tool-row-create_view").copy(show = true),
+    host("connector-waiting", "tab-plugins", "plugin-moss/slack"),
+    host("connector-largest", "tab-plugins", "plugin-mcp-notes").copy(fontScale = 2f),
+    host("connector-tools", "tab-tools", "tools-notes"),
     host("model-plugins", "tab-plugins", "model-plugins"),
     host("plugin-remove-card", "tab-plugins", "plugin-weather", "plugin-remove"),
     host("tools", "tab-tools"),
@@ -757,7 +765,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
                 // (What isn't in anything that scrolls is where it is.)
                 if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
-                compose.onNodeWithTag(tag).performClick()
+                if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
             compose.waitForIdle()
         }
