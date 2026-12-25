@@ -85,7 +85,8 @@ at the picture show under the panel's cards, menus and bubbles, on the ground th
 `crates/ui-canvas/src/canvas/pasteboard/mod.rs`: a layer's row is rounded, its picture is framed only beside a mask, and the page's shadow fades out.
 
 `libs/patches/0018-bar-lines.patch` (Photo only), in `crates/ui-widgets/src/bars/bar.rs`, `crates/ui-widgets/src/display/divider.rs` and
-`crates/draw/src/ui/paint_bar.rs`: a bar that wraps says so to its members, the paint tools' options then go on in new lines piece by
+`crates/draw/src/ui/paint_bar.rs`, `crates/draw/src/ui/crop/` and `crates/text/src/ui/type_bar.rs`: a bar that wraps says so to its members, the options of
+the paint, crop and text tools then go on in new lines piece by
 piece, each label with its field, and a bar on several lines shows no rules between its groups.
 
 `libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.

@@ -22,7 +22,7 @@
       "0015-sentence-case.patch": "a3588d17e612424e9b8b69d89115a4717a3a9e680ffdeff239b05b0a14676726",
       "0016-hosted-task-bar.patch": "9d18ab7b46b540ee99204b0eb0d7520752b4a27b615d4c013d22eed61d7367dc",
       "0017-layer-rows-and-page-shadow.patch": "278cba83a343f3754ea27e0adc80f067718dfbeb786265789e9826b34cadfb85",
-      "0018-bar-lines.patch": "cc06da5a248e6d4ef3a774b8a9173d85fd8c9e1885eada6b80939992e48ea7d6"
+      "0018-bar-lines.patch": "cff680f9a1d0df4620581968d8fa8f8464176c4f71583887294f9203e8c0d1d4"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -347,7 +347,7 @@
         "0006-quiet.patch": "014b5dd2e3463e8b41c80c7c3a6e15d764729ac849c5237ac7d0097e900a0d31",
         "0007-names-out.patch": "83cff2b8d9e053c965c9b3727f1340dbeb60a0ac9fda68d0740a0b5279b7edb3",
         "0008-quiet-mends.patch": "4771fb5b7af1dceb95fd70b0c7d99db3dc6a880bae2d6d095219d4decc863b49",
-        "0009-quiet-details.patch": "3a369bfa3d6418269477ddd92dd5c7e6b14dcbb65286955e6c0282791c6578c8",
+        "0009-quiet-details.patch": "554f6c9510a6d0e4c7e080190c1413cc6e66617305b30be1322be22a674f3a0f",
         "0010-built-for-speed.patch": "87e956117135feadee9ed19ebd449249f71f0b10140e674c37157621a9451a48"
       }
     }

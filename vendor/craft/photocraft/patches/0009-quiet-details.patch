@@ -372,7 +372,7 @@ index 75a183e..79d8f7f 100644
  
  /// The picture's size, how large it is shown, and what was just said.
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
-index 980fd69..85ee415 100644
+index 980fd69..64383e2 100644
 --- a/crates/ui-egui/src/quiet_tests.rs
 +++ b/crates/ui-egui/src/quiet_tests.rs
 @@ -3,6 +3,7 @@
@@ -383,7 +383,7 @@ index 980fd69..85ee415 100644
  use serde_json::json;
  
  use crate::moss_quiet as parts;
-@@ -121,6 +122,98 @@ fn the_tools_options_show_over_the_bar_when_asked() {
+@@ -121,6 +122,100 @@ fn the_tools_options_show_over_the_bar_when_asked() {
      });
  }
  
@@ -401,7 +401,9 @@ index 980fd69..85ee415 100644
 +    let mut names = std::collections::BTreeSet::new();
 +    for node in roles.into_iter().flat_map(|role| h.query_all_by_role(role)) {
 +        let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
-+        if rect.center().y < bubble.min.y || rect.center().y > bubble.max.y {
++        // The crop's handles lie on the picture, and the picture may go on behind the card.
++        let handle = ["Crop corner", "Crop edge"].iter().any(|of| name.starts_with(of));
++        if handle || rect.center().y < bubble.min.y || rect.center().y > bubble.max.y {
 +            continue;
 +        }
 +        if !bubble.expand(0.5).contains_rect(rect) {
@@ -482,7 +484,7 @@ index 980fd69..85ee415 100644
  #[test]
  fn a_bar_at_the_picture_is_over_the_tools_and_goes_where_a_card_covers_it() {
      deep(|| {
-@@ -176,7 +269,7 @@ fn a_card_is_as_tall_as_what_is_in_it() {
+@@ -176,7 +271,7 @@ fn a_card_is_as_tall_as_what_is_in_it() {
  #[test]
  fn only_the_first_letter_of_a_name_is_large() {
      deep(|| {
@@ -491,7 +493,7 @@ index 980fd69..85ee415 100644
          for (written, shown) in [
              ("Align and Distribute", "Align and distribute"),
              ("Quick Actions", "Quick actions"),
-@@ -189,5 +282,9 @@ fn only_the_first_letter_of_a_name_is_large() {
+@@ -189,5 +284,9 @@ fn only_the_first_letter_of_a_name_is_large() {
          ] {
              assert_eq!(crate::i18n::t(written), shown);
          }
@@ -553,3 +555,16 @@ index c2df9bf..6a07383 100644
                  action = Some(Action::Preset(id));
              }
          }
+diff --git a/crates/ui-egui/src/tools/vector_ui/options.rs b/crates/ui-egui/src/tools/vector_ui/options.rs
+index 5ed9ec6..fe72a4e 100644
+--- a/crates/ui-egui/src/tools/vector_ui/options.rs
++++ b/crates/ui-egui/src/tools/vector_ui/options.rs
+@@ -61,7 +61,7 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
+     {
+         return false;
+     }
+-    Row::new().show(ui, |ui, cx| {
++    Row::new().wrap(crate::moss_quiet::hosted()).show(ui, |ui, cx| {
+         // PLAN: assumed the bar's popover flags live in the body's shown-memory slot (`BodyCx::memory.shown`); the contract lists no public accessor.
+         let open = cx.memory.shown::<BarOpen>(cx.id);
+         bar(app, ui, tool, open);

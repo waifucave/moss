@@ -137,3 +137,72 @@ index 35dfddf..af8a570 100644
  }
  
  impl Component for Divider {
+diff --git a/crates/draw/src/ui/crop/bar.rs b/crates/draw/src/ui/crop/bar.rs
+index 3c71403..e9ad426 100644
+--- a/crates/draw/src/ui/crop/bar.rs
++++ b/crates/draw/src/ui/crop/bar.rs
+@@ -7,6 +7,7 @@ use super::preset_list::CropPresetList;
+ use super::session::CropDocument;
+ use super::size_cells::{self, SizeLimits};
+ use craft_behavior::{EditEvent, EditEvents, IconId, NumberCodec};
++use craft_ui::bars::BarLines;
+ use craft_ui::buttons::{Button, IconButton, ToggleButton};
+ use craft_ui::choice::Checkbox;
+ use craft_ui::contract::{
+@@ -177,7 +178,9 @@ impl<'a> CropBar<'a> {
+         let (mut help_pressed, mut reset_pressed) = (false, false);
+         let mut out_of_range = None;
+         // The options are the bar's members, spaced as the bar spaces them.
+-        let shown = Row::new().gap(Gap::Item).show(ui, |ui, cx| {
++        // MOSS: in a bar that may go on in a new line these members go on piece by piece too.
++        let wraps = env.get::<BarLines>() != BarLines::One;
++        let shown = Row::new().gap(Gap::Item).wrap(wraps).show(ui, |ui, cx| {
+             let list = CropPresetList::new(settings, document)
+                 .user_presets(user_presets)
+                 .selection_entry(selection_entry)
+diff --git a/crates/draw/src/ui/crop/perspective_bar.rs b/crates/draw/src/ui/crop/perspective_bar.rs
+index e8588e0..ce8dd3c 100644
+--- a/crates/draw/src/ui/crop/perspective_bar.rs
++++ b/crates/draw/src/ui/crop/perspective_bar.rs
+@@ -3,6 +3,7 @@
+ use super::bar_words::CropBarWords;
+ use super::size_cells::{self, SizeLimits};
+ use super::{CropDocument, CropSizeFields};
++use craft_ui::bars::BarLines;
+ use craft_ui::buttons::Button;
+ use craft_ui::choice::Checkbox;
+ use craft_ui::contract::{Bind, Gap, NoValue, Outcome, Props as _, Show as _, ShowContainer as _, clicked};
+@@ -64,7 +65,9 @@ impl<'a> PerspectiveCropBar<'a> {
+         let has_document = document.size.width > 0.0 && document.size.height > 0.0;
+         let mut changed = false;
+         let mut out_of_range = None;
+-        let shown = Row::new().gap(Gap::Item).show(ui, |ui, _| {
++        // MOSS: in a bar that may go on in a new line these members go on piece by piece too.
++        let wraps = env.get::<BarLines>() != BarLines::One;
++        let shown = Row::new().gap(Gap::Item).wrap(wraps).show(ui, |ui, _| {
+             let cells = size_cells::show(ui, size, SizeLimits::PERSPECTIVE, document, &units, &words);
+             changed |= cells.changed;
+             // The body can run more than once in a pass: a later run does not drop an alert an earlier one raised.
+diff --git a/crates/text/src/ui/type_bar.rs b/crates/text/src/ui/type_bar.rs
+index 35b2d11..79e2021 100644
+--- a/crates/text/src/ui/type_bar.rs
++++ b/crates/text/src/ui/type_bar.rs
+@@ -3,6 +3,7 @@
+ 
+ use craft_behavior::{EditEvent, IconId, Preview};
+ use craft_theme::Srgba;
++use craft_ui::bars::BarLines;
+ use craft_ui::buttons::{IconButton, ToggleButton};
+ use craft_ui::choice::Swatch;
+ use craft_ui::contract::{
+@@ -192,7 +193,9 @@ impl<'a> TypeBar<'a> {
+         let mut requests = HostRequests::new();
+         let (mut warp, mut panels) = (false, false);
+ 
+-        let row = Row::new().gap(Gap::Item).show(ui, |ui, _| {
++        // MOSS: in a bar that may go on in a new line these members go on piece by piece too.
++        let wraps = env.get::<BarLines>() != BarLines::One;
++        let row = Row::new().gap(Gap::Item).wrap(wraps).show(ui, |ui, _| {
+             let shown_vertical = orientation.map(|o| o == TextOrientation::Vertical);
+             let cursor = IconSpec::svg(IconId::new("text_cursor"));
+             let toggle = ToggleButton::new(bar_words.orientation.clone(), Bind::given(mixed(shown_vertical)))
