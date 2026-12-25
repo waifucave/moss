@@ -819,9 +819,10 @@ export class AgentManager {
 
   /** What an agent may reach, from this computer's fence: the MOSS home (but its root, when that is its bot's own work folder),
    *  the user's secret places and the person's read rules denied; a bot's agent's commands write no more than its bot's. */
-  #fenceOf(e: { bot?: string; chat?: true; rootPath: string }): SandboxPolicy {
+  /** `open`: at its level nothing is held to this (`fence/open-level.ts`). */
+  #fenceOf(e: { bot?: string; chat?: true; rootPath: string }, open = false): SandboxPolicy {
     const base = agentPolicyOf(this.#o.fence.policy());
-    return withPersonLiterals(withSecretsDenied(withHomeDenied(e.chat === true ? chatPolicy(base, e.rootPath) : e.bot === undefined ? base : botChildPolicy(base, e.rootPath, this.#o.userHome), this.#o.home, this.#ownRoot(e.rootPath, e.bot)), this.#o.userHome, hostOsOf()), this.#o.readRules);
+    return withPersonLiterals(withSecretsDenied(withHomeDenied(e.chat === true ? chatPolicy(base, e.rootPath) : e.bot === undefined ? base : botChildPolicy(base, e.rootPath, this.#o.userHome, open), this.#o.home, this.#ownRoot(e.rootPath, e.bot)), this.#o.userHome, hostOsOf()), this.#o.readRules);
   }
 
   async #chatPlaces(e: Entry): Promise<ChatPlaces> {
@@ -2598,7 +2599,7 @@ export class AgentManager {
       // The user's secret places too (`SECRET_READ_PLACES`), so an agent's own commands and file tools read none.
       // An agent a bot started writes with its commands no more than its bot does: not the user's home (a bot's own
       // commands write its working folder and temp), only temp; its file tools ask at the bot's level, as the bot's do.
-      fence: this.#fenceOf(e),
+      fence: this.#fenceOf(e, opensAt(this.#levelOf(e), this.#o.opensOn?.())),
       ...(reattach ? { reattach } : fork ? { fork } : {}),
       begunAnew: () => {
         if (e.daemon.agentSessionId !== undefined && this.#reattachOf(e, e.daemon.agentSessionId) !== undefined) this.#owe(e);
@@ -4274,14 +4275,14 @@ function definitionOf(req: AgentRequest): { definition?: string } {
 
 /** The sandbox of an agent a bot started: the agents' policy with every write root that holds its folder taken out
  *  (the user's home), so its commands write temp alone, as a bot's commands write no more than their own folders and
- *  temp. Its file tools still ask at the bot's level. */
-export function botChildPolicy(policy: SandboxPolicy, rootPath: string, userHome: string | undefined): SandboxPolicy {
+ *  temp. Its file tools still ask at the bot's level. A level with no sandbox (`open`) starts it in any folder, one inside the temp folder too. */
+export function botChildPolicy(policy: SandboxPolicy, rootPath: string, userHome: string | undefined, open = false): SandboxPolicy {
   const holds = (w: string) => {
     const rel = relative(w, rootPath);
     return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
   };
   const allowWrite = policy.allowWrite.filter((w) => w !== userHome && !holds(w));
-  if (allowWrite.length === 0) throw new ContractError("refused", "an agent a bot starts needs a temp folder to write, and this environment's fence names none");
+  if (allowWrite.length === 0 && !open) throw new ContractError("refused", "an agent a bot starts needs a temp folder to write, and this environment's fence names none");
   return { ...policy, allowWrite };
 }
 

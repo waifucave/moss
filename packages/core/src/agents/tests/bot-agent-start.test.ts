@@ -631,6 +631,9 @@ describe("what holds the child to its bot", () => {
     // The rule itself: any write root holding the folder goes; with none left, nothing starts.
     expect(botChildPolicy({ allowWrite: ["/Users/u", "/tmp/t"], denyWrite: [], denyRead: [] } as never, "/Users/u/project", "/Users/u").allowWrite).toEqual(["/tmp/t"]);
     expect(() => botChildPolicy({ allowWrite: ["/Users/u"], denyWrite: [], denyRead: [] } as never, "/Users/u/project", "/Users/u")).toThrow();
+    // In a folder inside the temp folder: held it has none left, with no sandbox it starts there as anywhere.
+    expect(() => botChildPolicy({ allowWrite: ["/tmp"], denyWrite: [], denyRead: [] } as never, "/tmp/work", "/Users/u")).toThrow();
+    expect(botChildPolicy({ allowWrite: ["/tmp"], denyWrite: [], denyRead: [] } as never, "/tmp/work", "/Users/u", true).allowWrite).toEqual([]);
   });
 
   test("a bot's agent's card names the agent as the one asking, never its bot, and offers no Always", async () => {
