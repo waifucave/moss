@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,7 +64,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,6 +97,50 @@ internal fun Modifier.fadingEdges(state: LazyListState, top: Dp = FADING_EDGE, b
     }
 
 /**
+ * A bot's conversation goes soft under what stands over it, Android's own scroll edge. [top] is the foot of the bot's name: beside it words
+ * are blurred and pale, or where the phone can't blur gone already, so that no half words stand there; over the message box ([bottom]) they
+ * pale. Only while there is more to scroll that way ([back], [forward]).
+ */
+@Composable
+internal fun Modifier.softEdges(back: () -> Boolean, forward: () -> Boolean, top: Dp, bottom: Dp): Modifier {
+    val whole = rememberGraphicsLayer(); val clear = rememberGraphicsLayer(); val soft = rememberGraphicsLayer()
+    return drawWithContent {
+        val t = if (back()) (top + EDGE_UNDER_NAME).toPx() else 0f
+        val b = if (forward()) bottom.toPx().coerceAtMost(size.height) else 0f
+        if (size.minDimension < 1f || t <= 0f && b <= 0f) { drawContent(); return@drawWithContent }
+        whole.record { this@drawWithContent.drawContent() }
+        clear.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+        clear.record {
+            drawLayer(whole)
+            if (t > 0f) drawRect(Brush.verticalGradient(0f to Color.Transparent, EDGE_CLEAR to Color.Transparent, (EDGE_CLEAR + 1f) / 2 to Color.Black.copy(alpha = 0.45f), 1f to Color.Black, startY = 0f, endY = t),
+                size = Size(size.width, t), blendMode = BlendMode.DstIn)
+            if (b > 0f) drawRect(Brush.verticalGradient(0f to Color.Black, 0.2f to Color.Black.copy(alpha = 0.7f), 0.5f to Color.Black.copy(alpha = 0.16f), 0.7f to Color.Transparent, 1f to Color.Transparent,
+                startY = size.height - b, endY = size.height), topLeft = Offset(0f, size.height - b), size = Size(size.width, b), blendMode = BlendMode.DstIn)
+        }
+        if (t > 0f && android.os.Build.VERSION.SDK_INT >= 31) {
+            val r = 5.dp.toPx()
+            soft.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+            soft.renderEffect = androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal)
+            soft.clip = true
+            soft.record(size = androidx.compose.ui.unit.IntSize(size.width.toInt(), t.toInt())) {
+                drawLayer(whole)
+                drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Transparent, 0.62f to Color.Black.copy(alpha = 0.22f), 0.86f to Color.Black.copy(alpha = 0.5f), 1f to Color.Transparent, startY = 0f, endY = t),
+                    blendMode = BlendMode.DstIn)
+            }
+            drawLayer(soft)
+        }
+        drawLayer(clear)
+    }
+}
+/** What passes under a page's foot (its search, the tabs) pales there, as under the chat's message box. */
+@Composable
+internal fun Modifier.softFoot(bottom: Dp, more: () -> Boolean) = softEdges({ false }, more, 0.dp, bottom)
+
+/** How far under the name what scrolls is whole again, and up to where of the way nothing sharp is left: a little under the name's foot. */
+private val EDGE_UNDER_NAME = 22.dp
+private const val EDGE_CLEAR = 0.8f
+
+/**
  * The list scrolls between the fixed app bar and bottom search control.
  */
 @Composable
@@ -125,7 +170,7 @@ private fun panelColor() = MossTheme.colors.background
 
 /** MOSS's side panel: a touch greyer than the page it lies over. */
 @Composable
-private fun drawerColor() = MossTheme.colors.text.copy(alpha = 0.035f).compositeOver(MossTheme.colors.background)
+internal fun drawerColor() = MossTheme.colors.text.copy(alpha = 0.035f).compositeOver(MossTheme.colors.background)
 
 /** A bot in the person's hand: the list as it stood, the finger, and where the bot would land. Pixels down the panel's list. */
 private data class HeldBot(val id: String, val from: Int, val places: RailPlaces, val ids: List<String>, val grip: Float, val start: Float,

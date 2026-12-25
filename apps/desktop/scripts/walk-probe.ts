@@ -136,11 +136,34 @@ export async function run(ctx: Ctx): Promise<void> {
 
   interface StepOptions { /** How long it is watched after the act. */ settle?: number; /** The step is meant to move things (a page change): a shift is not a finding. */ moves?: boolean; /** Pictures while it goes on. */ film?: number; /** Nothing is expected to answer (a wait). */ quiet?: boolean; done?: () => Promise<unknown> }
   /** One thing a person does: measured, and pictured right after it and once it is settled. */
+  // What the page itself did in a step in which it stood still: the functions that held it, with who called them (Windows, where the row's menu stands still each time).
+  type Profile = { nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number }; children?: number[] }[]; startTime: number; samples?: number[]; timeDeltas?: number[] };
+  const profiled = async (): Promise<(() => Promise<Profile | undefined>)> => {
+    if (process.platform !== "win32") return async () => undefined;
+    const s = await tree();
+    const begun = await cdp.send("Profiler.enable", {}, s).then(() => cdp.send("Profiler.setSamplingInterval", { interval: 2_000 }, s)).then(() => cdp.send("Profiler.start", {}, s)).then(() => true, () => false);
+    return async () => (begun ? cdp.send<{ profile: Profile }>("Profiler.stop", {}, s).then((r) => r.profile, () => undefined) : undefined);
+  };
+  const heldBy = (p: Profile): string => {
+    const node = new Map(p.nodes.map((x) => [x.id, x])), above = new Map(p.nodes.flatMap((x) => (x.children ?? []).map((c) => [c, x.id] as const)));
+    const named = (id: number): string => { const f = node.get(id)!.callFrame; return `${f.functionName || "(no name)"} ${f.url.split("/").at(-1) ?? ""}:${f.lineNumber + 1}`; };
+    const spent = new Map<string, number>();
+    for (const [i, id] of (p.samples ?? []).entries()) {
+      const own = node.get(id)!.callFrame.functionName;
+      if (own === "(idle)") continue;
+      const path: string[] = [];
+      for (let at: number | undefined = id; at !== undefined && path.length < 7; at = above.get(at)) if (node.get(at)!.callFrame.functionName !== "(root)") path.push(named(at));
+      const key = path.join(" < ");
+      spent.set(key, (spent.get(key) ?? 0) + (p.timeDeltas?.[i + 1] ?? p.timeDeltas?.[i] ?? 0) / 1_000);
+    }
+    return [...spent].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, ms]) => `${Math.round(ms)} ms ${k}`).join("\n    ");
+  };
   const step = async (name: string, act: () => Promise<unknown>, o: StepOptions = {}): Promise<void> => {
     const id = `${letter}${String(++n).padStart(2, "0")}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48)}`;
     const consoleAt = cdp.console.length;
     const t0 = Date.now();
     await page(ARM).catch(() => undefined);
+    const profile = await profiled().catch(() => async () => undefined);
     let failed: unknown;
     try {
       await act();
@@ -151,6 +174,7 @@ export async function run(ctx: Ctx): Promise<void> {
       if (o.done !== undefined) await o.done();
       if ((o.film ?? 0) === 0) await sleep(o.settle ?? 700);
       await picture(`${id}-2`).catch(() => undefined);
+      const did = await profile();
       const m = JSON.parse(await page<string>(READ).catch(() => "null") ?? "null") as { first: number | null; input: boolean; shifts: { at: number; v: number; own: boolean; of: string[] }[]; gap: number; gapAt: number; long: unknown[]; idle: number; idleAt: number; from: string; hidden: string; seen: string[] } | null;
       if (m === null) { say(`${id}: the window's document was replaced during the step (acted in ${acted} ms)`); if (o.moves !== true) finding(id, "the window's document was replaced"); }
       else {
@@ -158,6 +182,7 @@ export async function run(ctx: Ctx): Promise<void> {
         say(`${id}: answered in ${m.first ?? "-"} ms; still for ${m.gap} ms at ${m.gapAt}; shifts ${m.shifts.length} (${m.shifts.reduce((a, x) => a + x.v, 0).toFixed(3)}); ${m.seen.join(" | ")}`);
         if (m.input && o.quiet !== true && (m.first === null || m.first > 200)) finding(id, m.first === null ? "nothing in the window changed after the press" : `the window answered the press after ${m.first} ms`);
         if (m.gap > 2_000) say(`${id}: stood still, the step began ${m.from}; its clock stopped for at most ${m.idle} ms (at ${m.idleAt}), the page is ${m.hidden}, long tasks ${JSON.stringify(m.long)}`);
+        if (m.gap > 400 && did !== undefined) say(`${id}: what held the page:\n    ${heldBy(did)}`);
         if (m.gap > 400) finding(id, `the window stood still for ${m.gap} ms (at ${m.gapAt} ms)`);
         if (o.moves !== true) for (const x of loud.slice(0, 4)) finding(id, `moved by itself at ${x.at} ms (${x.v}): ${x.of.join("; ")}`);
       }
@@ -165,7 +190,7 @@ export async function run(ctx: Ctx): Promise<void> {
       for (const w of [...new Set(words)].slice(0, 5)) finding(id, `the program's own words on screen: "${w.slice(0, 160)}"`);
       const bad = cdp.console.slice(consoleAt).filter((c) => /exception|error/.test(c.level) && !/favicon|DevTools/.test(c.text));
       for (const c of [...new Map(bad.map((b) => [b.text.slice(0, 80), b])).values()].slice(0, 4)) finding(id, `an error in the window's console (${c.level}): ${c.text.replace(/\s+/g, " ").slice(0, 220)}`);
-    } catch (e) { failed = e; }
+    } catch (e) { failed = e; await profile().catch(() => undefined); }
     if (failed !== undefined) { await picture(`${id}-failed`).catch(() => undefined); say(`${id}: NOT DONE: ${why(failed)}`); say(`  buttons: ${await page<string>("[...document.querySelectorAll('button, [role=menuitem], [role=menuitemradio]')].filter((b) => b.getBoundingClientRect().width > 0).slice(0, 70).map((b) => (b.getAttribute('aria-label') || (b.innerText || '').trim()).slice(0, 34)).join(' | ')").catch(() => "?")}`); throw failed; }
   };
   // How long a program takes to start on this machine by itself (Windows, 2026-12-25: each of the engine's git reads took seconds there), with everything a person's
@@ -273,7 +298,7 @@ export async function run(ctx: Ctx): Promise<void> {
     ] },
     { phrase: "Have two helpers check the texts and the pictures", rounds: [
       { text: "Two of them, at the same time.", calls: [{ tool: "Agent", input: { description: "Check the texts", prompt: "HELPER: check the texts of every page", subagent_type: "general-purpose" } }, { tool: "Agent", input: { description: "Check the pictures", prompt: "HELPER: check the pictures of every page", subagent_type: "general-purpose" } }] },
-      { text: "Both are back. The texts are fine; two pictures are larger than they need to be." },
+      { text: "Both are at work. I’ll say what they found when they are back." },
     ] },
     { phrase: "HELPER: check the texts of every page", rounds: (k) => k < 4 ? { text: `Reading page ${k + 1}.`, calls: [{ tool: "Read", input: { file_path: at(web, `src/pages/${parts[k]}.ts`) } }, bash("sleep 1", "Wait for the page")] } : { text: "All texts are fine." } },
     { phrase: "HELPER: check the pictures of every page", rounds: (k) => k < 6 ? { text: `Measuring picture ${k + 1}.`, calls: [bash("sleep 2; echo 320 KB", "Measure the picture")] } : { text: "Two pictures are too large: the cart's and the start page's." } },
@@ -431,14 +456,14 @@ export async function run(ctx: Ctx): Promise<void> {
     await station("a plan", 180_000, async () => {
       await step("A plan asked for", () => ask("Plan how the checkout gets faster before you change anything"), { film: 6, settle: 1000 });
       say(`the plan's buttons: ${await page<string>("[...document.querySelectorAll('.cl-conv button')].slice(-14).map((b) => (b.getAttribute('aria-label') || b.innerText).replace(/\\n/g, ' ').slice(0, 40)).join(' | ')")}; sealed: ${(await cdp.documents()).filter((d) => d.url.startsWith("moss-sealed://card/")).length}`);
-      await step("The plan accepted", async () => { if (await has(".cl-conv button", "Start")) return press(".cl-conv button", "Start"); if (!(await allow(8_000))) throw new Error("the plan has no yes"); }, { film: 8, settle: 900, quiet: true });
+      await step("The plan accepted", async () => { if (await has(".cl-conv-plan button", "Start")) return press(".cl-conv-plan button", "Start"); if (!(await allow(8_000))) throw new Error("the plan has no yes"); }, { film: 8, settle: 900, quiet: true });
       await idle(60_000);
       await step("After the plan", async () => undefined, { quiet: true });
     });
     await station("helpers and a command beside the work", 240_000, async () => {
       await step("Two helpers", () => ask("Have two helpers check the texts and the pictures"), { film: 8, settle: 1200 });
       await idle(90_000);
-      await step("The helpers are back", async () => undefined, { quiet: true });
+      await step("The helpers at work", async () => undefined, { quiet: true });
       await step("A command left running", () => ask("Start the preview and leave it running"), { film: 4, settle: 1000 });
       await idle(60_000).catch((e: unknown) => finding("A background command", `the turn did not end while the command runs (${why(e)})`));
       await step("It runs beside the finished turn", async () => undefined, { quiet: true, settle: 2500 });

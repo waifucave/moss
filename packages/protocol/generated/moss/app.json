@@ -2444,6 +2444,10 @@
             "type": "boolean",
             "const": true
           },
+          "replyTo": {
+            "type": "string",
+            "pattern": "^m\\d{1,15}-[0-9a-z]{5}$"
+          },
           "images": {
             "maxItems": 4,
             "type": "array",

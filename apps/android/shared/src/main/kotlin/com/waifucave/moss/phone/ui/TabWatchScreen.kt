@@ -101,6 +101,40 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
     }
 }
 
+/** The tab on a page of its bot's: its picture as wide as the page, what it is under it, and Take over as on its own screen. */
+@Composable
+internal fun TabWatchInPlace(model: TabWatchModel) {
+    val c = MossTheme.colors
+    DisposableEffect(model) {
+        model.start()
+        onDispose { model.stop(); model.video.release() }
+    }
+    val size = model.size
+    val shape = RoundedCornerShape(24.dp)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(if (size != null && size.width > 0f && size.height > 0f) size.width / size.height else 1280f / 800f).clip(shape)
+            .background(if (model.showsVideo) Color.Transparent else c.softButton).bubbleRim(shape).testTag("tab-picture"), contentAlignment = Alignment.Center) {
+            TabPictureArea(model)
+            TabTouchSurface(model.held, Modifier.fillMaxSize()) { g, surface -> model.handle(g, surface) }
+            TabKeyboard(model.held, onText = { model.type(it) }, onReturn = { model.pressReturn() }, onBackspace = { model.pressBackspace() })
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                FadingText(model.tab.name, MossType.chat, c.text, maxLines = 2)
+                FadingText(listOfNotNull("Browser", model.tab.host).joinToString(" · "), MossType.footnote, c.quiet)
+            }
+            if (model.state == TabWatchModel.State.Live) {
+                Spacer(Modifier.width(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(7.dp).background(LIVE, CircleShape)); Spacer(Modifier.width(6.dp)); Text("Live", style = MossType.footnote, color = c.text) }
+            }
+        }
+        if (model.state != TabWatchModel.State.Live) TabStatus(model)
+        if (model.relayed) Text(TabWatchModel.relayWords, style = MossType.footnote, color = c.quiet) else if (model.pictures) Text(TabWatchModel.picturesWords, style = MossType.footnote, color = c.quiet)
+        TabControl(model)
+        if (model.tab.heldByUser) Text("You are using this tab on your environment.", style = MossType.footnote, color = c.quiet)
+    }
+}
+
 @Composable
 private fun TabPictureArea(model: TabWatchModel) {
     val c = MossTheme.colors

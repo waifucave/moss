@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.waifucave.moss.phone.face.LivingBots
 import com.waifucave.moss.phone.model.BotFaceSpec
@@ -69,6 +70,25 @@ object CardPalette {
 
     /** The same, with the neutral colour's: white on its black, black on its white. */
     fun inkOn(name: String?, dark: Boolean): Color = if (name == NEUTRAL && !dark) Color.White else INK
+
+    /** The person's own bubble in a bot's conversation: white on the bot's colour. Both themes take the light one's value, on which white
+     *  reads the same for all ten; the dark theme's are too pale for it. The neutral colour still flips. */
+    fun bubble(name: String, dark: Boolean): Color = colour(name, dark && (name == NEUTRAL || name !in VALUES))
+    fun bubbleInk(name: String, dark: Boolean): Color = when (name) { NEUTRAL -> inkOn(name, dark); in VALUES -> Color.White; else -> inkFor(colour(name, dark)) }
+
+    /** An answer that says yes on a permission card: the bot's own bright colour in both looks (the owner, 2026-12-24), a black bot's the look's own. */
+    fun answer(name: String?, dark: Boolean): Color? = name?.let { colour(it, dark || (it != NEUTRAL && it in VALUES)) }
+
+    /** [colour] as words on [ground]: no further from itself than 4.5 to 1 needs. */
+    fun readable(colour: Color, ground: Color, dark: Boolean): Color {
+        val end = if (dark) Color.White else Color.Black
+        for (i in 0..20) {
+            val c = lerp(colour, end, i / 20f)
+            val a = c.luminance() + 0.05f; val b = ground.luminance() + 0.05f
+            if (maxOf(a, b) / minOf(a, b) >= 4.5f) return c
+        }
+        return end
+    }
 
     /**
      * The colour each series of a chart wears (the desktop's `seriesColours`).

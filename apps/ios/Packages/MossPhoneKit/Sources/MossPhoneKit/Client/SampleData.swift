@@ -58,13 +58,13 @@ public enum SampleData {
             return [
                 ChatMessage(id: "m1", role: .user, text: "Can you ship the docs fix tonight?", at: ago(3900), device: nil),
                 ChatMessage(id: "m2", role: .bot, text: "Yes. I will run the checks first and tell you when it is out.", at: ago(3880)),
-                ChatMessage(id: "m3", role: .note, text: "Ran the checks on Studio", at: ago(3000)),
                 ChatMessage(id: "m4", role: .bot, text: "The deploy finished. Nothing needed a retry.", at: ago(240)),
                 ChatMessage(id: "m5", role: .user, text: "Great. Anything waiting on me?", at: ago(200), device: "Laptop"),
                 ChatMessage(id: "m6", role: .bot, text: "One approval is waiting: I would like to clear the old build folder.", at: ago(150)),
                 ChatMessage(id: "m7", role: .bot, text: "The release notes are written up at https://example.com/notes", at: ago(140)),
                 ChatMessage(id: "m8", role: .bot, text: "", at: ago(130), file: ChatFile(name: "Release notes.pdf", detail: "12 pages · 1.2 MB")),
-                // A background agent's message while it works, then each way an agent's end is told.
+                ChatMessage(id: "m8b", role: .bot, text: "I put Claude Code on the settings page.\n\n```moss-bot\n{\"type\":\"session\",\"id\":\"c2\",\"title\":\"Settings page\"}\n```", at: ago(128)),
+                // What the bot alone is told: an agent's message while it works, then each way it ends. Not in the chat.
                 AgentReport.message(id: "m9", backend: nil, text: "Tests pass; opening the PR next.", at: ago(125), agent: "s_agent_1")!,
                 AgentReport.finished(id: "m10", backend: "codex", end: .finished, text: "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", at: ago(120), agent: "s_agent_1"),
                 AgentReport.finished(id: "m11", backend: "claude-code", end: .finished, text: "", at: ago(115)),
@@ -73,6 +73,22 @@ public enum SampleData {
                 AgentReport.finished(id: "m14", backend: "codex", end: AgentEnd(reason: "crashed"), text: "It ran out of memory while building.", at: ago(100)),
                 AgentReport.finished(id: "m15", backend: "claude-code", end: AgentEnd(reason: "a-new-end"), text: "", at: ago(95)),
             ]
+        case "ember":
+            // Replies to older messages, a reaction of the bot's, a corrected message and one taken back.
+            var all = [
+                ChatMessage(id: "ember-1", role: .user, text: "Can you book us the train to the coast on Friday?", at: ago(5400)),
+                ChatMessage(id: "ember-2", role: .bot, text: "Booked: the 9:40, coach 4, seats 31 and 32.", at: ago(5300)),
+                ChatMessage(id: "ember-3", role: .bot, text: "Your dentist can also see you on Tuesday at 11.", at: ago(5200)),
+                ChatMessage(id: "ember-4", role: .user, text: "Is one of the two by the window?", at: ago(5100)),
+                ChatMessage(id: "ember-5", role: .bot, text: "Both are now: I changed them to seats 35 and 36.", at: ago(5000)),
+                ChatMessage(id: "ember-6", role: .user, text: "Tuesday works, thanks!", at: ago(4900)),
+                ChatMessage(id: "ember-7", role: .bot, text: "", at: ago(4800)),
+                ChatMessage(id: "ember-8", role: .bot, text: "It's in your calendar.", at: ago(4700)),
+                ChatMessage(id: "ember-9", role: .bot, text: "The 9:40 leaves from platform 3, not 5.", at: ago(4600)),
+            ]
+            for (i, to, first) in [(3, 1, 1), (4, 3, 1), (5, 2, 2), (8, 4, 1)] { all[i].answers(ReplyLink(id: all[to].id, thread: all[first].id, said: .init(mine: all[to].role == .user, text: all[to].text))) }
+            all[5].reaction = "👍"; all[4].edited = true; all[6].takenBack = true
+            return all
         case "luna":
             return [
                 ChatMessage(id: "luna-1", role: .bot, text: """
@@ -436,6 +452,7 @@ public enum SampleData {
     /// Whether a bot may use an app (`approvals/app-access.ts`), one that can run commands, and the mouse and keyboard.
     public static func accessCard(_ n: Int, app: String, row: String, note: String? = nil, access: String = "app") -> Card {
         let ask = "Allow Alpha to use \(app)?"
+        let does = access == "foreground" ? "Alpha wants to move the pointer and type on Studio." : "Alpha wants to use this app on Studio."
         var c = Card(id: "card_access000\(n)", kind: "tool", computer: computerName, session: "s_alpha", bot: "alpha", origin: "bot",
                      issuedAt: ago(20), expiresAt: Int64.max, hash: String(repeating: String(n), count: 64),
                      fields: ["title": .text(ask), "computer": .text(computerName)],
@@ -443,7 +460,7 @@ public enum SampleData {
                                CardOption(id: "once", kind: .approve, label: "Allow once", more: true), CardOption(id: "refuse", kind: .deny, label: "Refuse", more: true)])
         if let note { c.fields["reason"] = .text(note) }
         c.access = access; c.accessRow = row
-        c.say = .init(ask: ask, labels: ["title": "Request", "computer": "Environment", "reason": "Good to know"], always: "Always allow counts for all bots and agents.", said: ["title", "computer"])
+        c.say = .init(ask: ask, labels: ["title": "Request", "computer": "Environment", "reason": "Good to know"], always: "Always allow counts for all bots and agents.", said: ["title", "computer"], title: "Use \(app)?", line: does)
         return c
     }
     public static let accessCards = [accessCard(1, app: "Notebook", row: "opensky:com.example.notebook"),
@@ -610,7 +627,7 @@ public enum SampleData {
 
     public static let cards: [Card] = [
         Card(id: "card_0a1b2c3d", kind: "tool", computer: computerName, session: "s_alpha", bot: "alpha", origin: "routine",
-             issuedAt: ago(150), expiresAt: now + 450_000, hash: String(repeating: "a", count: 64),
+             issuedAt: ago(150), expiresAt: .max, hash: String(repeating: "a", count: 64),
              fields: [
                 "title": .text("Run a command?"),
                 "what": .text("Alpha wants to clear the old build folder."),

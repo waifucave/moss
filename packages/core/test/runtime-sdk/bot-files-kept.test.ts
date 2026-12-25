@@ -1,7 +1,7 @@
 // A file the person sends to a bot, and one the bot made, are in the library and open on the person's other environment. Two whole engines: the bot's own
 // folders, its fence and the message box as they are, against a stand-in for Anthropic.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { botPaths } from "../../src/bots/paths";
 import { environment, fresh, pairUp, say, stopAll, until, type Engine } from "./whole-engines";
@@ -42,17 +42,26 @@ test("a file the person sends to a bot and one the bot made open on the other en
   expect(pictures).toMatchObject([{ width: 80, height: 60 }]);
   for (const e of [studio, laptop]) {
     await until("the photo there", async () => (await e.app.request("library.files", { ids: [pictures[0]!.file] })).files[0].state === "ready");
-    expect(await e.app.request("library.small", { id: pictures[0]!.file })).toEqual({ picture: photo.toString("base64") });
-    expect(await e.app.request("library.small", { id: sent.file })).toEqual({});
+    expect(await e.app.request("library.preview", { id: `k.${pictures[0]!.file}` })).toEqual({ picture: photo.toString("base64") });
+    expect(await e.app.request("library.preview", { id: `k.${sent.file}` })).toEqual({ text: "forty tomato seeds" });
   }
 
   const report = join(folder, "report.txt");
   writeFileSync(report, "they will grow");
-  // (A bot has no `send_file`: it names the file in its message, `bots/file-forms.ts`.)
-  api.answer("show-me-the-report", { say: `Here it is.\n\n\`\`\`moss-bot\n${JSON.stringify({ type: "files", items: [report] })}\n\`\`\`\n` });
+  // (A bot has no `send_file`: its file goes with its message.)
+  api.answer("show-me-the-report", { call: "MessagePerson", input: { text: "Here it is.", files: [report], ends_turn: true } });
   await say(studio, bot.mainSession, "show-me-the-report");
   await turns(3);
   const shown = (await events()).flatMap((e) => e.files ?? []).find((f) => f.name === "report.txt");
   expect(shown?.file).toMatch(/^file_[0-9a-f]{32}$/);
   expect(await opens(laptop, shown!.file!)).toBe("they will grow");
+
+  // A picture its words show goes the same way.
+  const bed = join(folder, "bed.png");
+  copyFileSync(join(import.meta.dir, "..", "local-model", "note.png"), bed);
+  api.answer("show-me-the-bed", { call: "MessagePerson", input: { text: `This is the bed.\n\n![The bed](${bed})` } });
+  await say(studio, bot.mainSession, "show-me-the-bed");
+  await turns(4);
+  const picture = (await events()).flatMap((e) => (e.type === "assistant_message" ? e.files ?? [] : [])).find((f) => f.name === "bed.png");
+  expect(await opens(laptop, picture!.file!)).toBe(readFileSync(bed).toString());
 });

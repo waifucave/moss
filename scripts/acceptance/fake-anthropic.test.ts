@@ -269,6 +269,20 @@ test("the project provider uses both reports from this conversation before summa
   } finally { fake.close(); }
 });
 
+test("to a bot's person it sends its words with the tool, and reads what it sent as its words", async () => {
+  const fake = startFakeAnthropic({ key: "k", writePath: "/tmp/x", writeContent: "x" });
+  try {
+    const ask = async (messages: unknown[], tools = [{ name: "MessagePerson" }]) => (await (await fetch(`${fake.url}/v1/messages`, { method: "POST", headers: { "x-api-key": "k" }, body: JSON.stringify({ model: "claude-opus-5-5", tools, messages }) })).json()) as { content: { type: string; id?: string; name?: string; input?: unknown; text?: string }[]; stop_reason: string };
+    const first = { role: "user", content: "ACCEPTANCE-TAG-ONE" }, sent = await ask([first]);
+    expect(sent.content[0]).toMatchObject({ type: "tool_use", name: "MessagePerson", input: { text: "ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE", ends_turn: true } });
+    const over = [first, { role: "assistant", content: sent.content }], result = { type: "tool_result", tool_use_id: sent.content[0]!.id, content: "Sent." };
+    // Asked again all the same: nothing more. With the person's next words beside the answer: those.
+    expect((await ask([...over, { role: "user", content: [result] }])).content[0]).toMatchObject({ type: "text", text: "Nothing to add." });
+    expect((await ask([...over, { role: "user", content: [result, { type: "text", text: "and now?" }] }])).content[0]).toMatchObject({ name: "MessagePerson", input: { text: "ACCEPTANCE-REPLY-OK" } });
+    expect((await ask([first], [])).content[0]).toMatchObject({ type: "text", text: "ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE" });
+  } finally { fake.close(); }
+});
+
 test("a message a row gave an answer for gets it word for word, its conversation the name that goes with it, and any other message the usual reply", async () => {
   const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/lane-int", writeContent: "x" });
   const words = 'Run it:\n\n```sh\necho "a \\ b"\n```\n';

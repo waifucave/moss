@@ -11,6 +11,7 @@ import com.waifucave.moss.phone.client.MessageBoxNotOffered
 import com.waifucave.moss.phone.client.MessagePage
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.PrefsBarStore
+import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.vm.PrefsPinStore
 import com.waifucave.moss.phonecore.AnswerKeyHolder
 import com.waifucave.moss.phonecore.CardView
@@ -22,6 +23,7 @@ import com.waifucave.moss.phonecore.CoreException
 import com.waifucave.moss.phonecore.GroupChange
 import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.LinkState
+import com.waifucave.moss.phonecore.PhoneFolder
 import com.waifucave.moss.phonecore.Reach
 import com.waifucave.moss.phonecore.environmentOfCode
 import com.waifucave.moss.phonecore.Pairing
@@ -224,7 +226,10 @@ class CoreEngineClient(
         PhoneCore(
             PrefixedSecretStorage(store, prefix),
             CoreConfig(config.deviceName, AnswerKeyHolder.KEYSTORE_WRAPPED, PhoneOs.ANDROID, config.relay, null),
-        )
+        ).also {
+            // The files on this phone the person's agents may use: one folder, the MOSS app's.
+            if (app == PhoneApp.moss) it.serveFolder(PhoneFolder(MossFolder.root(ctx).path, MossFolder.arriving(ctx).path, emptyList()))
+        }
     }
 
     /** Loads the encrypted host index from [store], transparently upgrading a single legacy pairing with zero user step. */
@@ -578,7 +583,9 @@ class CoreEngineClient(
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
         }
         (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
-        (i.kind as? ItemKind.ReplyBubble)?.let { events.tryEmit(EngineEvent.ReplyBubble(i.session, it.text, it.first)) }
+        (i.kind as? ItemKind.MessageChanged)?.let { events.tryEmit(EngineEvent.Corrected(i.session, "${i.session}#${it.of}", it.text)) }
+        (i.kind as? ItemKind.MessageReaction)?.let { events.tryEmit(EngineEvent.Reacted(i.session, "${i.session}#${it.of}", it.byPerson, it.piece, it.emoji)) }
+        (i.kind as? ItemKind.ReplyBubble)?.let { events.tryEmit(EngineEvent.ReplyBubble(i.session, it.text, it.first, it.replyTo?.let { r -> Typed.link(r, i.session) })) }
         val changes = observe(i)
         message(i)?.let { if (thinkingChanged(it)) events.tryEmit(EngineEvent.Message(i.session, it)) }
         for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
@@ -609,7 +616,7 @@ class CoreEngineClient(
     private fun observe(i: SessionItem): List<MarkChange> {
         questions.note(i)
         val t = tracker(i.session)
-        synchronized(t) { return Typed.observe(i, t) }
+        synchronized(t) { return Typed.observe(i, t, isBot(i.session)) }
     }
 
     private fun message(i: SessionItem): ChatMessage? {
@@ -1165,6 +1172,8 @@ class CoreEngineClient(
     }
 
     override suspend fun routines(bot: String): RoutineListing = io { calls.routines(bot) }
+    override suspend fun memory(bot: String): List<BotMemoryFile> = io { calls.memory(bot) }
+    override suspend fun memoryText(bot: String, path: String): String = io { calls.memoryText(bot, path) }
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }
@@ -1296,6 +1305,16 @@ class CoreEngineClient(
         c().sendMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
     }
 
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?): Unit = io {
+        if (replyTo == null) send(session, text, clientMessageId, images, files)
+        else c().sendReply(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files, replyTo)
+    }
+    override suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String): Unit = io { offered { c().react(session, message, piece, emoji, words) } }
+    override suspend fun thread(session: String, message: String): MessagePage = io {
+        val p = offered { c().thread(session, message) }
+        MessagePage(p.session, p.items.mapNotNull { message(it) }, p.hasMore)
+    }
+
     override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
         c().sendWaitingMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
     }
@@ -1304,6 +1323,8 @@ class CoreEngineClient(
     private suspend fun <T> boxed(call: suspend () -> T): T = try { call() } catch (e: EngineRpcError) {
         if (e.code == -32601L || e.code == -32010L || (e.code == -32001L && "may not call" in e.words)) throw MessageBoxNotOffered() else throw e
     }
+    /** The same for one of the core's own typed calls. */
+    private suspend fun <T> offered(call: suspend () -> T): T = boxed { try { call() } catch (e: CoreException.Rpc) { throw EngineRpcError(e.code, e.computersWords) } }
     override suspend fun messageBox(session: String): MessageBox = io { boxed { calls.messageBox(session) } }
     override suspend fun act(session: String, act: BoxAct): String? = io {
         when (act) {
@@ -1527,7 +1548,7 @@ class CoreEngineClient(
         c().libraryFiles(ids).map { f -> KeptFile(f.id, KeptFile.State.entries.firstOrNull { it.name == f.state } ?: KeptFile.State.none, f.on, f.size?.toLong()) }
     }
 
-    override suspend fun smallPicture(id: String): ByteArray? = io { c().librarySmall(id)?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) } }
+    override suspend fun libraryPreview(id: String): ByteArray? = io { c().libraryPreview(id)?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) } }
 
     override suspend fun newBotOptions(): NewBotOptions = io { Typed.newBot(c().models(null)) }
 

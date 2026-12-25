@@ -73,7 +73,9 @@ object Decode {
         val say = o["say"].obj()?.let { s ->
             text(s["ask"])?.ifBlank { null }?.let { ask ->
                 CardSay(clean(ask), (s["labels"].obj() ?: JsonObject(emptyMap())).mapNotNull { (k, v) -> text(v)?.ifBlank { null }?.let { k to clean(it) } }.toMap(),
-                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet(), line = text(s["line"])?.ifBlank { null }?.let { clean(it) })
+                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet(),
+                    title = text(s["title"])?.ifBlank { null }?.let(clean), line = text(s["line"])?.ifBlank { null }?.let(clean),
+                    acts = if (s["acts"] == null) null else s["acts"].arr().mapNotNull { it.str() }, words = text(s["words"])?.ifBlank { null }?.let(clean))
             }
         }
         return Card(
@@ -137,6 +139,11 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null },
         )
     }
+    /** What a bot remembers, read only. */
+    suspend fun memory(bot: String): List<BotMemoryFile> = call("memory.list", p("bot" to bot))["entries"].arr().take(500).mapNotNull { e ->
+        BotMemoryFile(e["path"].str() ?: return@mapNotNull null, e["modifiedAt"].long() ?: 0)
+    }
+    suspend fun memoryText(bot: String, path: String): String = clean(call("memory.read", p("bot" to bot, "path" to path))["text"].str().orEmpty().take(100_000))
     suspend fun act(id: String, act: BoxAct): String? = when (act) {
         is BoxAct.TakeBack -> call("session.takeBack", p("id" to id, "seq" to act.seq))["text"].str()
         is BoxAct.SendNow -> { call("session.sendWaiting", p("id" to id, "seq" to act.seq)); null }

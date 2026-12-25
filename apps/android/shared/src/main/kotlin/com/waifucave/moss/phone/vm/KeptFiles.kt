@@ -65,7 +65,7 @@ class KeptFiles(private val client: EngineClient?, private val fetches: Fetches 
         withContext(io) { mine?.small(id) }?.let { small = small + (id to it); return }
         while (true) {
             try {
-                val bytes = from.smallPicture(id)
+                val bytes = from.libraryPreview("k.$id")
                 if (bytes == null) { without = without + id; return }
                 if (states[id]?.state == KeptFile.State.deleted) return
                 withContext(io) { mine?.keepSmall(bytes, id) }
@@ -129,15 +129,16 @@ class KeptFiles(private val client: EngineClient?, private val fetches: Fetches 
     fun shut(file: ChatReplyFile): Boolean = word(file) != null || (file.file == null && file.state !in setOf("ok", "unchecked"))
     /** The line under its name: how it stands, else where it is and how large. */
     fun line(file: ChatReplyFile, message: ChatMessage): String? {
-        if (file.state == "too_large" && file.file == null) return "Too large to fetch"
+        if (file.state == "too_large" && file.file == null) return "Too large for this device"
         word(file)?.let { return it }
         if (file.state !in setOf("ok", "unchecked", "attached", "too_large")) return "Unavailable"
         return line(key(file, message), file.file != null, size(file))
     }
     fun line(key: String, kept: Boolean, size: Long?): String? {
         coming[key]?.let { c ->
-            val all = c.size?.takeIf { it > 2_000_000 } ?: return if (c.waits) "Waiting for the link" else "Getting it"
-            return (if (c.waits) "Waiting for the link · " else "") + "${byteCount(c.got)} of ${byteCount(all)}"
+            val waits = if (c.waits) "Waiting for ${states[key]?.on ?: "your environment"}" else null
+            val all = c.size?.takeIf { it > 2_000_000 } ?: return waits ?: "Getting it"
+            return listOfNotNull(waits, of(c.got, all)).joinToString(" · ")
         }
         refused[key]?.let { return it }
         val on = if (!kept) null else if (key in here) "On this phone" else states[key]?.on?.let { "On $it" }
@@ -147,6 +148,11 @@ class KeptFiles(private val client: EngineClient?, private val fetches: Fetches 
     companion object {
         /** What a file is told by: its id in the library, so it is one wherever it stands; else its place in its message. */
         fun key(file: ChatReplyFile, message: ChatMessage) = file.file ?: "${message.id}/${file.n}"
+        /** "61 of 96 MB": the unit once, where both have the same. */
+        fun of(got: Long, all: Long): String {
+            val whole = byteCount(all); val unit = " " + whole.substringAfterLast(' ')
+            return byteCount(got).removeSuffix(unit) + " of " + whole
+        }
         /** One call asks about so many. */
         const val ASKED = 40
         const val AGAIN_MS = 20_000L

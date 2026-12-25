@@ -36,13 +36,14 @@ final class OutsideDoorsUITests: XCTestCase {
         add(shot)
     }
 
-    /// Luna waits for an answer, so the file is kept behind her question; Pip's message box is free.
+    /// Luna waits for an answer: her question stands in the chat, so the file shows in her message box as in Pip's.
     func testAFileFromAnotherAppGoesToTheOpenBotAndOnToAnother() {
         let app = launch(["-screen", "home", "-scenario", "quiet", "-handedFile"])
         let change = app.buttons["handed-change"]
         XCTAssertTrue(change.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["Notes.txt is kept until you answer"].exists)
-        keep(app, "a file behind a question")
+        XCTAssertTrue(app.staticTexts["For Luna"].exists)
+        XCTAssertTrue(app.buttons["Remove Notes.txt"].waitForExistence(timeout: 20))
+        keep(app, "a file beside a question")
         change.tap()
         let pip = app.buttons["place-pip"]
         XCTAssertTrue(pip.waitForExistence(timeout: 10))

@@ -6,11 +6,18 @@ struct BotControls {
     let activity: String?
     let routines: () -> Void
     let settings: () -> Void
+    /// The page with the bot's look and its name.
+    let look: () -> Void
     let open: () -> Void
     let bell: () -> Void
     let notices: () -> Void
     let count: Int
     let hasNotices: Bool
+    var side: (() -> Void)? = nil
+    var search: (() -> Void)? = nil
+    var appSettings: (() -> Void)? = nil
+    /// Shows a file a reply sent in the strip beside the page.
+    var showFile: ((ChatReplyFile, ChatMessage) -> Void)? = nil
 }
 
 struct SessionControls {
@@ -45,12 +52,16 @@ struct BotTopBar: View {
     let onBrowser: (() -> Void)?
     let siteIcon: String?
     @Environment(\.drawerCoversPage) private var panelOpen
+    @Environment(\.drawerDocked) private var docked
+    @Environment(\.windowControls) private var windowControls
     @Environment(\.botControls) private var controls
     static let faceSize: CGFloat = 64
     /// The face starts this far above the safe area; the round buttons beside it are level with its middle.
     private static let lift: CGFloat = -6
     /// How far under the safe area those buttons start: the side panel's own top button stands at the same height.
     static let buttonTop: CGFloat = lift + (faceSize - 44) / 2
+    /// In a window of its own on an iPad they stand level with the window's buttons instead, and as near its top as its side.
+    static func raised(_ windowControls: CGSize) -> CGFloat { windowControls.width > 0 ? 4 : 0 }
 
     var body: some View {
         if let session {
@@ -66,11 +77,15 @@ struct BotTopBar: View {
                 VStack(spacing: -10) {
                     BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
                         .prepared(portrait)
-                    Text(bot.name)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .fadesWhenLong(wrapLines: 1)
-                        .padding(.horizontal, 16).padding(.vertical, 6)
+                    // The chevron says that a press opens something: the bot's look and its name.
+                    HStack(spacing: 2) {
+                        Text(bot.name)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .fadesWhenLong(wrapLines: 1)
+                        MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle)
+                    }
+                        .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 6)
                         .background { TranscriptGlass(interaction: edge.top) }
                 }
                 // One element named for the bot: the face and the capsule are its picture.
@@ -81,21 +96,23 @@ struct BotTopBar: View {
                 .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture()).onEnded { action in
                     switch action {
                     case .first: controls?.settings()
-                    case .second: controls?.routines()
+                    case .second: controls?.look()
                     }
                 })
                 .accessibilityAddTraits([.isHeader, .isButton])
-                .accessibilityHint("Tap for routines. Hold for bot settings.")
-                .accessibilityAction { controls?.routines() }
+                .accessibilityHint("Tap to customize. Hold for bot settings.")
+                .accessibilityAction { controls?.look() }
                 .accessibilityAction(named: "Bot settings") { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
                 .padding(.horizontal, onBrowser == nil ? 52 : 100)
             }
 
             HStack(spacing: 8) {
-                if let controls {
+                if let controls, !docked {
                     RoundButton(icon: RailChevrons.icon(open: panelOpen), label: "Open the side panel", size: RailChevrons.size, action: controls.open)
                         .accessibilityIdentifier("drawer-open")
+                        // An iPad's window has its own buttons in this corner: ours stands beside them.
+                        .padding(.leading, windowControls.width > 0 ? max(0, windowControls.width - 12 + 8) : 0)
                 }
                 Spacer()
                 if let onBrowser {
@@ -107,12 +124,15 @@ struct BotTopBar: View {
                 }
                 if let controls {
                     RoundButton(icon: .bell, label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
-                                badge: controls.count, action: controls.bell)
+                                dot: controls.count > 0, action: controls.bell)
                         .accessibilityIdentifier("bell")
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
+                    if docked, let side = controls.side {
+                        RoundButton(icon: .panel, label: "Sidebar", action: side).accessibilityIdentifier("side-open")
+                    }
                 }
             }
-            .padding(.top, Self.buttonTop - Self.lift)
+            .padding(.top, Self.buttonTop - Self.lift - Self.raised(windowControls))
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
@@ -127,7 +147,6 @@ struct BotTopBar: View {
 @MainActor
 final class TranscriptEdges {
     /// Where fingers come down on the conversation and lift.
-    let touches = TouchWatch()
     let top = UIScrollEdgeElementContainerInteraction()
     let bottom = UIScrollEdgeElementContainerInteraction()
     init() {

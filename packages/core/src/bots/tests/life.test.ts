@@ -186,7 +186,7 @@ describe("the main environment (§6.4, the lease faked until H-M2)", () => {
     await methods[M.sessionSend.name]!({ id: "b_alpha", message: msg("during the hand-back", "hb1") }, { caller: theUser });
     await flush();
     // Answered once, by the keeper; nothing of it waits on the loser.
-    expect(studio.drivers.for("b_alpha").turns.filter((t) => t.input.text === "during the hand-back")).toHaveLength(1);
+    expect(studio.drivers.for("b_alpha").turns.filter((t) => "text" in t.input && t.input.text === "during the hand-back")).toHaveLength(1);
     expect(laptop.host.history("b_alpha").some((r) => r.type === "input")).toBe(false);
     void clock;
   });

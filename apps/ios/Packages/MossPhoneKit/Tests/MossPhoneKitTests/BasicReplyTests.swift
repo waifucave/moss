@@ -66,27 +66,23 @@ final class BasicReplyTests: XCTestCase {
         }
     }
 
-    /// The options stand one under the other, all as wide as the widest; where there is no room a long one keeps the height its lines need.
-    @MainActor func testTheOptionsAreOneColumnOfOneWidth() {
+    // (Until the design of 24 December 2026 these two held the reply's own choices, which are words now: what can be picked is a question's option.)
+    /// A question's option: a short one is 38 high, and with the gap to the next, which is its too, a finger; a long one takes the lines it needs.
+    @MainActor func testALongOptionTakesMoreLines() {
         func size<V: View>(_ view: V, _ width: CGFloat) -> CGSize {
             UIHostingController(rootView: view.environment(\.dynamicTypeSize, .large)).sizeThatFits(in: CGSize(width: width, height: 2000))
         }
         func option(_ words: String) -> some View {
-            Button {} label: { Text(verbatim: words).fixedSize(horizontal: false, vertical: true) }.buttonStyle(ChoiceStyle())
+            Button {} label: { Text(verbatim: words).fixedSize(horizontal: false, vertical: true) }.buttonStyle(OptionStyle(chosen: false, left: false, key: nil))
         }
         let short = "Before lunch", long = "Vegetable curry with rice, and enough left for lunch"
-        XCTAssertGreaterThanOrEqual(size(option(short), 260).height, 44)
-        let both = size(OneWidth { option("Soup"); option(short) }, 1000)
-        XCTAssertEqual(both.width, size(OneWidth { option(short) }, 1000).width, accuracy: 0.5)
-        XCTAssertEqual(both.height, 2 * size(OneWidth { option(short) }, 1000).height + 6, accuracy: 0.5)
-        let narrow = size(OneWidth { option(long) }, 260)
-        XCTAssertLessThanOrEqual(narrow.width, 260)
+        XCTAssertGreaterThanOrEqual(size(option(short), 260).height + OptionStyle.gap, 44)
+        let narrow = size(option(long), 200)
+        XCTAssertLessThanOrEqual(narrow.width, 200)
         XCTAssertGreaterThan(narrow.height, 60)
-        XCTAssertEqual(size(OneWidth { option(short); option(long) }, 260).height, narrow.height + size(option(short), 260).height + 6, accuracy: 1)
     }
 
-    /// The words hold 4.5 to 1 on every ground they stand on: an option that waits, one under the finger, the one that was taken and
-    /// one that can't be pressed now. An option is told from the bubble's ground, and a taken one from the others.
+    /// The words hold 4.5 to 1 on every ground they stand on: an option that waits and one under the finger. An option is told from the bubble's ground, and a pressed one from the others.
     @MainActor func testAnOptionsWordsAreReadOnItsGround() {
         for dark in [false, true] {
             let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
@@ -95,12 +91,11 @@ final class BasicReplyTests: XCTestCase {
             func ratio(_ a: CGFloat, _ b: CGFloat) -> CGFloat { max(light(a), light(b)) / min(light(a), light(b)) }
             let bubble = grey(UIColor(Theme.botBubble)), ink = grey(.label)
             func over(_ ground: CGFloat, _ part: Double) -> CGFloat { ground + (ink - ground) * part }
-            let option = over(bubble, ChoiceStyle.fill), taken = over(bubble, ChoiceStyle.taken)
-            XCTAssertGreaterThanOrEqual(ratio(ink, taken), 4.5, "dark \(dark)")
+            let option = over(bubble, OptionStyle.fill(dark: dark)), pressed = over(bubble, OptionStyle.fill(dark: dark) + OptionStyle.press)
+            XCTAssertGreaterThanOrEqual(ratio(ink, pressed), 4.5, "dark \(dark)")
             XCTAssertGreaterThanOrEqual(ratio(ink, option), 4.5, "dark \(dark)")
-            XCTAssertGreaterThanOrEqual(ratio(over(option, ChoiceStyle.waits), option), 4.5, "dark \(dark)")
             XCTAssertGreaterThan(abs(option - bubble), 0.05, "dark \(dark)")
-            XCTAssertGreaterThan(abs(taken - option), 0.05, "dark \(dark)")
+            XCTAssertGreaterThan(abs(pressed - option), 0.05, "dark \(dark)")
         }
     }
 }

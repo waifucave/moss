@@ -609,7 +609,8 @@ export class TreeTools {
     const { cwd, command } = target;
     const loc = { computer: this.#o.tree.computersFor([cwd])[0]! };
     const c = this.#o.directory.get(loc.computer);
-    if (!c?.online) throw new ContractError("computer_offline", `${loc.computer} is offline`, { computer: loc.computer });
+    // (A phone is asked itself; only a `cp` or `mv` comes this far for one.)
+    if (c !== undefined && !c.online) throw new ContractError("computer_offline", `${loc.computer} is offline`, { computer: loc.computer });
     // A call's `workdir` that is not a folder there: the runtime's own words, so the model reads the same on either computer.
     const workdir = typeof i.workdir === "string" && i.workdir !== "" && (ctx.attached === true || withWorkdir(written, i.workdir) !== written) ? i.workdir : undefined;
     if (workdir !== undefined) {
@@ -649,7 +650,7 @@ export class TreeTools {
     const device = this.#o.deviceOf(loc.computer);
     if (!device) throw new ContractError("computer_offline", `${loc.computer} can't be reached`, { computer: loc.computer });
     // A level the caller passes only ever tightens it (lane XC).
-    const level = strictestLevel([c.level, ...(ctx.level === undefined ? [] : [ctx.level])])!;
+    const level = strictestLevel([...(c === undefined ? [] : [c.level]), ...(ctx.level === undefined ? [] : [ctx.level])])!;
     const key = runKey(device, ctx.session, ctx.callId);
     this.#outputs.set(key, output);
     let link: Awaited<ReturnType<LinkTransport["connect"]>>;
@@ -721,19 +722,21 @@ export class TreeTools {
    *  holders' judgement and cards as a `cp` or `mv` between computers. Paths are tree paths (`home/<Computer>/…`);
    *  a relative one is the attached folder's (`ctx.cwd`). A folder travels whole. Never a shell command and never a
    *  pattern: each name is one path. */
-  async transferFiles(input: { from: string | readonly string[]; to: string; move?: boolean }, ctx: TreeToolContext): Promise<TreeToolResult> {
+  async transferFiles(input: { from: string | readonly string[]; to?: string; move?: boolean; /** On a phone only, which has no shell for it: `from` is deleted. */ delete?: true }, ctx: TreeToolContext): Promise<TreeToolResult> {
     const as: Caller = { kind: "session", sessionId: ctx.session, sessionKind: ctx.sessionKind, ...(ctx.bot === undefined ? {} : { bot: ctx.bot }) };
     try {
       const froms = typeof input.from === "string" ? [input.from] : [...input.from];
       if (froms.length === 0 || froms.some((f) => typeof f !== "string" || f === "")) throw new ContractError("invalid", "from names the files to copy or move: one path, or a list of them");
-      if (typeof input.to !== "string" || input.to === "") throw new ContractError("invalid", "to is the destination path");
       const resolve = (p: string) => treePathFor(p, ctx.cwd);
+      const onAPhone = (computer: string) => this.#o.directory.get(computer) === undefined;
+      if (input.delete === true) return await this.#deleteOnPhone(froms.map(resolve), ctx, onAPhone);
+      if (typeof input.to !== "string" || input.to === "") throw new ContractError("invalid", "to is the destination path");
       const d: Transfer = {
         move: input.move === true, recursive: true, force: false, noClobber: false, verbose: false, flags: "",
         sources: froms.map((f) => ({ path: resolve(f), glob: false })), to: resolve(input.to),
       };
       const computer = this.#o.tree.computersFor([d.to])[0]!;
-      if (d.sources.every((x) => this.#o.tree.computersFor([x.path])[0] === computer)) {
+      if (!onAPhone(computer) && d.sources.every((x) => this.#o.tree.computersFor([x.path])[0] === computer)) {
         return { output: `${d.sources.map((x) => x.path).join(", ")} and ${d.to} are all on ${computer}: this is not a transfer between environments; copy or move them with cp or mv in a shell on ${computer}${computer === this.#o.directory.self() ? ", on their real paths" : " (attach to it)"}.`, isError: true, computer };
       }
       return await this.#transfer(d, ctx, as, computer, d.to, true);
@@ -741,6 +744,22 @@ export class TreeTools {
       if (isContractError(e)) return { output: `${e.message}`, isError: true, computer: "" };
       throw e;
     }
+  }
+
+  /** Each path deleted on its phone, a folder with what is in it, judged there as a delete. */
+  async #deleteOnPhone(paths: readonly string[], ctx: TreeToolContext, onAPhone: (computer: string) => boolean): Promise<TreeToolResult> {
+    const { opts } = this.#callOpts(ctx), tree = this.#o.tree, where = paths.map((p) => tree.computersFor([p])[0]!);
+    const other = where.findIndex((c) => !onAPhone(c));
+    if (other >= 0) return { output: `${paths[other]} is on ${where[other]}: delete it in your shell there. delete is for a phone, which has none.`, isError: true, computer: where[other]! };
+    const done: string[] = [];
+    for (const p of paths) {
+      try { await tree.remove(p, { ...opts, recursive: true }); } catch (e) {
+        if (!isContractError(e)) throw e;
+        return { output: `${done.length === 0 ? "" : `Deleted: ${done.join(", ")}. `}${e.message}`, isError: true, computer: where[0]! };
+      }
+      done.push(p);
+    }
+    return { output: ["Deleted:", ...done].join("\n"), isError: false, computer: where[0]! };
   }
 
   /** `mv` or `cp` between computers by the direct path, answering the way the shell would: a pattern expanded on the
@@ -877,7 +896,9 @@ export class TreeTools {
     }
     if (tellPlaces) {
       // Where each one is now: into a folder that was there, it keeps its own name.
-      said.push(`${d.move ? "Moved" : "Copied"} (${bytesText(bytes)}):`, ...plan.map((x) => x.to));
+      // (Within one phone a move only renames: no bytes are carried, so none are named.)
+      const renamed = d.move && plan.every((x) => tree.computersFor([x.from, x.to]).length === 1);
+      said.push(renamed ? "Moved:" : `${d.move ? "Moved" : "Copied"} (${bytesText(bytes)}):`, ...plan.map((x) => x.to));
     }
     return { output: said.join("\n"), isError: false, computer, cwd };
   }

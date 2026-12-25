@@ -83,7 +83,7 @@ async function judgeEnd(
   await holder.judge(call, transferChange(move, from, to, source, destination), role === "source" || move ? "move" : "edit", [role === "source" ? from : to], role !== "source");
 }
 
-interface Entry {
+export interface Entry {
   kind: "dir" | "file" | "link";
   /** Inside what moves, with `/`; "" is the folder (or file) itself. */
   rel: string;
@@ -99,12 +99,12 @@ interface Sent extends Entry {
 
 // ---- framing: 1 byte type, 4 bytes length, payload ------------------------------------------------------------------
 
-const T_START = 0x53; // 'S': { sendId }
-const T_ENTRY = 0x48; // 'H': an Entry
-const T_DATA = 0x44; // 'D': file bytes
-const T_ERROR = 0x58; // 'X': a ContractError, as JSON
+export const T_START = 0x53; // 'S': { sendId }
+export const T_ENTRY = 0x48; // 'H': an Entry
+export const T_DATA = 0x44; // 'D': file bytes
+export const T_ERROR = 0x58; // 'X': a ContractError, as JSON
 
-function frame(type: number, payload: Uint8Array): Uint8Array {
+export function frame(type: number, payload: Uint8Array): Uint8Array {
   const out = new Uint8Array(5 + payload.length);
   out[0] = type;
   new DataView(out.buffer).setUint32(1, payload.length);
@@ -129,7 +129,7 @@ class Frames {
   }
 }
 
-const json = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
+export const json = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
 const unjson = (b: Uint8Array) => JSON.parse(new TextDecoder().decode(b)) as unknown;
 const at = (root: string, rel: string) => (rel === "" ? root : join(root, ...rel.split("/")));
 
@@ -233,6 +233,41 @@ async function removeSent(root: string, entries: readonly Sent[], may?: (path: s
     await fsp.rmdir(at(root, e.rel)).catch((err: NodeJS.ErrnoException) => { if (err.code !== "ENOENT") kept++; });
   }
   return { kept, ...(stopped === undefined ? {} : { stopped }) };
+}
+
+/** What a session sends from this computer to a place that isn't a computer (the phone): the same walk of what the caller may
+ *  read (and, for a move, remove), each file read from the very one that was walked, and for a move the removal of what was sent
+ *  and is unchanged since. The call was judged before (`TreeTools`' transfer). */
+export async function sourceHere(holder: LocalHolder, call: HolderCall, from: string, move: boolean): Promise<{
+  entries: readonly (Entry & { mtimeMs: number })[];
+  read(e: Entry, offset: number, length: number): Promise<Uint8Array>;
+  letGo(): Promise<{ kept: number; stopped?: string }>;
+}> {
+  const src = await holder.realEntry(from, call, move ? "delete" : "read");
+  if (!src.exists) throw new ContractError("not_found", `${from} doesn't exist`);
+  const entries = await walk(holder, src.real, call, move);
+  const byRel = new Map(entries.map((e) => [e.rel, e]));
+  return {
+    entries,
+    async read(e, offset, length) {
+      const sent = byRel.get(e.rel);
+      if (sent === undefined) throw new ContractError("invalid", `${e.rel} isn't one of what is sent`);
+      const fh = await fsp.open(at(src.real, e.rel), FS.O_RDONLY | (process.platform === "win32" ? 0 : FS.O_NOFOLLOW ?? 0));
+      try {
+        if ((await fh.stat({ bigint: true })).ino !== sent.ino) throw new ContractError("conflict", `${e.rel || basename(src.real)} changed while it was being sent`);
+        const buf = new Uint8Array(length);
+        const { bytesRead } = await fh.read(buf, 0, length, offset);
+        return buf.subarray(0, bytesRead);
+      } finally {
+        await fh.close();
+      }
+    },
+    async letGo() {
+      const r = await removeSent(src.real, entries, call.here === undefined ? undefined : removalCheck(call.here));
+      holder.changedAt(src.real);
+      return r;
+    },
+  };
 }
 
 // ---- the destination ----------------------------------------------------------------------------------------------
@@ -541,6 +576,9 @@ export interface TransferOptions {
   deviceFor: (path: string) => { computer: string; device: string | null };
   /** Whether `device` may call at all: a paired computer, not revoked. */
   mayCall: (device: string) => boolean;
+  /** A source that isn't a computer (the MOSS folder on the person's phone, `phone-holder.ts`): what stands for the link to it,
+   *  speaking the same frames, so what lands here is staged and judged in the one way. */
+  sourceOf?: (p: ReceiveParams) => Pick<Link, "openStream" | "request"> | undefined;
   /** The per-computer bulk slots this computer's tree service uses: another computer's transfers here count in them,
    *  as its writes do (the controller's call on check 2's N3). */
   bulk: BulkSlots;
@@ -589,9 +627,10 @@ export function serveTransfer(o: TransferOptions): {
     const above = await existingAbove(dst.real);
     await o.holder.makeParents(dst, p.to);
     const staging = join(dirname(dst.real), `.moss-receiving-${randomUUID()}`);
-    let link: Link;
+    const other = o.sourceOf?.(p);
+    let link: Pick<Link, "openStream" | "request">;
     try {
-      link = await t.connect(src.device);
+      link = other ?? await t.connect(src.device);
     } catch (e) {
       await cleanUp(staging, above);
       throw offlineAs(src.computer, e);
@@ -618,7 +657,7 @@ export function serveTransfer(o: TransferOptions): {
       o.holder.changedAt(dst.real);
     } catch (e) {
       await cleanUp(staging, above);
-      throw isContractError(e, "fenced") ? e : offlineAs(src.computer, e);
+      throw isContractError(e, "fenced") || other !== undefined ? e : offlineAs(src.computer, e);
     }
     // In place: the source may let go of what it sent. A source that doesn't hear this keeps it (two copies, never none).
     let kept = 0;

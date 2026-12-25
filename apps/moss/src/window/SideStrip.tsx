@@ -97,7 +97,15 @@ export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /
     const done = file.library !== undefined ? bridge().openShown?.({ ...file, bot }, action) : file.seq === undefined || file.n === undefined ? undefined : bridge().openReplyFile?.(bot, file.seq, file.n, action);
     void done?.then((r) => setFailed(r.why ?? (r.ok ? undefined : MOVED)), () => setFailed(MOVED));
   };
-  const look = usePreview(file);
+  const small = usePreview(file), [whole, setWhole] = useState<{ picture?: string; text?: string }>(), { library, seq, n, name, kind } = file;
+  // On its own page the file itself: the small preview stands there until it has come.
+  useEffect(() => {
+    if (bare !== true || bridge().fileLook === undefined) return;
+    let live = true;
+    void bridge().fileLook!({ bot, name, kind, ...(library !== undefined ? { library } : {}), ...(seq !== undefined ? { seq } : {}), ...(n !== undefined ? { n } : {}) }).then((l) => { if (live) setWhole(l); }, () => {});
+    return () => { live = false; };
+  }, [bare, bot, library, seq, n, name, kind]);
+  const look = whole?.picture !== undefined || whole?.text !== undefined ? whole : small;
   return (
     <div className="side__file">
       <div className="side__sheet" data-kind={file.kind}>

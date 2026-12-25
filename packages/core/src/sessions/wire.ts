@@ -22,6 +22,8 @@
 // | a turn starting / ending                 | the inherited `turn_started` (with `messages`, those it takes) / `turn_completed` |
 // | inputs dropped from the line             | `message_delivery`, `not_delivered`, with why                  |
 // | inputs a turn took after its end         | `message_delivery`, `taken`                                    |
+// | a message a bot took back                | `message_delivery`, `not_delivered`, `takenBack`               |
+// | the person's reaction given to the bot   | none: its `message_reaction` was shown as it was made          |
 // | a status change                          | none: it reaches clients as `session_changed`                  |
 // | the runtime's own event                  | itself, when it is a `SessionEvent` or a MOSS session event  |
 // |                                          | the host doesn't project itself (`HOST_EVENT_TYPES`)           |
@@ -32,13 +34,14 @@
 // and never leave the daemon. For any reader but the user's own app and devices (a plugin's `conversation.read`, a
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
-import { AgentOpenedEvent, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { AgentOpenedEvent, type MessageReply, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import { editsOfRecord } from "../agents/edits";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { ThinkingBlocks } from "../projector/thinking";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
+import { MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageOf, reactionsOn, type BotMessage } from "../bots/messages/ledger";
 import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
 
 export type WireEvent = { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown };
@@ -177,9 +180,21 @@ export interface ProjectOptions {
   /** The small previews of a conversation's pictures are sent too (`picture_preview`): to the app on this computer and to plugins that
    *  read conversations. Off for a phone (a page of them is more than its link carries in one piece) and for every other reader. */
   pictures?: boolean;
+  /** What became of a message of a bot's conversation since it was written (`DurableSessionHost.standing`): its corrected words, its reactions, that it was
+   *  taken back. Left out: every message as it was written. */
+  stands?: (m: BotMessage) => BotMessage;
+  /** The message a reply answers, as it stands now (`DurableSessionHost.message`). */
+  answered?: (message: string) => BotMessage | undefined;
   /** What a bot alone is told in its conversation is given too (`botAlone`): for the engine's own look at what a log holds, never for a
    *  reader. */
   botsOwn?: boolean;
+}
+
+/** What a reply carries of the message it answers (`MessageReply.said`). */
+export function saidOf(m: BotMessage | undefined): Pick<MessageReply, "said"> {
+  if (m === undefined) return {};
+  if (m.takenBack === true) return { said: { by: m.by, text: "", takenBack: true } };
+  return { said: { by: m.by, text: m.text.slice(0, 300).toWellFormed(), ...(m.files.length === 0 ? {} : { files: m.files.slice(0, 20).map((f) => f.slice(0, 260).toWellFormed()) }) } }
 }
 
 /** What is said to a bot and not to the person: an agent's report and its messages, and another bot's, session's or plugin's words. A bot's
@@ -210,6 +225,30 @@ function turnCompletedStopReason(reason: TurnEnd["reason"]): "end_turn" | "abort
 }
 
 export function projectRecord(record: SessionRecord, opts: ProjectOptions): WireEvent | undefined {
+  const event = eventOf(record, opts);
+  if (event === undefined || opts.kind !== "bot") return event;
+  // A bot's own words and files, and the person's: with the message's id and what became of it (`MessageStamp`).
+  const files = event.type === "reply_files" && typeof event["of"] === "string" ? event["of"] : undefined;
+  const written = files === undefined ? messageOf(record) : { id: files, seq: record.seq, at: record.ts, by: "bot" as const, text: "", files: [], reactions: {} };
+  if (written === undefined) return event;
+  const m = opts.stands?.(written) ?? written;
+  if (m.takenBack === true) return files !== undefined ? undefined : goneAt(event, m);
+  const reactions = event.type === "user_message" || event.type === "reply_files" && files === undefined ? m.reactions : reactionsOn(m.reactions, files === undefined ? "words" : "files"), reacted = Object.keys(reactions).length === 0 ? {} : { reactions };
+  if (files !== undefined) return { ...event, message: files, ...reacted };
+  const { replyTo } = m, field = event.type === "reply_files" ? "caption" : "text";
+  return {
+    ...event, message: m.id, ...(m.edited === undefined || event[field] === undefined && m.text === "" ? {} : { [field]: field === "caption" ? m.text.slice(0, 500) : m.text, edited: m.edited }),
+    ...(replyTo === undefined ? {} : { replyTo: { message: replyTo.message, thread: replyTo.thread, ...saidOf(opts.answered?.(replyTo.message)) } }),
+    ...reacted,
+  };
+}
+
+/** The place of a message that was taken back, with nothing of it. */
+function goneAt({ seq, sessionId, ts, epoch, late }: WireEvent, m: BotMessage): WireEvent {
+  return { type: "message_gone", seq, sessionId, ts, ...(epoch === undefined ? {} : { epoch }), ...(late === undefined ? {} : { late }), message: m.id, by: m.by };
+}
+
+function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undefined {
   const envelope = {
     seq: record.seq,
     sessionId: record.sessionId,
@@ -257,11 +296,19 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
         const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
         return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }), ...(record.event["takenBack"] === true ? { takenBack: true } : {}) };
       }
+      // A message a bot took back leaves the conversation, as one the person takes back does.
+      if (record.event.type === MESSAGE_TAKEN_BACK_EVENT) {
+        const messages = messageSeqs(record.event["orders"]);
+        const message = record.event["message"];
+        return messages === undefined ? undefined : { type: "message_delivery", ...envelope, messages, state: "not_delivered", takenBack: true, ...(typeof message === "string" ? { message } : {}) };
+      }
       const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event, record.seq) : undefined;
       const event = acp ?? record.event;
       // Core-only records (a grant, a copied grant) never reach a client, whatever the wire's list says.
       if (CORE_ONLY_EVENT_TYPES.has(event.type) || !WIRE_EVENT_TYPES.has(event.type) || HOST_EVENT_TYPES.has(event.type)) return undefined;
       const out: WireEvent = { ...structuredClone(event), ...envelope, ...(typeof event.threadId === "string" ? {} : { threadId }) };
+      // (The words it is on are the bot's to know, not the clients', who have them.)
+      if (event.type === MESSAGE_REACTION_EVENT) delete out["words"];
       // A reply's file entries are re-read against the protocol (a log may come from elsewhere): what does not
       // parse leaves the message as it was; a `reply_files` event without valid entries is not shown at all.
       if (event.type === "assistant_message" && out["files"] !== undefined) {

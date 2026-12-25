@@ -41,5 +41,6 @@ struct MOSSApp: App {
             .onChange(of: phase, initial: true) { _, value in PhonePushDelegate.active(value == .active) }
             #endif
         }
+        .commands { MossKeyCommands() }
     }
 }

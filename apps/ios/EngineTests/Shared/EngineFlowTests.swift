@@ -182,6 +182,28 @@ class EngineFlowTests: XCTestCase {
         print("IW move: the chat went to Laptop with what was said, and goes on there")
     }
 
+    /// The MOSS folder of this very app, which the Files app shows whole: after a start it holds nothing at all; the engine puts a file in it and
+    /// reads one the person put there.
+    @MainActor
+    private func mossFolder(_ harness: Harness) async throws {
+        let files = FileManager.default, root = MossFolder.root
+        func names() throws -> [String] { try files.contentsOfDirectory(atPath: root.path(percentEncoded: false)).sorted() }
+        XCTAssertEqual(try names(), [], "nothing of the app's own is kept in the folder the person sees")
+        let long = String(repeating: "A line of a long file.\n", count: 40_000)
+        _ = try await harness.run("folderWrite", ["path": "Trip/plan.txt", "text": long])
+        XCTAssertEqual(try String(contentsOf: root.appending(path: "Trip/plan.txt"), encoding: .utf8), long)
+        try "Milk".write(to: root.appending(path: "Shopping.txt"), atomically: true, encoding: .utf8)
+        let read = try await harness.run("folderRead", ["path": "Shopping.txt"]) as? String
+        XCTAssertEqual(read, "Milk")
+        let seen = try await harness.run("folderNames") as? [String]
+        XCTAssertEqual(seen, ["Shopping.txt", "Trip"])
+        XCTAssertEqual(try names(), ["Shopping.txt", "Trip"])
+        let holds = await MossFolder.holds()
+        XCTAssertEqual(holds, .init(files: 2, bytes: Int64(long.utf8.count + 4)))
+        for name in try names() { try files.removeItem(at: root.appending(path: name)) }
+        print("IW folder: empty after a start; a file of \(long.utf8.count) bytes came, and one of the person's was read")
+    }
+
     @MainActor
     func testEndToEndOnTheRunnersEngine() async throws {
         guard ProcessInfo.processInfo.environment["MOSS_IW_ENGINE"] == "1" else { throw XCTSkip("no engine on this machine (MOSS_IW_ENGINE=1)") }
@@ -214,6 +236,8 @@ class EngineFlowTests: XCTestCase {
         XCTAssertEqual(computer.name, "Studio")
         XCTAssertGreaterThan(try items.count(), 0, "the core's keys are in the Keychain")
         try await linkUp("the link up", client)
+
+        if app == .moss { try await mossFolder(harness) }
 
         // Separate private Keychain services model the two app sandboxes. Only the enrollment service is shared.
         let other: MossPhoneKit.PhoneApp = app == .moss ? .code : .moss

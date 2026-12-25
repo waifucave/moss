@@ -76,7 +76,7 @@ struct Library(std::sync::Mutex<Vec<Value>>, Value);
 
 impl engine::Caller for Library {
     fn call_json(&self, method: &'static str, params: Value) -> impl std::future::Future<Output = Result<Value, moss_phone_core::CoreError>> + Send {
-        assert!(method == "library.files" || method == "library.small");
+        assert!(method == "library.files" || method == "library.preview");
         self.0.lock().unwrap().push(params);
         let r = self.1.clone();
         async move { Ok(r) }
@@ -106,13 +106,12 @@ async fn a_kept_file_is_asked_after_by_its_id_and_an_unknown_state_is_opened_as_
 
 #[tokio::test]
 async fn the_small_picture_of_a_sent_one_is_asked_for_by_its_id() {
-    let id = format!("file_{}", "a".repeat(32));
+    let id = format!("k.file_{}", "a".repeat(32));
     let c = Library(Default::default(), json!({ "picture": "QUJD" }));
-    assert_eq!(engine::library_small(&c, &id).await.unwrap(), Some("QUJD".into()));
-    assert_eq!(engine::library_small(&c, "not one").await.unwrap(), None);
+    assert_eq!(engine::library_preview(&c, &id).await.unwrap(), Some("QUJD".into()));
     assert_eq!(c.0.lock().unwrap().as_slice(), [json!({ "id": id })]);
     for none in [json!({}), json!({ "picture": "?" }), json!({ "picture": "A".repeat(90_001) })] {
-        assert_eq!(engine::library_small(&Library(Default::default(), none), &id).await.unwrap(), None);
+        assert_eq!(engine::library_preview(&Library(Default::default(), none), &id).await.unwrap(), None);
     }
 }
 

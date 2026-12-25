@@ -17,13 +17,20 @@ import androidx.compose.ui.unit.dp
 internal enum class PhoneTab(val title: String, val icon: MossIcon) {
     Chat("Chat", MossIcon.Chat),
     Routines("Routines", MossIcon.Calendar),
-    Files("Files", MossIcon.Folder),
+    Library("Library", MossIcon.Library),
+    Plugins("Plugins", MossIcon.Plugin),
+    Computer("Computer", MossIcon.Laptop),
+    Agents("Agents", MossIcon.Agent),
+    Screen("Screen", MossIcon.Monitor),
+    /** The blocks of all of them. */
+    More("More", MossIcon.Grid),
     Home("Home", MossIcon.Home),
     Canvas("Canvas", MossIcon.Canvas),
     Environments("Environments", MossIcon.Monitor)
 }
 
-internal val botTabs = listOf(PhoneTab.Chat, PhoneTab.Routines, PhoneTab.Files)
+/** The bar as it is until the person pins something else ([BotPlacesBar]). */
+internal val botTabs = listOf(PhoneTab.Chat, PhoneTab.Routines, PhoneTab.Library, PhoneTab.More)
 internal val codeTabs = listOf(PhoneTab.Home, PhoneTab.Canvas, PhoneTab.Environments)
 
 @Composable
@@ -45,7 +52,7 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
             // share of that width for touch, selection and accessibility.
             NavigationBar(
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .widthIn(max = 258.dp).fillMaxWidth().height(48.dp).testTag("phone-tabs"),
+                    .widthIn(max = 86.dp * tabs.size).fillMaxWidth().padding(horizontal = if (tabs.size > 4) 8.dp else 0.dp).height(48.dp).testTag("phone-tabs"),
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 tonalElevation = 0.dp,

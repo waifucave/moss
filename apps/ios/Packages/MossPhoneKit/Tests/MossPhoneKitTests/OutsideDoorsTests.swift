@@ -212,6 +212,7 @@ final class OutsideDoorsTests: XCTestCase {
         let came = await doors.came(file)
         XCTAssertTrue(came)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "the system's copy for this app is not left behind")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: inbox.path), "nor an empty Inbox, which would show in the MOSS folder")
         return file
     }
     private func box(_ client: FakeEngineClient, _ id: String) async -> ConversationModel {

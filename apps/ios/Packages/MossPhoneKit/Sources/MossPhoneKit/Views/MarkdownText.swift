@@ -150,7 +150,7 @@ struct MarkdownBlockView: View {
                     MossGlyph(.browser, size: 17, relativeTo: .body).foregroundStyle(link)
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2.5 }.padding(.trailing, -1.5).accessibilityHidden(true)
                 }
-                Text(across ? Self.quietCode(Self.unlined(block.text)) : block.text).font(font)
+                (across ? Text(Self.quietCode(Self.unlined(block.text))) : KnownSite.text(block.text)).font(font)
                     .foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary).tint(link)
             }
             .lineSpacing(across ? AnswerRhythm.line : 0)

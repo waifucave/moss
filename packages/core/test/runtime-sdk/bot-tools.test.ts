@@ -144,19 +144,20 @@ test("a tool that is gone is answered with what to use instead", async () => {
   expect(said).toHaveLength(4);
   expect(said[0]).toContain("no task list here any more");
   expect(said[1]).toContain("read the output file with Read");
-  expect(said[2]).toContain('"type":"files"');
+  expect(said[2]).toContain("send files with MessagePerson");
   expect(said[3]).toContain("SendMessage");
   expect(said.join("\n")).not.toContain("No such tool");
 });
 
 const files = (...items: string[]) => `\n\n\`\`\`moss-bot\n${JSON.stringify({ type: "files", items, title: "The report" })}\n\`\`\``;
 
-test("a file a bot names in its message becomes the attachment, in the middle of a task too", async () => {
+test("a file a bot sends with a message becomes the attachment, also when it still writes the block it knows from before", async () => {
   const w = await engine();
   const report = join(w.work, "report.pdf");
   writeFileSync(report, "%PDF-1.4 a report");
-  await w.turn(w.bot, "show-me", { say: `Here it is.${files(report)}` });
+  await w.turn(w.bot, "show-me", { call: "MessagePerson", input: { text: `Here it is.${files(report)}` } }, { call: "MessagePerson", input: { text: "Once more.", files: [report], files_title: "The report", ends_turn: true } });
   const all = await w.events(w.bot);
+  expect(all.filter((e) => e.type === "reply_files")).toHaveLength(2);
   const at = all.findIndex((e) => e.type === "reply_files");
   expect(all[at]).toMatchObject({ caption: "The report", files: [{ name: "report.pdf", kind: "file", state: "ok" }] });
   expect(all[at - 1]).toMatchObject({ type: "assistant_message", text: "Here it is." });
@@ -166,7 +167,7 @@ test("a file a bot names in its message becomes the attachment, in the middle of
 test("a file that isn't there: the bot is told in the same turn, the person sees nothing of it", async () => {
   const w = await engine();
   const gone = join(w.work, "gone.pdf");
-  await w.turn(w.bot, "show-gone", { say: `Here.${files(gone)}` }, { say: "It is not there, sorry." });
+  await w.turn(w.bot, "show-gone", { call: "MessagePerson", input: { text: "Here.", files: [gone] } }, { call: "MessagePerson", input: { text: "It is not there, sorry." } });
   const all = await w.events(w.bot);
   expect(all.some((e) => e.type === "reply_files")).toBe(false);
   expect(w.api.asked.at(-1)!.text).toContain("gone.pdf: The file isn't there.");

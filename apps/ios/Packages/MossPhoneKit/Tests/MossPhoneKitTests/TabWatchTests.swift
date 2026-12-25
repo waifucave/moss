@@ -27,6 +27,10 @@ final class TabWatchTests: XCTestCase {
         await alpha.refreshBrowser()
         XCTAssertEqual(alpha.browserTab?.id, "tab_alpha_1")
         XCTAssertNotNil(alpha.watchModel())
+        // The bot's Screen page finds the same one by itself, and none for a bot that has none.
+        let shown = await ConversationModel.browserTab(of: .bot(SampleData.bots[0]), client: c), none = await ConversationModel.browserTab(of: .bot(SampleData.bots[1]), client: c)
+        XCTAssertEqual(shown?.tab.id, "tab_alpha_1")
+        XCTAssertNil(none?.tab)
 
         let other = ConversationModel(source: .bot(SampleData.bots[1]), client: c)
         await other.refreshBrowser()

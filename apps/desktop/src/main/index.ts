@@ -127,6 +127,7 @@ import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
+import { mayLoad, onceQuiet } from "./quiet-end";
 import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
@@ -2845,7 +2846,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
-  if (gate.apply && engineAway.takeBack()) runtime.engineBack();
+  if (gate.apply && engineAway.takeBack()) { engineBackAt = Date.now(); runtime.engineBack(); }
   if (settings.success) {
     // An engine that has just come up hears again what was said before it.
     if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
@@ -2977,6 +2978,8 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
 }
 
 /** The engine went while a window was showing: said over it once it lasts, and the windows are drawn anew by the next one (`loadRegistry`). */
+/** When the windows were last drawn anew for an engine that came back. */
+let engineBackAt = 0;
 const engineAway = new EngineAway({
   later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
   changed: () => { for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" }); },
@@ -3063,7 +3066,7 @@ async function requestQuit(source: string): Promise<void> {
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
   // the host and the bots keep working (spec §3.1). Stand-in until the pair is retired (lanes RT, RL, then HS).
   if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await privateChats.end(pair.client); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
-  if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(); return; }
+  if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(true); return; }
   const client = pair?.client;
   let status: unknown, answers = true;
   try {
@@ -3104,9 +3107,14 @@ async function restart(safe: boolean): Promise<void> {
   exitApp();
 }
 
-function exitApp(): void {
+function exitApp(atOnce = false): void {
   leaveApp();
-  app.exit(0);
+  // (`quiet-end.ts`. MOSS Code's own windows alone: a web page in the browser's panel that is slow keeps nobody.)
+  const windows = () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed());
+  if (atOnce || !mayLoad(engineBackAt, Date.now()) || windows().length === 0) return app.exit(0);
+  const loading = () => windows().some((w) => w.webContents.isLoading());
+  for (const w of windows()) w.hide();
+  onceQuiet({ loading, now: Date.now, later: (fn, ms) => void setTimeout(fn, ms) }, () => app.exit(0));
 }
 
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */

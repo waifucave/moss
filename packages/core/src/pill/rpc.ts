@@ -63,7 +63,7 @@ export function userSendMethods(deps: UserSendMethodsDeps): Record<string, Metho
     return h;
   };
   return {
-    [M.userSend.name]: handler(M.userSend, async ({ to, text, wait, images, files, clientMessageId }, ctx) => {
+    [M.userSend.name]: handler(M.userSend, async ({ to, text, wait, replyTo, images, files, clientMessageId }, ctx) => {
       const caller = requireUser(ctx, "send the user's words from the pill");
       if ("target" in to) {
         const entry = deps.targets === undefined ? undefined : targetEntry(deps.targets.registry, to.target);
@@ -108,7 +108,7 @@ export function userSendMethods(deps: UserSendMethodsDeps): Record<string, Metho
         const staged = (await call("session.stageImage")({ id, mediaType: image.mediaType, dataBase64: image.data }, ctx)) as { path: string };
         refs.push({ n: i + 1, path: staged.path });
       }
-      const message = { text: withFileMarks(withImageMarks(text, refs.length), kept.length), clientMessageId, ...(wait === true ? { wait } : {}), ...(refs.length > 0 ? { images: refs } : {}), ...(kept.length > 0 ? { files: kept } : {}) };
+      const message = { text: withFileMarks(withImageMarks(text, refs.length), kept.length), clientMessageId, ...(wait === true ? { wait } : {}), ...(replyTo === undefined ? {} : { replyTo }), ...(refs.length > 0 ? { images: refs } : {}), ...(kept.length > 0 ? { files: kept } : {}) };
       const sent = (await call("session.send")({ id, message }, ctx)) as { seq: number };
       return { seq: sent.seq };
     }),
