@@ -13,6 +13,7 @@ import type { MenuPreferences } from "../../shared/view";
 import { PairDevice } from "./PairDevice";
 import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
+import { sizeOf } from "../../../../../plugins/moss/plugins/panel/client/library/strings";
 import { filesOf, watchCopying, type LibrarySpace } from "../../../../../plugins/moss/plugins/settings/client/copying";
 import { KeyField, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall } from "../../../../../plugins/moss/plugins/settings/client/door";
@@ -48,11 +49,12 @@ export function settingsPlace(where: string | undefined): { section: string; ite
   const cut = where.indexOf("/");
   const id = cut < 0 ? where : where.slice(0, cut);
   const item = cut < 0 ? undefined : where.slice(cut + 1);
-  const section = ({ "menu-bar": "menu-bar", general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived", models: "models", model: "models", plugins: "plugins", tools: "tools", opensky: "opensky", privacy: "privacy", voice: "voice" } as Record<string, string>)[id] ?? "account";
+  const section = ({ "menu-bar": "menu-bar", general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived", library: "library", models: "models", model: "models", plugins: "plugins", tools: "tools", opensky: "opensky", privacy: "privacy", voice: "voice" } as Record<string, string>)[id] ?? "account";
   return { section, ...(item !== undefined && item !== "" ? { item } : {}) };
 }
 
 const ArchiveIcon = iconComponent("archive", 16, "cl-settings-icon");
+const LibraryIcon = iconComponent("library", 16, "cl-settings-icon");
 
 export interface SettingsPageProps {
   bots: BotRow[];
@@ -213,6 +215,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
     { id: "voice", title: "Voice", render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
+    { id: "library", title: "Library", help: "Files your bots and sessions sent, and yours. Delete one in the Library, under the right button.", icon: <LibraryIcon />, index: ["Files", "Space"], render: () => <LibrarySpacePage call={call} /> },
     { id: "archived", title: "Archived bots", help: "Bringing one back brings its conversation, memory and routines with it.", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),
   ];
@@ -569,6 +572,19 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
       {note !== undefined ? <p className="add__note ma2-key__note" role="status">{note}</p> : null}
     </li>
   );
+}
+
+/** What the kept files take, and what is still being copied to the environment that keeps them (`library.space`), as the phones say it. */
+function LibrarySpacePage({ call }: { call: SettingsCall | undefined }) {
+  const [space, setSpace] = useState<LibrarySpace & { bytes: number } | undefined>(undefined);
+  useEffect(() => (call === undefined ? undefined : watchCopying(call, (s) => setSpace(s as LibrarySpace & { bytes: number }))), [call]);
+  if (space === undefined) return <Pending />;
+  const waiting = space.waiting.reduce((n, w) => n + w.files, 0);
+  return <>
+    <Row label={`${sizeOf(space.bytes)} kept on ${space.on}`}>{null}</Row>
+    {space.away === true ? <p className="cl-settings__note">{space.on} can't be reached now. Only what lies here is counted.</p> : null}
+    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? "1 file is" : `${waiting} files are`} still being copied there.</p> : null}
+  </>;
 }
 
 /** The archived bots, each with Bring back (`bot.restore`: its conversation, memory and routines whole). */

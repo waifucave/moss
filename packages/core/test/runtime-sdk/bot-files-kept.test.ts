@@ -32,12 +32,26 @@ test("a file the person sends to a bot and one the bot made open on the other en
   const sent = (await events()).flatMap((e) => e.files ?? []).find((f) => f.path?.endsWith("seeds.txt"))!;
   expect([await opens(studio, sent.file!), await opens(laptop, sent.file!)]).toEqual(["forty tomato seeds", "forty tomato seeds"]);
 
+  // A picture the person sent: its message says how large it is, and its small picture is had by its id on either environment.
+  const photo = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 60, 0, 80, 1, 1, 0x11, 0, 0xff, 0xd9]);
+  const photos = join(folder, "attachments", "phone-1", "garden.jpg");
+  writeFileSync(photos, photo);
+  await studio.app.request("session.send", { id: bot.mainSession, message: { text: "look-at-this-one [Image #1]", images: [{ n: 1, path: photos }], clientMessageId: "photo-1" } });
+  await turns(2);
+  const pictures = (await events()).flatMap((e) => (e as { images?: { file?: string; width?: number; height?: number }[] }).images ?? []);
+  expect(pictures).toMatchObject([{ width: 80, height: 60 }]);
+  for (const e of [studio, laptop]) {
+    await until("the photo there", async () => (await e.app.request("library.files", { ids: [pictures[0]!.file] })).files[0].state === "ready");
+    expect(await e.app.request("library.preview", { id: `k.${pictures[0]!.file}` })).toEqual({ picture: photo.toString("base64") });
+    expect(await e.app.request("library.preview", { id: `k.${sent.file}` })).toEqual({ text: "forty tomato seeds" });
+  }
+
   const report = join(folder, "report.txt");
   writeFileSync(report, "they will grow");
   // (A bot has no `send_file`: its file goes with its message.)
   api.answer("show-me-the-report", { call: "MessagePerson", input: { text: "Here it is.", files: [report], ends_turn: true } });
   await say(studio, bot.mainSession, "show-me-the-report");
-  await turns(2);
+  await turns(3);
   const shown = (await events()).flatMap((e) => e.files ?? []).find((f) => f.name === "report.txt");
   expect(shown?.file).toMatch(/^file_[0-9a-f]{32}$/);
   expect(await opens(laptop, shown!.file!)).toBe("they will grow");
@@ -47,7 +61,7 @@ test("a file the person sends to a bot and one the bot made open on the other en
   copyFileSync(join(import.meta.dir, "..", "local-model", "note.png"), bed);
   api.answer("show-me-the-bed", { call: "MessagePerson", input: { text: `This is the bed.\n\n![The bed](${bed})` } });
   await say(studio, bot.mainSession, "show-me-the-bed");
-  await turns(3);
+  await turns(4);
   const picture = (await events()).flatMap((e) => (e.type === "assistant_message" ? e.files ?? [] : [])).find((f) => f.name === "bed.png");
   expect(await opens(laptop, picture!.file!)).toBe(readFileSync(bed).toString());
 });

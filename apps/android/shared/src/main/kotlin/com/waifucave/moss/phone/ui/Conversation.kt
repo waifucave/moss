@@ -1132,6 +1132,12 @@ private fun FileCard(file: ChatFile) = Box(Modifier.width(IntrinsicSize.Max)) {
     FileBlock(file.name, null, Modifier.semantics(mergeDescendants = true) { contentDescription = "File: ${file.name}, ${file.detail}" })
 }
 
+/** How large a picture of this size stands in a message, in dp: as large as fits 280 by 320, in its own shape. */
+internal fun pictureFits(shown: ChatReplyFile.Shown): Pair<Float, Float> {
+    val by = minOf(280f / shown.width, 320f / shown.height)
+    return maxOf(1f, shown.width * by) to maxOf(1f, shown.height * by)
+}
+
 /** The files of a message, under its words: a picture from its preview inline, any other as a card with its name and, under it, where it is and how
  *  large. A press gets it (`onOpen`) and opens it; one that can't be had now says why. */
 @Composable
@@ -1142,23 +1148,36 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
     val ids = message.files.mapNotNull { it.file }
     val context = LocalContext.current
     LaunchedEffect(shown, ids) { shown?.let { it.onThisPhone(context); it.follow(ids) } }
+    // (Again when the environment it lies on is back.)
+    LaunchedEffect(shown, ids, ids.map { library.states[it]?.state == com.waifucave.moss.phone.model.KeptFile.State.away }) {
+        shown?.let { it.onThisPhone(context); message.files.forEach { f -> it.look(f) } }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = if (message.role == MessageRole.user) Alignment.End else Alignment.Start) {
         message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.quiet) }
         // The cards that stand under each other are all as wide as the widest of them.
         val cards = ArrayList<ChatReplyFile>()
         message.files.forEachIndexed { n, f ->
-            val bitmap = remember(f.picture, f.preview) { pictureOf(f) }
-            if (bitmap == null) cards.add(f)
-            if ((bitmap != null || n == message.files.lastIndex) && cards.isNotEmpty()) {
+            val small = f.file?.let { library.small[it] }
+            val bitmap = remember(f.picture, f.preview, small) { pictureOf(f, small) }
+            // The place of a sent picture has its own shape before the picture is here, so nothing below it moves.
+            val place = f.shown?.takeIf { bitmap != null || library.pictured(f) }
+            val pictured = bitmap != null || place != null
+            if (!pictured) cards.add(f)
+            if ((pictured || n == message.files.lastIndex) && cards.isNotEmpty()) {
                 FileCards(cards.toList(), message, library, onOpen)
                 cards.clear()
             }
-            if (bitmap != null) {
+            if (pictured) {
                 val key = com.waifucave.moss.phone.vm.KeptFiles.key(f, message)
                 val coming = library.coming[key]
-                Image(bitmap.asImageBitmap(), contentDescription = (if (coming == null) "Picture: " else "Stop getting ") + f.name,
-                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(BUBBLE_SHAPE).bubbleRim()
-                        .clickable(enabled = (!library.shut(f) || coming != null) && onOpen != null) { if (coming != null) library.stop(key) else onOpen?.invoke(f) })
+                val said = (if (coming == null) "Picture: " else "Stop getting ") + f.name
+                val press = Modifier.clip(BUBBLE_SHAPE).bubbleRim().clickable(enabled = (!library.shut(f) || coming != null) && onOpen != null) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
+                if (place != null) {
+                    val (width, height) = pictureFits(place)
+                    Box(Modifier.widthIn(max = width.dp).aspectRatio(width / height).then(press).background(c.softButton).semantics { contentDescription = said }) {
+                        if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    }
+                } else if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = said, modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).then(press))
                 (library.word(f) ?: library.line(f, message).takeIf { coming != null } ?: library.refused[key])?.let { Text(it, style = MossType.footnote, color = c.quiet) }
             }
         }
@@ -1181,11 +1200,11 @@ private fun FileCards(files: List<ChatReplyFile>, message: ChatMessage, library:
     }
 }
 
-/** A picture's small preview, no larger in memory than it is drawn; null: it is no picture, or has none. */
-private fun pictureOf(f: ChatReplyFile): android.graphics.Bitmap? {
-    if (!f.picture || f.preview == null) return null
+/** A picture's small preview ([small]: the one brought from the library), no larger in memory than it is drawn; null: it is no picture, or has none. */
+private fun pictureOf(f: ChatReplyFile, small: ByteArray?): android.graphics.Bitmap? {
+    if (!f.picture || small == null && f.preview == null) return null
     return try {
-        val bytes = Base64.decode(f.preview, Base64.DEFAULT)
+        val bytes = small ?: Base64.decode(f.preview, Base64.DEFAULT)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) {

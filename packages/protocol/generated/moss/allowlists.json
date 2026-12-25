@@ -307,6 +307,7 @@
       "terminal.join",
       "terminal.open",
       "terminal.resize",
+      "terminal.runLine",
       "terminal.write",
       "tool.permissions",
       "tool.setAvailability",

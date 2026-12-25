@@ -1167,7 +1167,6 @@ class CoreEngineClient(
     }
 
     override suspend fun routines(bot: String): RoutineListing = io { calls.routines(bot) }
-    override suspend fun libraryPreview(id: String): ByteArray? = io { calls.libraryPreview(id) }
     override suspend fun memory(bot: String): List<BotMemoryFile> = io { calls.memory(bot) }
     override suspend fun memoryText(bot: String, path: String): String = io { calls.memoryText(bot, path) }
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
@@ -1543,6 +1542,8 @@ class CoreEngineClient(
     override suspend fun keptFiles(ids: List<String>): List<KeptFile> = io {
         c().libraryFiles(ids).map { f -> KeptFile(f.id, KeptFile.State.entries.firstOrNull { it.name == f.state } ?: KeptFile.State.none, f.on, f.size?.toLong()) }
     }
+
+    override suspend fun libraryPreview(id: String): ByteArray? = io { c().libraryPreview(id)?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) } }
 
     override suspend fun newBotOptions(): NewBotOptions = io { Typed.newBot(c().models(null)) }
 

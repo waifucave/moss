@@ -1082,6 +1082,12 @@ class FakeEngineClient(
     override suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> =
         ids.map { keptStates[it] ?: com.waifucave.moss.phone.model.KeptFile(it, com.waifucave.moss.phone.model.KeptFile.State.none) }
 
+    /** The small pictures of sent ones, by the id their message carries, and which previews were asked for. */
+    val smallPictures = mutableMapOf(KeptFileSamples.files[3].id to KeptFileSamples.small)
+    val previewsAsked = mutableListOf<String>()
+    var smallFails: Exception? = null
+    override suspend fun libraryPreview(id: String): ByteArray? { previewsAsked += id; smallFails?.let { throw it }; return smallPictures[id.removePrefix("k.")] }
+
     /** Bytes a test stages for `replyFile`, keyed `"session#seq#n"`. */
     val replyFileBytes = mutableMapOf<String, ByteArray>()
     val replyFileRequests = mutableListOf<Triple<String, Long, Int>>()
@@ -1117,9 +1123,6 @@ class FakeEngineClient(
         val all = libraryItems.filter { i -> words.all { it in i.name.lowercase() } }; val from = cursor?.toInt() ?: 0
         return com.waifucave.moss.phone.model.LibraryPage(all.drop(from).take(60), (from + 60).takeIf { it < all.size }?.toString())
     }
-    val previewsAsked = mutableListOf<String>()
-    var libraryPictures = emptyMap<String, ByteArray>()
-    override suspend fun libraryPreview(id: String): ByteArray? { maybeFail(); previewsAsked += id; return libraryPictures[id] }
     override suspend fun librarySpace(): com.waifucave.moss.phone.model.LibrarySpace { maybeFail(); return com.waifucave.moss.phone.model.LibrarySpace("Studio", 1_240_000_000, 2) }
     override suspend fun removeFromLibrary(files: List<String>) {
         maybeFail()

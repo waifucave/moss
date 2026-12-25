@@ -25,6 +25,7 @@ const LEAVES = [
   ".cl-conv-new__wave", // A drawn line beside the word "New".
   ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__label",
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
+  ".cl-conv-shell__turn", // The ring that turns while a command of a reply runs, in its button: a line, holding nothing.
   ".cl-conv-dots__dot", // One of the three running dots: a round fill, holding nothing.
   ".cl-conv-edits__title", // That box's words ("Edited 10 files"), giving way to its counts and its button.
   ".cl-conv-edits__head", // The start of a long file's name in the box of changed files, fading where its end begins.
@@ -146,12 +147,14 @@ describe("the conversation stylesheet", () => {
     expect(frameUnsafeRules(".cl-conv__unit { mask-image: linear-gradient(transparent, black); }", LEAVES)).toEqual([".cl-conv__unit"]);
   });
 
-  test("only a disclosure chevron turns (a status mark never does)", () => {
+  test("only a disclosure chevron turns, and the ring of a command that runs (a status mark never does)", () => {
     const turning = parseCss(css).filter((r) => r.declarations.some((d) => d.property === "transform" && /rotate/.test(d.value)));
     expect(turning.length).toBeGreaterThan(0);
     for (const rule of turning) {
-      for (const selector of rule.prelude.split(",")) expect(subjectOf(selector)).toBe(".cl-conv-chevron");
+      if (rule.prelude.trim() !== "to") for (const selector of rule.prelude.split(",")) expect(subjectOf(selector)).toBe(".cl-conv-chevron");
     }
+    expect(css.match(/@keyframes [\w-]+ \{\s*to \{ transform: rotate/g)).toEqual(["@keyframes cl-conv-turn {\n  to { transform: rotate"]);
+    expect(parseCss(css).filter((r) => r.declarations.some((d) => /cl-conv-turn\b/.test(d.value))).map((r) => r.prelude.trim())).toEqual([".cl-conv-shell__turn"]);
   });
 
   test("MOSS Code's measures stay out of MOSS: every rule over a shared part is under the transcript's own column or footer", () => {

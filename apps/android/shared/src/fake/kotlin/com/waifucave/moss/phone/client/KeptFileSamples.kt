@@ -23,9 +23,25 @@ object KeptFileSamples {
         LibraryItem("o.c2.Walkthrough.mp4", "Walkthrough.mp4", "video", SampleData.now - 2 * 86_400_000L, 1_400_000_000, "Studio", of = "Fix the login"),
         LibraryItem("o.c3.Notes from the call.md", "Notes from the call.md", "document", SampleData.now - 9 * 86_400_000L, 5_200, "Laptop", of = "Call with the harbour office"),
     )
+    /** The small picture of the one the person sent there. */
+    val small: ByteArray = java.util.Base64.getDecoder().decode(
+        "/9j/4AAQSkZJRgABAQAASABIAAD/4QCARXhpZgAATU0AKgAAAAgABAEaAAUAAAABAAAAPgEbAAUAAAABAAAARgEoAAMAAAABAAIAAIdpAAQAAAABAAAATgAAAAAAAABIAAAAAQAAAEgA" +
+        "AAABAAOgAQADAAAAAQABAACgAgAEAAAAAQAAAGCgAwAEAAAAAQAAAEgAAAAA/+0AOFBob3Rvc2hvcCAzLjAAOEJJTQQEAAAAAAAAOEJJTQQlAAAAAAAQ1B2M2Y8AsgTpgAmY7PhCfv/A" +
+        "ABEIAEgAYAMBIgACEQEDEQH/xAAfAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgv/xAC1EAACAQMDAgQDBQUEBAAAAX0BAgMABBEFEiExQQYTUWEHInEUMoGRoQgjQrHBFVLR8CQz" +
+        "YnKCCQoWFxgZGiUmJygpKjQ1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX" +
+        "2Nna4eLj5OXm5+jp6vHy8/T19vf4+fr/xAAfAQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgv/xAC1EQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJ" +
+        "IzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfI" +
+        "ycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2wBDAAQEBAQEBAYEBAYJBgYGCQwJCQkJDA8MDAwMDA8SDw8PDw8PEhISEhISEhIVFRUVFRUZGRkZGRwcHBwcHBwcHBz/2wBDAQQF" +
+        "BQcHBwwHBwwdFBAUHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR3/3QAEAAb/2gAMAwEAAhEDEQA/APpSiiivrj8/CiiigAooooAKKKKACiii" +
+        "gAooooA//9D6Uooor64/PwooooAKKKKACiiigAooooAKKKKAP//R+lKK+MaK+29j5nwnsz7Oor4xoo9j5h7M+zqK+MaKPY+YezPs6ivjGij2PmHsz7Oor4xoo9j5h7M+zqK+MaKPY+Ye" +
+        "zP/S4WivoD/hCfDH/Pl/5Ek/+Ko/4Qnwx/z5f+RJP/iq9H/WjCfyy+5f5nkf2JiP5l+P+R8/0V9Af8IT4Y/58v8AyJJ/8VR/whPhj/ny/wDIkn/xVH+tGE/ll9y/zD+xMR/Mvx/yPn+i" +
+        "voD/AIQnwx/z5f8AkST/AOKo/wCEJ8Mf8+X/AJEk/wDiqP8AWjCfyy+5f5h/YmI/mX4/5Hz/AEV9Af8ACE+GP+fL/wAiSf8AxVH/AAhPhj/ny/8AIkn/AMVR/rRhP5Zfcv8AMP7ExH8y" +
+        "/H/I+f6K+gP+EJ8Mf8+X/kST/wCKo/4Qnwx/z5f+RJP/AIqj/WjCfyy+5f5h/YmI/mX4/wCR8/0V9Af8IT4Y/wCfL/yJJ/8AFUf8IT4Y/wCfL/yJJ/8AFUf60YT+WX3L/MP7ExH8y/H/" +
+        "ACP/0/cKKKK+FPcCiiigAooooAKKKKACiiigAooooA//2Q==",
+    )
     val conversation = listOf(
         ChatMessage("s_alpha#1", MessageRole.user, "Send me the plan, the photos and last month's list. These are the ones from before. [Image #1] [File #1]", SampleData.now - 60_000, files = listOf(
-            ChatReplyFile(1, "Harbour.jpg", true, "attached", file = files[3].id),
+            ChatReplyFile(1, "Harbour.jpg", true, "attached", file = files[3].id, shown = ChatReplyFile.Shown(1600, 1200)),
             ChatReplyFile(2, "Packing list.docx", false, "attached", file = files[4].id),
         )),
         ChatMessage("s_alpha#2", MessageRole.bot, "Here they are.", SampleData.now - 50_000, files = listOf(

@@ -7,7 +7,7 @@ import { MenuPanel } from "./menu-panel";
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
@@ -40,7 +40,7 @@ import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
-import { DragsOut, fileNameOf } from "./shown-files";
+import { canShow, DragsOut, fileNameOf, lookAt } from "./shown-files";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
@@ -829,6 +829,15 @@ function fromPage(event: IpcMainEvent | IpcMainInvokeEvent): BrowserWindow | und
 
 /** What the person picked or dropped for the composer, by id, until sent, removed or its composer goes (attachments.ts). */
 const attachments = new PickedAttachments();
+/** A small picture of a picked one, for its place in the message box: the system's own thumbnail, else (Linux) the picture made smaller. */
+const PICKED_SIDE = 480;
+async function smallPicture(path: string): Promise<string | undefined> {
+  const image = process.platform === "linux" ? nativeImage.createFromPath(path) : await nativeImage.createThumbnailFromPath(path, { width: PICKED_SIDE, height: PICKED_SIDE });
+  if (image.isEmpty()) return undefined;
+  const { width, height } = image.getSize();
+  return (Math.max(width, height) <= PICKED_SIDE ? image : image.resize(width >= height ? { width: PICKED_SIDE } : { height: PICKED_SIDE })).toDataURL();
+}
+const takeAll = async (paths: readonly string[]) => (await Promise.all(paths.map((path) => attachments.takeShown(path, smallPicture)))).filter((t) => t !== undefined);
 /** A file's tab is in front of the chat (the window says so): W closes it, not the window. */
 let fileInFront = false;
 const dragsOut = new DragsOut<Electron.NativeImage>({
@@ -1015,7 +1024,7 @@ function wireBridge(): void {
     // The file in front goes along as an attached one does.
     const about = fileNameOf(a.about);
     if (about !== undefined) {
-      const at = await engine.placeOf(about.bot, about.file), along = at.path === undefined ? undefined : attachments.take(at.path);
+      const at = await engine.placeOf(about.bot, about.file), along = at.path === undefined ? undefined : await attachments.takeShown(at.path, smallPicture);
       if (along === undefined) return { ok: false, about: false, why: `“${about.name}” can’t go along now. Press Send again to send your words alone.` };
       ids.push(along.id); fileIds.push(along.id);
       const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
@@ -1043,7 +1052,7 @@ function wireBridge(): void {
   handle("moss:hand-file", async (_w, a) => {
     const bot = str(a.bot, 64), f = fileNameOf(a.file);
     if (bot === undefined || f === undefined) return;
-    const at = await engine.placeOf(f.bot, f.file), item = at.path === undefined ? undefined : attachments.take(at.path);
+    const at = await engine.placeOf(f.bot, f.file), item = at.path === undefined ? undefined : await attachments.takeShown(at.path, smallPicture);
     handTo(bot, item === undefined ? [] : [item], item === undefined ? `“${f.name}” can’t be attached now. ${at.why ?? ""}`.trim() : undefined);
   });
   handle("moss:open-shown", (w, a) => {
@@ -1055,6 +1064,17 @@ function wireBridge(): void {
   });
   handle("moss:library", (_w, a) => engine.library(typeof a.query === "string" ? a.query.trim().slice(0, 200) : "", str(a.cursor, 800)));
   handle("moss:library-preview", (_w, a) => { const id = str(a.id, 700); return id === undefined ? {} : engine.libraryPreview(id); });
+  handle("moss:file-look", async (_w, a) => {
+    const f = fileNameOf(a.file);
+    if (f === undefined || !canShow(f.name)) return {};
+    const { path } = await engine.placeOf(f.bot, f.file);
+    if (path === undefined) return {};
+    // (Linux draws no document: there a picture alone.)
+    return lookAt(path, async (p) => {
+      const image = process.platform === "linux" ? nativeImage.createFromPath(p) : await nativeImage.createThumbnailFromPath(p, { width: 1520, height: 2200 });
+      return image.isEmpty() ? undefined : image.toDataURL();
+    }).catch(() => ({}));
+  });
   handle("moss:drag-out", (w, a) => {
     if (headless) return false;
     if (a.start !== true) return dragsOut.ready(a.file);
@@ -1071,12 +1091,12 @@ function wireBridge(): void {
       if (panel) panel.picking = false;
     });
     if (r.canceled) return [];
-    return r.filePaths.slice(0, STORE_FILES_MAX).flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; });
+    return takeAll(r.filePaths.slice(0, STORE_FILES_MAX));
   });
   // Files dropped on the composer: the preload read each one's path (`webUtils.getPathForFile`); main takes them as the dialog's.
   handle("moss:drop-attachments", (_w, a) => {
     const paths = Array.isArray(a.paths) ? a.paths.filter((x): x is string => typeof x === "string").slice(0, STORE_FILES_MAX) : [];
-    return paths.flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; });
+    return takeAll(paths);
   });
   // A chip's x, or a composer going away: main lets go of what it kept for these ids.
   on("moss:release-attachments", (_w, a) => {

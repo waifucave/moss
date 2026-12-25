@@ -151,8 +151,10 @@ public struct ChatReplyFile: Hashable, Sendable {
     public var preview: String?
     /// Its id in the library, when the library keeps it (`KeptFile`).
     public var file: String?
-    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil) {
-        self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    /// How large a picture the person sent is shown: its place has that shape before its small picture is here.
+    public var shown: CGSize?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil, shown: CGSize? = nil) {
+        self.shown = shown; self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
     }
 }
 

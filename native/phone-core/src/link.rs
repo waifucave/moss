@@ -1960,6 +1960,10 @@ impl Connection {
     pub async fn library_files(&self, ids: Vec<String>) -> Result<Vec<crate::engine::KeptFile>, CoreError> {
         typed!(self, |i| crate::engine::library_files(&*i, ids))
     }
+    /// The small picture of a file of the library; one a message carries by `k.` and its id. An older MOSS has no such call.
+    pub async fn library_preview(&self, id: String) -> Result<Option<String>, CoreError> {
+        typed!(self, |i| crate::engine::library_preview(&*i, &id))
+    }
     pub async fn start_options(&self, backend: String, computer: Option<String>) -> Result<crate::engine::BackendOptions, CoreError> {
         typed!(self, |i| crate::engine::start_options(&*i, &backend, computer))
     }

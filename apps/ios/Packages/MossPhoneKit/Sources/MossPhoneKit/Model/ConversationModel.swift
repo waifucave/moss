@@ -94,10 +94,11 @@ public final class ConversationModel {
     private(set) var threadCloses = false
     /// Where the chat's messages stand, and which of them are in the thread now.
     let flight = ThreadFlight()
-    /// Whether the newest message is the bot's and stands beside the open thread: the chat goes on.
-    var saidBeside: Bool {
-        guard let openThread, let last = messages.last, last.role != .user else { return false }
-        return RowBlocks.root(of: last.id, in: RowBlocks.read(messages).ups) != openThread
+    /// The newest message, where it is the bot's and stands beside the open thread. Another one than when the thread was opened: the chat goes on. (A
+    /// thread about an older message has one beside it from the start.)
+    var saidBeside: String? {
+        guard let openThread, let last = messages.last, last.role != .user else { return nil }
+        return RowBlocks.root(of: last.id, in: RowBlocks.read(messages).ups) != openThread ? last.id : nil
     }
     /// The open thread's messages, in order, and what was picked in its questions.
     var thread: (messages: [ChatMessage], given: [String: [QuestionAnswer]]) {
@@ -831,7 +832,12 @@ public final class ConversationModel {
     /// The tab this conversation drives on the computer, if the computer offers watching and there is one (a held tab
     /// is still watchable). Nothing to show, and no button, when it doesn't.
     public func refreshBrowser() async {
-        guard !gone else { browserTab = nil; return }
+        guard !gone, let found = await Self.browserTab(of: source, client: client) else { browserTab = nil; return }
+        browserOn = found.on
+        if found.tab != browserTab { browserTab = found.tab }
+    }
+    /// The tab a conversation drives, and the environment it is asked through when that is another one.
+    static func browserTab(of source: Source, client: any EngineClient) async -> (tab: ViewableTab, on: String?)? {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
         let place = switch source { case .bot(let b): b.computer; case .session(let s): s.computer }
         var on: String?
@@ -839,16 +845,14 @@ public final class ConversationModel {
         var listed = try? await client.watchableTabs(on: on)
         // (That one's MOSS, or this one's, is older: the session's page is shown if it is here after all.)
         if listed == nil, on != nil { on = nil; listed = try? await client.watchableTabs(on: nil) }
-        guard let tabs = listed else { browserTab = nil; return }
-        browserOn = on
-        let mine = tabs.first { t in
+        let mine = listed?.first { t in
             switch (source, t.owner) {
             case (.bot(let b), .bot(let id)): return id == b.id
             case (.session(let s), .session(let id)): return id == s.id
             default: return false
             }
         }
-        if mine != browserTab { browserTab = mine }
+        return mine.map { ($0, on) }
     }
 
     /// The watching of the conversation's tab, for the Browser screen.

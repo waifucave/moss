@@ -43,6 +43,9 @@ public final class KeptFiles {
     @ObservationIgnored var metered: () async -> Bool = FetchedFiles.metered
     /// Between two looks at a link that is gone, and before a piece that failed is asked for again.
     @ObservationIgnored var pause: Duration = .seconds(1)
+    /// The small pictures of those the person sent, by their id, as far as they were on screen; and those that have none now.
+    public private(set) var small: [String: UIImage] = [:]
+    private(set) var without: Set<String> = []
     /// Why the last press didn't get it, by the same key.
     public private(set) var refused: [String: String] = [:]
     init(client: any EngineClient, fetches: Fetches = .shared) { self.client = client; self.fetches = fetches }
@@ -54,7 +57,32 @@ public final class KeptFiles {
         guard !ids.isEmpty, let said = try? await client.keptFiles(Array(ids.prefix(Self.asked))) else { return }
         for f in said where states[f.id] != f { states[f.id] = f }
         // Deleted for every device of the person's.
-        for f in said where f.state == .deleted && here.contains(f.id) { FetchedFiles.drop(f.id); fetches.here.remove(f.id) }
+        for f in said where f.state == .deleted && (here.contains(f.id) || small[f.id] != nil) { FetchedFiles.drop(f.id); fetches.here.remove(f.id); small[f.id] = nil }
+    }
+
+    /// Whether a picture the person sent stands here as one: its small picture, or the place it takes until that comes.
+    func pictured(_ file: ChatReplyFile) -> Bool {
+        guard file.picture, let id = file.file, let shown = file.shown, shown.width > 0, shown.height > 0 else { return false }
+        return small[id] != nil || (!without.contains(id) && word(file) == nil)
+    }
+    /// It is on screen: its small picture is brought, once, and stays on this phone. While the link is gone it is waited for; one there is none
+    /// of now keeps the sign of a file.
+    func look(_ file: ChatReplyFile) async {
+        guard file.picture, let id = file.file, file.shown != nil, small[id] == nil else { return }
+        if let had = FetchedFiles.small(id).flatMap(UIImage.init(data:)) { small[id] = had; return }
+        while !Task.isCancelled {
+            do {
+                guard let bytes = try await client.libraryPreview("k." + id), let image = UIImage(data: bytes) else { without.insert(id); return }
+                guard states[id]?.state != .deleted else { return }
+                FetchedFiles.keep(small: bytes, of: id)
+                small[id] = image; without.remove(id)
+                return
+            } catch {
+                if Task.isCancelled { return }
+                if await client.connectionState() == .connected { without.insert(id); return }
+                while !Task.isCancelled, await client.connectionState() != .connected { try? await Task.sleep(for: pause) }
+            }
+        }
     }
     /// Asks, and while one of them lies only on an environment that is off, again, so its card changes when that is back.
     func follow(_ ids: [String]) async {

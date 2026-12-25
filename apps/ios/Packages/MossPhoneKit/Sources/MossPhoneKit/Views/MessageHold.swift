@@ -75,7 +75,7 @@ struct Holds<Content: View>: View {
                             HeldMessage(frame: held, outgoing: piece.outgoing, threads: threads, link: link, open: { values.openURL($0) }, chosen: reaction,
                                         react: { react(reaction == $0 ? nil : $0, piece, model) },
                                         reply: { if threads { model.open(threadOf: message, answer: true, lifted: $0) } else { model.reply = MessageQuote(piece.words) } },
-                                        copy: { copy(piece) }, gone: { self.held = nil; links.holding = false }) {
+                                        copy: { copy(piece) }, gone: { self.held = nil; links.holding = false; model.flight.held = nil }) {
                                 content.environment(\.self, values).environment(\.holdsIn, nil)
                             }
                         }
@@ -89,7 +89,7 @@ struct Holds<Content: View>: View {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         links.holding = true
         link = links.at(point)
-        held = frame
+        held = frame; model?.flight.held = message
     }
     private func react(_ emoji: String?, _ piece: HeldPiece, _ model: ConversationModel) {
         Task { await model.react(emoji, to: message, piece: piece.name, words: piece.words) }

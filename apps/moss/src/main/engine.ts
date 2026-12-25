@@ -147,7 +147,7 @@ const sentPreview = (p: unknown): { preview?: string } => (typeof p === "string"
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const, ...sentPreview(f.preview) }] : []) : [];
-    const images = Array.isArray(e.images) ? (e.images as { path?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...sentPreview(f.preview) }] : []) : [];
+    const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown; width?: unknown; height?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...(typeof f.n === "number" ? { sent: f.n } : {}), ...(typeof f.width === "number" && typeof f.height === "number" ? { width: f.width, height: f.height } : {}), ...sentPreview(f.preview) }] : []) : [];
     const all = [...files, ...images];
     // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
     const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;
@@ -259,11 +259,23 @@ function seqsOf(v: unknown): number[] {
  *  corrected, reacted to or taken back; a page has it as it stands then, so only what comes after changes it. */
 export class DeliveryLog {
   private said = new Map<number, { at: number; delivery: MessageDelivery | "taken_back" | "gone" | null }>();
+  /** The small pictures of what the person sent (`picture_preview`), by their message; made after it, so a message shown before them comes again. */
+  private pictures = new Map<number, Map<number, string>>();
   private shown = new Map<number, Message>();
 
   /** An event that may change how messages stand; the messages already shown that changed, as they now read. */
   change(e: Record<string, unknown>): Message[] {
     const at = typeof e.seq === "number" ? e.seq : 0;
+    if (e.type === "picture_preview") {
+      if (typeof e.message !== "number" || typeof e.n !== "number" || typeof e.preview !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(e.preview)) return [];
+      const of = this.pictures.get(e.message) ?? new Map<number, string>();
+      of.set(e.n, `data:image/jpeg;base64,${e.preview}`);
+      this.pictures.delete(e.message);
+      this.pictures.set(e.message, of);
+      if (this.pictures.size > 200) this.pictures.delete(this.pictures.keys().next().value!);
+      const m = this.shown.get(e.message);
+      return m === undefined ? [] : [this.apply(m)];
+    }
     const state = e.state as Extract<MossSessionEvent, { type: "message_delivery" }>["state"] | undefined;
     if (e.type === "message_changed" || e.type === "message_reaction") return this.became(e);
     let delivery: MessageDelivery | "taken_back" | null;
@@ -316,12 +328,15 @@ export class DeliveryLog {
     if (m.seq === undefined) return m;
     const said = this.said.get(m.seq);
     const { delivery: _first, ...rest } = m;
-    let next: Message;
-    if (said === undefined) next = m;
-    else if (said.delivery === null) next = rest;
-    else if (said.delivery === "gone") next = { ...rest, gone: true };
-    else if (said.delivery === "taken_back") next = { id: m.id, from: m.from, text: "", at: m.at, seq: m.seq, ...(m.message !== undefined ? { message: m.message } : {}), ...(m.replyTo !== undefined ? { replyTo: m.replyTo } : {}), takenBack: true };
-    else next = { ...rest, delivery: said.delivery };
+    let stands: Message;
+    if (said === undefined) stands = m;
+    else if (said.delivery === null) stands = rest;
+    else if (said.delivery === "gone") stands = { ...rest, gone: true };
+    else if (said.delivery === "taken_back") stands = { id: m.id, from: m.from, text: "", at: m.at, seq: m.seq, ...(m.message !== undefined ? { message: m.message } : {}), ...(m.replyTo !== undefined ? { replyTo: m.replyTo } : {}), takenBack: true };
+    else stands = { ...rest, delivery: said.delivery };
+    const small = this.pictures.get(m.seq);
+    const next: Message = small === undefined || m.from !== "user" || m.files === undefined ? stands
+      : { ...stands, files: m.files.map((f) => { const p = f.sent === undefined ? undefined : small.get(f.sent); return p === undefined ? f : { ...f, preview: p }; }) };
     this.keep(next);
     return next;
   }
@@ -2087,7 +2102,7 @@ export class MossEngine {
     if (!r.ok) return { why: r.why };
     const items = r.value.items.map((i): LibraryRow => {
       const of = i.kept?.bot ?? i.title;
-      return { id: i.id, name: i.name, kind: i.kind, at: i.at, ...(i.size !== undefined ? { size: i.size } : {}), ...(of !== undefined ? { of } : {}), ...(i.kept?.attached === true ? { attached: true as const } : {}), ...(i.own !== undefined ? { own: true as const } : {}), ...(i.off === true ? { away: i.computer } : {}) };
+      return { id: i.id, name: i.name, kind: i.kind, at: i.at, ...(i.size !== undefined ? { size: i.size } : {}), ...(of !== undefined ? { of } : {}), ...(i.kept?.attached === true ? { attached: true as const } : {}), ...(i.own !== undefined ? { own: true as const } : {}), ...(i.off === true ? { away: i.computer } : {}), ...(i.kept !== undefined ? { kept: { on: i.computer, files: i.kept.files } } : {}) };
     });
     return { items, asking: r.value.asking, ...(r.value.more && r.value.cursor !== undefined ? { next: r.value.cursor } : {}) };
   }

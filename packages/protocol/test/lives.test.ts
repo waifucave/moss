@@ -28,7 +28,7 @@ describe("where a call's thing lives", () => {
     const every: Record<string, number> = {};
     for (const l of LIVES.values()) { const way = l.by ?? l.older; if (way !== undefined) { const at = way in ON_EVERY_ONE || way in BY_ITS_PLACE ? every : n; at[way] = (at[way] ?? 0) + 1; } }
     // (What every environment has itself, and what is found by its place, is no way beside the door, and stays.)
-    expect(every).toEqual({ copy: 18, told: 66, tree: 22, files: 3, page: 10 });
+    expect(every).toEqual({ copy: 18, told: 66, tree: 20, files: 3, page: 10 });
     expect(Object.keys(n).sort()).toEqual(Object.keys(OTHER_WAYS).sort());
     expect(n).toMatchInlineSnapshot(`
       {
@@ -43,6 +43,6 @@ describe("where a call's thing lives", () => {
         "work": 18,
       }
     `);
-    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(108);
+    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(111);
   });
 });

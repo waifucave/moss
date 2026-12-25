@@ -58,7 +58,7 @@ export const LIBRARY_METHODS = {
   libraryList: defineMethod({
     name: "library.list", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
     params: z.object({
-      /** Words of the name, in any order. */
+      /** Words of the name, or of the name of the bot whose conversation it is of, in any order. */
       query: utf16(200).optional(), kinds: z.array(LibraryKind).max(LIBRARY_KINDS.length).optional(),
       /** Only what sessions made, or only the person's own. */
       from: z.enum(["sessions", "own"]).optional(),
@@ -74,7 +74,7 @@ export const LIBRARY_METHODS = {
     name: "library.preview", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
     params: z.object({ id: LibraryId }),
     result: z.object({ picture: z.string().max(400_000).optional(), text: utf16(2_000).optional() }),
-    doc: "A small preview of one file of the library: a small picture (base64 JPEG), or a text's first lines. Neither when there is none.",
+    doc: "A small preview of one file of the library: a small picture (longest side 480, base64 JPEG), or a text's first lines; one a message carries by `k.` and its id. Neither when there is none, or when the file can't be had now.",
   }),
   libraryRead: defineMethod({
     name: "library.read", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,

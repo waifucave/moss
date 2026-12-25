@@ -28,7 +28,7 @@ answering.
 Runs: 46417599511 (first), 46419735117 (second, the full set), 46422715458 (third, quick), 46424829402 (fourth, quick:
 refusals, the FUSE request timeout, a WinFsp freeze in another session). The jobs' `[probe]` lines are quoted
 below. The macOS runner was macOS 26.7.2 (25G332), arm64.
-Earlier facts from spike S6 (runs of 2026-11-05, [report](2026-11-05-s6-mounts.md)) are cited as "S6", not re-run.
+Earlier facts from spike S6 (runs of 2026-11-05, [report](../archive/research/2026-11-05-s6-mounts.md)) are cited as "S6", not re-run.
 
 ## macOS (macos-26 runner)
 

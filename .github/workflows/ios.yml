@@ -39,15 +39,19 @@ on:
         description: "Run only the tall-card test this many times (stops at the first failure), and skip the audits, to catch an intermittent failure with its step prints"
         type: string
         default: ""
+      keep:
+        description: "true: a newer run of this workflow on the branch does not end this one"
+        type: boolean
+        default: false
 
-# A run by hand says which it is: a push to the lane's branch ends an older quick run, never a full one (.github/workflows/push-ends-older.yml).
-run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.quick && 'iOS apps · quick' || 'iOS apps · full') || '' }}
+# A run by hand says which it is: `scripts/ci/lane start` ends an older quick run, never a full one; a newer run of this workflow ends either.
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.quick && 'iOS apps · quick' || 'iOS apps · full', inputs.keep && ' · kept' || '') || '' }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.head_ref || github.ref }}
+  group: ios-${{ github.head_ref || github.ref }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -436,7 +440,9 @@ jobs:
   # The run's one verdict: every job this run asked for passed.
   ios:
     needs: [build, package, release, ui, quick-ui, tall-card]
-    if: always()
+    # (Ended by a newer run: nobody reads this verdict, and asking for a machine to give it kept the newer one waiting behind this run. It then reads
+    # "cancelled", never "skipped".)
+    if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

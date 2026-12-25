@@ -1,7 +1,7 @@
 // The Library, in the right sidebar: every file that was sent, by any bot or session and by the person, the newest first (the engine's
 // `library.list`). The latest stand in a grid at the top, the older ones as rows of a card under it; at the foot the search and, beside it, what to
 // show (a kind of file, one bot's, or the open bot's own folder).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as PressedKey } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { documentIcon } from "../../../../plugins/moss/plugins/shell/client/icons";
 import { bridge, shortTime } from "./bridge";
@@ -45,6 +45,28 @@ function Preview({ row, size }: { row: LibraryRow; size: number }) {
     : <span style={{ width: size, height: size }}>{documentIcon(row.name)}</span>}</span>;
 }
 
+/** A file under the right button, as one that is held on a phone: Delete, and the question before it. */
+function FileMenu({ row, x, y, onDelete, onClose }: { row: LibraryRow; x: number; y: number; onDelete: () => Promise<boolean>; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null), [asks, setAsks] = useState(false), [failed, setFailed] = useState(false), [at, setAt] = useState({ left: x, top: y });
+  // Whole in the window, the question too.
+  useLayoutEffect(() => { const el = box.current!; setAt({ left: Math.max(8, Math.min(x, innerWidth - el.offsetWidth - 8)), top: Math.max(8, Math.min(y, innerHeight - el.offsetHeight - 8)) }); el.querySelector("button")?.focus(); }, [x, y, asks]);
+  useEffect(() => {
+    const away = (e: Event): void => { if (!box.current!.contains(e.target as Node)) onClose(); };
+    document.addEventListener("mousedown", away, true); window.addEventListener("blur", onClose);
+    return () => { document.removeEventListener("mousedown", away, true); window.removeEventListener("blur", onClose); };
+  }, []);
+  const onKey = (e: PressedKey): void => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } };
+  if (!asks) return <div className="bot-menu" ref={box} role="menu" aria-label={row.name} style={at} onKeyDown={onKey}><button type="button" role="menuitem" className="bot-menu__item" onClick={() => setAsks(true)}>Delete</button></div>;
+  return (
+    <div className="bot-menu library__ask" ref={box} role="alertdialog" aria-label={`Delete ${row.name}?`} style={at} onKeyDown={onKey}>
+      <strong>Delete {row.name}?</strong>
+      <p>It goes from the library on {row.kept!.on}, for all your devices. Its messages can't open it any more.</p>
+      {failed ? <p role="alert">It wasn't deleted. Try again.</p> : null}
+      <div><button type="button" onClick={onClose}>Keep it</button><button type="button" onClick={() => { setFailed(false); void onDelete().then((ok) => { if (!ok) setFailed(true); }); }}>Delete</button></div>
+    </div>
+  );
+}
+
 export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotRow[]; /** The open one: its own folder can be looked at here. */ bot: BotRow; onFile: (bot: string, file: Attachment) => void; onHomeFile?: (path: string) => void }) {
   const [items, setItems] = useState<LibraryRow[]>();
   const [next, setNext] = useState<string>();
@@ -54,6 +76,9 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
   const [from, setFrom] = useState<string>();
   const [folder, setFolder] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [held, setHeld] = useState<{ row: LibraryRow; x: number; y: number }>();
+  // One deleted here doesn't come back from a list that was made before.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const foot = useRef<HTMLDivElement>(null), end = useRef<HTMLParagraphElement>(null), reading = useRef(false);
   const words = query.trim();
   useEffect(() => {
@@ -102,15 +127,20 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
   }, [menu]);
 
   const narrowed = words !== "" || kind !== undefined || from !== undefined;
-  const found = (items ?? []).filter((i) => (kind === undefined || kindOf(i) === kind) && (from === undefined || i.of === from));
+  const found = (items ?? []).filter((i) => !gone.has(i.id) && (kind === undefined || kindOf(i) === kind) && (from === undefined || i.of === from));
   // Pictures alone are all a grid; a search or a filter gives rows, so that names can be read.
   const tiles = kind === "Pictures" ? found : narrowed ? [] : found.slice(0, LATEST), rows = found.slice(tiles.length);
   const senders = [...new Set(bots.map((b) => b.name))].filter((name) => items?.some((i) => i.of === name));
   // It is written to about the file in its tab: the bot that sent it, else the open one.
   const fileOf = (i: LibraryRow): { bot: string; file: Attachment } => ({ bot: bots.find((b) => b.name === i.of)?.id ?? bot.id, file: { name: i.name, kind: i.kind === "picture" ? "image" : "file", library: i.id } });
-  const pick = (name: string, on: boolean, set: () => void) => <button key={name} type="button" role="menuitemradio" aria-checked={on} onClick={() => { set(); setMenu(false); }}><span>{on ? <MossIcon name="check" size={16} /> : null}</span>{name}</button>;
-  const press = (i: LibraryRow) => { const { bot: to, file } = fileOf(i); return { type: "button" as const, title: i.away === undefined ? i.name : `${i.name}, on ${i.away}, which is off`, disabled: i.away !== undefined, ...(i.away === undefined ? dragOf({ ...file, bot: to }) : {}), onClick: () => onFile(to, file) }; };
+  const pick = (name: string, on: boolean, set: () => void, folder?: true) => <button key={name} type="button" role="menuitemradio" data-bot-folder={folder} aria-checked={on} onClick={() => { set(); setMenu(false); }}><span>{on ? <MossIcon name="check" size={16} /> : null}</span>{name}</button>;
+  const press = (i: LibraryRow) => { const { bot: to, file } = fileOf(i); return { type: "button" as const, title: i.away === undefined ? i.name : `${i.name}, on ${i.away}, which is off`, disabled: i.away !== undefined, ...(i.away === undefined ? dragOf({ ...file, bot: to }) : {}), onClick: () => onFile(to, file), ...(i.kept === undefined ? {} : { onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); setHeld({ row: i, x: e.clientX, y: e.clientY }); } }) }; };
   const line = (i: LibraryRow): string => [whose(i), ...(i.away !== undefined ? [`On ${i.away}, which is off`] : [endOf(i.name).toUpperCase() || "File", shortTime(i.at)])].filter(Boolean).join(" · ");
+  const remove = async (i: LibraryRow): Promise<boolean> => {
+    const r = await (bridge().settingsCall?.("library.remove", { files: i.kept!.files }) ?? Promise.resolve({ ok: false as const })).catch(() => ({ ok: false as const }));
+    if (r.ok) { setGone((was) => new Set(was).add(i.id)); setHeld(undefined); }
+    return r.ok;
+  };
   if (folder) return (
     <div className="library">
       <div className="library__scroll">
@@ -140,9 +170,10 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
           {pick("All kinds", kind === undefined, () => setKind(undefined))}{KINDS.filter((k) => items?.some((i) => kindOf(i) === k)).map((k) => pick(k, kind === k, () => setKind(k)))}
           <hr />{pick("All bots", from === undefined, () => setFrom(undefined))}{senders.map((name) => pick(name, from === name, () => setFrom(name)))}
           {/* The open bot's own folder: the controller's choice of 2026-12-24, all of it in this entry and the page below. */}
-          <hr />{pick(`${bot.name}'s folder`, false, () => setFolder(true))}
+          <hr />{pick(`${bot.name}'s folder`, false, () => setFolder(true), true)}
         </div> : null}
       </div>
+      {held !== undefined ? <FileMenu key={held.row.id} {...held} onDelete={() => remove(held.row)} onClose={() => setHeld(undefined)} /> : null}
     </div>
   );
 }
