@@ -101,7 +101,7 @@ export async function previewHardwareUnit(): Promise<void> {
       row("runtime shutdown=confirmed");
     }
     // The agents' tool on the same helper, through the plugin's own code: a small app read as text, tapped by name, typed into, turned and left.
-    const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy], { stdout: "inherit", stderr: "inherit" });
+    const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy, phone.udid], { stdout: "inherit", stderr: "inherit" });
     const limit = setTimeout(() => tool.kill("SIGKILL"), 12 * 60_000);
     const code = await tool.exited;
     clearTimeout(limit);

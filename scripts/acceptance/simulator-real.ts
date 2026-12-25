@@ -1,5 +1,5 @@
 // The simulator tool against a REAL simulator, on a GitHub macOS runner only (the `preview-device` unit runs it with the
-// helper the engine fetched; alone, `bun scripts/acceptance/simulator-real.ts` there, it fetches the pinned one). It builds the small app beside it and uses it
+// helper the engine fetched and the simulator it has just used; alone, `bun scripts/acceptance/simulator-real.ts` there, it fetches the pinned one). It builds the small app beside it and uses it
 // through the plugin's own `Simulator` tool: starts a simulator, opens the app, reads it as text, taps by name, types, swipes, goes home, rotates and takes a
 // picture. The tool's calls run the pinned helper and simctl for real; only the engine's way of starting a program is stood in for (`outside`).
 import { createHash } from "node:crypto";
@@ -83,12 +83,21 @@ const api: PreviewHostApi = {
 };
 /** The panel itself with the simulator's own video in it and an agent's touch where it was, light and dark: printed into the log. */
 async function panelPictures(device: Device, touch: AgentEvent): Promise<void> {
-  // A stream begins with its configuration and a whole picture; the screen stands still, so a moment of it is enough.
+  // A stream begins with its configuration and a whole picture. The page gets those and the few frames after them, once the stream has ended: the runner's
+  // three cores then have the picture alone.
   await host.close({ owner: "watching" });
   await host.open({ udid: device.udid, owner: "watching" });
-  const keyed = () => { const r = new AvccReader(); return frames.flatMap((f) => r.push(f)).some((c) => c.tag === AVCC_TAG.key && c.payload.length > 0); };
-  for (let i = 0; i < 120 && !keyed(); i++) await Bun.sleep(500);
-  await Bun.sleep(2000);
+  const chunks = () => { const r = new AvccReader(); return frames.flatMap((f) => r.push(f)); };
+  const whole = () => chunks().findIndex((c) => c.tag === AVCC_TAG.key && c.payload.length > 0);
+  for (let i = 0; i < 120 && whole() === -1; i++) await Bun.sleep(500);
+  await Bun.sleep(1000);
+  await host.close({ owner: "watching" });
+  const stream = chunks().slice(0, whole() + 11).map((c) => {
+    const head = Buffer.alloc(5);
+    head.writeUInt32BE(1 + c.payload.length);
+    head[4] = c.tag;
+    return Buffer.concat([head, c.payload]).toString("base64");
+  });
   const out = join(dir, "panel");
   const plugin = join(REPO, "plugins/preview");
   const built = await Bun.build({
@@ -98,7 +107,7 @@ async function panelPictures(device: Device, touch: AgentEvent): Promise<void> {
     ...{ macros: false },
   });
   if (!built.success) throw new AggregateError(built.logs, "the panel's page did not build");
-  writeFileSync(join(out, "data.js"), `window.PANEL = ${JSON.stringify({ device, stream: frames.map((f) => Buffer.from(f).toString("base64")), agent: touch })};`);
+  writeFileSync(join(out, "data.js"), `window.PANEL = ${JSON.stringify({ device, stream, agent: touch })};`);
   writeFileSync(join(out, "page.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><style>html,body,#root{height:100%;margin:0}</style><div id="root"></div><script src="data.js"></script><script src="page.js"></script>');
   const electron = createRequire(join(REPO, "apps/desktop/package.json"))("electron") as string;
   const shot = await sh([electron, join(REPO, "scripts/acceptance/simulator-panel-shot.cjs"), join(out, "page.html"), out], 120_000);
@@ -132,7 +141,7 @@ const use = async (args: Record<string, unknown>) => {
 try {
   const none = await use({ do: "read" });
   check("with no simulator running it says how to start one", none.failed && none.text.includes('do: "start"'), none.text);
-  const started = await use({ do: "start" });
+  const started = await use({ do: "start", ...(process.argv[3] !== undefined ? { simulator: process.argv[3] } : {}) });
   check("it starts an iPhone", !started.failed && /^Started iPhone/.test(started.text), started.text);
   if (started.failed) throw new Error("no simulator to go on with");
   check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
