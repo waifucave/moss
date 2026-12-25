@@ -97,9 +97,12 @@ function endLabel(view: Pick<SessionView, "status" | "failure">): string {
   return view.status === "stopped" ? END_WORDS.stopped : S.ended;
 }
 
+/** Whether a session waits for the person: a card or a question of its is open. Its turn still counts as running then, and this comes before it. */
+export const waitsForPerson = (view: Pick<SessionView, "needsYou">): boolean => view.needsYou !== undefined && view.needsYou.cards + view.needsYou.questions > 0;
+
 /** The one status line a block shows: its motion, what it waits on, its running subagents, a card waiting. */
 export function statusLine(view: Pick<SessionView, "status" | "waiting" | "needsYou" | "failure" | "subagents">): string {
-  if (view.needsYou !== undefined && view.needsYou.cards + view.needsYou.questions > 0) return S.needsYou;
+  if (waitsForPerson(view)) return S.needsYou;
   // The engine keeps a coding or agent session `idle` after a failed turn, the cause in `failure`: the sidebar names it
   // before anything else (`agentStatus`), so the canvas does too, unless a turn runs (the engine keeps the failure until one
   // ends well, so it is no news while the next turn runs).
