@@ -430,18 +430,18 @@ export async function prepareCraft(argv: string[]): Promise<void> {
   applyAll(dir, orderedPatches(editor).map((n) => join(patchDir(id), n)));
   const src = join(dir, "crates/ui-egui/src");
   if (registryPanel(id)) {
-    const registry = id === "vectorcraft" ? "icon_data.rs" : "icons.rs";
+    const registry = id === "vectorcraft" || id === "photocraft" ? "icon_data.rs" : "icons.rs";
     checkBundledRegistry(id, readFileSync(join(src, registry), "utf8"), names, id === "wordcraft" ? readFileSync(join(src, "icons/glyphs.rs"), "utf8") : "");
   }
-  // Photo has its page door and its names only, so far: the makers' own icons, and the theme's part of the Quiet web file.
+  // Photo takes the page's theme already; the rest of the Quiet parts come with its Quiet patch.
   if (id === "photocraft") copyFileSync(join(ROOT, "vendor/craft/quiet/moss_quiet_web.rs"), join(dir, `apps/${id}-web/src/moss_quiet_web.rs`));
   // Documents draws its formatting buttons (B, I, the font sizes) as glyphs of its own beside the registry.
-  if (id !== "photocraft" && (!registryPanel(id) || id === "wordcraft")) {
+  if (!registryPanel(id) || id === "wordcraft") {
     const icons = join(src, "icons");
     mkdirSync(icons, { recursive: true });
     writeFileSync(join(icons, "moss_icons.rs"), enumPanel(id) || id === "wordcraft" ? panelSource(id) : editorIcons(id));
-  } else if (id !== "photocraft") {
-    // Vector and PDF take their icons from the registry; the Quiet parts paint the same drawings by the same names.
+  } else {
+    // Vector, PDF and Photo take their icons from the registry; the Quiet parts paint the same drawings by the same names.
     const icons = join(src, "icons");
     mkdirSync(icons, { recursive: true });
     writeFileSync(join(icons, "moss_icons.rs"), namedPainter(names));

@@ -93,7 +93,8 @@ jobs:
         run: bun scripts/craft/prepare.ts verify
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # Photo's source asks for the newer one.
+          toolchain: ${{ env.EDITOR_ID == 'photocraft' && '1.100.0' || env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
       - name: The pinned sources, patched
         run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
@@ -261,7 +262,8 @@ jobs:
           bun-version-file: .bun-version
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # Photo's source asks for the newer one.
+          toolchain: ${{ env.EDITOR_ID == 'photocraft' && '1.100.0' || env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
       - name: The pinned sources, patched
         run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
@@ -373,6 +375,8 @@ jobs:
           run-id: ${{ inputs.pictures_of || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: The build a person has today
+        # Photo has none before its first release.
+        if: env.EDITOR_ID != 'photocraft'
         run: |
           set -euo pipefail
           bun scripts/craft/published-build.ts "$EDITOR_ID" "$RUNNER_TEMP/before"
@@ -385,7 +389,7 @@ jobs:
           set -uo pipefail
           status=0
           # An editor in the Quiet style is judged beside the picked page, not beside what it was: the strip over it is new too.
-          labels="after before"; if jq -e --arg id "$EDITOR_ID" 'index($id)' vendor/craft/quiet/editors.json > /dev/null; then labels="after"; fi
+          labels="after before"; if jq -e --arg id "$EDITOR_ID" 'index($id)' vendor/craft/quiet/editors.json > /dev/null || [ "$EDITOR_ID" = photocraft ]; then labels="after"; fi
           for label in $labels; do
             dist="$RUNNER_TEMP/after"; [ "$label" = before ] && dist="$PUBLISHED_DIST"
             HOME="$(mktemp -d)" bun scripts/craft/panel-sample.ts "$EDITOR_ID" "$RUNNER_TEMP/client-$label" "$dist" || status=1
@@ -424,7 +428,8 @@ jobs:
           bun-version-file: .bun-version
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # Photo's source asks for the newer one.
+          toolchain: ${{ env.EDITOR_ID == 'photocraft' && '1.100.0' || env.RUST_TOOLCHAIN }}
       - name: The pinned sources, patched
         run: bun scripts/craft/prepare.ts fetch --editor "$EDITOR_ID" --into .craft-work
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

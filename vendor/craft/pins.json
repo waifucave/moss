@@ -323,12 +323,17 @@
       "commit": "3d66f4ef4448acd3ff969884df052d4b8cacf2f7",
       "libsRev": "5645472602bd6021c93542c3706c83d58ee1795d",
       "eguiRev": "c4550042e06a4bb43b2c453464b21e247e295dff",
-      "libsPatches": [],
+      "libsPatches": [
+        "0002-theme-name.patch",
+        "0005-vector-control-names.patch",
+        "0006-moss-disclosures.patch"
+      ],
       "patches": {
         "0001-the-page-keeps-the-documents.patch": "f886fd605b16acc521d0caf0e8be0bc8697ea98be2d2f6d56357dbae3f2d5f01",
         "0002-commands-for-the-page.patch": "d64270b9f52be9d416e1a5f41fb0912dc39d373be0566e02cd2ca965a9e41c1b",
         "0003-the-pages-theme.patch": "0d2223f1307536bae566ae19de0b1b7d69d07b8f2bf655335ea2444e8718ccc8",
-        "0004-names-out.patch": "c8b9c4a86f12e3ecf188110a45db445daee3ddc4cad0db91929883ea7306c74f"
+        "0004-names-out.patch": "c8b9c4a86f12e3ecf188110a45db445daee3ddc4cad0db91929883ea7306c74f",
+        "0005-moss-symbols.patch": "75fd5cf71e7ce2a1559bcfe9b3341f8209b72ab55ff45b9315f9a0d1dfc8cbc6"
       }
     }
   },
