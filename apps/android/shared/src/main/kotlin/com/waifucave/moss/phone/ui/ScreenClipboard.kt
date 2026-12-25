@@ -24,6 +24,7 @@ import kotlin.math.roundToInt
 object ScreenClipboard {
     /** The longest side of a picture that isn't PNG already: a photo made PNG at its own size is over what is carried. */
     private const val SIDE_MAX = 2048
+    private val PNG_HEAD = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
     /** The most of a file that is read. */
     private const val READ_MAX = 64 * 1024 * 1024
 
@@ -47,8 +48,9 @@ object ScreenClipboard {
     }
 
     private fun picture(context: Context, uri: Uri): ScreenClip? {
-        val type = context.contentResolver.getType(uri) ?: return null
-        if (!type.startsWith("image/")) return null
+        // A file of a kind the phone doesn't know may still be a picture: what is in it decides.
+        val type = context.contentResolver.getType(uri)
+        if (type != null && type != "application/octet-stream" && !type.startsWith("image/")) return null
         val raw = context.contentResolver.openInputStream(uri)?.use { s ->
             val out = ByteArrayOutputStream()
             val part = ByteArray(64 * 1024)
@@ -60,8 +62,10 @@ object ScreenClipboard {
             }
             out.toByteArray()
         } ?: return null
-        return (if (type == "image/png") raw else png(raw))?.let { ScreenClip.Picture(it) }
+        return (if (isPng(raw)) raw else png(raw))?.let { ScreenClip.Picture(it) }
     }
+
+    private fun isPng(raw: ByteArray): Boolean = PNG_HEAD.indices.all { it < raw.size && raw[it] == PNG_HEAD[it] }
 
     /** A photo as PNG, no side longer than [SIDE_MAX]; upright from Android 9 on. */
     fun png(raw: ByteArray): ByteArray? {
