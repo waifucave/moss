@@ -100,19 +100,21 @@ The token is a JWS (compact JWT), signed EdDSA or ES256 under a key of the JWKS:
 
 ## Deleting the account
 
-`POST /v1/account/delete` deletes the account. It takes the account's Supabase session and the signature of a device the account lists and hasn't revoked, over the delete statement, with `t` within 10 minutes: as strong as a mint, the most protected call. A Worker that could never finish it (no `AUTH_SERVICE_ROLE_KEY`, no `AUTH_URL`, or `AUDIENCES` without its three hosts) answers 503 `deletion_unavailable` before anything is deleted. What happens, in order:
+`POST /v1/account/delete` deletes the account. It takes the account's Supabase session and the signature of a device the account lists and hasn't revoked, over the delete statement, with `t` within 10 minutes: as strong as a mint, the most protected call. A Worker that could never finish it (no `AUTH_SERVICE_ROLE_KEY`, no `AUTH_URL`, no `DELETION_SERVICES`, or a service named there without its host in `AUDIENCES`) answers 503 `deletion_unavailable` before anything is deleted. What happens, in order:
 
 1. At once: every row of the account here goes (devices, revoked ids, mint records), and a mark refuses every later call of the account with 410 `account_deleted` (list, register, mint, revoke, leave). No device can get a token from then on.
-2. The account service tells each other service to forget the account, with an **erase token** it mints for itself: `sub` the account, `dev` `account-erase`, `erase: true`, 5 minutes. A service takes an erase token on its account wipe alone, and refuses it everywhere else; a device's own token is refused there.
+2. The account service tells each other service that runs (`DELETION_SERVICES`) to forget the account, with an **erase token** it mints for itself: `sub` the account, `dev` `account-erase`, `erase: true`, 5 minutes. A service takes an erase token on its account wipe alone, and refuses it everywhere else; a device's own token is refused there.
    - the hooks forwarder: `DELETE /v1/account` (its computers' keys and names, routines, held webhooks; sockets closed);
    - push: `DELETE /v1/account` (every phone and browser target, the revocations);
    - the handshake: `DELETE /v1/accounts/self` (the account scope's sealed records, waiting messages, the lease);
-   - MOSS Cloud: `DELETE /v1/account` (the account's amounts by day), only where its address is the fourth of `AUDIENCES`.
+   - MOSS Cloud: `DELETE /v1/account` (the account's amounts by day).
    Each keeps only a mark that refuses the account's tokens until the last one minted before the deletion has ended, then forgets the account.
 3. Last, once they have all confirmed: the person's sign-in, with the project's service-role key (`AUTH_SERVICE_ROLE_KEY`, a secret): GoTrue's admin delete, `DELETE <AUTH_URL>/auth/v1/admin/users/<account>`. 404 counts as done.
 4. When every step is confirmed the account's object forgets everything but one timestamp, when it ended, which keeps refusing the account with 410 (a request that passed its sign-in check just before the sign-in went finds nothing to write into). The account's id is the sign-in project's, never given again.
 
 A step that fails is retried by the object's alarm (after 1 minute, 10 minutes, an hour, then every 6 hours) until it is confirmed: the deletion finishes without the device that asked. Asking again while it runs answers how far it got (the rows being gone, any session of the account may ask) and tries the pending steps at once. The answer's `pending` names the steps not confirmed yet: `hooks`, `push`, `handshake`, `cloud`, `sign-in` (a MOSS from before `cloud` leaves out a name it doesn't know). Until `sign-in` is done the person's Supabase account exists but every call of it here is refused.
+
+Which services those are: `DELETION_SERVICES`, some of `hooks`, `push`, `handshake` and `cloud`. The deploy reads from Cloudflare which are there and fills it in, so a deletion never waits for a service that doesn't run. **One that comes later holds nothing of an account deleted before:** each takes only calls with an account token, and a deleted account gets none, for good (a token from before the deletion ends within 5 minutes). It has to be deployed together with this service, which then tells it of every deletion from there on, one still under way included; the deploy refuses it alone.
 
 Where the wipes go: the service bindings `HOOKS_SERVICE`, `PUSH_SERVICE`, `HANDSHAKE_SERVICE` and `CLOUD_SERVICE` when set, else `HOOKS_URL`, `PUSH_URL`, `HANDSHAKE_URL` and `CLOUD_URL`, else `https://<host>` for the hosts of `AUDIENCES`, in their order (hooks, push, handshake, cloud). Each erase token's `aud` is that service's entry in `AUDIENCES`. A service that can't be reached stays pending.
 

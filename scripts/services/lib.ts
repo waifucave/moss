@@ -134,7 +134,10 @@ export function namesFor(ids: readonly ServiceId[]): Map<string, boolean> {
     add("MOSS_SERVICES_DOMAIN");
     for (const n of ["MOSS_ACCOUNTS_HOST", "MOSS_HOOKS_HOST", "MOSS_HANDSHAKE_HOST", "MOSS_PUSH_HOST", "MOSS_WEB_HOST"]) add(n, false);
   }
-  if (has("accounts")) for (const n of ["MOSS_SUPABASE_URL", "MOSS_SUPABASE_ANON_KEY", "MOSS_SUPABASE_SERVICE_ROLE_KEY", "MOSS_SIGNING_JWKS"]) add(n);
+  if (has("accounts")) {
+    for (const n of ["MOSS_SUPABASE_URL", "MOSS_SUPABASE_ANON_KEY", "MOSS_SIGNING_JWKS"]) add(n);
+    add("MOSS_SUPABASE_SERVICE_ROLE_KEY", false);
+  }
   if (has("forwarder")) for (const n of ["MOSS_TAG_KEYS", "MOSS_ACCOUNT_ID_KEY", "MOSS_FORWARDER_TICKET_SECRET"]) add(n);
   if (has("handshake")) add("MOSS_HANDSHAKE_TICKET_SECRET");
   if (has("push")) {

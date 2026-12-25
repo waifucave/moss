@@ -15,7 +15,7 @@ object ScreenTyped {
     fun display(d: CDisplay, os: String? = null): ComputerDisplay =
         ComputerDisplay(d.id.toLong(), d.x, d.y, d.width, d.height, d.pixelWidth.toInt(), d.pixelHeight.toInt(), d.scale, d.main, os)
 
-    fun displays(d: CDisplays): ComputerDisplays = ComputerDisplays(d.displays.map { display(it, d.os) }, d.computersReason)
+    fun displays(d: CDisplays): ComputerDisplays = ComputerDisplays(d.displays.map { display(it, d.os) }, d.computersReason, d.away)
 
     /**
      * What an engine's refusal of a screen call means: no such door, or a door not open to a phone (an older engine) is
@@ -57,9 +57,36 @@ class ScreenWatchImpl(private val w: CScreen) : ScreenWatching {
         return when (e) {
             is CCursorEvent.Cursor -> ScreenCursorEvent.Cursor(e.x, e.y, e.shapeId)
             is CCursorEvent.Notice -> ScreenCursorEvent.Notice(e.text)
+            is CCursorEvent.BriefNotice -> ScreenCursorEvent.Notice(e.text, brief = true)
             is CCursorEvent.CursorShape -> ScreenCursorEvent.Shape(e.shapeId, e.png, Pt(e.hotspotX, e.hotspotY))
+            is CCursorEvent.SharpCursorShape -> ScreenCursorEvent.Shape(e.shapeId, e.png, Pt(e.hotspotX, e.hotspotY), e.scale)
+            is CCursorEvent.Session -> ScreenCursorEvent.Session(
+                ScreenSession(e.sound, e.clip, ScreenPath.entries.firstOrNull { it.name == e.path }, ScreenLimit.entries.firstOrNull { it.name == e.limit }, e.locked, e.otherUser),
+            )
+            is CCursorEvent.Mark -> ScreenCursorEvent.Mark(e.id.toLong(), e.atUs)
+            is CCursorEvent.CopiedText -> ScreenCursorEvent.Copied(ScreenClip.Text(e.text))
+            is CCursorEvent.CopiedPicture -> ScreenCursorEvent.Copied(ScreenClip.Picture(e.png))
         }
     }
+
+    override suspend fun nextSound(): ByteArray? = withContext(Dispatchers.IO) { w.nextSound() }?.opus
+    override fun setSound(on: Boolean) { said { w.setSound(on) } }
+    override fun takeCopies() { said { w.takeCopies() } }
+    override fun paste(clip: ScreenClip) {
+        try {
+            when (clip) {
+                is ScreenClip.Text -> w.pasteText(clip.text)
+                is ScreenClip.Picture -> w.pastePicture(clip.png)
+            }
+        } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    }
+    override fun mark(id: Long) { said { w.mark(id.toUInt()) } }
+    override fun report(numbers: ScreenNumbers) {
+        said { w.report(numbers.fps, numbers.width.toUInt(), numbers.height.toUInt(), numbers.delayMs, numbers.decodeMs) }
+    }
+
+    /** A line about the watch itself: with the control stream gone there is nobody to say it to. */
+    private inline fun said(line: () -> Unit) { try { line() } catch (e: CoreException) {} }
 
     override fun stop() { w.stop() }
 }

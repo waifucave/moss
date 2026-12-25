@@ -29,9 +29,13 @@ public enum FakeScreenSamples {
                 .frame(key: true, timestamp: 1_000, data: still), .frame(key: true, timestamp: 2_000, data: still)]
     }
 
-    public static var cursorEvents: [ScreenCursorEvent] {
-        [.shape(id: "arrow", png: arrowPNG, hotspot: .zero), .cursor(x: 720, y: 450, shapeId: "arrow")]
+    public static var cursorEvents: [ScreenCursorEvent] { cursorEvents(relayed: false) }
+    public static func cursorEvents(relayed: Bool) -> [ScreenCursorEvent] {
+        [.shape(id: "arrow", png: arrowPNG, hotspot: .zero), .cursor(x: 720, y: 450, shapeId: "arrow"), .session(ScreenSession(sound: true, clip: true, path: relayed ? .relay : .direct))]
     }
+
+    public static let away = ["After a restart someone has to sign in there first.", "It sleeps when its lid is closed, and can't be reached then.",
+                              "About once a month macOS asks there whether to keep allowing this. Viewing stops until someone clicks Allow."]
 }
 
 /// A scripted screen watch: it brings its pieces and pointer events in order, then waits (the screen goes on being shown)
@@ -46,13 +50,25 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     private var _inputs: [ScreenInput] = []
     private var _stopped = false
     private var _keyframeRequests = 0
+    private var _sound: [Bool] = []
+    private var _takesCopies = 0
+    private var _pasted: [ScreenClip] = []
+    private var _marks: [UInt32] = []
+    private var _reports: [ScreenNumbers] = []
+    private var _pasteRefusal: String?
+    private var soundIterator: AsyncStream<Data>.Iterator
+    private let soundContinuation: AsyncStream<Data>.Continuation
+    /// ⌘C there copies this (the app's pictures); nil: nothing is ever marked.
+    private let copies: String?
     public let relayed: Bool
     public let canControl: Bool
 
     public struct NotControllable: Error, Equatable { public init() {} }
 
-    public init(pieces: [TabPiece], cursor: [ScreenCursorEvent] = [], relayed: Bool = false, canControl: Bool = true) {
-        self.relayed = relayed; self.canControl = canControl
+    public init(pieces: [TabPiece], cursor: [ScreenCursorEvent] = [], relayed: Bool = false, canControl: Bool = true, copies: String? = nil) {
+        self.relayed = relayed; self.canControl = canControl; self.copies = copies
+        let (sounds, sc) = AsyncStream<Data>.makeStream()
+        soundIterator = sounds.makeAsyncIterator(); soundContinuation = sc
         let (stream, c) = AsyncStream<TabPiece>.makeStream()
         iterator = stream.makeAsyncIterator(); continuation = c
         for p in pieces { c.yield(p) }
@@ -76,7 +92,30 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
             guard canControl, !_stopped else { throw NotControllable() }
             _inputs.append(input)
         }
+        if let copies, input == .keyDown(code: 8, flags: [.command]) { say(.copied(.text(copies))) }
     }
+    /// The sound turned on and off, the times copies were asked for, and what was pasted, marked and reported, in order.
+    public var sound: [Bool] { lock.withLock { _sound } }
+    public var takesCopies: Int { lock.withLock { _takesCopies } }
+    public var pasted: [ScreenClip] { lock.withLock { _pasted } }
+    public var marks: [UInt32] { lock.withLock { _marks } }
+    public var reports: [ScreenNumbers] { lock.withLock { _reports } }
+    /// The next pastes are refused in these words.
+    public func refusePastes(_ words: String?) { lock.withLock { _pasteRefusal = words } }
+    /// The computer plays something.
+    public func play(_ packet: Data) { soundContinuation.yield(packet) }
+    public func nextSound() async -> Data? { await soundIterator.next() }
+    public func setSound(_ on: Bool) { lock.withLock { _sound.append(on) } }
+    public func takeCopies() { lock.withLock { _takesCopies += 1 } }
+    public func paste(_ clip: ScreenClip) throws {
+        try lock.withLock {
+            if let words = _pasteRefusal { throw ScreenRefused(words: words) }
+            _pasted.append(clip)
+        }
+        if copies != nil, case .text(let text) = clip { say(.notice("Pasted there: \(text)", brief: true)) }
+    }
+    public func mark(_ id: UInt32) { lock.withLock { _marks.append(id) } }
+    public func report(_ numbers: ScreenNumbers) { lock.withLock { _reports.append(numbers) } }
     /// The computer moves its pointer or sends a shape.
     public func say(_ e: ScreenCursorEvent) { cursorContinuation.yield(e) }
     /// The computer ends the watch: the next piece is the end.
@@ -85,6 +124,7 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
         lock.withLock { _stopped = true }
         continuation.finish()
         cursorContinuation.finish()
+        soundContinuation.finish()
     }
 }
 #endif

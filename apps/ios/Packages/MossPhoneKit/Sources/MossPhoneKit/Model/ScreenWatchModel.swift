@@ -23,6 +23,7 @@ public final class ScreenDisplaysModel {
     public func load() async {
         do {
             let list = try await client.computerDisplays(on: on)
+            away = list.away
             if list.displays.isEmpty {
                 state = .empty(list.reason.map { "Your environment can't share its screen: \($0)" } ?? Self.noDisplayWords)
             } else {
@@ -37,6 +38,9 @@ public final class ScreenDisplaysModel {
             state = .failed("Your environment can't be reached right now.")
         }
     }
+
+    /// What can't be done from elsewhere while no one is there, once the displays are known.
+    public private(set) var away: [String] = []
 
     /// The displays once they are known, the main one first.
     public var displays: [ComputerDisplay] { if case .loaded(let all) = state { all } else { [] } }
@@ -62,12 +66,13 @@ public final class ScreenWatchModel {
         case failed(String)
     }
 
-    /// A cursor shape's picture and hotspot; the picture's pixels are display points.
+    /// A cursor shape's picture and hotspot; `scale` of the picture's pixels are a display point.
     public struct CursorShape: Equatable {
         public let image: UIImage
         public let hotspot: CGPoint
+        public var scale: CGFloat = 1
         /// In display points.
-        public var size: CGSize { CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale) }
+        public var size: CGSize { CGSize(width: image.size.width * image.scale / scale, height: image.size.height * image.scale / scale) }
     }
 
     public let display: ComputerDisplay
@@ -87,6 +92,14 @@ public final class ScreenWatchModel {
     public private(set) var controlNote: String?
     /// The computer's own sentence about the watch (input it can't carry out): the newest one, until the end or a retry.
     public private(set) var computerNotice: String?
+    /// What the computer offers and what is on its screen; nil until it says so (an older one never does).
+    public private(set) var session: ScreenSession?
+    /// The person hears the computer. Off at every opening.
+    public private(set) var hears = false
+    /// A line about what the person just did, over the picture for a moment.
+    public private(set) var said: String?
+    /// How the watch runs, taken once a second.
+    public private(set) var numbers: ScreenNumbers?
     /// The phone's idea of the pointer and the buttons it holds down.
     public private(set) var pointer: ScreenPointer
     /// The modifiers the person pressed over the keyboard: they are held for the next key, and then let go.
@@ -103,6 +116,23 @@ public final class ScreenWatchModel {
     @ObservationIgnored private var cursorShapeId: String?
     /// Hardware keys held down (their codes and the flags they went down with): let go when the keys are cancelled or the view goes.
     @ObservationIgnored private var keysHeld: [UInt16: [ScreenModifier]] = [:]
+    /// The sound is wanted again as soon as it can be: the app was away, or another display of the same computer is shown.
+    @ObservationIgnored public var wantsSound = false
+    @ObservationIgnored private var speaker: (any ScreenSounding)?
+    /// Which turning on of the sound a word about it belongs to.
+    @ObservationIgnored private var soundTurn = 0
+    @ObservationIgnored private var soundTask: Task<Void, Never>?
+    @ObservationIgnored private var countTask: Task<Void, Never>?
+    @ObservationIgnored private var saidTask: Task<Void, Never>?
+    @ObservationIgnored private var copyTask: Task<Void, Never>?
+    @ObservationIgnored private var takesCopies = false
+    @ObservationIgnored private var meter = ScreenMeter(now: 0)
+    @ObservationIgnored private var streamSize = CGSize.zero
+    /// What plays the sound, and where a copy goes (tests set their own).
+    @ObservationIgnored var makeSpeaker: (@escaping @Sendable (ScreenSoundChange) -> Void) -> any ScreenSounding = { ScreenSpeaker(changed: $0) }
+    @ObservationIgnored var putOnClipboard: (ScreenClip) -> Void = { ScreenClipboard.put($0) }
+    /// How long a copy may take to arrive before it is said that none did.
+    @ObservationIgnored var copyWait = Duration.seconds(5)
     /// The clock double clicks are measured on (tests set it).
     @ObservationIgnored var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
 
@@ -128,6 +158,13 @@ public final class ScreenWatchModel {
         generation += 1
         task?.cancel(); task = nil
         cursorTask?.cancel(); cursorTask = nil
+        // Its last figures go to the logs with it.
+        if let numbers, session != nil, state == .live { watch?.report(numbers) }
+        wantsSound = false
+        quiet()
+        for t in [soundTask, countTask, copyTask, saidTask] { t?.cancel() }
+        soundTask = nil; countTask = nil; copyTask = nil; saidTask = nil
+        said = nil; session = nil; numbers = nil
         let w = watch; watch = nil
         guard let w else { return }
         for input in letGoOfEverything() { try? w.sendInput(input) }
@@ -145,10 +182,109 @@ public final class ScreenWatchModel {
     public func resume() {
         decoder.reset()
         watch?.requestKeyframe()
+        hearIfWanted()
+    }
+
+    /// The app left the front: the sound goes with it, and comes back with it.
+    public func rest() {
+        guard hears else { return }
+        setSound(false)
+        wantsSound = true
     }
 
     /// The input can reach the computer.
     public var canControl: Bool { state == .live && watch?.canControl == true }
+
+    // MARK: The sound
+
+    /// There is something to hear: the computer can send what it plays.
+    public var canHear: Bool { state == .live && session?.sound == true }
+
+    /// Hears the computer, or no longer. The phone's own sound is touched only here, on the person's press.
+    public func setSound(_ on: Bool) {
+        wantsSound = false
+        guard on != hears else { return }
+        guard on else {
+            watch?.setSound(false)
+            quiet()
+            return
+        }
+        guard canHear, let watch else { return }
+        soundTurn += 1
+        let turn = soundTurn
+        speaker = makeSpeaker { [weak self] change in Task { @MainActor in self?.soundChanged(change, turn: turn) } }
+        hears = true
+        watch.setSound(true)
+    }
+
+    private func soundChanged(_ change: ScreenSoundChange, turn: Int) {
+        guard hears, turn == soundTurn else { return }
+        switch change {
+        // Nothing is sent for nobody while a call has the phone.
+        case .held: watch?.setSound(false)
+        case .back: watch?.setSound(true)
+        case .gone: setSound(false)
+        case .refused:
+            setSound(false)
+            say(Self.noSoundWords)
+        }
+    }
+
+    private func hearIfWanted() {
+        if wantsSound, canHear { setSound(true) }
+    }
+
+    /// The phone's sound is given back.
+    private func quiet() {
+        speaker?.close(); speaker = nil
+        hears = false
+    }
+
+    // MARK: Copy and paste
+
+    /// The computer takes a paste and sends what is copied there, and the person is working on it.
+    public var canShareClipboard: Bool { canControl && session?.clip == true }
+
+    /// Copies what is marked there: the computer's own copy keys, and what it then sends goes on the clipboard here. A Windows or Linux computer gets
+    /// Ctrl+Insert, which copies as Ctrl+C does and never stops a program in a terminal.
+    public func copy() {
+        guard canShareClipboard else { return }
+        let pc = display.os?.isPc == true
+        press(plain: pc ? ScreenKeys.insert : ScreenKeys.c, flags: [pc ? .control : .command])
+        copyTask?.cancel()
+        let wait = copyWait
+        copyTask = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self else { return }
+            self.copyTask = nil
+            self.say(Self.nothingCopiedWords)
+        }
+    }
+
+    /// Pastes something there: on its clipboard first, then its paste keys. Nil: there was nothing the phone could read.
+    public func paste(_ clip: ScreenClip?) {
+        guard canShareClipboard, let watch else { return }
+        guard let clip else { return say(Self.nothingToPasteWords) }
+        do { try watch.paste(clip) } catch let why as ScreenRefused where !why.words.isEmpty { return say(why.words) } catch { return say(Self.notReachedWords) }
+        pasteKeys()
+    }
+
+    /// The paste keys alone: what is on the computer's own clipboard.
+    public func pasteKeys() { press(plain: ScreenKeys.v, flags: [display.os?.isPc == true ? .control : .command]) }
+
+    /// A key with modifiers of its own, whatever is held for the next one.
+    private func press(plain code: UInt16, flags: [ScreenModifier]) {
+        send([.keyDown(code: code, flags: flags), .keyUp(code: code, flags: flags)])
+    }
+
+    private func say(_ words: String, for time: Duration = .seconds(6)) {
+        said = words
+        saidTask?.cancel()
+        saidTask = Task { [weak self] in
+            try? await Task.sleep(for: time)
+            if !Task.isCancelled { self?.said = nil }
+        }
+    }
 
     // MARK: Input
 
@@ -159,7 +295,10 @@ public final class ScreenWatchModel {
             for input in inputs { try w.sendInput(input) }
         } catch {
             controlNote = Self.notReachedWords
+            return
         }
+        // What an answer in the picture can be measured by; only for a computer that knows the mark.
+        if session != nil, inputs.contains(where: \.asksForAPicture), let id = meter.pressed(now: now()) { w.mark(id) }
     }
 
     /// A touch on the picture, in the surface's points.
@@ -256,10 +395,10 @@ public final class ScreenWatchModel {
 
     private func apply(_ e: ScreenCursorEvent) {
         switch e {
-        case .shape(let id, let png, let hotspot):
-            guard let image = UIImage(data: png) else { return }
+        case .shape(let id, let png, let hotspot, let scale):
+            guard let image = UIImage(data: png), scale > 0 else { return }
             if shapes.count >= 64, shapes[id] == nil { shapes.removeAll() }
-            shapes[id] = CursorShape(image: image, hotspot: hotspot)
+            shapes[id] = CursorShape(image: image, hotspot: hotspot, scale: scale)
             if cursorShapeId == id { cursorShape = shapes[id] }
         case .cursor(let x, let y, let shapeId):
             let p = CGPoint(x: x, y: y)
@@ -269,8 +408,24 @@ public final class ScreenWatchModel {
                 cursorShape = shapes[shapeId]
             }
             pointer.follow(p)
-        case .notice(let text):
-            computerNotice = text.isEmpty ? nil : text
+        case .notice(let text, let brief):
+            if brief {
+                // About the copy he just asked for: it is the answer.
+                copyTask?.cancel(); copyTask = nil
+                if !text.isEmpty { say(text) }
+            } else { computerNotice = text.isEmpty ? nil : text }
+        case .session(let now):
+            session = now
+            if let path = now.path { relayed = path == .relay }
+            if now.clip, !takesCopies { takesCopies = true; watch?.takeCopies() }
+            if hears, !now.sound { setSound(false); wantsSound = true }
+            hearIfWanted()
+        case .mark(let id, let at):
+            meter.answered(id: id, at: at)
+        case .copied(let clip):
+            copyTask?.cancel(); copyTask = nil
+            putOnClipboard(clip)
+            say(Self.copiedWords, for: .seconds(2))
         }
     }
 
@@ -288,6 +443,21 @@ public final class ScreenWatchModel {
         guard g == generation else { w.stop(); return }
         watch = w
         relayed = w.relayed
+        session = nil; numbers = nil; takesCopies = false
+        meter = ScreenMeter(now: now())
+        soundTask = Task { [weak self] in
+            while let packet = await w.nextSound() {
+                guard let self, g == self.generation else { return }
+                self.speaker?.packet(packet)
+            }
+        }
+        countTask = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, g == self.generation, !Task.isCancelled else { return }
+                self.count()
+            }
+        }
         if !w.canControl { controlNote = Self.watchOnlyWords }
         cursorTask = Task { [weak self] in
             while let e = await w.nextCursorEvent() {
@@ -299,9 +469,11 @@ public final class ScreenWatchModel {
         while let piece = await w.nextPiece() {
             guard g == generation else { return }
             switch piece {
-            case .config(let c, _, _, _):
+            case .config(let c, let width, let height, _):
                 codec = c
                 relayed = w.relayed
+                streamSize = CGSize(width: width, height: height)
+                meter.newStream()
                 if c == .vp8 {
                     state = .failed("This phone can't show the video your environment sends. Try again, or update MOSS on the environment.")
                     w.stop(); finish()
@@ -328,20 +500,34 @@ public final class ScreenWatchModel {
 
     private func finish() {
         watch = nil; task = nil
-        computerNotice = nil
+        computerNotice = nil; session = nil; numbers = nil
         cursorTask?.cancel(); cursorTask = nil
+        soundTask?.cancel(); soundTask = nil
+        countTask?.cancel(); countTask = nil
+        copyTask?.cancel(); copyTask = nil
+        wantsSound = false
+        quiet()
         // The computer lets go of what was held when the watch ends; the phone forgets it too.
         _ = pointer.releaseAll()
         keysHeld = [:]
     }
 
+    /// The figures of the last second (the watch's own clock calls it; a test may).
+    func count() {
+        guard state == .live else { return }
+        let (n, report) = meter.count(now: now(), size: streamSize, session: session, relayed: relayed)
+        if numbers != n { numbers = n }
+        if report, session != nil { watch?.report(n) }
+    }
+
     private func show(codec: TabVideoCodec?, key: Bool, timestamp: Int64, data: Data, watch: ScreenWatching) async {
+        let began = now()
         switch codec {
         case .h264:
             let waiting = decoder.needsKey
             if let image = await decoder.decode(annexB: data, key: key, timestampUs: timestamp) {
                 video.show(image, timestampUs: timestamp)
-                shown()
+                shown(timestamp, since: began)
             } else if !waiting || key {
                 watch.requestKeyframe()
             }
@@ -349,16 +535,17 @@ public final class ScreenWatchModel {
             let image = await Task.detached(priority: .userInitiated) { UIImage(data: data) }.value
             if let image {
                 picture = image
-                shown()
+                shown(timestamp, since: began)
             }
         case .vp8, nil:
             break
         }
     }
 
-    private func shown() {
+    private func shown(_ timestamp: Int64, since began: Double) {
+        meter.drew(timestamp: timestamp, tookSeconds: now() - began, now: now())
         framesShown += 1
-        if state != .live { state = .live }
+        if state != .live { state = .live; hearIfWanted() }
     }
 
     /// Said above the picture while the link is a slow relay (`SCREEN_RELAY_NOTICE`).
@@ -372,6 +559,12 @@ public final class ScreenWatchModel {
     }
     public static let watchOnlyWords = "You can watch this screen, but not control it from here right now."
     public static let notReachedWords = "That didn't reach your environment."
+    /// Under the picture while touches and keys go to the computer, as beside the desktop's.
+    public static let inControlWords = "You're in control"
+    static let copiedWords = "Copied"
+    static let nothingCopiedWords = "Nothing came from there. Is something marked?"
+    static let nothingToPasteWords = "Only text and pictures can be pasted there."
+    static let noSoundWords = "This phone can't play it right now. A call may have its sound."
 
     /// Why a watch ended, in plain words; the computer's own sentence follows when it gave one.
     static func words(_ reason: TabEndReason, message: String?) -> String {

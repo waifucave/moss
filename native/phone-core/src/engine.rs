@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use crate::cards::{is_bot_id, is_session_id};
 use crate::error::CoreError;
+use crate::names::computers_words;
 use crate::visible::{sealed_escape, unshown};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2033,6 +2034,8 @@ pub struct ScreenDisplays {
     pub computers_reason: Option<String>,
     /// The kind of computer ("macos", "windows" or "linux"): the viewer names the modifier keys by it. None: the computer didn't say (a Mac).
     pub os: Option<String>,
+    /// What can't be done from elsewhere while no one is at that computer, one plain sentence each: the computer's words.
+    pub away: Vec<String>,
 }
 
 /// `os` of a `screen.displays` answer: one of the three kinds the protocol names, or None (anything else is not read).
@@ -2067,6 +2070,7 @@ pub async fn screen_displays(c: &impl Caller, on: Option<&str>) -> Result<Screen
         displays: arr(&r, "displays").iter().filter_map(screen_display).take(64).collect(),
         computers_reason: text(&r, "reason", 256),
         os: screen_os(&r),
+        away: arr(&r, "away").iter().filter_map(Value::as_str).map(|l| computers_words(l, 256)).filter(|l| !l.trim().is_empty()).take(8).collect(),
     })
 }
 
