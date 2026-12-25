@@ -497,6 +497,8 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("Words with them", () => type("What is on these pictures", 15));
       await step("Sent with pictures", send, { film: 4, settle: 700 });
       await idle();
+      const below = await page<number>("(() => { const v = document.querySelector('.cl-conv__viewport'); return Math.round(v.scrollHeight - v.clientHeight - v.scrollTop); })()");
+      if (below > 48) finding("B sent with pictures", `what was sent and its answer aren't in sight: ${below} points further down`);
       if (await has(".cl-conv-user__thumb")) await step("A sent picture opened", () => press(".cl-conv-user__thumb"), { film: 1, settle: 700 });
       await escape();
     });

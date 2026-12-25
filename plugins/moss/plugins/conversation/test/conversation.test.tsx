@@ -1571,6 +1571,34 @@ describe("following the bottom around a waiting card", () => {
     }
   });
 
+  test("the message box growing over the view (pictures put in it) keeps the end in sight for who was there, so what they send next is seen", () => {
+    const original = globalThis.ResizeObserver;
+    // As the browser's: what is watched by its content alone isn't told of a padding that grew, and the box's height is the column's padding.
+    const told: (() => void)[] = [];
+    globalThis.ResizeObserver = class {
+      constructor(private readonly cb: () => void) {}
+      observe(el: Element, o?: ResizeObserverOptions) { if (el.classList.contains("cl-conv__column") && o?.box === "border-box") told.push(this.cb); }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const items = [user(at(0, 1, 0), "one"), bot(at(0, 1, 1), "two")];
+      const { container, rerenderWith } = renderView({ items });
+      const { viewport, m } = scrolled(container);
+      rerenderWith({ items: [...items, bot(at(0, 1, 2), "three")] });
+      expect(m.top).toBe(1600);
+      Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 2150 });
+      Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, 1750); } });
+      for (const tell of told) tell();
+      expect(m.top).toBe(1750);
+      // One who reads further up isn't moved by it.
+      m.top = 300;
+      fireEvent.scroll(viewport);
+      for (const tell of told) tell();
+      expect(m.top).toBe(300);
+    } finally { globalThis.ResizeObserver = original; }
+  });
+
   test("content growing under a view pinned to the bottom (a row drawn at its real size, the window narrowing) keeps it following; the reader scrolling up doesn't", () => {
     const items = [user(at(0, 1, 0), "one"), bot(at(0, 1, 1), "two")];
     const { container, rerenderWith } = renderView({ items });
