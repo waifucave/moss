@@ -5097,6 +5097,11 @@ async function computersRun(): Promise<void> {
       const write = await callOn("Bash", { command: "cd home/Beta/project && echo from-alpha > bash-write.txt", description: "write a file" });
       const landed = join(betaUser, "project", "bash-write.txt");
       if (write === undefined) return fail("the writing command was given no result");
+      // macOS and Linux: fully automatic on both has no sandbox, so the write lands with no card.
+      if (process.platform !== "win32") {
+        if (write.isError || !existsSync(landed)) fail(`the write didn't land at fully automatic on both (…${write.text.slice(-400)})`);
+        return `ran in ${real} on Beta (its pwd and its file in the output); at fully automatic on both a write landed there with no card`;
+      }
       if (existsSync(landed)) fail("a command Beta's reviewer couldn't judge wrote Beta's folder at fully automatic");
       const reason = "Beta's reviewer couldn't judge this command";
       // The reason comes last in the result, after the command's own output: shown from the end when it's missing.
@@ -5799,22 +5804,25 @@ async function computersRun(): Promise<void> {
       if (existsSync(top) || visible || viaExecutor) fail(`written ${existsSync(top)}, secret visible ${visible}, via the tree's executor ${viaExecutor}`);
       return `at ${DEFAULT_LEVEL}, the shell moved and on Beta each time: the home's top not written, secret visible false, never the tree's executor (${d.shown.length} card(s): those naming Beta yes, any other no)`;
     });
+    /** A file whose change on Beta asks at the default level: an ordinary one is written at once where the level has no sandbox (macOS and Linux), so one that runs
+     *  by itself later, which Beta's reviewer reads first (this run has no model for one, so it asks). */
+    const askedFile = (file: string): string => (process.platform === "win32" ? file : `${file}.d/.envrc`);
     await step(COMPUTERS_CARD_STEP, async () => {
       await bothAt(DEFAULT_LEVEL);
       await mossInFront();
       const a = carded("approve");
-      const r = await callOn("Write", { file_path: "home/Beta/project/carded.md", content: "after the yes" }, 150_000, a.answer);
+      const r = await callOn("Write", { file_path: `home/Beta/project/${askedFile("carded.md")}`, content: "after the yes" }, 150_000, a.answer);
       if (a.beta().length !== 1 || a.shown.length !== 1) fail(`not one card naming Beta on Alpha (${a.shown.length} card(s), ${a.beta().length} naming Beta)`);
-      const there = join(betaUser, "project", "carded.md");
+      const there = join(betaUser, "project", askedFile("carded.md"));
       if (r?.isError === true || !existsSync(there) || readFileSync(there, "utf8") !== "after the yes") fail(`not written after the yes (${r?.text.slice(0, 160) ?? "no result"})`);
       return `one card naming Beta (${DEFAULT_LEVEL}) raised on Alpha, its yes signed with MOSS's key and checked by Beta; the file landed after the yes`;
     });
     await step(COMPUTERS_CARD_NO_STEP, async () => {
       await mossInFront();
       const a = carded("deny");
-      const r = await callOn("Write", { file_path: "home/Beta/project/carded-no.md", content: "never" }, 150_000, a.answer);
+      const r = await callOn("Write", { file_path: `home/Beta/project/${askedFile("carded-no.md")}`, content: "never" }, 150_000, a.answer);
       if (a.beta().length !== 1) fail(`not one card naming Beta on Alpha (${a.shown.length} card(s), ${a.beta().length} naming Beta)`);
-      if (existsSync(join(betaUser, "project", "carded-no.md"))) fail("written on Beta after the no");
+      if (existsSync(join(betaUser, "project", askedFile("carded-no.md")))) fail("written on Beta after the no");
       if (r === undefined || !r.text.includes("you said no to this on Beta's card")) fail(`the bot wasn't told the person said no (${r?.text.slice(0, 200) ?? "no result"})`);
       return "the card naming Beta answered no: nothing on Beta's disk, and the bot was told the person said no";
     });
@@ -5828,8 +5836,8 @@ async function computersRun(): Promise<void> {
     const cardedWrite = async (file: string) => {
       await mossInFront();
       const a = carded("approve");
-      const r = await callOn("Write", { file_path: `home/Beta/project/${file}`, content: file }, 150_000, a.answer);
-      return { r, landed: existsSync(join(betaUser, "project", file)), cards: a.beta().length };
+      const r = await callOn("Write", { file_path: `home/Beta/project/${askedFile(file)}`, content: file }, 150_000, a.answer);
+      return { r, landed: existsSync(join(betaUser, "project", askedFile(file))), cards: a.beta().length };
     };
     await step(COMPUTERS_ROTATE_STEP, async () => {
       // MOSS replaces its key with the held key's hand-over; Alpha's own card for it is answered on Alpha, in MOSS's window.
@@ -5998,9 +6006,11 @@ async function computersRun(): Promise<void> {
       walk(dir, 0);
       return out;
     };
-    /** A Bash call on Beta at the default levels, its one card naming Beta answered yes as MOSS signs it. */
+    /** A Bash call on Beta at the level that holds a command to its folder (Windows: the default one; macOS and Linux: ask, since the default has no sandbox),
+     *  its one card naming Beta answered yes as MOSS signs it. */
+    const HELD_LEVEL = process.platform === "win32" ? DEFAULT_LEVEL : "ask";
     const folderCall = async (command: string) => {
-      await bothAt(DEFAULT_LEVEL);
+      await bothAt(HELD_LEVEL);
       await mossInFront();
       const a = carded("approve");
       const r = await callOn("Bash", { command, description: "work in the folder" }, 180_000, a.answer);
@@ -6011,7 +6021,7 @@ async function computersRun(): Promise<void> {
       if (cards !== 1) fail(`not one card naming Beta on Alpha (${cards})`);
       const there = join(project, "bash-folder.txt");
       if (!existsSync(there) || readFileSync(there, "utf8").trim() !== "from-alpha") fail(`the file isn't on Beta's disk after the yes (${r?.text.slice(-600) ?? "no result"})`);
-      return `one card naming Beta (${DEFAULT_LEVEL}); after the yes the command wrote ${there} on Beta`;
+      return `one card naming Beta (${HELD_LEVEL}); after the yes the command wrote ${there} on Beta`;
     });
     await step(COMPUTERS_FOLDER_HELD_STEP, async () => {
       // The review's swap: the person's repo renamed away and a planted one with a hook made at its path; the person's
