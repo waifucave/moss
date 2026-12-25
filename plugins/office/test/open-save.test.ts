@@ -3,6 +3,7 @@
 // events), and a file store the host half writes. The fakes can show a file as the shown document, put it BESIDE the one
 // shown (as WordCraft does), or ignore it. What is asserted is the store's bytes: a file is never written with another's
 // content, and an open the editor didn't confirm leaves the panel's name and save target as they were.
+import { CHANGED_LINE } from "../shared/save-guard";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { acceptChannels, type FilePickResult } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles as fakeSdkFiles, fakePiecedWrites, fakeStreams } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -268,6 +269,26 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect((await w.ctl.save(true)).saved).toBe(true);
       expect(textOf(w.fs.store.get(A))).toBe("A-original+edit+more");
       expect(w.fs.store.get(B)).toEqual(b0);
+    });
+
+    test("the file changed on disk since it was opened or last saved: neither the bot's save nor the person's writes over it, and the edit stays unsaved; the same content again refuses nothing", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      w.fs.store.set(A, a0.slice());
+      expect((await w.tool("OfficeSave", { app: appId })).text).toStartWith(`Saved A.${ext}`);
+      w.craft.edit("+more");
+      const theirs = new TextEncoder().encode("A-by-the-person");
+      w.fs.store.set(A, theirs);
+      const bot = await w.tool("OfficeSave", { app: appId });
+      expect(bot).toEqual({ error: true, text: `Not saved: A.${ext} was changed on disk by something other than Office after it was opened or last saved here, and this save would undo that. OfficeOpen it with discard: true to start from the file as it is now, save at a path of its own, or pass replace: true to write over it.` });
+      expect((await w.ctl.save(true)).saved).toBe(false);
+      expect(w.ctl.view).toMatchObject({ dirty: true, note: { text: CHANGED_LINE, error: true, saveAs: true } });
+      expect(w.fs.store.get(A)).toEqual(theirs);
+      expect((await w.tool("OfficeSave", { app: appId, replace: true })).text).toStartWith(`Saved A.${ext}`);
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+edit+more");
+      w.craft.edit("+last");
+      expect((await w.ctl.save(true)).saved).toBe(true);
     });
 
     test("a change made while the editor is asked what it holds is unsaved, though the answer still calls the document clean", async () => {

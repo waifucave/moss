@@ -1,6 +1,7 @@
 // The host half's reads and writes of a document: read whole in pieces (`files.readBytes` with offset and length), and
 // written, whatever the size, through the SDK's `writeLarge` (a pieced write: a hidden temp beside the file, moved into its
 // place at the end, so the old file stays whole if a write fails part way). There is no size cap on a write.
+import { IN_A_PANEL, LastSaved, type Changed } from "../shared/last-saved";
 import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
 import { extOf, OPEN_MAX, READ_PIECE } from "../shared/apps";
 import { buildManifest, checkSave, FALLBACK_NOTE, keptNote, openNotes, scanOpen, TOO_BIG_NOTE, UNREADABLE_NOTE, type Manifest, type Refused } from "../shared/save-guard";
@@ -40,6 +41,10 @@ export function writeFailure(err: unknown, path = ""): Error {
   return err instanceof Error ? err : new Error(text);
 }
 
+/** Who saved each file last through this plugin, and what (shared/last-saved.ts). */
+const lastSaved = new LastSaved((path) => keyOf(path));
+export const changedSince = (files: FileCalls, path: string, was: string | undefined): Promise<Changed | undefined> => lastSaved.since((p) => readWhole(files, p), path, was);
+
 /** How the last save was written, for OfficeStatus: always `pieced` (`writeLarge`). */
 export interface WriteRecord { via: "pieced"; bytes: number }
 let last: WriteRecord | undefined;
@@ -48,12 +53,13 @@ export const lastWrite = (): WriteRecord | undefined => last;
 /** Writes `bytes` to `path` (a tree path or a save grant's token), of any size, by the pieced write: a hidden temp beside the
  *  file, moved into place at the end (the old file or the whole new one, never part of either). A failure is thrown with its
  *  reason, as the engine words it. */
-export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array): Promise<WriteRecord> {
+export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array, by: string = IN_A_PANEL): Promise<WriteRecord> {
   try {
     await writeLarge(files, path, bytes);
   } catch (e) {
     throw writeFailure(e, path);
   }
+  lastSaved.saved(path, bytes, by);
   last = { via: "pieced", bytes: bytes.length };
   return last;
 }
@@ -300,9 +306,9 @@ async function originalOf(files: FileCalls, path: string): Promise<{ manifest: M
  *  baseline is held under (the panel's own target, when `path` is another spelling of it). A document with no baseline here
  *  (the host half started after it opened, or the baseline was let go) is compared with the file as it is on disk: never
  *  written unchecked. */
-export async function writeInPlace(files: FileCalls, guards: SaveGuards, path: string, bytes: Uint8Array, key = path): Promise<Written> {
+export async function writeInPlace(files: FileCalls, guards: SaveGuards, path: string, bytes: Uint8Array, key = path, by: string = IN_A_PANEL): Promise<Written> {
   if (!GUARDED.includes(extOf(path))) {
-    await writeDocument(files, path, bytes);
+    await writeDocument(files, path, bytes, by);
     return { written: true };
   }
   let c = await guards.check(key, bytes);
@@ -320,7 +326,7 @@ export async function writeInPlace(files: FileCalls, guards: SaveGuards, path: s
   }
   if ("refused" in c) return { written: false, refused: c.refused };
   if ("original" in c) return { written: false, refused: { kinds: "", how: "unchecked" } };
-  await writeDocument(files, path, bytes);
+  await writeDocument(files, path, bytes, by);
   if (c.next !== undefined) guards.rebase(key, c.next);
   else if (fresh) guards.adopted(key);
   return { written: true };
