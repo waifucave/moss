@@ -157,6 +157,6 @@ export function LibraryToolbar({ view, ctl, canvas, appearance }: { view: Librar
       online: () => undefined,
     }}
     {...(view.note !== undefined ? { note: view.note } : {})}
-    {...(view.busy !== undefined ? { busy: view.busy } : {})} {...(view.held === true ? { held: true } : {})}
+    {...(view.busy !== undefined ? { busy: view.busy } : {})}
   />;
 }
