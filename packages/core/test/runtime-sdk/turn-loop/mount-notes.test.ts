@@ -219,18 +219,21 @@ test("a command run outside the sandbox that names a live folder's path: its res
   expect(JSON.stringify(quiet)).not.toContain("outside the sandbox");
 });
 
-test("a session with no sandbox: a command that names a live folder's path is told in its own answer how to work there, whether it ended well or not", async () => {
+test("a command that names a folder of an environment that is off is not run, and says so at once, with a sandbox or without; one that names none runs", async () => {
+  const tree = { directory: { self: () => "Alpha", list: () => [], get: (c: string) => ({ online: c !== "Studio" }) } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Alpha", "Studio", "Laptop"] } as never;
   const query = (() => { throw new Error("no runtime in this test"); }) as never;
-  const { d } = driver(fakeMounts({ folders: ["Studio"] }).m, undefined, { open: () => true, sandbox: () => openSandbox(), query, spawn: (() => ({})) as never });
-  await d.turn({ from: "user", text: "hi", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, turnControl()).catch(() => {});
-  const h = d.treeHooksForTest(), command = "ls home/Studio/proj";
-  for (const [id, tool_response] of [["t1", "[exit 0]"], ["t2", "ls: home/Studio/proj: No such file or directory\n[exit 1]"]] as const) {
-    await h.preTool(bash(command, id), id, signalOf());
-    const out = JSON.stringify(await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command }, tool_response }, id, signalOf()));
-    expect(out).toContain("Studio's live folder may be empty or read-only to this command. `cd home/Studio/…` runs a command on Studio");
-    expect(out).not.toContain("sandbox");
+  for (const open of [true, false]) {
+    const m = fakeMounts({ folders: ["Laptop"] });
+    const { d } = driver(m.m, undefined, { tree, open: () => open, ...(open ? { sandbox: () => openSandbox() } : {}), query, spawn: (() => ({})) as never });
+    if (open) await d.turn({ from: "user", text: "hi", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, turnControl()).catch(() => {});
+    const h = d.treeHooksForTest();
+    const said = JSON.stringify(await h.preTool(bash("ls home/Studio/proj", "t1"), "t1", signalOf()));
+    expect(said).toContain("Studio is offline, so nothing in home/Studio can be read or written until it is back");
+    expect(said).toContain('"deny"');
+    expect(m.calls.filter((c) => c.startsWith("before"))).toEqual([]);
+    expect(JSON.stringify(await h.preTool(bash("ls home/Laptop/proj", "t2"), "t2", signalOf()))).not.toContain('"deny"');
+    await d.stop();
   }
-  await d.stop();
 });
 
 // A command that exits nonzero is a failed tool call to the runtime since 0.0.115 (`PostToolUseFailure`, its text still ending

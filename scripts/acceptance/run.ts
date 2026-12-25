@@ -5172,9 +5172,6 @@ async function computersRun(): Promise<void> {
       return { r, cards: a.beta().length };
     };
     const onBeta = (name: string) => join(betaUser, "project", name);
-    /** The level at which a command that reads through home/Beta is given the live folder. On Linux it reaches a command only inside that command's own
-     *  sandbox, and at fully automatic a command has none (it is told how to work there instead; the files row shows it): the default level there. */
-    const LIVE_READ_LEVEL = process.platform === "linux" ? DEFAULT_LEVEL : "automatic";
     /** Each engine's view of the other and its own lines about links, for a wait on Beta coming back that ran out. */
     const linkState = async (): Promise<string> => {
       const view = async (cl: MossClient, name: string) => {
@@ -5214,11 +5211,6 @@ async function computersRun(): Promise<void> {
     await mstep(MOUNT_FILES_STEP, async () => {
       await bothAt("automatic");
       await toOwnFolder();
-      if (process.platform === "linux") {
-        const told = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder with no sandbox" });
-        if (told === undefined || !told.text.includes("Beta's live folder may be empty or read-only to this command") || !told.text.includes("runs a command on Beta")) fail(`at fully automatic the command wasn't told how to work on Beta (${told?.text.slice(-600) ?? "no result"})`);
-        await bothAt(LIVE_READ_LEVEL);
-      }
       // Not a leading `cd` and not a plain cp or mv: the router leaves it to this computer's shell, so the paths are the live folder's.
       const listed = await callOn("Bash", { command: "ls home/Beta/project && cat home/Beta/project/notes.md", description: "list and read Beta's folder" });
       if (listed === undefined || listed.isError || !listed.text.includes("notes.md") || !listed.text.includes(BETA_NOTE)) fail(`the command didn't list and read Beta's folder through home/Beta (${listed?.text.slice(0, 600) ?? "no result"})`);
@@ -5231,7 +5223,7 @@ async function computersRun(): Promise<void> {
       if (existsSync(onBeta("mnt-a.txt"))) fail(`the rename left the old name on Beta (${text})`);
       if (existsSync(onBeta("mnt-c.txt"))) fail(`the deleted file is still on Beta (${text})`);
       if (changed.cards !== 1) fail(`not one card naming Beta for the command's write grant (${changed.cards})`);
-      return `ls and cat through home/Beta at ${LIVE_READ_LEVEL} (Beta's note in the output, run on Alpha); at ${DEFAULT_LEVEL}, one card naming Beta for the write grant, answered yes: written, renamed and deleted, each on Beta's disk`;
+      return `ls and cat through home/Beta at fully automatic (Beta's note in the output, run on Alpha); at ${DEFAULT_LEVEL}, one card naming Beta for the write grant, answered yes: written, renamed and deleted, each on Beta's disk`;
     });
     await mstep(MOUNT_TOOLS_STEP, async () => {
       await bothAt("automatic");
@@ -5280,11 +5272,11 @@ async function computersRun(): Promise<void> {
         writeFileSync(betaSlowFile, String(slowMs));
         // Alpha's engine asked computer.setLevel every 500 ms the whole time (a request any client may make while a bot works).
         const waits: number[] = [];
-        let polling = true, level: string = "automatic";
+        let polling = true;
         const poller = (async () => {
           while (polling) {
             const t0 = Date.now();
-            await ta.t.request("computer.setLevel", { name: "Alpha", level }, 60_000).catch(() => undefined);
+            await ta.t.request("computer.setLevel", { name: "Alpha", level: "automatic" }, 60_000).catch(() => undefined);
             waits.push(Date.now() - t0);
             await sleep(500);
           }
@@ -5295,11 +5287,7 @@ async function computersRun(): Promise<void> {
           const e = await callOn("Edit", { file_path: `home/Beta/project/${name}`, old_string: "slow one", new_string: "slow two" }, 400_000);
           const rd = await callOn("Read", { file_path: join(point!, "project", name) }, 400_000);
           // Its own limit (10 min): a command's lookups at 5 s each can pass the Bash tool's default of 2 min (about 30 of them for a cat and an ls on Windows, run 47298588728's row 165).
-          level = LIVE_READ_LEVEL;
-          await bothAt(level);
           const sh = await callOn("Bash", { command: `cat home/Beta/project/${name} home/Beta/project/notes.md && ls home/Beta/project`, description: "read Beta's files", timeout: 600_000 }, 700_000);
-          level = "automatic";
-          await bothAt(level);
           const disk = existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent";
           const bad = [
             w === undefined || w.isError ? `Write: ${w?.text.slice(0, 200) ?? "no result"}` : undefined,
@@ -5640,14 +5628,13 @@ async function computersRun(): Promise<void> {
         // What each command's split needs (`commandSplit`): the run's own steps before it, the call's ends, the fake model's
         // asks during it, and the write's card.
         const timing: { read?: CommandTimes; write?: CommandTimes } = {};
-        // The read at the level a command is given the folder; the write at ask-risky, its card (the write grant on Beta) answered yes.
+        // The read at fully automatic; the write at ask-risky, its card (the write grant on Beta) answered yes.
         let r: Seen | undefined;
         let rd: Seen | undefined, wr: Seen | undefined;
         try {
-          await bothAt(LIVE_READ_LEVEL);
-          await mossInFront();
+          await bothAt("automatic");
           const c0 = Date.now(), asked0 = fake!.requests.length;
-          rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, carded("approve").answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           tRead = Date.now();
           timing.read = { start: t0, call: c0, called: tRead, asks: fake!.requests.slice(asked0) };
           tWrite = Date.now();
@@ -5714,7 +5701,7 @@ async function computersRun(): Promise<void> {
       return `a bot's command read a file of Beta's whole through home/Beta and wrote one back, the bytes equal on both sides: ${seen.join("; ")}${served}`;
     });
     await mstep(MOUNT_PORTS_STEP, async () => {
-      await bothAt(LIVE_READ_LEVEL);
+      await bothAt("automatic");
       await toOwnFolder();
       if (process.platform === "darwin") {
         // A Mac: no local ports for a session (Linux's private network); what this row still shows is the live folder's read.
@@ -5738,8 +5725,7 @@ async function computersRun(): Promise<void> {
         ? `powershell.exe -NoProfile -NonInteractive -Command '$c = [System.Net.Sockets.TcpClient]::new(); $c.Connect("127.0.0.1", ${port}); $c.Close()' > /dev/null 2>&1`
         : `python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null`;
       const probe = `echo "probe-net: ${onWin ? "(Windows: no namespace)" : "$(readlink /proc/self/ns/net)"} server-net: $(cat ns-server.txt 2>/dev/null)"; for i in $(seq 1 ${onWin ? 30 : 60}); do ${reach} && echo SERVED && break; sleep ${onWin ? 1 : 0.25}; done`;
-      await mossInFront();
-      const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" }, 180_000, carded("approve").answer);
+      const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" });
       if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`the command didn't read through home/Beta (${r?.text.slice(-600) ?? "no result"})`);
       if (!r!.text.includes("SERVED")) {
         const nets = r!.text.split("\n").find((l) => l.startsWith("probe-net:")) ?? "no namespace line";
@@ -5951,7 +5937,7 @@ async function computersRun(): Promise<void> {
     });
     await mstep(MOUNT_RESTART_STEP, async () => {
       // The reinstall row above stopped Alpha's engine and started it again on the same home (one an engine already ran in).
-      await bothAt(LIVE_READ_LEVEL);
+      await bothAt("automatic");
       await toOwnFolder();
       const r = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
       if (r === undefined || r.isError || !r.text.includes(BETA_NOTE) || /^(now|back) on /.test(r.text)) fail(`not read through home/Beta after the restart (${r?.text.slice(0, 400) ?? "no result"})`);
@@ -6168,7 +6154,7 @@ async function computersRun(): Promise<void> {
       };
       const bothOnline = async () => (await Promise.all([linked(c, "Beta"), linked(betaApp, "Alpha")])).every(Boolean);
       await toOwnFolder();
-      await bothAt(LIVE_READ_LEVEL, bothOnline);
+      await bothAt("automatic", bothOnline);
       // Include the first online read. A slow disk can already interrupt it
       // before Beta is asked to stop, so the watch must cover that failure too.
       const diskWatch = startDiskWatch(join(root, "tmp"));
@@ -6211,7 +6197,6 @@ async function computersRun(): Promise<void> {
       } finally {
         // On a failure too: its lines are printed beside the engines'.
         if (!diskDone) await diskSaid().catch(() => undefined);
-        await bothAt("automatic").catch(() => undefined);
       }
     });
     // A Mac's live folder is the session's own mount, in the system's mount table (lane MNM): there at the bot's own
@@ -6414,9 +6399,7 @@ async function computersRun(): Promise<void> {
       const point = livePoint();
       if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
       dropPoint = point;
-      await bothAt(LIVE_READ_LEVEL);
       const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
-      await bothAt("automatic");
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta before the drop (${r0?.text.slice(0, 300) ?? "no result"})`);
       const from = readLog(alpha.log).length;
       const ended = () => /mount: ended Beta at /.test(readLog(alpha.log).slice(from));

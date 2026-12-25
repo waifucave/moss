@@ -16,6 +16,7 @@ import { botSandboxSettings, denyRegex, mountHomePatterns, rootCovered, sandboxS
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../../src/runtime-sdk/versions";
 import { setMountSwitchForTest } from "../../src/mount/engine-mounts";
 import { setEntryRecords } from "../../src/mount/entry-records";
+import { openSandbox } from "../../src/fence/open-level";
 
 // A daemon an earlier test file started in this process may still have its scratch records set: these rows draw as an engine without them.
 beforeEach(() => setEntryRecords(undefined));
@@ -99,6 +100,19 @@ describe("one command's sandbox", () => {
     expect(f.count()).toBe(4);
     c.end("the session stopped");
     expect(f.ended.length).toBe(4);
+  });
+
+  test("a session with no sandbox: a command that looks into home/ gets the live folders' stages and still no sandbox; any other command gets neither", async () => {
+    const f = fakeLink({ mounted: true });
+    const c = commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link: f.make }), { id: "b_luna", scratch: "/s" }, openSandbox);
+    const at = (command: string, cwd = "/s") => c.sandboxFor({ ...call, command, cwd });
+    for (const a of [await at("cat home/Studio/a.txt"), await at("cd ./home && ls"), await at("tar cf ~/x.tar /s/home/Studio"), await at("ls", "/s/home"), await at("cp \"$PWD/home/Studio/a\" /tmp")]) {
+      expect(a).toMatchObject({ enabled: false, launcher: { bwrap: "/usr/bin/bwrap", fdsOwned: true, outer: [{ ready: true }] } });
+      expect(Object.keys(a).sort()).toEqual(["enabled", "launcher"]);
+    }
+    for (const command of ["ls", "cat /home/person/notes.md", "npm test", "grep -r homepage src"]) expect(await at(command)).toEqual({ enabled: false });
+    expect(f.count()).toBe(5);
+    c.end("the session stopped");
   });
 
   test("the runtime's sandboxForEnded ends exactly that answer's links, once, keyed by the answer object itself; any other object ends nothing", async () => {

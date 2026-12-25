@@ -901,7 +901,6 @@ export class BotSessionDriver implements SessionDriver {
     if (computers === undefined) return undefined;
     this.#outsideNamed.delete(callId);
     const c = computers[0]!;
-    if (this.#builtOpen) return `${computers.join(", ")}'s live folder may be empty or read-only to this command. \`cd home/${c}/…\` runs a command on ${c}, and \`cp\` between home/<Environment>/ paths copies files.`;
     return `This command ran outside the sandbox, where the live folder for ${computers.join(", ")} isn't there for it (it may see an empty folder, and it can't change files through it). Run it in the sandbox to use the live folder, or \`cd home/${c}/…\` to run it on ${c}.`;
   }
 
@@ -1863,7 +1862,8 @@ export class BotSessionDriver implements SessionDriver {
 
   /** The ONE rule for when a call needs this session's live folders made, or waited for while they are made or ended, and
    *  the one place `mounts.before` is called for it:
-   *   * a command that runs here (Bash, PowerShell): always, as before;
+   *   * a command that runs here (Bash, PowerShell): always, as before; one that names a path of a computer that is off fails at once and says so, never an
+   *     empty folder;
    *   * a file tool whose path is in a paired computer's live folder place (`<scratch>/home/<Computer>/…` by its text,
    *     whatever the mount's state): only then, so an ordinary file tool does no mount work. A computer that is off is
    *     never waited for: the call fails at once as any call on an off computer does.
@@ -1876,6 +1876,8 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#router?.shell === "attached") return { ran: false };
     const { sessionId, paths } = this.#ctx;
     if (name === "Bash" || name === "PowerShell") {
+      const off = mounts.canMount() ? this.#offlineIn((toolInput as { command?: unknown } | null)?.command) : undefined;
+      if (off !== undefined) return { offline: `environment offline: ${off} is offline, so nothing in home/${off} can be read or written until it is back. The command was not run.` };
       await mounts.before(sessionId, paths.scratch);
       return { ran: true };
     }
@@ -1888,6 +1890,15 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#d.tree?.directory.get(computer)?.online !== true) return { offline: `environment offline: ${computer} is offline` };
     await mounts.before(sessionId, paths.scratch, { forFileTool: true });
     return { ran: true };
+  }
+
+  /** The first paired computer that is off and whose folder the command names by a path. */
+  #offlineIn(command: unknown): string | undefined {
+    const tree = this.#d.tree;
+    if (typeof command !== "string" || tree === undefined) return undefined;
+    let names: readonly string[];
+    try { names = tree.names?.() ?? []; } catch { return undefined; }
+    return [...namedPaths(command, { computers: names, scratch: this.#ctx.paths.scratch, os: this.#hostOs() }).keys()].find((c) => tree.directory.get(c)?.online === false);
   }
 
   /** The paths of a file tool's call (its path fields, and a search pattern's fixed folder) that could be in a live folder's
@@ -2018,7 +2029,12 @@ export class BotSessionDriver implements SessionDriver {
     if (fenced !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
     // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount; never
     // throws: what can't be had is told once after the command), or waited for while they are made or ended.
-    if (shell) { point("bot driver: live folders before a command"); await this.#liveFoldersBefore(name, writtenInput); point("bot driver: live folders ready"); }
+    if (shell) {
+      point("bot driver: live folders before a command");
+      const live = await this.#liveFoldersBefore(name, writtenInput);
+      if ("offline" in live) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: live.offline } };
+      point("bot driver: live folders ready");
+    }
     if (name === "Bash" || name === "PowerShell") {
       // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
       // runtime's per-command callback); for exactly this call's command text.
@@ -2036,7 +2052,7 @@ export class BotSessionDriver implements SessionDriver {
       // A command that asks to run OUTSIDE the sandbox and names a live folder's path: no mount launcher reaches it (on
       // Linux it sees the empty folder; on macOS it can't write there without a grant): its result says so.
       point("bot driver: write grants settled");
-      if (typeof command === "string" && callId !== "" && this.#d.mounts !== undefined && (this.#builtOpen || (writtenInput as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true)) {
+      if (typeof command === "string" && callId !== "" && this.#d.mounts !== undefined && !this.#builtOpen && (writtenInput as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true) {
         const named = [...namedPaths(command, { computers: this.#d.mounts.folders(this.#ctx.sessionId), scratch: this.#ctx.paths.scratch, os: this.#hostOs() }).keys()];
         if (named.length > 0) this.#outsideNamed.set(callId, named);
       }
@@ -2538,7 +2554,7 @@ export class BotSessionDriver implements SessionDriver {
     // Lane XC: the shell's per-command sandbox, where this computer hands a command its mounts (dormant until then: the
     // daemon gives none). Each answer starts from a fresh copy of these settings (the runtime ends each by its object).
     this.#endCommandSandbox("the runtime reopened");
-    const perCommand = this.#builtOpen ? undefined : this.#d.commandSandbox?.({ id: ctx.sessionId, scratch: ctx.paths.scratch, bot: ctx.botId, stop: () => void this.interrupt() }, () => structuredClone(sandboxWithPorts) as SandboxSettingsConfig, joined === undefined || joined.identities === undefined ? undefined : { identities: joined.identities });
+    const perCommand = this.#d.commandSandbox?.({ id: ctx.sessionId, scratch: ctx.paths.scratch, bot: ctx.botId, stop: () => void this.interrupt() }, () => structuredClone(sandboxWithPorts) as SandboxSettingsConfig, joined === undefined || joined.identities === undefined ? undefined : { identities: joined.identities });
     this.#commandSandbox = perCommand;
     const options: Options = {
       ...base,

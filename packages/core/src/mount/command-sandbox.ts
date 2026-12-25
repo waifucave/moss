@@ -29,6 +29,8 @@ import type { MountRequests } from "./link";
 import type { MountManager, MountSupport } from "./manager";
 import { mountTrace, mountTraceOn } from "./trace";
 import { REQUIRED_WINTER_AGENT_SDK, versionAtLeast } from "../runtime-sdk/versions";
+import { isOpenSandbox, openSandbox } from "../fence/open-level";
+import { touchesLiveFolders } from "./grant-folders";
 
 /** The first agent runtime that keeps the session's non-host denies under a per-command answer (clover-sdk PR 120). */
 export const PER_COMMAND_RUNTIME_MIN = "0.0.101";
@@ -309,12 +311,16 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     deps.mounts.tell(session.id, NETWORK_KEPT_APART_LINE);
   };
   const sandboxFor = async (call: CommandCall): Promise<CommandSandbox> => {
-    const settings = withEntryHomes(sandboxedOnly(base()), deps.entryHomes?.() ?? []);
+    // A session with no sandbox (`fence/open-level.ts`): the answer says so again and carries only the mount's stage, for a command that looks into `home/`
+    // (the runtime puts a bubblewrap that holds nothing back behind it). Whether it may write there is the holder's word, as below.
+    const drawn = base(), open = isOpenSandbox(drawn);
+    const settings = open ? openSandbox() : withEntryHomes(sandboxedOnly(drawn), deps.entryHomes?.() ?? []);
     // The computers this very call holds a write grant on (settled in its PreToolUse): only those points are re-opened.
     const granted = new Set((deps.writes?.take(session.id, call.toolUseId, call.command) ?? []).map((g) => g.computer));
     // The launcher pair as it is NOW (read at each command when the wiring gives it so), else the one read at the open.
     const linux = deps.perCommand === undefined ? deps.linux : (() => { const s = deps.perCommand.support(); return "scope" in s && s.scope === "command" ? deps.perCommand.pair() : undefined; })();
     if (deps.os !== "linux" || linux === undefined || deps.fds === undefined) return settings;
+    if (open && !touchesLiveFolders(call.command, call.cwd, [session.scratch, canonicalFolder(session.scratch)])) return settings;
     deps.mounts.attach(session.id, session.scratch);
     const points = await deps.mounts.prepare(session.id);
     if (points.length === 0) return settings;
@@ -365,7 +371,8 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
     // Writes through a live folder: only a command holding a grant there, and only on a runtime that can re-open them.
     let fs = settings.filesystem as Fs | undefined;
     const reopened = new Map<string, string>();
-    if (writePoints.length > 0 && !writesOn) for (const p of writePoints) tell(p.computer, "runtime");
+    if (open) { /* nothing to re-open */ }
+    else if (writePoints.length > 0 && !writesOn) for (const p of writePoints) tell(p.computer, "runtime");
     else if (writePoints.length > 0) {
       // The points lie under the scratch folder as the disk resolves it (the manager makes every point there: the launcher refuses
       // a link in the path, and the sandbox matches real paths); the bot reaches them by its usual spelling.
@@ -461,7 +468,8 @@ export function macCommandSandboxFor(deps: MacCommandDeps, session: { id: string
     const points: { computer: string; point: string }[] = [];
     for (const [computer, st] of deps.mounts.state(session.id)) if (st.kind === "live" && granted.has(computer)) points.push({ computer, point: st.point });
     if (points.length === 0) return settings;
-    const w = withWritesThrough((settings.filesystem ?? {}) as Fs, { scratch: canonicalFolder(session.scratch), literalScratch: session.scratch, points, exists: deps.exists ?? livePointThere });
+    // No sandbox: nothing to re-open, only the helper's lock below.
+    const w = isOpenSandbox(settings) ? { fs: undefined, closed: [] } : withWritesThrough((settings.filesystem ?? {}) as Fs, { scratch: canonicalFolder(session.scratch), literalScratch: session.scratch, points, exists: deps.exists ?? livePointThere });
     for (const c of w.closed) tell(c.computer, c.code);
     const holds: (() => void)[] = [];
     for (const p of points) {
@@ -470,7 +478,7 @@ export function macCommandSandboxFor(deps: MacCommandDeps, session: { id: string
       if (release !== undefined) { holds.push(release); open.add(release); }
     }
     if (holds.length === 0) return settings;
-    const answer = { ...settings, filesystem: w.fs } as SandboxSettingsConfig;
+    const answer = (w.fs === undefined ? { ...settings } : { ...settings, filesystem: w.fs }) as SandboxSettingsConfig;
     holdsBy.set(answer, holds);
     callBy.set(answer, call);
     return answer;
@@ -524,7 +532,9 @@ export function combineCommandSandboxes(disk: CommandSandboxHook | undefined, mo
     return {
       sandboxFor: async (call: CommandCall) => {
         const t0 = mountTraceOn ? performance.now() : 0;
-        const first = await d.sandboxFor(call);
+        // The bot's socket disk is for its sandbox: with none there is only the live folders' lock.
+        const drawn = base();
+        const first = isOpenSandbox(drawn) ? drawn : await d.sandboxFor(call);
         const t1 = mountTraceOn ? performance.now() : 0;
         const answer = m.answerOver(first, call);
         diskAnswerOf.set(answer, first);
