@@ -160,7 +160,7 @@ public final class CardsModel {
     }
     /// Answers a surface's request for a frame, and any that was made while that frame was on its way. A view is told once of what changes twice in one
     /// frame, so the later request may reach nobody: it is found here, or the surface would never settle and the card take no yes.
-    func present(_ id: String, from first: Int, frame: () async -> Void) async {
+    func present(_ id: String, from first: Int, frame: @MainActor () async -> Void) async {
         var ticket = first
         while true {
             await frame()
