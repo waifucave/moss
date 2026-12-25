@@ -177,7 +177,9 @@ export class MossDesktop implements DesktopApi {
   // ---- saving ------------------------------------------------------------------------------------------------------
 
   /** Writes one file inside a grant; a large one goes to the host half through the channel. */
-  private async writeFile(path: string, bytes: Uint8Array): Promise<void> {
+  private async writeFile(path: string, given: Uint8Array): Promise<void> {
+    // The editor runs in a frame of its own, whose arrays are not this page's kind: the files API and the channel take only those.
+    const bytes = given instanceof Uint8Array ? given : new Uint8Array(given as ArrayLike<number>);
     if (bytes.length <= WRITE_ONE) return this.o.files.write(path, bytes, { createDirs: true });
     await this.o.channel.request("writeFile", { path }, { bytes });
   }

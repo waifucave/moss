@@ -4,7 +4,7 @@
 //  1. Project A is made and saved: the person is asked where, and picks A.
 //  2. A new model from Home, then Save: the person is asked where. With no answer nothing is written; with B, B holds it.
 //  3. A open again, a model brought in with File › Import Model, then Save: asked again, and C holds it.
-//     Its export: asked where before it is made, and E holds the .moc3.
+//     Its exports: asked where before they are made, and E holds the .moc3, F the frames of its motion, which take long.
 //  4. A open again, a .mochi.zip dropped on the editor, then Save: asked again, and D holds it.
 // After each, every file of A is byte for byte what it was.
 //
@@ -146,7 +146,19 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
       await press("the first export", "doc.querySelector('.panel-menu button')");
       await until("the export where the person picked", 60_000, async () => (filesOf(out).includes(".moc3 ") ? true : undefined), async () => `the editor: ${JSON.stringify(await state())}; the folder: ${filesOf(out) || "empty"}`);
       keptA("the export");
-      imported = "the imported one in C and its export in E";
+      // One that takes long: the picker is asked before the frames are rendered, since the press is too old for it afterwards.
+      const frames = join(root, "F");
+      mkdirSync(frames, { recursive: true });
+      pick(frames);
+      await press("Export", button("share"));
+      await press("Image Sequence… in the menu", button("menu-file.exportImages"));
+      await press("the dialog's Export", button("movie-export"));
+      const started = Date.now();
+      await until("the motion's frames where the person picked", 300_000, async () => ((await editor<boolean>(`return ${button("movie-export")} === null;`)) === true ? true : undefined), async () => `the editor: ${JSON.stringify(await state())}; the folder: ${filesOf(frames).split("\n").length} files`);
+      const took = Date.now() - started, count = filesOf(frames).split("\n").filter((l) => l.includes(".png ")).length;
+      if (count === 0) fail(`the image sequence wrote no frame: ${JSON.stringify(await state())}`);
+      keptA("the image sequence");
+      imported = `the imported one in C, its export in E and its ${count} frames, ${(took / 1000).toFixed(1)} s after the press, in F`;
     }
 
     await openA();

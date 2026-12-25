@@ -1,5 +1,6 @@
 // The panel's DesktopApi on the plugin API's files: the person's folder opened and saved in place, only project file names
 // written, exports into a folder inside the project, big files through the channel, and the copies kept in the plugin's data.
+import vm from "node:vm";
 import { exporters } from "../client/run-glue";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
@@ -187,6 +188,21 @@ describe("exports", () => {
     files.picks.folder.push({ token: "grant:g5", name: "Out" });
     expect(await desktop.exportToFolder([["a.moc3", bytes("x")]])).toEqual({ dir: "Out" });
     expect(files.pickedFolderWriting.at(-1)).toBe(true);
+  });
+});
+
+describe("bytes from the editor's own frame", () => {
+  test("an array of another page's kind is written as bytes, small and large", async () => {
+    const other = (vm.runInNewContext("(n) => new Uint8Array(n).fill(7)") as (n: number) => Uint8Array);
+    expect(other(3) instanceof Uint8Array).toBe(false);
+    await desktop.openProject();
+    desktop.exportInto = "export";
+    await desktop.exportToFolder([["small.bin", other(3)], ["large.bin", other(1_200_000)]]);
+    for (const [name, size] of [["small.bin", 3], ["large.bin", 1_200_000]] as const) {
+      const got = files.tree.get(`grant:g1/export/${name}`)!;
+      expect(got instanceof Uint8Array).toBe(true);
+      expect([got.length, got[0], got.at(-1)]).toEqual([size, 7, 7]);
+    }
   });
 });
 
