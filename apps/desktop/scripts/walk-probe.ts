@@ -7,7 +7,7 @@
 //
 // It is walked by hand before a release (pictures-code.yml, walk_only) and is no gate: what it prints as `FINDING` is for a person to
 // look at with the pictures beside it. A station that can't be reached is said (`NOT WALKED`) and fails the job at its end.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -180,6 +180,21 @@ export async function run(ctx: Ctx): Promise<void> {
       time("the same with few variables", "git", ["rev-parse", "HEAD"], { ...few, ...quiet }, web),
     ].join(", ");
   };
+  // The same program all the time beside the day's work, so the engine's slow moments (its `[git]` lines have their time) stand beside what the machine takes in them.
+  const beside: { at: number; ms: number }[] = [];
+  let sampling = process.platform === "win32";
+  if (sampling) void (async () => {
+    for (; sampling; await sleep(1_500)) {
+      const at = Date.now(), t = performance.now();
+      await new Promise<void>((done) => { const p = spawn("git", ["rev-parse", "HEAD"], { cwd: web, stdio: ["ignore", "pipe", "ignore"] }); p.stdout.resume(); p.on("close", () => done()); p.on("error", () => done()); });
+      beside.push({ at, ms: Math.round(performance.now() - t) });
+    }
+  })();
+  const besideSaid = (): void => {
+    if (beside.length === 0) return;
+    const all = beside.map((b) => b.ms).sort((a, b) => a - b), slow = beside.filter((b) => b.ms >= 1_000);
+    say(`git beside the work: ${all.length} times, half within ${all[Math.floor(all.length / 2)]} ms, the longest ${all.at(-1)} ms; over a second ${slow.length}: ${slow.slice(0, 60).map((b) => `${new Date(b.at).toISOString().slice(11, 19)} ${b.ms}`).join(", ")}`);
+  };
   const station = async (name: string, ms: number, fn: () => Promise<void>): Promise<void> => {
     say(`== ${name}`);
     if (process.platform === "win32") say(`programs started here, outside the engine: ${programs()}`);
@@ -344,6 +359,8 @@ export async function run(ctx: Ctx): Promise<void> {
   if (PART === "breaks") await breaks();
 
   model.stop();
+  sampling = false;
+  besideSaid();
   say(`${n} steps, ${findings} findings; not walked: ${missed.join("; ") || "none"}`);
   if (missed.length > 0) throw new Error(`stations not walked: ${missed.join("; ")}`);
 

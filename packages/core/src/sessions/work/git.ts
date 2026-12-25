@@ -93,7 +93,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
   } finally {
     clearTimeout(timer);
     const over = performance.now();
-    if (over - asked >= SLOW_READ_MS) console.error(`[git] a read (${args[0]}) took ${Math.round(over - asked)} ms: the line ends ${Math.round(begun - asked)}, git ${ended === undefined ? "not ended" : Math.round(ended - begun)}, its output after it ${ended === undefined ? "-" : Math.max(0, Math.round(over - ended))}`);
+    if (over - asked >= SLOW_READ_MS) console.error(`[git] ${new Date().toISOString()} a read (${args[0]}) took ${Math.round(over - asked)} ms: the line ends ${Math.round(begun - asked)}, git ${ended === undefined ? "not ended" : Math.round(ended - begun)}, its output after it ${ended === undefined ? "-" : Math.max(0, Math.round(over - ended))}`);
   }
 }
 
