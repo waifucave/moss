@@ -62,6 +62,11 @@ class KnownSiteTest {
         assertFalse("words of its own stay", KnownSite.bare("the repository", "https://github.com/example"))
     }
 
+    @Test fun theWordsRoundASignAreRead() {
+        compose.setContent { MossTheme(true) { MarkdownText("https://github.com/example/garden/commit/1a2b3c4d5e6f has them.", speaker = "Wren") } }
+        compose.onNodeWithText("1a2b3c4 has them.", substring = true, useUnmergedTree = true).assertExists()
+    }
+
     @Test fun aHeldLinkIsAboutTheLinkAndTheWordsBesideItAboutTheMessage() {
         val fake = FakeEngineClient(Scenario.quiet).apply { keepsThreads = true }
         val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "ember" }), fake)

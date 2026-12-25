@@ -231,7 +231,7 @@ internal fun BotScreenPage(bot: Bot, model: ConversationModel, nav: @Composable 
         }
     }
 }
-private val LIVE = Color(0xFF34C759)
+internal val LIVE = Color(0xFF34C759)
 
 /** The coding agents every bot started, by the bot: what each is doing now; one opens over the page. */
 internal class AgentsOf(val bot: Bot, val agents: List<SessionRow>)

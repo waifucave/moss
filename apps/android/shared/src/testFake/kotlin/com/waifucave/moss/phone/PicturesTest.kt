@@ -715,8 +715,9 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 }
                 "press-name" -> compose.onNodeWithTag("bot-top-title").performClick()
                 "hold-link" -> {
-                    compose.waitUntil(10_000) { compose.onAllNodesWithText("has them.", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-                    compose.onNodeWithText("has them.", substring = true, useUnmergedTree = true).performTouchInput { longClick(androidx.compose.ui.geometry.Offset(60.dp.toPx(), 10.dp.toPx())) }
+                    compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-s2").fetchSemanticsNodes().isNotEmpty() }
+                    // The first line of its first bubble, on the link's words.
+                    compose.onNodeWithTag("transcript-s2").performTouchInput { longClick(androidx.compose.ui.geometry.Offset(70.dp.toPx(), 34.dp.toPx())) }
                 }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
                 "About MOSS", "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments", "Chat", "Model, Kimi K3 Medium", "Approval level", "Agent, Claude Code" -> {

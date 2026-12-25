@@ -123,7 +123,10 @@ internal fun TabWatchInPlace(model: TabWatchModel) {
                 FadingText(model.tab.name, MossType.chat, c.text, maxLines = 2)
                 FadingText(listOfNotNull("Browser", model.tab.host).joinToString(" · "), MossType.footnote, c.quiet)
             }
-            if (model.state == TabWatchModel.State.Live) { Spacer(Modifier.width(12.dp)); TabStatus(model) }
+            if (model.state == TabWatchModel.State.Live) {
+                Spacer(Modifier.width(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(7.dp).background(LIVE, CircleShape)); Spacer(Modifier.width(6.dp)); Text("Live", style = MossType.footnote, color = c.text) }
+            }
         }
         if (model.state != TabWatchModel.State.Live) TabStatus(model)
         if (model.relayed) Text(TabWatchModel.relayWords, style = MossType.footnote, color = c.quiet) else if (model.pictures) Text(TabWatchModel.picturesWords, style = MossType.footnote, color = c.quiet)
