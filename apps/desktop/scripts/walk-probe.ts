@@ -263,6 +263,15 @@ export async function run(ctx: Ctx): Promise<void> {
   // What the model does for each thing the person asks.
   const at = (dir: string, ...p: string[]) => join(dir, ...p);
   const read = (f: string): Call => ({ tool: "Read", input: { file_path: at(web, f) } });
+  /** What a session's tools answered, as the runtime wrote it down: a refusal is read there. `said` is a message of the session. */
+  const toolsSaid = (said: string): void => {
+    for (const p of [join(ctx.home, "sdk", "projects"), join(ctx.home, "projects")].filter((x) => existsSync(x))) for (const n of readdirSync(p).filter((x) => x.endsWith(`-${basename(web)}`))) {
+      for (const f of readdirSync(join(p, n)).filter((x) => x.endsWith(".jsonl"))) {
+        const lines = readFileSync(join(p, n, f), "utf8").split("\n"), from = lines.findIndex((l) => l.includes(said));
+        if (from >= 0) for (const l of lines.slice(from).filter((x) => x.includes("tool_result"))) { const at = l.indexOf('"content":', l.indexOf("tool_result")); say(`a tool's answer: ${l.slice(at, at + 260)}`); }
+      }
+    }
+  };
   /** The memory folder the engine made for a project of this walk: its name ends with the project's own. */
   const memoryOf = (dir: string): string | undefined => [join(ctx.home, "sdk", "projects"), join(ctx.home, "projects")].flatMap((p) => (existsSync(p) ? readdirSync(p).filter((n) => n.endsWith(`-${basename(dir)}`)).map((n) => join(p, n, "memory")) : [])).find((p) => existsSync(p));
   const bash = (command: string, description: string, more: object = {}): Call => ({ tool: "Bash", input: { command, description, ...more } });
@@ -311,6 +320,12 @@ export async function run(ctx: Ctx): Promise<void> {
     { phrase: "Remember when the shop is closed", title: "The shop's hours", rounds: (k) => k === 0
       ? { text: "I'll keep that.", calls: [{ tool: "Write", input: { file_path: join(memoryOf(web) ?? join(web, "no-memory-folder"), "MEMORY.md"), content: `- ${NOTE}\n` } }] }
       : k === 1 ? { calls: [{ tool: "Read", input: { file_path: join(memoryOf(web) ?? join(web, "no-memory-folder"), "MEMORY.md") } }] } : { text: "I have it written down." } },
+    { phrase: "Note the hours in the code and check them before each commit", rounds: [
+      { text: "Two small files.", calls: [{ tool: "Write", input: { file_path: at(web, "src/hours.ts"), content: "export const closed = \"first Monday\";\n" } }] },
+      { calls: [{ tool: "Write", input: { file_path: at(web, ".git/info/attributes"), content: "*.ts text\n" } }] },
+      { calls: [{ tool: "Write", input: { file_path: at(web, ".git/hooks/pre-commit"), content: "#!/bin/sh\nexit 0\n" } }] },
+      { text: "The hours are in the code. The check before each commit is yours to decide." },
+    ] },
     { phrase: "Can I come by next week", title: "A visit", rounds: [{ text: "Yes, on any day but the first Monday." }] },
     { phrase: "What does the limiter do", title: "The limiter", rounds: [{ text: "It lets twenty requests through in a second and turns the rest away.", pace: 20 }] },
     { phrase: "Write a long history of the shop", title: "History of the shop", rounds: [{ text: Array.from({ length: 60 }, (_, i) => `**Year ${i + 1}.** ${long(i + 1)}`).join("\n\n"), pace: 40 }] },
@@ -489,19 +504,34 @@ export async function run(ctx: Ctx): Promise<void> {
       const kept = await start(web, "Remember when the shop is closed"); await sleep(1500); await openRow(kept).catch(() => undefined);
       await ended(kept, 90_000);
       await step("A note kept", async () => undefined, { quiet: true });
-      // What the tools answered, as the runtime wrote it down: a refusal is read there.
-      for (const p of [join(ctx.home, "sdk", "projects"), join(ctx.home, "projects")].filter((x) => existsSync(x))) for (const n of readdirSync(p).filter((x) => x.endsWith(`-${basename(web)}`))) {
-        for (const f of readdirSync(join(p, n)).filter((x) => x.endsWith(".jsonl"))) {
-          const lines = readFileSync(join(p, n, f), "utf8").split("\n");
-          if (lines.some((l) => l.includes("Remember when the shop is closed"))) for (const l of lines.filter((x) => x.includes("tool_result"))) say(`the note's tools: ${l.slice(Math.max(0, l.indexOf("tool_result") - 200), l.indexOf("tool_result") + 700)}`);
-        }
-      }
+      toolsSaid("Remember when the shop is closed");
       const folder = memoryOf(web), file = folder === undefined ? undefined : join(folder, "MEMORY.md");
       say(`the project's memory folder: ${folder?.split(/[\\/]/).slice(-2).join("/") ?? "none"}`);
       if (file === undefined || !existsSync(file) || !readFileSync(file, "utf8").includes(NOTE)) throw new Error("the note isn't in the project's memory folder");
       const later = await start(web, "Can I come by next week"); await ended(later, 90_000);
       if (!model.asked().some((a) => a.kind === "turn" && a.said === "Can I come by next week" && a.note)) throw new Error("the session after it wasn't given the note");
       say("the note was written, read, and given to the session after it");
+    });
+    // At the ordinary level a file of the project and one in `.git` are each asked about; the one in `.git` is denied and stays unwritten, on Windows as on the Mac.
+    // A hook of the repository isn't asked about: MOSS keeps that folder closed.
+    // (Where edits are allowed MOSS lets the agent write both without a word, on every system.)
+    await station("a file in .git", 180_000, async () => {
+      const cards = async () => (await cdp.documents()).filter((d) => d.url.startsWith("moss-sealed://card/"));
+      const words = async () => (await Promise.all((await cards()).map((d) => cdp.evaluate(d.session, "document.body.innerText").catch(() => "")))).map(String).join(" / ").replace(/\s+/g, " ");
+      await step("Two files asked for", () => ask("Note the hours in the code and check them before each commit"), { film: 2, settle: 1500 });
+      await until("the card for the project's file", 60_000, async () => ((await words()).includes("hours.ts") ? true : undefined));
+      if (!(await allow(20_000))) throw new Error("the project's file has no yes");
+      await until("the card for the file in .git", 60_000, async () => ((await words()).includes("attributes") ? true : undefined)).catch((e: unknown) => { toolsSaid("Note the hours in the code"); throw e; });
+      say(`the card says: ${(await words()).slice(0, 300)}`);
+      await sleep(1500);
+      await step("A card for .git", async () => undefined, { quiet: true });
+      await step("Denied", async () => { for (const d of await cards()) { const c = await cdp.centerOf(d.session, "button", "=Deny").catch(() => undefined); if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return; } } throw new Error("the card has no Deny"); }, { settle: 1500, quiet: true });
+      await idle(60_000);
+      toolsSaid("Note the hours in the code");
+      if (!existsSync(join(web, "src", "hours.ts"))) throw new Error("the allowed file wasn't written");
+      if (existsSync(join(web, ".git", "info", "attributes"))) throw new Error("the denied file was written");
+      if (existsSync(join(web, ".git", "hooks", "pre-commit"))) throw new Error("the hook was written");
+      say("the project's file was written, the one in .git was asked about, denied and not written, and no hook was");
     });
     await station("dark", 60_000, async () => {
       await step("The Mac goes dark", async () => { seam("MOSS_TEST_APPEARANCE_FILE", "dark"); for (const d of await cdp.documents()) await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }, d.session).catch(() => undefined); }, { film: 4, settle: 250, quiet: true });
