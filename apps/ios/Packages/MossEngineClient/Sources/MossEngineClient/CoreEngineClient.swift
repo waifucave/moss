@@ -1733,6 +1733,7 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func keptFiles(_ ids: [String]) async throws -> [KeptFile] { try await link().libraryFiles(ids) }
+    public func smallPicture(_ id: String) async throws -> Data? { try await link().librarySmall(id) }
 
     public func newBotOptions() async throws -> NewBotOptions { try await link().models(session: nil) }
     public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {

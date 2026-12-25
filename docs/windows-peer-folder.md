@@ -1,12 +1,12 @@
 # A peer's command writing its folder on a Windows holder: design
 
-Lane XC, 2026-11-28. This is the design for owed item "a peer's command writing its folder on Windows"
-(`docs/across-computers-owed.md`, step 3b). The controller ruled that Windows follows Linux's rule: hold what exists,
+Written 28 November 2026, and built. This is the design for owed item "a peer's command writing its folder on Windows"
+(`docs/across-computers-owed.md`, step 3b). Windows follows Linux's rule: hold what exists,
 sweep afterwards, and check identity. Reviewer a8f9eaf75511cf722 read the first version and asked for four changes,
 which are folded in below (§2.2, §2.3, §3, §4). The second reading added the known-folder table (§2.2), the renamed
 known folder (§3) and failing closed on a failed move (§3b). With those written in, the design is approved.
 
-The code is lane PW's (§7 says where it follows this design and where it differs).
+§7 says where the code follows this design and where it differs.
 
 ## 1. What holds today, and why macOS's rule can't be followed
 
@@ -44,7 +44,7 @@ An entry's identity is (volume serial, 64-bit file index, kind):
   NTFS gets no peer folder, and the bot is told why. The file system is learned once per volume per process from
   `fsutil fsinfo volumeinfo <drive>:` ("File System Name"), a plain exe with no PowerShell.
 - **Fallback.** If the probe (§5, test 0) shows Bun's `ino` is 0 or rounded, the identity comes from an srt-win patch
-  that adds `srt-win fs id --json <paths>` over `capture_file_id`. That is lane WA's vendor area.
+  that adds `srt-win fs id --json <paths>` over `capture_file_id`. It is in `vendor/srt-win`.
 
 ### 2.2 What is recorded at the start (change 1: the chain)
 
@@ -217,7 +217,7 @@ drives is over `QUARANTINE_COPY_LIMITS`. The second case is normal for a peer fo
 
 ## 6. Order of the work
 
-Once lane WA's two branches are merged:
+What was owed once the launcher had it:
 
 1. the probe;
 2. the records and checks of §2;
@@ -229,7 +229,7 @@ Once lane WA's two branches are merged:
 
 The security page's held-link gap ("Windows junctions untested") is closed by §5 test 8.
 
-## 7. The code (lane PW)
+## 7. The code
 
 - `fence/peer-folder-windows.ts`: the start record (§2.2) and the after-walk (§2.3, §3), with the file system injected so
   every branch is a unit test. `fence/peer-roots-windows.ts`: the record, the forgets and the unchecked list (§3b, §4).
@@ -238,7 +238,7 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
   held entries the start record holds, and rule 7's path-based belts skip the folder.
 - **The probe's answers** (runs 46396271755 and 46421176301): identity, links and the known-folder table as §2 assumes. The
   write deny does NOT refuse a hard link to a held file (`mklink /H h-held .envrc` succeeds), so §2.3's third check is
-  needed, and is widened (an addition to §2.3 for the controller): a held file whose link count grew has its other names,
+  needed, and is widened (an addition to §2.3): a held file whose link count grew has its other names,
   held or not, looked for in the folder and moved aside. A pool account
   can also make file and folder symbolic links (the runner has Developer Mode), so every link kind is handled alike.
 - **Where it differs:**
@@ -257,7 +257,7 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
     folders and clears one from their own terminal on this computer (`moss device folders`, `moss device folders clear
     <folder>`: `computer.peerFolders`, the `cli` role only), and a restart of the engine takes the grant back. Clearing it
     from the apps is owed.
-- **After the Windows reviewer's reading (lane PW, second round):**
+- **After a first review:**
   - Stamp, verify, launch. The start record is taken before the Windows fence waits for a lease and other commands, so
     a local command writing the same folder could rename a held entry in between and leave a decoy at its path. Now the
     recorded held entries are stamped for the command's account first (`srt-win acl stamp`, released after the run),
@@ -272,7 +272,7 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
     (`<user home>\AppData\Local\MOSS\quarantine`); only for another volume `<drive>:\.moss-quarantine\<SID>`, whose
     `.moss-quarantine` must be owned by the user, SYSTEM or Administrators. Each level's identity is checked again right
     before every rename.
-- **After the security reviewer's reading (lane PW, follow-ups):**
+- **After a second review:**
   - A name a command adds to any file (a hard link, to a file inside a held folder too) is found by its link count: every
     plain file's path and identity are recorded at the start, and after the run a file with more than one name at a path
     that didn't hold it then is judged by its other names (below; the person's own names stay). srt-win's write deny already holds
@@ -284,7 +284,7 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
     again by its path. The asking bot isn't told where it went; the person is (`peer-folder-moved-aside`, which also says
     that anything of theirs made there with a held name while the command ran is moved aside too).
   - The person's notice names the calling computer by its name, or "another computer", never a device id.
-- **After the Windows reviewer's second reading (lane PW):**
+- **After a third review:**
   - Held names the command made, entries replaced while held, links at a held name and other names for a held file are
     moved FIRST and never count against the move cap; the cap counts only the bulk kinds (new links, hard-linked files,
     unreadable folders), so 10,001 junctions can't spend it before a planted hook.
@@ -296,7 +296,7 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
   - What is moved aside is closed to the PERSON and SYSTEM (`closedSddl`), so the person opens it, or moves it back,
     without elevation; the notice says so in plain words. One `peer-folder-moved-aside` per folder per hour, as the
     holder's notice; the engine's log line every time.
-- **After the security reviewer's second reading (lane PW):**
+- **After a fourth review:**
   - A hard link is judged by the file's IDENTITY first: a held file, or another name whose folder on the way is a held
     one (`.git` renamed to `g2` during the run), is held, moved first and uncounted, whatever the spelling. The other
     names are compared with the root's final path too (`GetFinalPathNameByHandleW`, kept in the start record), so a root
@@ -313,7 +313,7 @@ The security page's held-link gap ("Windows junctions untested") is closed by §
   - A folder marked unchecked has its grant taken back as soon as the call lets go of it (queued behind the call), not
     at the idle forget: no other computer may use it, and one take-back costs less than one per call (measured: 6 to
     28 s from 10,000 files; a take-back and re-grant per call is ruled out of the order).
-  - The order once lane WA's reap has merged (to be wired in `peerFolderSpawnerWindows` between the run and
+  - The order with the launcher's reap (to be wired in `peerFolderSpawnerWindows` between the run and
     `checkAfter`): the reap confirms no process of the pool member's account remains, THEN the after-walk; when it can't
     confirm, the folder goes unchecked and the walk doesn't run; the folder is marked unchecked before the call lets go
     of its queue (as now); the stamps are restored after the after-walk (as now).

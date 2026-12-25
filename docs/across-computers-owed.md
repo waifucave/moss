@@ -1,8 +1,8 @@
 # Across computers: what still needs a deployed service or real hardware
 
-Lane XC, 2026-11-25. A bot works on all of the person's paired computers as one folder tree (`home/<Computer>/…`,
-`home/memory/`, `bots/<bot>/…`). What is proven, and how, is in the lane's commits and in
-`packages/core/test/runtime-sdk/turn-loop/tree-handoff.e2e.test.ts`, `packages/core/test/daemon-two-engines-sidecar.test.ts`
+Begun on 25 November 2026. A bot works on all of the person's paired computers as one folder tree (`home/<Computer>/…`,
+`home/memory/`, `bots/<bot>/…`). What is proven, and how, is in
+`packages/core/test/runtime-sdk/turn-loop/tree-handoff.e2e.test.ts`, `packages/core/src/links/tests/daemon-two-engines.test.ts`
 and the `computers` acceptance unit (`scripts/acceptance/computers-step.ts`). This file lists what those proofs cannot
 reach, because it needs something that isn't in a test run.
 
@@ -51,7 +51,7 @@ reach, because it needs something that isn't in a test run.
   real LAN, with its latency and its drops (a link that goes and comes back mid-call, a computer that sleeps), is
   unproven; "computer offline" is proven only for an engine stopped on the same machine.
 
-  **The two-Mac check** (`scripts/xc/two-mac-check.ts`, lane XC) is the run that closes this item once it has been run
+  **The two-Mac check** (`scripts/xc/two-mac-check.ts`) is the run that closes this item once it has been run
   between two Macs. It pairs one engine on each Mac (the same user on both, driven from one Mac over ssh with
   BatchMode). It then checks that:
   - a bot's command runs on the other Mac;
@@ -64,7 +64,7 @@ reach, because it needs something that isn't in a test run.
   forwards, so no engine listens on the network and neither firewall is asked. A forwarded run closes the latency, a
   lost link (the engine ended, and the forward itself dropped) and two real machines. The link's own listener across a
   real network stays open until a `--direct` run (each link on its Mac's Tailscale address), which is refused while
-  either firewall is on and is run only on the controller's word. The report's first line says which mode ran.
+  either firewall is on. The report's first line says which mode ran.
 
   Keychains:
   - On the second Mac the run makes no keychain at all and runs no `security` command. Its engine keeps its secrets and
@@ -103,7 +103,7 @@ reach, because it needs something that isn't in a test run.
   - An unpackaged, headless or test run, and Linux with no Secret Service, keep the key in memory only: a new key on
     every start, which that computer's own table already refuses after the first.
 
-  Built (lane XC, xc-6): a key rotated with its hand-over reaches the paired computers with no card; a new key with no
+  Built: a key rotated with its hand-over reaches the paired computers with no card; a new key with no
   hand-over waits on a card on the HOLDER ("Studio's MOSS has a new key: accept it?") with the key's four words,
   answered there by the person, never by the computer presenting the key. What is still owed here is the item below:
   on Linux and Windows a program key proves less to begin with.
@@ -114,7 +114,7 @@ reach, because it needs something that isn't in a test run.
   surface must be that program.
 - **A lost key on this computer, from the terminal, on Linux and Windows.** When an app's key here is lost, its new
   key waits on a card on this computer. The card is answered by another of the person's devices' own keys, or on
-  macOS also by the signed app's own press (lane XC, xc-6b; `surfaces/rpc.ts` `device.programKey.reset`).
+  macOS also by the signed app's own press (`surfaces/rpc.ts` `device.programKey.reset`).
   `moss device key reset <program>` sends the person to that card wherever it can be answered. On Linux and Windows
   with nothing else to answer it (no phone, no MOSS Code key, no other computer), the terminal takes the new key
   itself, or opens a 10-minute window for one registration, and the card becomes an OK-only notice. There it rests
@@ -124,9 +124,9 @@ reach, because it needs something that isn't in a test run.
 - **A peer's command writing its folder on Windows** (step 3b). On a macOS or Linux holder, another computer's
   command writes the folder it runs in where a bot there would: on the holder reviewer's "safe" where the level's own
   shell roots cover it, or after the person's yes to the holder's card (a one-call RequestAccess grant).
-  - Linux (lane XC, the controller's ruling, option (a); done, agent runtime 0.0.91's `./sandbox` entry): MOSS's own
+  - Linux (done, on agent runtime 0.0.91's `./sandbox` entry): MOSS's own
     bubblewrap held a run-later place by its path at the command's start, so `mv proj proj-old && mkdir -p
-    proj/.git/hooks` could put a planted repo at the held path (the review's blocker on 24516c887). A call given its
+    proj/.git/hooks` could put a planted repo at the held path . A call given its
     folder now runs under the agent runtime's own sandbox, the one a local bot's Bash gets
     (fence/peer-folder-linux.ts): the walk that fails closed, and the quarantine that checks identity. Today's peer
     floor carries over: no network, the per-call temp root, the secret places and the MOSS home denied. A
@@ -134,13 +134,13 @@ reach, because it needs something that isn't in a test run.
     (`sweepRoots`): a new repository or run-later name it made there is moved aside whole, never deleted, and a folder
     the sweep couldn't fully read is said to the bot (the person should look). The holder's notice for the person
     there (`holderNotice`, one per folder per hour) reaches only the daemon's log until the engine has a notice the
-    apps show (its own lane, which also serves the "two relays" notice).
+    apps show, which would also serve the "two relays" one.
   - The Linux limit, for a LOCAL bot too (backlog, after the first release): bubblewrap can't refuse a name that
     doesn't exist yet, so a local bot's sandboxed command can make a new repository with hooks in a folder it writes
     (macOS refuses the write). The sweep isn't used there: after the fact it can't tell the command's new files from
     the person's, and at fully automatic the roots are the whole home. A proper fix needs who made each file: an
     overlay upper layer for the write roots, or seccomp user notification on the creating calls.
-  - Windows (lane PW, `docs/windows-peer-folder.md` §7): built (Linux's rule checked by identity, the grant forgotten when
+  - Windows (`docs/windows-peer-folder.md` §7): built (Linux's rule checked by identity, the grant forgotten when
     idle, at the stop or at the next start), proven by unit tests and the `computers` unit's folder rows on the Windows job;
     the person learns of an unchecked folder from the holder's notice in the apps (`peer-folder-unchecked`,
     `peer-folder-not-moved`) and clears it from their terminal (`moss device folders clear <folder>`); a restart of the

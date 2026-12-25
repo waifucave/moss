@@ -131,8 +131,12 @@ function stepElapsed(bot: Bot, life: Life, elapsedSec: number, calm: boolean, st
 }
 
 function needsFullRate(h: FaceEntry, now: number): boolean {
+  return isActiveMood(h.life.mood) || movesNow(h, now);
+}
+
+/** Whether it is on its way to something: a new mood, a poke, a look at a place. */
+function movesNow(h: FaceEntry, now: number): boolean {
   const S = h.life;
-  if (isActiveMood(S.mood)) return true;
   if (now < h.transitionUntil) return true;
   if (now < h.pokedUntil) return true;
   if (S.look && S.t < S.lookUntil && S.mood !== "asleep") return true;
@@ -152,9 +156,13 @@ export interface FaceTicker {
   dispose(): void;
 }
 
-/** Small faces can share a capped cadence. Dirty faces always draw on the next frame. */
-export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: number): FaceTicker {
+/** Small faces can share a capped cadence. Dirty faces always draw on the next frame. `steadyFps`: the cadence of a mood that just goes on (a bot
+ *  thinking for minutes: slow movements); a change of mood, a poke and a look keep `activeFps`. Each picture of a face that lies over blurred glass has
+ *  that glass drawn again, which costs far more than the face. */
+export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: number, steadyFps?: number): FaceTicker {
   const activeInterval = activeFps !== undefined && activeFps > 0 ? 1000 / activeFps : 0;
+  // Whole slots of the faster cadence, so both fall on the same display frames.
+  const steadySlots = activeInterval > 0 && steadyFps !== undefined && steadyFps > 0 ? Math.max(1, Math.round(1000 / steadyFps / activeInterval)) : 1;
   let lastActiveSlot = -1;
   const mounted = new Set<FaceEntry>();
   const handleOf = new WeakMap<Element, FaceEntry>();
@@ -238,8 +246,9 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
     if (fromRaf && activeInterval) {
       let changed = false;
       for (const h of mounted) if (h.seen && h.dirty) { changed = true; break; }
+      const slots = steadySlots > 1 && ![...mounted].some((h) => h.seen && movesNow(h, now)) ? steadySlots : 1;
       // Use display time slots so other small indicators can paint in the same frame.
-      const slot = Math.ceil(now / activeInterval);
+      const slot = Math.ceil(now / activeInterval / slots) * slots;
       if (!changed && slot === lastActiveSlot) {
         schedule(now);
         return;
@@ -629,11 +638,11 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
 
 /** The window chooses its active cadence before the first mount. Calm follows
  *  reduced motion unless explicitly set, as in the picture renderer. */
-export const faceMotion: { calm: boolean | undefined; activeFps?: number } = { calm: undefined };
+export const faceMotion: { calm: boolean | undefined; activeFps?: number; steadyFps?: number } = { calm: undefined };
 let sharedTicker: FaceTicker | undefined;
 
 /** Mount a living bot face onto the window's single shared demand-driven ticker. */
 export function mount(canvas: HTMLCanvasElement, who: string | Bot, options: FaceOptions = {}): Handle {
-  sharedTicker ??= createFaceTicker(defaultClock, faceMotion.activeFps);
+  sharedTicker ??= createFaceTicker(defaultClock, faceMotion.activeFps, faceMotion.steadyFps);
   return sharedTicker.mount(canvas, who, options);
 }

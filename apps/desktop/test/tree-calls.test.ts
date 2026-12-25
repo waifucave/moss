@@ -506,7 +506,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "library.list": { needs: ["sessions.read"], gesture: false },
   "library.own": { needs: ["sessions.read"], gesture: false },
   "library.place": { needs: ["sessions.work"], all: ["files"], gesture: false },
-  ...Object.fromEntries(["library.preview", "library.read"].map((m) => [m, { needs: ["sessions.read"], all: ["files"], gesture: false }])),
+  ...Object.fromEntries(["library.preview", "library.small", "library.read"].map((m) => [m, { needs: ["sessions.read"], all: ["files"], gesture: false }])),
   "library.open": { needs: ["sessions.work"], gesture: true },
   "library.space": { needs: ["sessions.read", "devices.read"], gesture: false },
   "library.remove": { needs: ["sessions.work"], gesture: true },
@@ -586,6 +586,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.answerPlan": { needs: ["sessions.work"], gesture: true },
   "session.planThen": { needs: ["sessions.work"], gesture: true },
   "session.answerProposal": { needs: ["sessions.work"], gesture: true },
+  "terminal.runLine": { needs: ["sessions.work"], gesture: true },
   "agent.repositories": { needs: ["sessions.start"], gesture: false },
   "agent.clone": { needs: ["sessions.start"], gesture: true },
   "agent.cloneStatus": { needs: ["sessions.start"], gesture: false },
@@ -638,6 +639,7 @@ const WORST: Record<string, Worst> = {
   "library.place": "harmless change", // makes that folder and gives a new file a free name in it; nothing is written
   "library.preview": "read", // a small picture or the first lines of one of them
   "library.read": "read", // one of them, to show beside the list
+  "library.small": "read", // the small picture of one the person sent
   "library.space": "read", // how much space the kept files take, and how many are still being copied
   "library.remove": "user's permission press", // deletes files the library keeps: the originals stay
   "library.open": "user's permission press", // opens one of them in its usual app, as a double-click would; the engine checks the read rules again
@@ -766,6 +768,7 @@ const WORST: Record<string, Worst> = {
   "session.sideChat": "harmless change",
   "session.branch": "harmless change",
   "session.answerProposal": "starts a model turn", // the session an agent proposed, on the press of the card that has its whole task
+  "terminal.runLine": "user's permission press", // one line of an agent's reply, as the block shows it; the engine looks the line up in the reply itself
   "session.skipQuestion": "harmless change", // the agent that waits is told to go on without an answer
   "session.answerPlan": "harmless change", // the session goes on at the level it had before it planned
   "session.planThen": "harmless change", // which level that is; fully automatic asks in main's own dialog
@@ -1029,6 +1032,10 @@ describe("the door, table by table: what each entry needs, with what press", () 
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Starting a proposed session is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             continue;
           }
+          if (method === "terminal.runLine") {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Running a command of a reply is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
           if (method === "session.skipQuestion") {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Skipping a question is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             const own = route({ tree: { windowId: 1, pluginId: CONVERSATION_PART }, method, params: { id: "s_code", callId: "c1" }, gesture, request: async (m, p) => JSON.stringify([m, p]) });
@@ -1103,7 +1110,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status", "library.space"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
-      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion", "session.answerPlan", "session.planThen", "session.answerProposal"],
+      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion", "session.answerPlan", "session.planThen", "session.answerProposal", "terminal.runLine"],
       [SHELL_PART]: ["session.closePrivate", "session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs"],
       "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open", "library.space", "library.remove"],

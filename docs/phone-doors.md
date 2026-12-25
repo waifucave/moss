@@ -1,17 +1,17 @@
 # What a paired phone can do, and what a lost one can
 
-Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
+The facts here come from the remote role's list
 (`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 181 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
-client taken from the device registry, never from what the phone says). The doors added for phones (PH2, PH3) also ask the registry, at
+client taken from the device registry, never from what the phone says). The doors added for phones in November 2026 also ask the registry, at
 each call, whether this device is still paired, not revoked and holding an answer key (`mayStartSessions`), so a revocation that races a
 call ends it.
 
-## What a phone could already do before PH2 and PH3 (its 47 older calls)
+## What a phone could do from the start (its 47 oldest calls)
 
-These are open to a paired phone today and were not changed by PH2 or PH3:
+These are open to a paired phone today and were not changed by the later doors:
 
 - Answer every card (`card.answer`), including the cards a start from that same phone raises (a start in a new folder, an unsandboxed agent,
   a tool's OK). A card a phone answers is answered with that phone's own answer key, so a stolen phone holds the key that answers it.
@@ -26,7 +26,7 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   session that was never there, but it can make every message after that run on the dearest model the person has signed in to, so it can
   run up the person's provider bill.
 - Have a bot read a file and relay it. A phone can message any bot (`session.send`) and read the bot's conversation (`bot.conversation`); a
-  bot's file reads have no path limits by design (the owner's ruling), so it can open every file in the person's home but MOSS's secrets
+  bot's file reads have no path limits by design, so it can open every file in the person's home but MOSS's secrets
   and the files the engine guards. "Read ~/Documents/taxes.pdf and tell me what is in it" therefore moves a file's contents to the phone by messaging alone, with no
   card, no file transfer and nothing the file limits below bound.
 - Lower a computer's level, which decides what a session may do without a card (`computer.setLevel`). A raise is refused to every caller but
@@ -35,7 +35,7 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
 - Rename devices (`device.rename`) and revoke them (`device.revoke`), its own and any other paired device's but this computer's own: a revoke
   from outside the terminal raises a card for it, applied when the card is approved (`devices/rpc.ts`), which the same phone (never another phone), or a computer, can answer.
 
-## What PH2 and PH3 added
+## What was added for phones
 
 - Start a coding session in any folder under this computer's home, with any installed backend (`agent.start`, and the three reads of the
   start sheet). The start raises the same cards the desktop's does, answered on the phone.
@@ -51,7 +51,7 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   no message named after 24 hours; both on a timer, not only at the next call. A phone may name in `session.send` only files and pictures
   that same device staged for that same session.
 - Read what a conversation's composer offers (`session.composerOffers`): changes nothing.
-- Read a conversation's open question (`session.openQuestions`, PH4): for a session or a bot's conversation, the `AskUserQuestion`s it has asked
+- Read a conversation's open question (`session.openQuestions`): for a session or a bot's conversation, the `AskUserQuestion`s it has asked
   and not had answered, in the order asked, each with its call id, its questions and their options and when it was asked, or nothing.
   Before, only a count was on the session (`needsYou.questions`), so a phone had to scan the newest events of the log, and a busy session
   hid its question. Text is bounded (a question 2,000 UTF-16 units, an option's label 200, its description 1,000, its preview 4,000; cut
@@ -156,7 +156,7 @@ card is open. It takes that entry's id and nothing else, so a phone learns of no
 
 ## Settings' own pages
 
-The owner's ruling (2026-12-16): every setting is reachable from the phone. What the desktop's Settings does beside the list, a paired phone
+Every setting is reachable from the phone. What the desktop's Settings does beside the list, a paired phone
 does too, always on the environment it is linked to (none of these names another one):
 
 - Plugins: `plugin.list`; `plugin.setEnabled` with the id and on or off only; `plugin.settings.set` for a plain field that asks on a card
@@ -187,7 +187,7 @@ The remote role's list is the whole of it, and a test fails if a call is added t
 
 ## A lost phone
 
-A phone that is lost or stolen and still paired is, to the engine, the owner at the keyboard. Everything above is open to whoever holds it
+A phone that is lost or stolen and still paired is, to the engine, its owner at the keyboard. Everything above is open to whoever holds it
 and can unlock it, until the phone is removed. The engine does not and cannot tell the owner from a thief by what is asked. In plain words,
 a person holding a paired, unlocked phone can:
 
@@ -217,7 +217,7 @@ that carry the lost phone's name, one of each app, and removes both. Settings' d
 `device.revoke`; Settings closes while the card waits. Removing raises the engine's "Remove this device?" card, which the person answers at
 that computer, in the app's own window.
 
-**The card is answered at a computer, never on a phone** (PH4, `packages/core/src/approvals/broker.ts`, `ApprovalRequest.computersOnly` and
+**The card is answered at a computer, never on a phone** (`packages/core/src/approvals/broker.ts`, `ApprovalRequest.computersOnly` and
 `aboutDevice`):
 
 - A revoke the person starts at a computer is answered at a computer (any of their computers), and no phone, of any app, sees it or may
@@ -265,7 +265,7 @@ What bounds a lost phone before then, in order:
 
 1. The phone's own lock and the app's lock, which are outside the engine.
 2. The removal above, from any computer's Settings or from another paired phone.
-3. The limits on the doors PH2 and PH3 added: five bots a day, 500 MiB and 200 files a day, four uploads open, nothing executable, no file
+3. The limits on the added doors: five bots a day, 500 MiB and 200 files a day, four uploads open, nothing executable, no file
    outside a folder the engine picks, a name and a model for a bot and never its instructions. A picture, once whole, leaves the sweep's
    ledger (like a picture the desktop stages, it stays in the session's temp folder); only the daily cap bounds the pictures a phone sends
    and no message names. None of these limits bounds messaging, model choice, browser watching or what a bot relays.

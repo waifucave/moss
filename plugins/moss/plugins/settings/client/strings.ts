@@ -46,12 +46,12 @@ export const S = {
   codingOpen: "Open",
   // What another coding agent has set up here.
   takeOver: "From other agents",
-  takeOverHelp: "Instructions, connectors, read rules and skills you set up in Claude Code, Codex or OpenCode.",
+  takeOverHelp: "Instructions, connectors, read rules, skills, commands and agents you set up in Claude Code, Codex or OpenCode.",
   takeOverNote: "MOSS looks once in these files of yours. You tick what it takes over; nothing changes there.",
   takeLook: "Look for them",
   takeAgain: "Look again",
   takeNothing: "Nothing found here",
-  takeKind: { instructions: "Added to your own instructions", connector: "Connector", rule: "Read rule", skill: "Skill" },
+  takeKind: { instructions: "Added to your own instructions", connector: "Connector", rule: "Read rule", skill: "Skill", command: "Command, as a skill", agent: "Agent" },
   takeAsksKey: "asks for its key",
   takeHere: "Here already",
   takeDone: "Taken over",
@@ -159,6 +159,7 @@ export const S = {
   modelsFind: "Find a model",
   modelsNone: "Add a provider first.",
   removeForGood: "Remove for good",
+  removeIt: "Remove it",
   // Private files.
   privacyHelp: "Bots and coding sessions can't read these on this environment. A folder covers everything in it.",
   privacyNone: "No private files yet.",

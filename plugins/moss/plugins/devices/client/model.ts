@@ -2,6 +2,7 @@
 // each link reaches its peer. The data is `devices.read`'s `DeviceView`, mirrored here from lane B's protocol
 // (`packages/protocol/src/devices.ts` on `lane/b-m0`) until #157 merges and the parts import it. Pure.
 
+import { ownDay } from "@waifucave/moss-plugin-sdk/own-day";
 import { t } from "./strings";
 
 export type DeviceKind = "desktop" | "server" | "cloud" | "phone" | "browser";
@@ -77,7 +78,7 @@ export function seenAgo(at: number | undefined, now: number): string {
   const days = Math.floor(hours / 24);
   if (days === 1) return t("moss.devices.seenYesterday");
   if (days < 7) return t("moss.devices.seenDays", { count: days });
-  return t("moss.devices.seenOn", { date: new Date(at).toISOString().slice(0, 10) });
+  return t("moss.devices.seenOn", { date: ownDay(at) });
 }
 
 /** What it is: the kind, and for a phone the app it paired as ("Phone · MOSS Code"): a phone with both apps is two devices. A device

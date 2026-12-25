@@ -474,6 +474,43 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     }
   });
 
+  test("a command in a reply of a coding session the other engine keeps runs there at the person's press here: its lines come back, they type to it, its end is said; the other off, it says so", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-run-line-")));
+    const a = await engine(root, "Alpha", 0, undefined, undefined, undefined, { agents: true });
+    const b = await engine(root, "Beta", 0, undefined, undefined, undefined, { agents: true });
+    try {
+      await pairEngines(a, b);
+      const id = "c_onbeta003", work = join(b.user, "work"), line = 'printf "Which colour? "; read c; echo "painted it $c" | tee colour.txt; exit 3';
+      mkdirSync(work, { recursive: true });
+      const sideA = a.daemon.mossParts.bots()!, sideB = b.daemon.mossParts.bots()!;
+      sideB.host.open({ id, kind: "coding", computer: "Beta", title: "On Beta", root: "home/Beta/work" }, new FakeSessionDriver());
+      const text = `Run it:\n\n\`\`\`sh\n${line}\n\`\`\`\n`, at = text.indexOf("```");
+      sideB.host.recordCore(id, { type: "assistant_message", threadId: id, text });
+      const seq = await until("the reply at Alpha", () => sideA.host.runsElsewhere(id) ? sideA.host.history(id).find((r) => JSON.stringify(r).includes("Which colour?"))?.seq : undefined);
+      await ok(a.app, "events.subscribe", { areas: ["computers", "sessions"] });
+      const press = () => a.app.request("terminal.runLine", { session: id, seq, at, line });
+      const { terminalId } = await until("the press taken by Beta", async () => { const r = await press(); if (r["error"] !== undefined) { lastSeenText = JSON.stringify(r["error"]); return undefined; } return r["result"] as { terminalId: string }; });
+      type Tab = { id: string; running: boolean; code?: number; away?: true };
+      const tab = async () => (await ok<{ session: { terminals?: Tab[] } }>(a.app, "session.get", { id })).session.terminals?.[0];
+      await until("its terminal listed at Alpha", async () => ((await tab())?.id === terminalId ? true : undefined));
+      const kept = await ok<{ data: string }>(a.app, "terminal.join", { session: id, terminalId });
+      const said = () => { const all = kept.data + a.app.heard.map((m) => m["params"] as { type?: string; terminalId?: string; data?: string }).filter((e) => e?.type === "terminal_output" && e.terminalId === terminalId).map((e) => e.data).join(""); lastSeenText = JSON.stringify(all.slice(-300)); return all; };
+      await until("its question at Alpha", () => (said().includes("Which colour?") ? true : undefined));
+      await ok(a.app, "terminal.write", { terminalId, data: "green\r" });
+      await until("its answer at Alpha", () => (said().includes("painted it green") ? true : undefined));
+      expect(readFileSync(join(work, "colour.txt"), "utf8")).toBe("painted it green\n");
+      await until("its end at Alpha", async () => ((await tab())?.running === false ? true : undefined));
+      expect(await tab()).toMatchObject({ id: terminalId, code: 3 });
+      b.app.close(); b.terminal.close();
+      await b.daemon.stop();
+      running.splice(running.indexOf(b.daemon), 1);
+      await until("Alpha knowing that Beta is off", async () => ((await tab())?.away === true ? true : undefined));
+      expect(JSON.stringify((await press())["error"])).toContain("Beta can't be reached now");
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
+  });
+
   test("a message to a session on an engine that is off is refused Not delivered within the window and never lands; a report held for it waits through the sender's restart and lands once when it starts; its reply comes back; one to an ended session is refused to its sender (lead L10)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-l10-restart-")));
     const keysA = keptSecrets(join(root, "Alpha"));

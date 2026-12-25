@@ -15,6 +15,7 @@ import { mkdirSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PRIVATE_CHATS_USAGE, type UsageRow, type UsageSource } from "@waifucave/moss-protocol";
+import { ownDay } from "@waifucave/moss-protocol/own-day";
 import { ContractError } from "../contracts/common";
 
 export const LEDGER_SCHEMA_VERSION = 1;
@@ -111,13 +112,13 @@ export class UsageLedger {
   readonly #wal: string;
   #flushing: Promise<void> | undefined;
   #again = false;
-  readonly #day: Intl.DateTimeFormat;
+  readonly #timeZone: string | undefined;
   /** Who hears that rows were added (`watch`), with the earliest `at` among them. */
   readonly #watchers = new Set<(since: number) => void>();
 
   constructor(opts: { path: string; computer: string; timeZone?: string }) {
     this.computer = opts.computer;
-    this.#day = new Intl.DateTimeFormat("en-CA", { timeZone: opts.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    this.#timeZone = opts.timeZone;
     mkdirSync(dirname(opts.path), { recursive: true });
     this.#db = new Database(opts.path, { create: true });
     this.#db.exec("PRAGMA journal_mode = WAL");
@@ -248,8 +249,8 @@ export class UsageLedger {
     return { rows: page.map(toWire), ...(found.length > limit && last ? { next: encodeCursor(last.at, last.n) } : {}) };
   }
 
-  /** Totals over `[from, to)`, grouped (`usage.summary`); `day` is the date in the ledger's time zone. */
-  summary(q: { from: number; to: number; groupBy: UsageGroupBy; bot?: string; session?: string }): { key: string; inputTokens: number; outputTokens: number; costUsd?: number }[] {
+  /** Totals over `[from, to)`, grouped (`usage.summary`); `day` is the date in `timeZone`, else in the ledger's own zone. */
+  summary(q: { from: number; to: number; groupBy: UsageGroupBy; bot?: string; session?: string; timeZone?: string }): { key: string; inputTokens: number; outputTokens: number; costUsd?: number }[] {
     const where = ["at >= $from", "at < $to"];
     const params: Record<string, string | number> = { $from: q.from, $to: q.to };
     if (q.bot !== undefined) (where.push("bot = $bot"), (params.$bot = q.bot));
@@ -260,9 +261,11 @@ export class UsageLedger {
       // A day's bounds move with daylight saving, so dates are worked out here, per quarter hour of rows (every time
       // zone's offset is a whole number of quarter hours).
       const quarters = this.#db.query(`SELECT (at / 900000) AS h, SUM(input) AS i, SUM(output) AS o, SUM(cost_usd) AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY h`).all(params) as { h: number; i: number; o: number; c: number | null }[];
+      const zone = q.timeZone ?? this.#timeZone;
+      try { ownDay(q.from, zone); } catch { throw new ContractError("invalid", "timeZone is no time zone's name"); }
       const days = new Map<string, { k: string; i: number; o: number; c: number | null }>();
       for (const h of quarters) {
-        const k = this.#day.format(new Date(h.h * 900_000));
+        const k = ownDay(h.h * 900_000, zone);
         const d = days.get(k) ?? { k, i: 0, o: 0, c: null };
         d.i += h.i;
         d.o += h.o;

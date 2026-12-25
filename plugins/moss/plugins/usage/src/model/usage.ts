@@ -3,6 +3,7 @@
 // (`packages/protocol/src/usage.ts` on `lane/b-m0`) until #157 merges and the parts import it. Pure: every function
 // takes `now`, and nothing here reads a clock, a file or the network.
 
+import { ownDays } from "@waifucave/moss-plugin-sdk/own-day";
 import { isEnglish, language, t } from "../strings";
 
 export const USAGE_SOURCES = ["moss", "codex", "claude-code", "opencode", "antigravity"] as const;
@@ -42,7 +43,7 @@ export interface PlanReading {
 export type GroupBy = "source" | "model" | "bot" | "computer" | "day" | "session";
 
 export interface UsageGroup {
-  /** The group's key; `day` is the UTC date (`2026-11-05`); a row with no bot or session groups under `-`. */
+  /** The group's key; `day` is the date in the question's `timeZone` (`2026-11-05`); a row with no bot or session groups under `-`. */
   key: string;
   inputTokens: number;
   outputTokens: number;
@@ -53,7 +54,7 @@ export interface UsageGroup {
 export interface UsageApi {
   rows(query: { since: number; until?: number; computer?: string; source?: UsageSource; bot?: string; session?: string; cursor?: string; limit?: number }): Promise<{ rows: UsageRow[]; next?: string }>;
   plans(): Promise<PlanReading[]>;
-  summary(query: { from: number; to: number; groupBy: GroupBy; bot?: string; session?: string }): Promise<UsageGroup[]>;
+  summary(query: { from: number; to: number; groupBy: GroupBy; bot?: string; session?: string; timeZone?: string }): Promise<UsageGroup[]>;
   /** New rows arrived; views re-read from `since`. */
   watch(listener: (since: number) => void): () => void;
 }
@@ -248,8 +249,9 @@ export function totals(groups: readonly UsageGroup[]): UsageTotals {
 }
 
 export interface DayBar {
-  /** The UTC date. */
+  /** The person's own date (`2026-12-25`), as the engine grouped it. */
   key: string;
+  /** That date at midnight UTC: to be written with UTC, whatever the zone. */
   at: number;
   value: number;
   inputTokens: number;
@@ -257,21 +259,15 @@ export interface DayBar {
   costUsd?: number;
 }
 
-/** Every UTC day from `from` to `to`, a day with no rows at 0: the chart's bars, oldest first. At most `maxDays`, the
- *  latest ones (an "all" range of years still draws a readable chart). */
-export function dayBars(groups: readonly UsageGroup[], from: number, to: number, metric: Metric, maxDays = 60): DayBar[] {
+/** Every day of the person's own (`timeZone`, the one the groups were asked for) from `from` to `to`, a day with no rows at 0: the chart's bars, oldest
+ *  first. At most `maxDays`, the latest ones (an "all" range of years still draws a readable chart). */
+export function dayBars(groups: readonly UsageGroup[], from: number, to: number, metric: Metric, timeZone: string, maxDays = 60): DayBar[] {
   const byKey = new Map(groups.map((g) => [g.key, g]));
-  const first = Math.max(Math.floor(from / DAY), Math.floor(to / DAY) - (maxDays - 1));
-  const last = Math.floor(to / DAY);
-  const bars: DayBar[] = [];
-  for (let day = first; day <= last; day++) {
-    const at = day * DAY;
-    const key = new Date(at).toISOString().slice(0, 10);
+  return ownDays(from, to, timeZone, maxDays).map((key) => {
     const g = byKey.get(key);
     const value = !g ? 0 : metric === "cost" ? (g.costUsd ?? 0) : tokensOf(g);
-    bars.push({ key, at, value, inputTokens: g?.inputTokens ?? 0, outputTokens: g?.outputTokens ?? 0, costUsd: g?.costUsd });
-  }
-  return bars;
+    return { key, at: Date.parse(key), value, inputTokens: g?.inputTokens ?? 0, outputTokens: g?.outputTokens ?? 0, costUsd: g?.costUsd };
+  });
 }
 
 export interface BreakdownRow {

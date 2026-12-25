@@ -22,10 +22,10 @@
 // * **The hooks** join the base options' with lane A's `mergedHooks`: the pause and the fence's check first, the
 //   base's (never allowing), then the pause and the fence's check again, last. The provider fill is lane A's
 //   `fillProvider`, which may set only the model's own keys.
-import { NO_DEFAULT_MODEL_REASON } from "../../default-model";
+import { noDefaultModelReason } from "../../default-model";
 import { fillOf } from "../../sessions/context-kept";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
-import { isLocalModel, localAddress, LOCAL_MODEL_GONE, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
+import { isLocalModel, localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { DATA_RETENTION_TEXT, isDataRetentionRefusal, type RetentionOffer } from "../../model-retention";
 import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
@@ -685,10 +685,10 @@ export class MossCodeBackend implements AgentBackend {
     // The model MOSS runs itself: whichever one this build carries.
     const small = isLocalModel(named);
     const here = small ? (deps.local?.now() ?? localModel()) : undefined;
-    if (small && here === undefined) throw new ContractError("refused", LOCAL_MODEL_GONE);
+    if (small && here === undefined) throw new ContractError("refused", localModelGone());
     const model = here?.model ?? named;
     // No model asked for and no default model (a fresh home before a provider is added): refused with the plain sentence.
-    if (model === "") throw new ContractError("refused", NO_DEFAULT_MODEL_REASON);
+    if (model === "") throw new ContractError("refused", noDefaultModelReason());
     const abort = new AbortController();
     // Never a bot's own memory (`ownMemory`): an agent's policy denies all of `<home>/bots`.
     const fence = agentPolicyOf(spec.fence);

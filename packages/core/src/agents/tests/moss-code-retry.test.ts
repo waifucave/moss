@@ -1,6 +1,5 @@
-// A provider that can't be reached (no internet, a server that is down): MOSS's coding agent asks it again by itself, and the session is told how often.
-// The real runtime against an address nobody answers at, then one that does. (clover-sdk 0.0.143 keeps its word of it back until the provider answered,
-// `retryEvents` in its Anthropic adapter; once it says each as it comes, `told` can be asked for before the server is there.)
+// A provider that can't be reached (no internet, a server that is down): MOSS's coding agent asks it again by itself, and the session is told each time, while
+// it waits. The real runtime against an address nobody answers at, then one that does.
 import { afterEach, expect, test } from "bun:test";
 import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { MOSS_CODE_ID, MossCodeBackend, type ProviderRetry } from "../moss-code/backend";
@@ -54,11 +53,11 @@ describeWithEmbeddedRuntime("MOSS's coding agent and a provider that can't be re
     const told: [string, ProviderRetry][] = [];
     const w = make(spawn, `http://127.0.0.1:${port}`, told);
     const id = (await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello" })).sessionId;
-    await Bun.sleep(1_500);
+    await waitFor(() => told.length >= 2, "it is asked again twice", 30_000);
     expect(w.host.history(id).some((r) => r.type === "turn_ended")).toBe(false);
     serve(port);
     await waitFor(() => w.host.history(id).some((r) => r.type === "turn_ended"), "the answer", 60_000);
     expect(w.host.history(id).flatMap((r) => (r.type === "turn_ended" ? [r.end] : []))[0]).toMatchObject({ reason: "end_turn", text: "It answers." });
-    expect(told[0]).toMatchObject([id, { attempt: 1, maxRetries: 10, status: null }]);
+    expect(told.slice(0, 2)).toMatchObject([[id, { attempt: 1, maxRetries: 10, status: null }], [id, { attempt: 2, maxRetries: 10, status: null }]]);
   }, 120_000);
 });

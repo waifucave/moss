@@ -1132,6 +1132,12 @@ private fun FileCard(file: ChatFile) {
     }
 }
 
+/** How large a picture of this size stands in a message, in dp: as large as fits 280 by 320, in its own shape. */
+internal fun pictureFits(shown: ChatReplyFile.Shown): Pair<Float, Float> {
+    val by = minOf(280f / shown.width, 320f / shown.height)
+    return maxOf(1f, shown.width * by) to maxOf(1f, shown.height * by)
+}
+
 /** The files of a message, under its words: a picture from its preview inline, any other as a card with its name and, under it, where it is and how
  *  large. A press gets it (`onOpen`) and opens it; one that can't be had now says why. */
 @Composable
@@ -1142,6 +1148,10 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
     val ids = message.files.mapNotNull { it.file }
     val context = LocalContext.current
     LaunchedEffect(shown, ids) { shown?.let { it.onThisPhone(context); it.follow(ids) } }
+    // (Again when the environment it lies on is back.)
+    LaunchedEffect(shown, ids, ids.map { library.states[it]?.state == com.waifucave.moss.phone.model.KeptFile.State.away }) {
+        shown?.let { it.onThisPhone(context); message.files.forEach { f -> it.look(f) } }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
         message.files.forEach { f ->
@@ -1151,10 +1161,11 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
             val said = if (coming == null) "" else "Stop getting "
             val available = !library.shut(f)
             val line = library.line(f, message)
-            val bitmap = remember(f.picture, f.preview) {
-                if (f.picture && f.preview != null) {
+            val small = f.file?.let { library.small[it] }
+            val bitmap = remember(f.picture, f.preview, small) {
+                if (f.picture && (small != null || f.preview != null)) {
                     try {
-                        val bytes = Base64.decode(f.preview, Base64.DEFAULT)
+                        val bytes = small ?: Base64.decode(f.preview, Base64.DEFAULT)
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                         if (bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) {
@@ -1167,7 +1178,16 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                     } catch (e: Exception) { null }
                 } else null
             }
-            if (bitmap != null) {
+            val place = f.shown
+            if (place != null && (bitmap != null || library.pictured(f))) {
+                // Its place has the picture's own shape before the picture is here, so nothing below it moves.
+                val (width, height) = pictureFits(place)
+                Box(Modifier.widthIn(max = width.dp).aspectRatio(width / height).clip(RoundedCornerShape(12.dp)).background(c.text.copy(alpha = 0.06f))
+                    .clickable(enabled = (available || coming != null) && onOpen != null, onClick = press).semantics { contentDescription = said.ifEmpty { "Picture: " } + f.name }) {
+                    if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                }
+                (library.word(f) ?: line.takeIf { coming != null } ?: library.refused[key])?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+            } else if (bitmap != null) {
                 Image(bitmap.asImageBitmap(), contentDescription = said.ifEmpty { "Picture: " } + f.name,
                     modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = (available || coming != null) && onOpen != null, onClick = press))
                 (library.word(f) ?: line.takeIf { coming != null } ?: library.refused[key])?.let { Text(it, style = MossType.footnote, color = c.secondary) }

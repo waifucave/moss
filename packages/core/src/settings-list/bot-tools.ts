@@ -1,4 +1,5 @@
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
+import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
 import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
 import { underWish, wantedBy } from "../approvals/wanted-by";
 import { ACTION_ASKS, changeWords, engineAsks, said } from "./change-words";
@@ -7,6 +8,7 @@ import { BotOrder, CODING_METHODS, SettingValue, SESSIONS_METHODS, type BotRecor
 import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
+import { isContractError } from "../contracts/common";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
@@ -21,6 +23,9 @@ export function managesSettings(record: Pick<BotRecordView, "madeBy"> | undefine
   return record?.madeBy.kind === "default" || (record?.madeBy.kind === "move" && record.madeBy.plugin === "alpha");
 }
 
+/** The environment a call names isn't one. */
+class NoEnvironment extends Error {}
+
 export interface SettingsTools {
   list: Pick<SettingsList, "list" | "choices" | "set">;
   /** None: a coding session's agent (`agents/bridge/settings.ts`), which searches, reads and sets, and is given neither `SettingsAction` nor
@@ -34,6 +39,7 @@ export interface SettingsTools {
   /** The name the person knows a bot, an agent, a session or a plugin by. */
   nameOf?(kind: "bot" | "session" | "plugin", id: string): string | undefined;
   granted(): boolean;
+  environments?: EnvironmentNames;
   request(req: ApprovalRequest, signal?: AbortSignal): Promise<boolean>;
   dispatch(method: string, params: unknown): Promise<unknown>;
   step(params: { bot: string; provider?: string; index?: number }): Promise<unknown>;
@@ -173,15 +179,20 @@ export async function confirmChange(d: SettingsTools, title: string, details: Re
 }
 
 const app = { kind: "app" } as const;
-const env = z.string().min(1).optional().describe("Environment name. Defaults to this one.");
+const env = z.string().min(1).optional().describe("An environment, by its environment_id or name. Defaults to this one.");
 const key = z.string().min(1).max(300);
-const search = z.strictObject({ query: z.string().default(""), environment: env, offset: z.number().int().nonnegative().default(0) });
+const search = z.strictObject({ query: z.string().default(""), environment_id: env, offset: z.number().int().nonnegative().default(0) });
 const get = search.extend({ id: key });
-const set = z.strictObject({ id: key, environment: env, value: SettingValue });
+const set = z.strictObject({ id: key, environment_id: env, value: SettingValue });
 const action = z.strictObject({ action: z.enum(Object.keys(actions) as Action[]), params: z.record(z.string(), z.unknown()).default({}) });
 const page = (rows: unknown[], offset: number) => ({ rows: rows.slice(offset, offset + 40), ...(rows.length > offset + 40 ? { nextOffset: offset + 40 } : {}) });
 const matches = (text: string, query: string) => query.toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word));
-const denied = { text: "No change made.", isError: true };
+/** A setting's choices where they are few, with a search already: it is then set without being read first. */
+const few = <T>(choices: readonly T[] | undefined) => (choices === undefined || choices.length > 8 ? {} : { choices });
+const NOT_HERE = "That can't be done on this environment now.";
+/** Why nothing changed, each cause in its own words: a no of the person's is never taken for a wrong id. */
+const unchanged = (why: string) => ({ text: `No change made. ${why}`, isError: true });
+const NOT_ALLOWED = unchanged("The person didn't allow it."), NOT_GRANTED = unchanged("This session may not change settings now.");
 const byHand = (h: ByHand) => `The person does this by hand: ${h.title}. Where: ${h.where}. ${h.why}`;
 export const ONLY_MOSS = "Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.";
 /** The list's rows that stand for a step of the person's own. */
@@ -278,14 +289,14 @@ async function orderBots(d: SettingsTools, p?: Params) {
 
 async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal, mayI?: () => Promise<boolean>) {
   // Do not accept RPC control fields, card answers, grants, or credential material from the model.
-  if (["key", "card", "confirm", "confirmed", ...(a === "plugin.remove" ? [] : ["deleteData"])].some(k => k in p)) return denied;
+  if (["key", "card", "confirm", "confirmed", ...(a === "plugin.remove" ? [] : ["deleteData"])].some(k => k in p)) return unchanged("Leave out key, card, confirm, confirmed and deleteData: MOSS asks the person itself.");
   p = STRICT[a]?.parse(p) ?? p;
   if (a === "bot.edit" && (p.patch as Params | undefined)?.manageSettings !== undefined) return { text: "No change made. " + ONLY_MOSS, isError: true };
   if (a === "bot.edit") z.strictObject({ name: z.string().optional(), model: z.string().nullable().optional(), effort: z.string().nullable().optional(),
     face: z.record(z.string(), z.unknown()).optional(), visualAnswers: z.boolean().optional() }).parse(p.patch);
   if (a === "plugin.field") {
     const { id, field, value } = z.strictObject({ id: key, field: key, value: SettingValue }).parse(p);
-    if (mayI !== undefined && !await mayI()) return denied;
+    if (mayI !== undefined && !await mayI()) return NOT_ALLOWED;
     const r = await d.dispatch("plugin.settings.set", { id, key: field, value, noSecret: true }) as { applied: boolean };
     return ok(r.applied ? "Field changed. Restore the previous value to undo." : "Waiting for the person's plugin card.");
   }
@@ -294,10 +305,10 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     if (from === "folder" || (from === "wrap" && (p.source as Params).kind !== "mcp-url")) return { text: byHand(BY_HAND.pluginFromFile), isError: true };
     z.union([z.object({ from: z.enum(["index", "npm"]) }), z.strictObject({ from: z.literal("wrap"), kind: z.literal("mcp-url"), value: url })]).parse(p.source);
   }
-  if (mayI !== undefined && !await mayI()) return denied;
+  if (mayI !== undefined && !await mayI()) return NOT_ALLOWED;
   if (a === "bot.order" || a === "bot.setOrder") return orderBots(d, a === "bot.order" ? undefined : p);
   if (a === "cli.path.get" || a === "cli.path.set") {
-    if (d.terminal === undefined) return denied;
+    if (d.terminal === undefined) return unchanged(NOT_HERE);
     const r = await (a === "cli.path.get" ? d.terminal.get() : d.terminal.set(p.on as boolean));
     if (a === "cli.path.set") d.changed?.("neighbours");
     return show({ result: r, ...(a === "cli.path.set" ? { undo: actions[a] } : {}) });
@@ -307,7 +318,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     return show({ ...r, ...(p.id !== undefined && r.offered?.length ? { waiting: "The person's card. Check the result after they answer." } : {}) });
   }
   if (a === "reads.remove" && changePolicy[a] === "ask" && mayI === undefined) {
-    if (!await confirmChange(d, "Remove this read restriction?", { Rule: readRule.parse(p.rule) }, signal)) return denied;
+    if (!await confirmChange(d, "Remove this read restriction?", { Rule: readRule.parse(p.rule) }, signal)) return NOT_ALLOWED;
   }
   if (a === "tool.setPermission" && changePolicy[a](p) && mayI === undefined) {
     const server = key.parse(p.server);
@@ -315,18 +326,18 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     const current = await d.dispatch("tool.permissions", {}) as { plugins?: { server: string; tools: { name: string; permission: string }[] }[] };
     const tools = current.plugins?.find(row => row.server === server)?.tools.filter(t => tool === undefined || t.name === tool);
     if (tools?.length && tools.every(t => t.permission === "allow")) return ok("Already set to Always allow. Set permission to ask to reset.");
-    if (!await confirmChange(d, "Always allow these tools?", { Server: server, Tool: tool ?? "All tools" }, signal)) return denied;
+    if (!await confirmChange(d, "Always allow these tools?", { Server: server, Tool: tool ?? "All tools" }, signal)) return NOT_ALLOWED;
   }
   if (a === "device.pair.begin" || a === "plugin.auth.signIn") {
-    if (d.bot === undefined) return denied;
+    if (d.bot === undefined) return unchanged("The person does this in Settings.");
     const step = await d.step({ bot: d.bot, ...(a === "device.pair.begin" ? {} : { provider: key.parse(p.id), index: z.number().int().min(0).max(31).parse(p.index) }) });
-    if (!(step as { ok?: boolean })?.ok) return denied;
+    if (!(step as { ok?: boolean })?.ok) return unchanged("MOSS's window isn't open on this environment, so the step wasn't shown: ask the person to open it.");
     return ok(a === "device.pair.begin" ? "Pairing code shown in chat. Compare all four words before approving. Revoke the device to undo." :
       "Sign-in started. Finish in the browser, then check plugin.auth.list. Sign out to undo.");
   }
   if (a === "routine.get" || a === "routine.edit") {
     const routines = d.routines();
-    if (!routines) return denied;
+    if (!routines) return unchanged(NOT_HERE);
     if (a === "routine.get") {
       const q = SESSIONS_METHODS.routineGet.params.parse(p);
       return show(routines.read(q.id, q.bot));
@@ -335,7 +346,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     return show({ changed: await routines.edit(q.id, q.bot, q.patch), undo: actions[a] });
   }
   if (a === "coding.list" || a === "coding.get" || a === "coding.set") {
-    if (d.texts === undefined) return denied;
+    if (d.texts === undefined) return unchanged(NOT_HERE);
     if (a === "coding.list") return show(await d.texts.list());
     const { text, ...of } = p as { project?: string; note?: string; text?: string | null };
     if (a === "coding.get") return show({ text: await d.texts.read(of) });
@@ -370,28 +381,40 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
   const tool = <T>(name: string, description: string, schema: z.ZodType<T>, run: (input: T, signal?: AbortSignal) => Promise<{text:string; isError:boolean}>, readOnly = false): CoreToolDef => ({
     name, description, readOnly, inputSchema: inputSchema(name, schema),
     async run(raw, extra) {
-      if (!d.granted() || extra?.signal?.aborted) return denied;
-      const parsed = schema.safeParse(raw);
-      if (!parsed.success) return { text: "Check the tool fields. Never include secret values.", isError: true };
+      if (!d.granted()) return NOT_GRANTED;
+      if (extra?.signal?.aborted) return unchanged("The turn was stopped.");
+      // (`environment` is what the field was called before.)
+      const { environment, ...rest } = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+      const parsed = schema.safeParse(environment === undefined || name === "SettingsAction" ? raw : { environment_id: environment, ...rest });
+      // The fields' names alone: what stood in them may be a secret.
+      if (!parsed.success) return { text: `Check ${[...new Set(parsed.error.issues.map((i) => i.path.join(".") || "the fields"))].join(", ").slice(0, 200)}. Never include secret values.`, isError: true };
       try { return await run(parsed.data, extra?.signal); }
-      catch { return { text: "Could not complete the request. Check the ID, fields and environment, then read the current state.", isError: true }; }
+      catch (err) {
+        if (err instanceof NoEnvironment) return unchanged(err.message); return { text: "Could not complete the request. Check the ID, fields and environment, then read the current state.", isError: true };
+      }
     },
   });
-  const here = async (environment?: string) => (await d.list.list(app, environment)).find(c => environment !== undefined || c.self)!;
+  const here = async (given?: string) => {
+    const at = given === undefined ? undefined : (d.environments ?? PLAIN_ENVIRONMENTS).nameOf(given);
+    if (at !== undefined && "refused" in at) throw new NoEnvironment(at.refused);
+    const c = (await d.list.list(app, at?.name).catch((err: unknown) => { if (isContractError(err, "not_found")) return []; throw err; })).find(x => at !== undefined || x.self);
+    if (c === undefined) throw new NoEnvironment(`There is no environment ${(given ?? "").slice(0, 80)}.`);
+    return c;
+  };
   // MOSS's window keeps a few settings itself: they are read and set there, on this environment alone.
   const inWindow = async (c: { self: boolean }, set?: { id: string; value: string | boolean }) => c.self ? (await d.window?.(set)) ?? [] : [];
   const windowRow = (w: WindowSetting) => ({ ...w, change: "yes" });
   return [
     tool("SettingsSearch", "Find settings by words in the title, section, help or options. Empty query lists all. Use nextOffset as offset. byHand names what only the person can do and where: say that place in plain words.", search, async p => {
-      const c = await here(p.environment);
+      const c = await here(p.environment_id);
       const own = (await inWindow(c)).filter(w => matches(["menu bar window appearance", w.title, w.id, ...w.choices?.map(x => x.title) ?? []].join(" "), p.query))
-        .map(({ id, title, value, kind }) => ({ id, title, value, kind, change: "yes" }));
+        .map(({ id, title, value, kind, choices }) => ({ id, title, value, kind, change: "yes", ...few(choices) }));
       const hand = p.offset === 0 && c.self ? Object.values(BY_HAND).filter(h => matches([h.title, h.where].join(" "), p.query)) : [];
-      return show({ environment: c.computer, online: c.online, ...page([...c.entries.filter(e => matches([e.section, e.title, e.help, e.id, ...e.choices?.map(x => x.title) ?? []].join(" "), p.query))
-        .map(({ id, title, value, kind, change }) => ({ id, title, value, kind, change })), ...own], p.offset), ...(hand.length ? { byHand: hand } : {}), ...(p.offset === 0 && matches("let give another bot change manage settings secrets access", p.query) && p.query !== "" ? { note: ONLY_MOSS } : {}) });
+      return show({ environment: (d.environments ?? PLAIN_ENVIRONMENTS).said(c.computer), online: c.online, ...page([...c.entries.filter(e => matches([e.section, e.title, e.help, e.id, ...e.choices?.map(x => x.title) ?? []].join(" "), p.query))
+        .map(({ id, title, value, kind, change, choices }) => ({ id, title, value, kind, change, ...few(choices) })), ...own], p.offset), ...(hand.length ? { byHand: hand } : {}), ...(p.offset === 0 && matches("let give another bot change manage settings secrets access", p.query) && p.query !== "" ? { note: ONLY_MOSS } : {}) });
     }, true),
     tool("SettingsGet", "Read by ID. For long lists such as models, filter choices with query and page with offset.", get, async p => {
-      const c = await here(p.environment);
+      const c = await here(p.environment_id);
       const e = c.entries.find(x => x.id === p.id);
       const w = e === undefined && p.id.startsWith("window.") ? (await inWindow(c)).find(x => x.id === p.id) : undefined;
       if (w) return show(windowRow(w));
@@ -399,20 +422,20 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       return show({ ...e, ...(e.choicesFrom ? page((await d.list.choices({ computer: c.computer, list: e.choicesFrom })).filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}) });
     }, true),
     tool("SettingsSet", "Set an ID to a listed value. Use Secrets for secret values. Null removes a key. Tell the person what changed.", set, async (p, signal) => {
-      const c = await here(p.environment);
+      const c = await here(p.environment_id);
       const e = c.entries.find(x => x.id === p.id);
       if (!e && p.id.startsWith("window.")) {
         const before = (await inWindow(c)).find(x => x.id === p.id);
         if (before === undefined) return { text: "No change made. MOSS keeps this in its own window: open MOSS on this environment first.", isError: true };
         if (typeof p.value !== typeof before.value || (before.choices && !before.choices.some(x => x.value === p.value))) return { text: "No change made. Choose one of its values.", isError: true };
-        if (wisher(d) !== undefined && !await confirmChange(d, "Change this setting?", { Environment: c.computer, Setting: before.title, ...fromTo(before, p.value) }, signal)) return denied;
-        if (!d.granted() || signal?.aborted) return denied;
+        if (wisher(d) !== undefined && !await confirmChange(d, "Change this setting?", { Environment: c.computer, Setting: before.title, ...fromTo(before, p.value) }, signal)) return NOT_ALLOWED;
+        if (!d.granted() || signal?.aborted) return NOT_GRANTED;
         const after = (await inWindow(c, { id: p.id, value: p.value as string | boolean })).find(x => x.id === p.id);
-        if (after?.value !== p.value) return denied;
+        if (after?.value !== p.value) return unchanged("MOSS's window didn't take the value.");
         d.changed?.("neighbours");
         return ok(after.title + " is now " + JSON.stringify(after.value) + ". Undo by setting " + p.id + " to " + JSON.stringify(before.value) + ".");
       }
-      if (!e) return denied;
+      if (!e) return unchanged(`No setting has the id ${JSON.stringify(p.id.slice(0, 120))}: find it with SettingsSearch.`);
       if (!c.online) return { text: `No change made. ${c.computer} is offline.`, isError: true };
       if (e.kind === "secret" && p.value !== null) return { text: d.bot === undefined ? "No change made. The person enters a secret in Settings themselves." : "No change made. A secret goes through Secrets, never the chat.", isError: true };
       const hand = HAND_ROWS[e.id];
@@ -424,8 +447,8 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const ask = policy?.(e, p.value) ?? false;
       if (ask && d.bot === undefined && e.id === "computer.level") return { text: `No change made. Only the person raises a level: in Settings, Approval level, on ${c.computer}.`, isError: true };
       if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id.startsWith("opensky:") ? "Always allow this app?" : "Always allow these tools?",
-        { Environment: c.computer, Setting: e.title, ...(ask ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return denied;
-      if (!d.granted() || signal?.aborted) return denied;
+        { Environment: c.computer, Setting: e.title, ...(ask ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
+      if (!d.granted() || signal?.aborted) return NOT_GRANTED;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });
       return ok(e.kind === "secret" ? "Key removed. Supply it again through Secrets to restore." :
         entry.title + " is now " + JSON.stringify(entry.value) + ". Undo by setting " + e.id + " to " + JSON.stringify(e.value) + ".");

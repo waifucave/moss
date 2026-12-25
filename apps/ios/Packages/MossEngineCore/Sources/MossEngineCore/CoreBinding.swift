@@ -238,7 +238,7 @@ enum Records {
     }
     /// One file a reply showed, as the phone draws it: no path ever crosses.
     static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
-        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file)
+        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file, shown: f.width.flatMap { w in f.height.map { CGSize(width: Double(w), height: Double($0)) } })
     }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
@@ -455,6 +455,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { let s = try await c.librarySpace(); return MossPhoneKit.LibrarySpace(on: s.on, bytes: Int64(clamping: s.bytes), waiting: Int(clamping: s.waiting)) }
     }
     func removeFromLibrary(_ files: [String]) async throws { try await mapped { try await c.libraryRemove(files: files) } }
+    func librarySmall(_ id: String) async throws -> Data? { try await mapped { try await c.librarySmall(id: id).flatMap { Data(base64Encoded: $0) } } }
     func libraryFiles(_ ids: [String]) async throws -> [MossPhoneKit.KeptFile] {
         try await mapped { try await c.libraryFiles(ids: ids).map { MossPhoneKit.KeptFile(id: $0.id, state: .init(rawValue: $0.state) ?? .none, on: $0.on, size: $0.size.map { Int64(clamping: $0) }) } }
     }

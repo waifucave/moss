@@ -1,8 +1,7 @@
 // One bot's own settings, in a panel for that bot (the owner, 2026-12-16: "secondary click on them should open a settings pannel for
 // them"), drawn as Settings is (the owner, 2026-12-18: "organize the bots settings by tab like we do normal settings"): the same frame,
-// list of tabs and page (SettingsFrame). The first tab, open each time the panel opens, is the bot's face (its name, shape, colour,
-// eyes and temper, the bot drawn beside them); then MOSS's own tabs (model, visual answers, instructions, memory, archive and
-// delete); then, under a thin line, one tab per plugin that has settings for a bot, its rows drawn from each setting's schema. It
+// list of tabs and page (SettingsFrame). First MOSS's own tabs (model, visual answers, instructions, memory, archive and
+// delete; the name and the face are a page of their own, BotLook); then, under a thin line, one tab per plugin that has settings for a bot, its rows drawn from each setting's schema. It
 // opens from the bot's menu in the list (a secondary click, Shift+F10 or the menu key), from the top of its conversation, and from
 // the side panel. Settings holds no bots.
 //
@@ -19,15 +18,15 @@ import { BOT_TAB_ICONS, IconPlugin } from "../../../../../plugins/moss/plugins/s
 import { Card, Pending, Waiting } from "../settings/card";
 import { modelRowText, type BotEdit, type BotFace, type BotRecordRow, type BotRow, type BotSetting, type MemoryFileRow, type ModelRow } from "../../shared/view";
 
-/** MOSS's own tabs of a bot's panel, in their order: the face first (where every open starts), the rest as the page had them. */
-export const BOT_TABS = ["face", "model", "visual-answers", "instructions", "memory", "archive"] as const;
+/** MOSS's own tabs of a bot's panel, in their order; every open starts at the first. */
+export const BOT_TABS = ["model", "visual-answers", "instructions", "memory", "archive"] as const;
 export type BuiltInTab = (typeof BOT_TABS)[number];
-export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { face: "Face", model: "Model", "visual-answers": "Visual answers", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
+export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { model: "Model", "visual-answers": "Visual answers", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
 /** A plugin's tab: `plugin:` and the plugin's id. */
 export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
 
 /** The panel: a dialog over the window, its own close and Escape; it steps aside (hidden, kept) while a card waits in the window.
- *  `tab`: the tab to open at (a link that means one subject); without it, the face. */
+ *  `tab`: the tab to open at (a link that means one subject); without it, the first. */
 export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; /** The line that says a bot waits for the person under it. */ waits?: ReactNode; tab?: string; /** Moves when a setting changed anywhere: the panel reads the bot's again. */ rev?: number }) {
   return (
     <div className="settings-layer" hidden={props.aside === true} data-bot-panel-layer onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
@@ -52,7 +51,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
   const id = props.bot.id;
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.focus(); }, []);
-  const [tab, setTab] = useState<string>(props.tab ?? "face");
+  const [tab, setTab] = useState<string>(props.tab ?? "model");
   // Opened again at another tab while it is open: follow it.
   useEffect(() => { if (props.tab !== undefined) setTab(props.tab); }, [props.tab]);
   const [rec, setRec] = useState<BotRecordRow | "waiting" | undefined>(undefined);
@@ -96,15 +95,14 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
     }),
     ...groups.map((g) => ({ id: pluginTab(g.pluginId), title: g.name, icon: <IconPlugin section={g.pluginId} /> })),
   ];
-  // A plugin's tab asked for before the plugins' rows are read stays asked for; one no plugin has is the face.
-  const current = tabs.some((t) => t.id === tab) || (rows === undefined && tab.startsWith("plugin:")) ? tab : "face";
+  // A plugin's tab asked for before the plugins' rows are read stays asked for; one no plugin has is the first.
+  const current = tabs.some((t) => t.id === tab) || (rows === undefined && tab.startsWith("plugin:")) ? tab : "model";
   const group = groups.find((g) => pluginTab(g.pluginId) === current);
   const name = rec !== undefined && rec !== "waiting" ? rec.name : props.bot.name;
   const next = `Changes apply from ${name}'s next turn.`;
   const help: Partial<Record<BuiltInTab, string>> = {
-    face: `The traits shown are the ones ${name} has now. Pick another to change it. ${next}`,
     model: next,
-    "visual-answers": `Replies can include choices, links, photos, maps and sessions. ${next}`,
+    "visual-answers": `Replies can include links, photos, maps and sessions. ${next}`,
     instructions: `Who the bot is, how it talks, what it cares about. ${next}`,
     memory: `What ${name} keeps in its memory folder, read only.`,
   };
@@ -154,20 +152,6 @@ function BuiltIn(props: {
 }) {
   const { rec, models, dflt, edit } = props;
   switch (props.tab) {
-    case "face":
-      return (
-        <>
-          <header className="ma2-bot__head" data-settings="name">
-            <Face name={rec.name} {...(rec.face !== undefined ? { face: rec.face } : {})} mood={props.mood} size={64} surface="page" />
-            <div className="ma2-bot__who">
-              <NameField name={rec.name} onSave={(name) => edit({ name }, "Name saved.")} />
-            </div>
-          </header>
-          <section className="settings-section" data-settings="face">
-            <FacePicker name={rec.name} {...(rec.face !== undefined ? { face: rec.face } : {})} onPick={(face, said) => void edit({ face }, said)} />
-          </section>
-        </>
-      );
     case "model":
       return <ModelRows rec={rec} models={models} dflt={dflt} edit={edit} />;
     case "visual-answers":
@@ -302,7 +286,7 @@ export function Memory(props: { bot: string; name: string }) {
   return (
     <section className="settings-section" data-settings="memory">
       {files === undefined ? <Pending /> : files === "waiting" ? <Waiting what="memory" />
-        : files.length === 0 ? <p className="muted small" data-memory-empty>{props.name} hasn't written any memory yet.</p> : (
+        : files.length === 0 ? <p className="side__none" data-memory-empty>What {props.name} remembers about you and your work shows up here.</p> : (
           <ul className="ma2-memory" data-memory-files>
             {files.map((f) => (
               <li key={f.path} data-memory-file={f.path}>
@@ -323,19 +307,6 @@ export function Memory(props: { bot: string; name: string }) {
   );
 }
 
-
-function NameField(props: { name: string; onSave: (name: string) => Promise<boolean> }) {
-  const [v, setV] = useState(props.name);
-  useEffect(() => { setV(props.name); }, [props.name]);
-  const changed = v.trim() !== "" && v.trim() !== props.name;
-  const save = (): void => { if (changed) void props.onSave(v.trim()); };
-  return (
-    <div className="ma2-inline">
-      <input className="ma2-field ma2-name" value={v} maxLength={80} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(); } }} aria-label="The bot's name" />
-      <button type="button" className="text-button text-button--solid" disabled={!changed} onClick={save}>Save</button>
-    </div>
-  );
-}
 
 /** The instructions as the engine serves them (`bot.instructions.get`, read when the panel opens) and the person's draft. */
 interface InstructionsState { now: string | "waiting" | undefined; v: string; setV: (v: string) => void; setNow: (v: string) => void }

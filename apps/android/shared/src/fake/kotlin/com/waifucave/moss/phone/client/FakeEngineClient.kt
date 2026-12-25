@@ -1067,6 +1067,12 @@ class FakeEngineClient(
     override suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> =
         ids.map { keptStates[it] ?: com.waifucave.moss.phone.model.KeptFile(it, com.waifucave.moss.phone.model.KeptFile.State.none) }
 
+    /** The small pictures of sent ones, by their id, and which were asked for. */
+    val smallPictures = mutableMapOf(KeptFileSamples.files[3].id to KeptFileSamples.small)
+    val smallAsked = mutableListOf<String>()
+    var smallFails: Exception? = null
+    override suspend fun smallPicture(id: String): ByteArray? { smallAsked += id; smallFails?.let { throw it }; return smallPictures[id] }
+
     /** Bytes a test stages for `replyFile`, keyed `"session#seq#n"`. */
     val replyFileBytes = mutableMapOf<String, ByteArray>()
     val replyFileRequests = mutableListOf<Triple<String, Long, Int>>()

@@ -693,8 +693,11 @@ describe("the sessions' records across environments", () => {
 
     // The person's yes for Luna's session on Studio, recorded there: on the laptop's copy it's no grant.
     side.host.recordCore(luna, { type: "session_grant", key: USER_BROWSER_PARTITION_GRANT, cardId: "card_studio" });
-    await waitFor("the grant's record on the laptop", () => there.head(luna) === side.host.head(luna));
-    const copied = there.history(luna).at(-1)!;
+    // Its own record, not as many records as Studio has: the laptop's log counts one as soon as it holds it, `history` tells
+    // of it once every record before it is on the drive.
+    const grantThere = () => there.history(luna).find((r) => r.type === "driver" && r.event.type === "session_grant_copied");
+    await waitFor("the grant's record on the laptop", () => grantThere() !== undefined);
+    const copied = grantThere()!;
     expect(copied).toMatchObject({ type: "driver", event: { type: "session_grant_copied", key: USER_BROWSER_PARTITION_GRANT, from: links.key.id } });
     expect(JSON.stringify(copied)).not.toContain("card_studio");
     const deny = { request: async () => ({ allowed: false }) as never };

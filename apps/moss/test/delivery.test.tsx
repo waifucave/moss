@@ -84,43 +84,20 @@ const bot: BotRow = { id: "kite", name: "Kite", mood: "idle", unread: false };
 const REPORT = (i: number, text: string, title: string, tone: "ok" | "bad" | "quiet" = "quiet", markdown = true): Message => ({ id: `s:${i}`, from: "report", text, at: 1_000 + i, report: { title, tone, markdown } });
 
 describe("the window draws them", () => {
-  test("a report is a small card with its title and its words as Markdown; a failed end is marked; an empty one shows its state", async () => {
+  // The owner, 2026-12-24: what an agent, another bot, a session or a plugin tells the bot is for the bot; it says itself what the person should know.
+  // (Until then each was a small card in the chat.)
+  test("what only the bot is told isn't in its chat; a note is", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
       REPORT(1, "I changed **three** files.", "Codex finished", "ok"),
       REPORT(2, "", "Codex crashed", "bad"),
-      REPORT(3, "Can you check the budget?", "From Juniper"),
-      REPORT(4, "<b>not bold</b>", "From moss/voice", "quiet", false),
       { id: "s:5", from: "note", text: "Servers: Two servers were added.", at: 1_005 },
     ] }, live);
     const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
     await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
-    const cards = [...r.container.querySelectorAll("[data-bubble=report]")];
-    expect(cards.map((c) => c.querySelector("[data-report-title]")?.textContent)).toEqual(["Codex finished", "Codex crashed", "From Juniper", "From moss/voice"]);
-    expect(cards[0]!.textContent).toContain("I changed three files.");
-    expect(cards[0]!.textContent).not.toContain("**");
-    expect(cards[1]!.getAttribute("data-status")).toBe("failed");
-    expect(cards[1]!.querySelector("[data-report-body]")).toBeNull();
-    // A plugin's words stay text.
-    expect(cards[3]!.querySelector("b")).toBeNull();
-    expect(cards[3]!.textContent).toContain("<b>not bold</b>");
-    expect(r.container.querySelector(".note[data-bubble=note]")?.textContent).toBe("Servers: Two servers were added.");
-    // None is the person's bubble or a tool row.
-    expect(r.container.querySelectorAll(".bubble--user").length).toBe(0);
-  });
-
-  test("a long report is folded to a few lines with Show all, which opens it", async () => {
-    const live: { fn?: (b: string, m: Message) => void } = {};
-    const long = Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`).join("\n\n");
-    (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [REPORT(1, long, "Codex finished", "ok")] }, live);
-    const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
-    await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
-    const toggle = r.container.querySelector("[data-report-toggle]") as HTMLElement;
-    expect(toggle.textContent).toBe("Show all");
-    expect(r.container.querySelector(".cl-conv-fold")?.hasAttribute("data-open")).toBe(false);
-    await act(async () => { fireEvent.click(toggle); });
-    expect(r.container.querySelector(".cl-conv-fold")?.hasAttribute("data-open")).toBe(true);
-    expect(toggle.textContent).toBe("Show less");
+    await act(async () => { live.fn!("kite", REPORT(6, "Can you check the budget?", "From Juniper")); live.fn!("kite", REPORT(7, "<b>not bold</b>", "From moss/voice", "quiet", false)); await new Promise((res) => setTimeout(res, 30)); });
+    expect([...r.container.querySelectorAll("[data-bubble]")].map((b) => b.textContent)).toEqual(["Servers: Two servers were added."]);
+    for (const words of ["three", "Codex", "budget", "not bold"]) expect(r.container.textContent).not.toContain(words);
   });
 });
 

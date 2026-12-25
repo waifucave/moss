@@ -30,7 +30,7 @@ import { installedModelPlugins } from "../model-plugins";
 import type { ModelPlugins } from "../model-plugins/service";
 import { providerFor } from "../provider-selection";
 import { activeCatalog } from "../model-plugins/catalog-source";
-import { localAddress, LOCAL_MODEL_GONE, LOCAL_PROVIDER_ID, localModel } from "../../local-model/address";
+import { localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel } from "../../local-model/address";
 import { isLocalServerProvider } from "../model-plugins/local-servers";
 import { providerGrantKey } from "../../bots/provider-consent";
 import type { SessionGrants } from "../../sessions/grants";
@@ -60,7 +60,7 @@ export function botProviderFill(deps: BotProviderFillDeps): (model: string, opti
     options.model = runtimeModelId(model);
     // The model MOSS runs itself: every session reaches the one engine through its door, on this computer.
     const own = selection.providerId === LOCAL_PROVIDER_ID ? localModel() : undefined;
-    if (selection.providerId === LOCAL_PROVIDER_ID && own === undefined) throw new ContractError("not_installed", LOCAL_MODEL_GONE);
+    if (selection.providerId === LOCAL_PROVIDER_ID && own === undefined) throw new ContractError("not_installed", localModelGone());
     const baseUrl = (own === undefined ? undefined : localAddress(ctx?.sessionId)) ?? providerBaseUrlFor(deps.settings?.(), selection.providerId);
     // An endpoint of the user's own may serve models the catalog doesn't list (a local server's own names), as
     // `bot.setUserLayer` accepts them: the runtime takes an unlisted id there (only for a provider whose catalog isn't

@@ -73,9 +73,11 @@ export const USAGE_METHODS = {
       from: Timestamp, to: Timestamp,
       /** Another environment's own; without it, this one's. */
       computer: ComputerName.optional(),
-      /** `day` is the UTC date; a row with no bot or session groups under `-`; by source, private chats are `private-chats`. */
+      /** `day` is the date in `timeZone`; a row with no bot or session groups under `-`; by source, private chats are `private-chats`. */
       groupBy: z.enum(["source", "model", "bot", "computer", "day", "session"]),
       bot: BotId.optional(), session: SessionId.optional(),
+      /** With `day`: the zone of the one who looks (an IANA name, `Europe/Berlin`), whose midnights part the days. Without it, the environment's own. */
+      timeZone: utf16(64, 1).optional(),
     }),
     result: z.object({
       groups: z.array(z.object({

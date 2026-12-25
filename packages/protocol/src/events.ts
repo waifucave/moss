@@ -100,6 +100,10 @@ export const UserMessageImageRef = z.object({
   path: utf16(USER_MESSAGE_IMAGE_PATH_MAX, 1),
   /** The library's copy of it as it was when it was sent; none on a message from before, or of one it couldn't take. */
   file: KeptFileId.optional(),
+  /** How large it is shown, from its own header, as the engine read it when it was sent: so its place has its size before its small picture is
+   *  there. Together, or neither. */
+  width: z.number().int().min(1).max(1_000_000).optional(),
+  height: z.number().int().min(1).max(1_000_000).optional(),
 });
 export type UserMessageImageRef = z.infer<typeof UserMessageImageRef>;
 

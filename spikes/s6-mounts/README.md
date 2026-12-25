@@ -1,6 +1,6 @@
 # Spike S6 — folder-tree mounts
 
-The checks behind [the S6 report](../../docs/research/2026-11-05-s6-mounts.md): mounting another
+The checks behind [the S6 report](../../docs/archive/research/2026-11-05-s6-mounts.md): mounting another
 computer's folder with FUSE (Linux), WinFsp (Windows) and FSKit (macOS); speed across the
 mount against local disk; failing fast when the computer drops.
 

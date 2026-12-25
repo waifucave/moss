@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMPUTER_WAKE_CLIENT_NAME, DISPATCH_WAKE_CLIENT_NAME } from "@waifucave/moss-protocol";
+import { ownDay } from "@waifucave/moss-protocol/own-day";
 import type { Provider, TurnInputItem } from "../providers/types";
 import type { SessionStore } from "../sessions/store";
 import type { Settings } from "../settings";
@@ -218,7 +219,7 @@ export class Dreamer {
     const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md") && !RESERVED_FILES.has(f)) : [];
     const memories = files.map((f) => `--- ${f} ---\n${readFileSync(join(dir, f), "utf8")}`).join("\n\n") || "(no memories yet)";
     const tombstones = existsSync(join(dir, "tombstones.md")) ? readFileSync(join(dir, "tombstones.md"), "utf8") : "(none)";
-    const today = new Date(this.now()).toISOString().slice(0, 10);
+    const today = ownDay(this.now());
     const content = `Today's date: ${today}\n\n## Current memory files\n${memories}\n\n## Tombstones (never re-learn)\n${tombstones}\n\n## Transcript window (events ${state.watermarkSeq + 1}..${upTo})\n${transcript}`;
     const input: TurnInputItem[] = [{ type: "message", role: "user", content }];
 

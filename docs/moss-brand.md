@@ -1,6 +1,6 @@
 # MOSS Code's logo
 
-The logo is the Shards mark: a disc cut into four pieces and joined again, the gaps showing one colour, the seam. It comes from the owner's Shards icon kit. The mark SVGs live in `assets/brand/moss-code/mark/`; the app-icon SVGs live beside them in `app-icon/`, and MOSS's own masters in `assets/brand/moss/`.
+The logo is the Shards mark: a disc cut into four pieces and joined again, the gaps showing one colour, the seam. It comes from the Shards icon kit. The mark SVGs live in `assets/brand/moss-code/mark/`; the app-icon SVGs live beside them in `app-icon/`, and MOSS's own masters in `assets/brand/moss/`.
 
 | Colour | Hex |
 | --- | --- |
@@ -13,7 +13,7 @@ The mark is recut for small sizes (the gaps widen, and below 32 px it drops to t
 
 ## The app icons
 
-An app-icon master may use gradients: the owner's shaded icons (2026-12-19) won over the plain-shapes rule, which keeps holding for the marks (tray templates, tinted layers, the in-app mark). MOSS Code's icon is the faceted gold gem on its dark tile (`assets/brand/moss-code/app-icon/app-icon.svg`; paper and rounded copies beside it). MOSS's icon is the gold ball with two upright eyes and one diagonal cut on its paper tile (`assets/brand/moss/app-icon.svg`): white eyes in the light appearance, ink eyes on the dark tile (`app-icon-dark.svg`); `app-icon-small.svg` is the light drawing with larger eyes, for 32 px and below. The tray and menu-bar templates are the Shards mark, not the app icon, and are unchanged.
+An app-icon master may use gradients: the shaded icons of 2026-12-19 won over the plain-shapes rule, which keeps holding for the marks (tray templates, tinted layers, the in-app mark). MOSS Code's icon is the faceted gold gem on its dark tile (`assets/brand/moss-code/app-icon/app-icon.svg`; paper and rounded copies beside it). MOSS's icon is the gold ball with two upright eyes and one diagonal cut on its paper tile (`assets/brand/moss/app-icon.svg`): white eyes in the light appearance, ink eyes on the dark tile (`app-icon-dark.svg`); `app-icon-small.svg` is the light drawing with larger eyes, for 32 px and below. The tray and menu-bar templates are the Shards mark, not the app icon, and are unchanged.
 
 ## Where each file goes
 
@@ -59,4 +59,4 @@ The [Craft build adapters](../vendor/craft/README.md#moss-icons-in-the-editor-ca
 
 ## Your shard in MOSS Code
 
-Settings → Appearance → Shard edits one personal design. Tabs follow each session’s mood; while an agent works, its conversation shows dots in the person's own colour (the owner, 2026-12-22, in place of the shard there). The list heading and canvas toolbar show the same design, while rows and blocks identify the agent and its state. Paired phones read and write the account entry `plugin:moss/shell.appearance.shard` through `settings.list` and `settings.set`. Its text value is a seed alone or JSON text such as `{"seed":"Garden","shape":"tile","pieces":4,"seam":"#E76F81"}`. Only the seed is required. Version 1 accepts disc, egg, tile, dome, pebble or lozenge, 3–5 pieces and a six-digit hex seam. Use `makeBot("session-5")` (pink tile) when absent. Let the kit choose the cut by size. Use `moss settings get plugin:moss/shell.appearance.shard` to print the design or `moss settings set plugin:moss/shell.appearance.shard Garden` to set a seed.
+Settings → Appearance → Shard edits one personal design. Tabs follow each session’s mood; while an agent works, its conversation shows dots in the person's own colour (in place of the shard there, since 2026-12-22). The list heading and canvas toolbar show the same design, while rows and blocks identify the agent and its state. Paired phones read and write the account entry `plugin:moss/shell.appearance.shard` through `settings.list` and `settings.set`. Its text value is a seed alone or JSON text such as `{"seed":"Garden","shape":"tile","pieces":4,"seam":"#E76F81"}`. Only the seed is required. Version 1 accepts disc, egg, tile, dome, pebble or lozenge, 3–5 pieces and a six-digit hex seam. Use `makeBot("session-5")` (pink tile) when absent. Let the kit choose the cut by size. Use `moss settings get plugin:moss/shell.appearance.shard` to print the design or `moss settings set plugin:moss/shell.appearance.shard Garden` to set a seed.
