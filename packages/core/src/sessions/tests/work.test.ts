@@ -5,7 +5,7 @@
 import { keepEditLines, stretch } from "../../diffs/edit-lines";
 import { afterAll, describe, expect, test } from "bun:test";
 import { FolderPoints } from "../work/points";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionTask, type SessionView, type SessionWork, type SessionWorkCall } from "@waifucave/moss-protocol";
@@ -20,6 +20,7 @@ import { WorkFeed, type WorkHost } from "../work/feed";
 import { askGithub, askQuery, type GhRunner, madePrs, makesPr } from "../work/github";
 import { AGAIN_MS, ASK_GAP_MS, CHECKS_EVERY_MS, OPEN_EVERY_MS, PullRequests, type PullsTimer } from "../work/pulls";
 import * as gitRuns from "../work/git";
+import { localTierShippedByRepository } from "../../runtime-sdk/host/run-home/settings";
 import { branchesOf, githubRepoOf, repoOf } from "../work/repo";
 import { askComputer, mountSessionWork, sessionWork, type SessionWorkDeps } from "../work/rpc";
 import { SeenChanges } from "../work/seen";
@@ -912,4 +913,26 @@ describe("what a runtime tells of its background tasks", () => {
     records.push(driver(4, { type: "tool_call", callId: "c", name: "Edit" }));
     expect((await steps.of("s_code")).count).toBe(3);
   });
+});
+
+// (A session's start asks it. The person's git and the engine's reads of a repository: test/platform/program-answer.test.ts, on every system.)
+describe.skipIf(process.platform === "win32")("a program that has ended while something else holds its output", () => {
+  const quickly = async <T>(ask: () => Promise<T>): Promise<T> => {
+    const at = Date.now(), answer = await ask();
+    expect(Date.now() - at).toBeLessThan(8_000);
+    return answer;
+  };
+  const holding = (words: string): string => {
+    const f = join(temp("holding"), "git");
+    writeFileSync(f, `#!/bin/sh\nsleep 25 &\nprintf '${words}'\n`, { mode: 0o755 });
+    return f;
+  };
+
+  test("whether a settings file belongs to the repository is answered all the same", async () => {
+    const root = temp("shipped"), file = join(root, ".moss", "settings.local.json");
+    mkdirSync(join(root, ".moss"));
+    writeFileSync(file, "{}");
+    expect(await quickly(() => localTierShippedByRepository(root, ".moss", holding("100644 abc 0\\t.moss/settings.local.json\\000")))).toBe(true);
+    expect(await quickly(() => localTierShippedByRepository(root, ".moss", holding("")))).toBe(false);
+  }, 60_000);
 });

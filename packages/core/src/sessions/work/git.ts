@@ -4,7 +4,9 @@
 //   line ends (`lineEnds`): without it every file of a Windows checkout reads as changed, each of its lines.
 // - `personGit`: what the person pressed (switching a branch, pushing one): their own git, with their own config and
 //   sign-ins, but never a question: no terminal, no password window. What it says goes to the caller, never to a log.
+import { basename } from "node:path";
 import { gitProgram } from "../../platform/git-program";
+import { outputOf } from "../../platform/program-answer";
 
 const GIT_TIMEOUT_MS = 15_000;
 /** A read that takes this long is said in the engine's log: which command, and whether git itself was slow or its output stayed open after it. */
@@ -94,10 +96,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
     const chunks: Uint8Array[] = [];
     let size = 0;
     let cut = false;
-    const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
+    for await (const value of outputOf(proc, proc.stdout as ReadableStream<Uint8Array>, `git ${args[0]}`)) {
       if (size + value.length > maxBytes) {
         cut = true;
         proc.kill();
@@ -131,6 +130,8 @@ export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; 
   const env: Record<string, string> = {};
   for (const k of ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "HOMEDRIVE", "HOMEPATH", "TEMP", "TMP", "PATHEXT", "COMSPEC"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
   Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", LC_ALL: "C", ...o.env });
+  // The program and what it is asked to do, for the log: never its other words (an address, a name).
+  const called = [basename(argv[0]!), argv.slice(1).find((a, i, all) => /^[a-z][a-z-]*$/.test(a) && all[i - 1] !== "-c")].filter(Boolean).join(" ");
   let proc: ReturnType<typeof Bun.spawn>;
   try {
     proc = Bun.spawn(argv, { windowsHide: true, ...(o.cwd === undefined ? {} : { cwd: o.cwd }), env, stdin: o.input === undefined ? "ignore" : new TextEncoder().encode(o.input), stdout: "pipe", stderr: "pipe" });
@@ -145,10 +146,7 @@ export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; 
   const read = async (stream: ReadableStream<Uint8Array>, max: number, said?: (text: string) => void): Promise<string> => {
     const chunks: Uint8Array[] = [];
     let size = 0;
-    const reader = stream.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
+    for await (const value of outputOf(proc, stream, called)) {
       size += value.length;
       // Read on to its end, so the program never waits on a full pipe; only what fits is kept.
       if (size <= max) chunks.push(value);
