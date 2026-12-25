@@ -130,6 +130,6 @@ describe("the Creative manifest", () => {
     const shown = [m.name, m.description, ...m.contributes.ui.map((u) => u.title ?? ""), ...["vector", "pdf", "design", "photo", "photos"].map((i) => readFileSync(join(ROOT, "assets", `${i}.svg`), "utf8"))].join("\n");
     expect(shown.replace(/\.(vectorcraft|figcraft)/g, "")).not.toMatch(/artcraft|vectorcraft|pdfcraft|figcraft/i);
     for (const app of [...APPS, { id: LIBRARY.id }]) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
-    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector, PDF and Design run VectorCraft, PdfCraft and FigCraft by the ArtCraft team (MIT or Apache-2.0), in MOSS’s own patched builds of them");
+    expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector, PDF, Design and Photo run VectorCraft, PdfCraft, FigCraft and PhotoCraft by the ArtCraft team (MIT or Apache-2.0), in MOSS’s own patched builds of them");
   });
 });

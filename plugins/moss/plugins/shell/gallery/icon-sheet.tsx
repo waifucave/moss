@@ -263,6 +263,7 @@ const guides = {
   deckcraft: ["slides", "Slides", "Presenting"],
   vectorcraft: ["vector", "Drawing", "Vector tools", "Illustration", "Selection", "Distortion", "Symbol tools"],
   pdfcraft: ["pdf", "PDF", "Review"],
+  photocraft: ["image", "Type and masks", "Crop and mirror", "Drawing", "Colour"],
   lightcraft: ["photos", "Photos", "Photo library", "Filters"],
   filmcraft: ["video", "Timeline", "Clip editing", "Video"],
   effectcraft: ["motion", "Motion", "Layer tools"],

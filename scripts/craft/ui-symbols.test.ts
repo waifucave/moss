@@ -40,7 +40,7 @@ test("every editor MOSS builds installs the hook in its web shell", () => {
   for (const id of Object.keys(readPins().editors)) {
     const text = readdirSync(patchDir(id)).map((f) => readFileSync(join(patchDir(id), f), "utf8")).join("\n");
     expect(text, id).toContain("+mod moss_symbols;");
-    expect(text, id).toMatch(/^\+\s+moss_symbols::install\(/m);
+    expect(text, id).toMatch(/^\+\s+(crate::)?moss_symbols::install\(/m);
   }
 });
 
