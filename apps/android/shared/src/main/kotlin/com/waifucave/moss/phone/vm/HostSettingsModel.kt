@@ -27,6 +27,8 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
     /** The connectors that list no tools until they are connected. */
     var waitingTools by mutableStateOf<List<HostToolGroup>>(emptyList()); private set
     var secrets by mutableStateOf<List<SavedSecret>?>(null); private set
+    /** The sign-ins of the connectors that have some, by plugin; read while its page is open. */
+    var signIns by mutableStateOf<Map<String, List<ServiceSignIn>>>(emptyMap()); private set
     var providers by mutableStateOf<List<KeylessProvider>?>(null); private set
     private var bots by mutableStateOf(emptyMap<String, String>())
     var busy by mutableStateOf(emptySet<String>()); private set
@@ -41,7 +43,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
         turn++
         checked = false; offered = false
         plugins = emptyList(); devices = emptyList(); rules = emptyList(); bots = emptyMap()
-        muted = null; tools = null; waitingTools = emptyList(); secrets = null; providers = null
+        muted = null; tools = null; waitingTools = emptyList(); secrets = null; providers = null; signIns = emptyMap()
         busy = emptySet(); notes = emptyMap(); raisedCard = null
     }
 
@@ -83,6 +85,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
         // A kept rule names its bot by its id; MOSS shows the bot's name.
         if (app == PhoneApp.moss) try { bots = client.bots().associate { it.id to it.name } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
+    suspend fun loadSignIns(plugin: String) = read(HostCalls.serviceSignIns(plugin)) { signIns = signIns + (plugin to it) }
     suspend fun loadSecrets() { if (app == PhoneApp.moss) read(HostCalls.secrets) { secrets = it } }
 
     /** Every provider that takes a key and has none: each plugin that is on says its own sign-ins, a few at a time. */

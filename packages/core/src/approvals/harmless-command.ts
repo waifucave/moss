@@ -9,6 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
 import type { Os } from "@waifucave/moss-protocol";
+import { livePlaceOf } from "../fence/live-mounts";
 import { runLaterByName } from "../fence/sandbox-settings";
 import { secretPlaceOf } from "../fence/secret-reads";
 
@@ -226,7 +227,7 @@ class Judge {
     if (ws.length === 1 && (ws[0]!.text === "done" || ws[0]!.text === "fi")) return true;
     while (ws.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0]!.text)) {
       // A variable for the line itself is only a name; one a program reads can change what it does.
-      if (ws.length > 1 && !ENV_OK.test(ws[0]!.text.slice(0, ws[0]!.text.indexOf("=")))) return false;
+      if (ws.length > 1 && !(ws[0]!.text.startsWith("IFS=") && ws[1]!.text === "read") && !ENV_OK.test(ws[0]!.text.slice(0, ws[0]!.text.indexOf("=")))) return false;
       ws = ws.slice(1);
     }
     return ws.length === 0 || this.#command(ws);
@@ -254,6 +255,8 @@ class Judge {
         return true;
       }
       case "popd": this.#cwd = undefined; return true;
+      // It fills a name, as a loop does; one a program reads can change what it does.
+      case "read": return texts.every((t) => t === "" || !/^[A-Z][A-Z0-9_]*$/.test(t));
       case "export": return args.every((a) => ENV_OK.test(a.text.split("=")[0]!));
       case "time": case "nohup": case "command": case "nice": return args.length > 0 && !texts[0]!.startsWith("-") && this.#command(args);
       case "timeout": return args.length > 1 && /^\d+[smh]?$/.test(texts[0]!) && this.#command(args.slice(1));
@@ -428,7 +431,8 @@ export function harmlessHere(command: string, o: { cwd: string | undefined; root
   const roots = [...new Set([...o.roots, ...(o.temps ?? [tmpdir(), "/tmp"])].flatMap((r) => [r, real(r)]))];
   return harmlessCommand(command, {
     ...(o.cwd === undefined ? {} : { cwd: o.cwd }), roots, home: o.userHome,
-    secret: (p) => secretPlaceOf(p, { userHome: o.userHome, os: o.os, cwd: o.cwd ?? o.userHome }) !== undefined,
+    // Another environment's live folder goes by its name alone: its real path would have the engine wait for that environment, which judges what is opened there.
+    secret: (p) => livePlaceOf(p, o.mossHome, o.os) === undefined && secretPlaceOf(p, { userHome: o.userHome, os: o.os, cwd: o.cwd ?? o.userHome }) !== undefined,
     runsLater: (p) => runLaterByName(p, { userHome: o.userHome, mossHome: o.mossHome, os: o.os }),
     project: (f) => projectOf(f, o.userHome),
   });

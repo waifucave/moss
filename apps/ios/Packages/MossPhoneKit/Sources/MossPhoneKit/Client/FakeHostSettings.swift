@@ -5,7 +5,8 @@ import Foundation
 /// tests read it exactly as they read the real one. A typed value is counted, never kept.
 struct FakeHostSettings {
     struct Tool { var name: String; var title: String; var permission = "ask"; var availability = "on-demand"; var declared = "on-demand"; var isNew = false; var readOnly = false; var rules: [(bot: String, computers: [String])] = [] }
-    struct Plugin { var id: String; var name: String; var source = "bundled"; var enabled = true; var state = "running"; var reason: String?; var labels: [String] = []; var keys: [(secret: String, stored: Bool)] = []; /** What the person fills in on the computer before it can be on. */ var missing: String? }
+    struct Plugin { var id: String; var name: String; var source = "bundled"; var enabled = true; var state = "running"; var reason: String?; var labels: [String] = []; var keys: [(secret: String, stored: Bool)] = []; /** What the person fills in before it can be on. */ var missing: String?
+        /** `plugin.list`'s `setUp`: its steps, its connector's id and the sign-ins that follow. */ var steps: [(text: String, url: String?)] = []; var connector = ""; var signIns: [(name: String, account: String?)] = []; var macAsks = false }
     struct Device { var id: String; var name: String; var kind: String; var apps: [String] = []; var isThis = false; var isMain = false; var online = false; var lastSeenAt: Int64?; var isCaller = false }
     struct Refused: Error { var words: String }
 
@@ -45,6 +46,30 @@ struct FakeHostSettings {
         return reads.map { Tool(name: name($0), title: $0, permission: $0 == "Read a person" ? "ask" : "allow", readOnly: true) }
             + changes.map { Tool(name: name($0), title: $0, permission: $0 == "Delete a page" || $0 == "Share a page" ? "deny" : "ask", isNew: $0 == "Create a view",
                                  rules: $0 == "Create a page" ? [("alpha", [here])] : $0 == "Add a row" ? [("", [here])] : []) }
+    }
+
+    /// GitHub as MOSS ships it: off, and its token is still missing. Its steps are its manifest's, shortened.
+    static let github = Plugin(id: "moss/github", name: "GitHub", enabled: false, state: "off", missing: "Token", steps: [
+        ("Open GitHub's page for a new token, signed in to GitHub. It is filled in already: it reads your code, and reads and writes issues and pull requests.", "https://github.com/settings/personal-access-tokens/new?name=MOSS"),
+        ("Under Repository access choose which repositories it is for. Change what you like, then press Generate token.", nil),
+        ("Copy the token into Token below.", nil),
+        ("Press Turn on above. When the token runs out after 90 days, make a new one here.", nil)], connector: "github")
+    /// Slack with its app filled in: what is left is the sign-in.
+    static let slack = Plugin(id: "moss/slack", name: "Slack", steps: [
+        ("Open Slack's page for a new app, signed in to Slack. It is filled in already: choose your workspace, then press Next and Create.", "https://api.slack.com/apps?new_app=1"),
+        ("On the page that opens, under App Credentials, copy the Client ID into App id below, and the Client Secret into App secret.", nil),
+        ("Press Turn on above, then sign in under Sign-ins.", nil)], connector: "slack", signIns: [("Slack", nil)])
+    /// Meta, whose one field is a plain one, still empty.
+    static let meta = Plugin(id: "moss/meta", name: "Meta", enabled: false, state: "off", missing: "App id", steps: [
+        ("Open your apps on Meta's page for developers, signed in with the Facebook account your ads are in, and create an app, or open one you have.", "https://developers.facebook.com/apps"),
+        ("Copy the app's id into App id below.", nil),
+        ("Press Turn on above, then sign in under Sign-ins.", nil)], connector: "meta", signIns: [("Meta", nil)])
+    /// Their fields in the settings list. The key is made up and never held: only whether one is kept.
+    static func setUpFields(token: Bool, at: Int64) -> [SettingsEntry] {
+        [SettingsEntry(id: "plugin:moss/github.token", section: "plugin:moss/github", title: "Token", kind: "secret", set: token, belongs: .person, asOf: at),
+         SettingsEntry(id: "plugin:moss/slack.appId", section: "plugin:moss/slack", title: "App id", kind: "text", value: .text("made-up-app"), belongs: .person, asOf: at),
+         SettingsEntry(id: "plugin:moss/slack.appSecret", section: "plugin:moss/slack", title: "App secret", kind: "secret", set: true, belongs: .person, asOf: at),
+         SettingsEntry(id: "plugin:moss/meta.appId", section: "plugin:moss/meta", title: "App id", kind: "text", value: .text(""), belongs: .person, asOf: at)]
     }
 
     static func sample(_ name: String, now: Int64) -> FakeHostSettings {
@@ -95,6 +120,12 @@ struct FakeHostSettings {
             return .json(json(["plugins": plugins.map { x -> [String: Any] in
                 var o: [String: Any] = ["id": x.id, "name": ["en": x.name], "state": x.state, "enabled": x.enabled, "source": x.source, "labels": x.labels]
                 if let r = x.reason { o["reason"] = r }
+                if x.macAsks { o["macAsks"] = true }
+                if !x.steps.isEmpty {
+                    var up: [String: Any] = ["connector": x.connector, "steps": x.steps.map { step -> [String: Any] in var s: [String: Any] = ["text": step.text]; s["url"] = step.url; return s }]
+                    if !x.signIns.isEmpty { up["signIn"] = true }
+                    o["setUp"] = up
+                }
                 return o
             }]))
         case "plugin.setEnabled":
@@ -109,6 +140,13 @@ struct FakeHostSettings {
         case "plugin.settings.set": return .card(["title": .text("Change this setting?"), "detail": .list([p["key"] as? String ?? ""])])
         case "plugin.auth.list":
             let x = plugins.first { $0.id == id }
+            if let x, !x.signIns.isEmpty {
+                return .json(json(["auth": x.signIns.enumerated().map { i, s -> [String: Any] in
+                    var o: [String: Any] = ["index": i, "method": "oauth-pkce", "name": s.name, "state": s.account == nil ? "signed-out" : "signed-in"]
+                    o["account"] = s.account
+                    return o
+                }]))
+            }
             return .json(json(["auth": (x?.keys ?? []).enumerated().map { ["index": $0.offset, "method": "api-key", "secret": $0.element.secret, "state": $0.element.stored ? "signed-in" : "signed-out"] as [String: Any] }]))
         case "notify.mutes": return .json(json(["muted": muted]))
         case "notify.setMuted":

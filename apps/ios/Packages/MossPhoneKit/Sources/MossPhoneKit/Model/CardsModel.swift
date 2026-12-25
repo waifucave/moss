@@ -92,6 +92,9 @@ public final class CardsModel {
     public private(set) var appActive = true
     /// The surfaces presented now: settled, in front, the app active. Only their viewport is handed to the cards.
     public private(set) var presentedSurfaces: Set<String> = []
+    /// How often a surface came to stand presented. It can leave and come back between two draws of the view, which then sees no change of the viewport;
+    /// this count still changes, so what was reported before, and dropped with the surface's old place, is reported again.
+    public private(set) var presentations: [String: Int] = [:]
     /// Per surface, the frame it waits for: the view presents a frame and answers `framePresented(_:ticket:)`.
     public private(set) var frameRequest: [String: Int] = [:]
 
@@ -119,7 +122,7 @@ public final class CardsModel {
     }
     /// The surface left the screen (or its conversation is reloaded): nothing from it counts.
     public func surfaceGone(_ id: String) {
-        surfaces[id] = nil; presentedSurfaces.remove(id); frameRequest[id] = nil
+        surfaces[id] = nil; presentedSurfaces.remove(id); presentations[id] = nil; frameRequest[id] = nil
     }
     /// The app's scene phase: only an active app's surfaces count.
     public func setAppActive(_ active: Bool) {
@@ -167,6 +170,7 @@ public final class CardsModel {
             s.settled = true
             surfaces[id] = s
             presentedSurfaces.insert(id)
+            presentations[id, default: 0] += 1
             return
         }
         let held = s.pending; s.pending = []
@@ -351,6 +355,7 @@ public final class CardsModel {
             try await client.answer(card: card, option: option, children: children(for: card, with: option))
             replace(with: cards.filter { $0.id != card.id })
             notes[card.id] = nil
+            if option.kind != .deny { await findSetUp(card) }
         } catch let e as CardAnswerError {
             answeredHere.remove(card.id)
             switch e {
@@ -364,6 +369,17 @@ public final class CardsModel {
             answeredHere.remove(card.id)
             notes[card.id] = .failed
         }
+    }
+
+    /// The plugin a yes given on this phone wants to set up: its page in Settings opens, and this is empty again.
+    public private(set) var setUpAsked: String?
+    public func setUpOpened() { setUpAsked = nil }
+    /// "Set up GitHub?" leads to that connector's page. Not where the card came from another environment than this phone is with: the card says where the steps are.
+    private func findSetUp(_ card: Card) async {
+        guard let row = card.accessRow, row.hasPrefix("connector:") else { return }
+        if let on = card.computer, await client.hosts().contains(where: { !$0.isActive && $0.name == on }) { return }
+        let plugins = (try? await client.host(HostRequest.plugins)) ?? []
+        setUpAsked = plugins.first { $0.setUp?.connector == String(row.dropFirst("connector:".count)) }?.id
     }
 
     /// Takes a settled card off the screen.

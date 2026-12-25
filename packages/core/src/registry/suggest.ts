@@ -26,9 +26,9 @@ export const connectedText = (name: string, end: "connected" | "not-allowed"): s
   ? `The user connected ${name}. Its tools are there now: find them with Glossary and go on with what they asked before, without asking again. If nothing waits for it, say in one short sentence that it is connected.`
   : `The user wants ${name}, but macOS doesn't allow it yet. Tell them in one short sentence: it is switched on for MOSS Connect on this Mac in System Settings › Privacy & Security. Then go on without it.`);
 
-/** What it is told when the person said yes on their phone: the steps can't be done there. */
-export const setUpAwayText = (name: string, environment: string): string =>
-  `The user said yes to setting up ${name}, from another device. Nothing opens there: the steps are on ${environment}, in MOSS, Settings, Plugins, ${name}, and what they enter there can't be entered on a phone or in the chat. Tell them that in one or two short sentences. You are told here once ${name} is connected, and then go on with what they asked.`;
+/** What it is told when the person said yes on their phone: its page opens there, and `signIn`: one step is left for this environment. */
+export const setUpAwayText = (name: string, environment: string, signIn = false): string =>
+  `The user said yes to setting up ${name}, on another device. On a phone its page opens there, in MOSS's Settings, Plugins, ${name}: the steps, and the fields for what they enter, which never goes into the chat. ${signIn ? `Only the sign-in at the end is made on ${environment}, on the same page of MOSS there. ` : ""}Say what comes next in one short sentence. You are told here once ${name} is connected, and then go on with what they asked.`;
 
 export interface SuggestAnswer { text: string; isError: boolean }
 
@@ -308,15 +308,15 @@ export class Suggestions {
   }
 
   /** The answer to a set-up card: a no is kept, a yes opened the steps, and the session is told once the service is connected. `away`: the yes was given on
-   *  another device, where nothing opens, and this is the environment the steps are on; the session is told, so that the person hears it. */
+   *  another device, and this is the environment it is set up for; the session is told, so that the person hears what comes next. */
   setUpAnswered(plugin: string, yes: boolean, away?: string): void {
     this.#parts.delete(plugin);
-    const name = away === undefined || !yes ? undefined : setUpList(this.#o.plugins()).find((p) => p.plugin === plugin)?.name;
+    const plugins = this.#o.plugins(), name = away === undefined || !yes ? undefined : setUpList(plugins).find((p) => p.plugin === plugin)?.name;
     const { sessions } = this.#o;
     for (const session of sessions.suggestedBy(plugin)) {
       sessions.setSuggestion(session, undefined);
       if (yes) this.#accepted.set(plugin, session); else sessions.refuseSuggestion(session, plugin);
-      if (name !== undefined) this.#o.tell?.(session, setUpAwayText(name, away!));
+      if (name !== undefined) this.#o.tell?.(session, setUpAwayText(name, away!, signsIn(plugins.find((p) => p.id === plugin))));
     }
   }
 

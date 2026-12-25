@@ -22,8 +22,9 @@
 // 5b. A second request answered No: the plugin stays off; Alpha edits the request back out, and it runs again with no
 //    card.
 // 6. Another bot (a plain bot the row installs: `acceptance-workshop-peer`, the home has no other bot at this point)
-//    is refused `PluginStatus` on the plugin, and its `Edit` of the plugin's file is refused with no card (the fence:
-//    only the bot that built a plugin writes in it); the file is unchanged.
+//    is refused `PluginStatus` on the plugin, and its `Edit` of the plugin's file isn't let through (only the bot
+//    that built a plugin writes in it unasked: refused where the level has a sandbox, else read by the reviewer, here a
+//    card answered No); the file is unchanged.
 // 6b. While her tool's card waits in her conversation, the peer bot's AppScreenshot of her tab draws the card as
 //    placeholders (moss-sealed://placeholder), never a live card frame, and the app logs no sealed ask for a render
 //    window; her card is then pressed in the user's own window.
@@ -31,7 +32,7 @@
 //    builder) is told in her conversation ("… stopped: … PluginStatus ws-greeter has the log."); she edits the throw
 //    back out, and the changed tree starts it again with no card: running, and its tool answers.
 // 8. The drop (row 3.8): Alpha writes a second plugin into her scratch and moves it into the plugins folder with one
-//    `Bash` `mv`, with no card; it lands found behind its OK card, which names her ("Built by MOSS…"); pressed, it
+//    `Bash` `mv` (outside her folders, so the reviewer's to read; here a card, pressed); it lands found behind its OK card, which names her ("Built by MOSS…"); pressed, it
 //    runs and its tool answers.
 // 9. A bot builds a bot (the owner's "can I tell Alpha to create another bot?"): there is no call that makes a bot, a
 //    bot is a plugin with a `bot` entry. Alpha takes `PluginNew`'s `bot` template, writes it with instructions of her
@@ -192,9 +193,9 @@ async function askedCard(ctx: ExampleCtx, cap: string, line: string): Promise<Ca
 }
 
 /** One turn: the fake model's one call of `tool` with `input`, in `session`. Cards the turn raises in the session are
- *  pressed in the window when `press` takes them; any other one there fails the turn (it is denied first, so nothing
- *  hangs). Cards raised outside the session (a plugin's OK card) are left pending and listed. */
-export async function callOnce(ctx: ExampleCtx, session: string, tool: string, input: Record<string, unknown>, press?: (c: Card) => boolean): Promise<TurnResult> {
+ *  pressed in the window when `press` takes them, or answered No when it says "no"; any other one there fails the turn (it
+ *  is denied first, so nothing hangs). Cards raised outside the session (a plugin's OK card) are left pending and listed. */
+export async function callOnce(ctx: ExampleCtx, session: string, tool: string, input: Record<string, unknown>, press?: (c: Card) => boolean | "no"): Promise<TurnResult> {
   const known = new Set((await cardsOf(ctx)).map((c) => c.id));
   const seen = ctx.requests().length;
   const text = callText(tool, input);
@@ -205,9 +206,12 @@ export async function callOnce(ctx: ExampleCtx, session: string, tool: string, i
     for (const c of await cardsOf(ctx)) {
       if (known.has(c.id)) continue;
       known.add(c.id);
-      if (c.session === session && press?.(c) === true) {
+      const says = c.session === session ? press?.(c) : undefined;
+      if (says === true) {
         await ctx.pressCard(`the ${tool} turn's ${c.kind} card`, (x) => x.id === c.id);
         pressed.push(c);
+      } else if (says === "no") {
+        await ctx.denyCard(c.id);
       } else if (c.session === session) {
         await ctx.denyCard(c.id).catch(() => undefined);
         fail(`${tool} raised a ${c.kind}${c.change !== undefined ? ` (${c.change})` : ""} card at the default level`);
@@ -426,7 +430,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
 
   // 6. Another bot: no status, no edit.
   let peerSession: string | undefined;
-  await own(() => stepOf("6. another bot can't read its status or edit it", async () => {
+  await own(() => stepOf("6. another bot can't read its status, and doesn't edit it without the person's yes", async () => {
     // No plugin ships a bot (G8): the other bot is one the person makes (bot.create), on Alpha's model (the run's one keyed
     // model; a new bot starts on the person's default, which this home doesn't have signed in).
     const alphaModel = (await ctx.rpc.request<{ bots: { id: string; model?: string }[] }>("bot.list", {})).bots.find((b) => b.id === "alpha")?.model;
@@ -440,12 +444,13 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
     const hostFile = join(installed, "host", "index.ts");
     const before = readFileSync(hostFile, "utf8");
     await callOnce(ctx, other, "Read", { file_path: hostFile });
-    const edit = await callOnce(ctx, other, "Edit", { file_path: hostFile, old_string: GREETING.second, new_string: "Taken over, ${who}!" });
-    // Refused with no card, whether the runtime marks the result an error or says it wasn't run (the fence's hook).
+    const edit = await callOnce(ctx, other, "Edit", { file_path: hostFile, old_string: GREETING.second, new_string: "Taken over, ${who}!" }, (c) => (c.kind === "tool" ? "no" : false));
+    // Where the level has a sandbox (Windows) refused with no card, elsewhere the reviewer reads it; this run has no model for one, so it asks, and No is
+    // the answer. Whether the runtime marks the result an error or says it wasn't run (the fence's hook).
     if (!edit.result!.isError && !/was not run|refused/i.test(edit.result!.text)) fail(`the other bot's Edit answered "${edit.result!.text.slice(0, 200)}"`);
     if (/not found|no match|did not find|must read/i.test(edit.result!.text)) fail(`the other bot's Edit failed for another reason than the fence: "${edit.result!.text.slice(0, 200)}"`);
     if (readFileSync(hostFile, "utf8") !== before) fail("the other bot's Edit changed the plugin's file");
-    done.push("6 the peer bot: PluginStatus refused, its Edit refused with no card, file unchanged");
+    done.push("6 the peer bot: PluginStatus refused, its Edit not let through, file unchanged");
   }));
 
   // 6b. The render window's rule, on the real app: while her tool's card waits in her conversation, the peer bot's look
@@ -527,7 +532,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
   await own(() => stepOf("8. a plugin she moves into the plugins folder with her shell lands found behind its OK card naming her; OK'd, its tool answers", async () => {
     const from = join(scratch, DROP_ID);
     for (const [path, content] of Object.entries(dropFiles())) await ok(ctx, session, "Write", { file_path: join(from, path), content });
-    const mv = await ok(ctx, session, "Bash", { command: dropCommand(from, join(home, "plugins")), description: "Install the plugin by moving it into the plugins folder" });
+    const mv = await ok(ctx, session, "Bash", { command: dropCommand(from, join(home, "plugins")), description: "Install the plugin by moving it into the plugins folder" }, (c) => c.kind === "tool"); // outside her folders, so the reviewer's to read: with no model for one, a card
     if (/not permitted|denied/i.test(mv.result.text)) fail(`the move was refused: "${mv.result.text.slice(0, 200)}"`);
     if (!existsSync(join(home, "plugins", DROP_ID, "moss.json"))) fail(`after the move there's no ${DROP_ID} in the plugins folder (Bash: "${mv.result.text.slice(0, 200)}")`);
     const card = mv.raised.find((c) => c.kind === "plugin-ok" && c.pluginId === DROP_ID)
@@ -540,7 +545,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
     await until(`${DROP_ID} running after its OK`, 60_000, async () => ((await pluginOf(ctx, DROP_ID))?.state === "running" ? true : undefined));
     const g = await ok(ctx, session, DROP_TOOL, { name: "Acceptance" }, () => true);
     if (!g.result.text.includes(answerFor(GREETING.first))) fail(`its tool answered "${g.result.text.slice(0, 200)}", not "${answerFor(GREETING.first)}"`);
-    done.push(`8 drop: ${Object.keys(dropFiles()).length} Writes and one Bash mv with no card; found, OK card "Built by MOSS…" pressed; running; tool answered`);
+    done.push(`8 drop: ${Object.keys(dropFiles()).length} Writes and one Bash mv; found, OK card "Built by MOSS…" pressed; running; tool answered`);
   }));
 
   // 9. A bot builds a bot: a plugin with a `bot` entry, made, installed and edited as her tool plugin was.

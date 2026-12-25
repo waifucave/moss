@@ -2,10 +2,12 @@ package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -14,6 +16,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.SettingsModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Settings' own pages of the paired environment, in the rows and words of the desktop's Settings (plugins/moss/plugins/settings/client)
@@ -281,17 +284,26 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
     val host = model.host
     LaunchedEffect(id) { host.loadMuted(); host.loadTools() }
     val plugin = host.plugins.firstOrNull { it.id == id } ?: return SettingsGroup { QuietRow("This plugin was removed.") }
+    val up = plugin.setUp
+    val here = model.computer?.name ?: "your environment"
+    val fields = model.fieldsOf(id)
     SettingsGroup {
-        SwitchRow(plugin.name, plugin.enabled, "plugin:$id" !in host.busy, "settings-plugin-switch") { on -> scope.launch { host.setPlugin(plugin, on) } }
+        SwitchRow(if (up == null) plugin.name else "Turn on", plugin.enabled, "plugin:$id" !in host.busy, "settings-plugin-switch") { on -> scope.launch { host.setPlugin(plugin, on) } }
         if (plugin.state != HostPlugin.State.running && plugin.state != HostPlugin.State.off) HostNote(plugin.state.words)
         HostNote(plugin.reason)
         HostNote(host.notes["plugin:$id"])
-        model.fieldsOf(id).forEach { key(it.id) { field(it) } }
+        if (plugin.macAsks && !plugin.enabled) HostNote("macOS asks on $here. Connect it there: MOSS, Settings, Plugins.", Modifier.padding(bottom = 8.dp))
+        if (up == null) fields.forEach { key(it.id) { field(it) } }
         val muted = host.muted
         if (plugin.mutable && muted != null) {
             SwitchRow("Notifications", id !in muted, "mute:$id" !in host.busy, "settings-plugin-notifications") { on -> scope.launch { host.setMuted(plugin, !on) } }
             HostNote(host.notes["mute:$id"])
         }
+    }
+    if (up != null) {
+        SetUpSteps(up.steps)
+        if (fields.isNotEmpty()) { SettingsSectionHeader("Settings"); SettingsGroup { fields.forEach { key(it.id) { field(it) } } } }
+        if (up.signIn) SignIns(plugin, model, here)
     }
     ToolsOfPlugin(model, id)
     if (plugin.removable) {
@@ -300,6 +312,64 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
             PressRow("Remove plugin", "settings-plugin-remove", destructive = true, enabled = "remove:$id" !in host.busy) { scope.launch { host.remove(plugin) } }
             HostNote(host.notes["remove:$id"])
         }
+    }
+}
+
+/** What the person does once before a connector works, in the maker's order; a step with a page has its button. */
+@Composable
+private fun SetUpSteps(steps: List<PluginSetUp.Step>) {
+    val c = MossTheme.colors
+    val browser = LocalUriHandler.current
+    SettingsSectionHeader("Before it works")
+    SettingsGroup {
+        steps.forEachIndexed { i, step ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("${i + 1}", style = MossType.body, color = c.secondary)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(step.text, style = MossType.body, color = c.text)
+                    step.page?.let { page ->
+                        TextButton(onClick = { runCatching { browser.openUri(page) } }, modifier = Modifier.heightIn(min = 44.dp).testTag("settings-set-up-page"), shape = CircleShape,
+                            colors = ButtonDefaults.textButtonColors(containerColor = c.text.copy(alpha = if (c.dark) 0.12f else 0.07f), contentColor = c.text), contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Open the page", style = MossType.body) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The sign-ins that follow. The maker's page sends the person back to an address on the environment, so none begins on this phone. */
+@Composable
+private fun SignIns(plugin: HostPlugin, model: SettingsModel, here: String) {
+    val host = model.host
+    // Made there, seen here.
+    if (plugin.enabled) LaunchedEffect(plugin.id) {
+        while (true) {
+            host.loadSignIns(plugin.id)
+            if (host.signIns[plugin.id].let { all -> !all.isNullOrEmpty() && all.all { it.signedIn } }) break
+            delay(4_000)
+        }
+    }
+    val all = if (plugin.enabled) host.signIns[plugin.id].orEmpty() else emptyList()
+    SettingsSectionHeader("Sign-ins")
+    SettingsGroup {
+        all.forEach { FadingDetailRow(it.name ?: plugin.name, it.words) }
+        if (all.isEmpty() || all.any { !it.signedIn }) Text("Finish the sign-in on $here: MOSS, Settings, Plugins, ${plugin.name}.", style = MossType.body, color = MossTheme.colors.secondary,
+            modifier = Modifier.testTag("settings-sign-in-there").padding(horizontal = 16.dp, vertical = 14.dp))
+    }
+}
+
+/** Said where the environment's settings will stand, until they do. */
+@Composable
+internal fun Waits(model: SettingsModel) {
+    val text = model.waitingText ?: return
+    val scope = rememberCoroutineScope()
+    val c = MossTheme.colors
+    SettingsGroup {
+        Row(Modifier.fillMaxWidth().testTag("settings-waiting").padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (model.waiting == SettingsModel.Waiting.loading) CircularProgressIndicator(Modifier.size(20.dp), color = c.secondary, strokeWidth = 2.dp)
+            Text(text, style = MossType.body, color = c.secondary)
+        }
+        if (model.waiting == SettingsModel.Waiting.failed) PressRow("Try again", "settings-try-again") { scope.launch { model.reloadSettings() } }
     }
 }
 
@@ -418,29 +488,31 @@ private fun AddProviderPage(model: SettingsModel, open: (HostPage) -> Unit) {
     }
 }
 
-/** A field for what must not be kept: the page's own short-lived state, emptied the moment it is sent or the page goes. */
+/** A field for what must not be kept: the entry card's, the only one that holds what is typed, emptied the moment it is sent or the page goes. */
 @Composable
-private fun TypedOnce(value: String, change: (String) -> Unit, label: String, tag: String, done: () -> Unit) {
-    CompactSettingField(value, change, label, KeyboardType.Password, password = true, alignEnd = false, onDone = done,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp).testTag(tag).semantics { contentDescription = label })
+private fun TypedOnce(slot: FieldSlot, label: String, tag: String) {
+    PrivateKeyField(slot, label, label, Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp).testTag(tag))
 }
+internal const val UNFIT_KEY = "Paste it first, up to 8,192 characters."
 
 @Composable
 private fun ProviderKeyPage(id: String, model: SettingsModel, saved: () -> Unit) {
     val scope = rememberCoroutineScope()
     val host = model.host
     val provider = remember(id) { host.providers?.firstOrNull { it.id == id } } ?: return
-    var typed by remember { mutableStateOf("") }
-    DisposableEffect(id) { host.clearNote("key"); onDispose { typed = "" } }
+    val slot = remember { FieldSlot() }
+    var unfit by remember { mutableStateOf(false) }
+    LaunchedEffect(id) { host.clearNote("key") }
     fun save() {
-        val key = typed.trim()
-        typed = ""
-        if (key.isNotEmpty()) scope.launch { if (host.saveKey(provider, key)) { model.reloadSettings(); saved() } }
+        val key = slot.field?.take()?.trim().orEmpty()
+        unfit = key.isEmpty()
+        if (!unfit) scope.launch { if (host.saveKey(provider, key)) { model.reloadSettings(); saved() } }
     }
     if (provider.onComputer) return SettingsGroup { HostNote("Turn it on on a computer.") }
     SettingsGroup {
-        TypedOnce(typed, { typed = it }, "Paste a key", "settings-key-field", ::save)
-        PressRow("Save", "settings-key-save", enabled = typed.isNotBlank() && "key" !in host.busy, press = ::save)
+        TypedOnce(slot, "Paste a key", "settings-key-field")
+        PressRow("Save", "settings-key-save", enabled = "key" !in host.busy, press = ::save)
+        if (unfit) HostNote(UNFIT_KEY)
         HostNote(host.notes["key"])
     }
 }
@@ -453,16 +525,17 @@ private fun SecretPage(name: String?, model: SettingsModel, done: () -> Unit) {
     val host = model.host
     var newName by remember { mutableStateOf("") }
     var purpose by remember { mutableStateOf(host.secrets?.firstOrNull { it.name == name }?.purpose.orEmpty()) }
-    var typed by remember { mutableStateOf("") }
+    val slot = remember { FieldSlot() }
+    var unfit by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    DisposableEffect(name) { host.clearNote("secret"); onDispose { typed = "" } }
+    LaunchedEffect(name) { host.clearNote("secret") }
     val chosen = name ?: newName.trim()
-    val ready = SavedSecret.named(chosen) && purpose.isNotBlank() && typed.isNotEmpty() && "secret" !in host.busy
+    val ready = SavedSecret.named(chosen) && purpose.isNotBlank() && "secret" !in host.busy
     fun save() {
         if (!ready) return
-        val value = typed
-        typed = ""
-        scope.launch { if (host.saveSecret(chosen, purpose.trim(), value)) done() }
+        val value = slot.field?.take()
+        unfit = value == null
+        if (value != null) scope.launch { if (host.saveSecret(chosen, purpose.trim(), value)) done() }
     }
     val field = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp)
     SettingsGroup {
@@ -471,8 +544,9 @@ private fun SecretPage(name: String?, model: SettingsModel, done: () -> Unit) {
             if (chosen.isNotEmpty() && !SavedSecret.named(chosen)) HostNote("A name has letters, numbers, dots and dashes only.")
         }
         CompactSettingField(purpose, { purpose = it.take(500) }, "What it is for", KeyboardType.Text, alignEnd = false, onDone = {}, modifier = field.testTag("settings-secret-purpose").semantics { contentDescription = "What it is for" })
-        TypedOnce(typed, { typed = it.take(8192) }, if (name == null) "Secret" else "New secret", "settings-secret-value", ::save)
+        TypedOnce(slot, if (name == null) "Secret" else "New secret", "settings-secret-value")
         PressRow(if (name == null) "Save" else "Replace", "settings-secret-save", enabled = ready, press = ::save)
+        if (unfit) HostNote(UNFIT_KEY)
         HostNote(host.notes["secret"])
     }
     if (name == null) return

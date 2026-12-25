@@ -5163,7 +5163,7 @@ async function computersRun(): Promise<void> {
         if (mossInFrontTimer !== undefined) await mossInFrontReport().catch(() => undefined);
         // `own`: also the bot's own card for its command on Alpha. With no sandbox at its level a command that isn't plainly harmless is the reviewer's to
         // read, and this run has no model for one, so it asks.
-        const names = namesBeta(card) || (own && process.platform !== "win32" && card.kind === "tool" && card.fields.command !== undefined);
+        const names = namesBeta(card) || (own && process.platform !== "win32" && card.kind === "tool" && card.fields?.command !== undefined);
         await pressAsMoss(card, names ? kind : "deny");
         return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
       };
@@ -5172,18 +5172,23 @@ async function computersRun(): Promise<void> {
     // ── live folders: a bot's own commands on Alpha in Beta's folder through home/Beta (mount-step.ts) ──
     /** A command on Alpha that writes through home/Beta: at the default levels, its one write grant's card naming Beta
      *  answered yes as MOSS signs it (at fully automatic a grant needs Beta's reviewer, which this run has no model for). */
+    /** A bot's command that may wait for its own card first, which doesn't hold the turn: the bot is told of the yes in a message and runs exactly this command
+     *  again, now in the live folder. `again` is told right before that second call. */
+    const onceAllowed = async (call: (answer: (card: Card) => Promise<string>) => Promise<Seen | undefined>, answer: (card: Card) => Promise<string>, again?: () => void): Promise<Seen | undefined> => {
+      const asked = fake!.requests.length;
+      const r = await call(answer);
+      if (r?.text.startsWith("Waiting for the person's approval") !== true) return r;
+      await until("the bot told of the person's yes", 60_000, () => (fake!.requests.slice(asked).some((q) => JSON.stringify(q).includes("Approved: run it now")) ? true : undefined), 250);
+      again?.();
+      return call(answer);
+    };
     const throughMount = async (command: string, description: string) => {
       await bothAt(DEFAULT_LEVEL);
       await mossInFront();
-      const a = carded("approve", true);
-      const asked = fake!.requests.length;
-      let r = await callOn("Bash", { command, description }, 180_000, a.answer);
-      // Its own card doesn't hold the turn: the bot is told of the yes in a message and runs exactly this command again, now in the live folder.
-      if (r?.text.startsWith("Waiting for the person's approval") === true) {
-        await until("the bot told of the person's yes", 60_000, () => (fake!.requests.slice(asked).some((q) => JSON.stringify(q).includes("Approved: run it now")) ? true : undefined), 250);
-        r = await callOn("Bash", { command, description }, 180_000, a.answer);
-      }
-      return { r, cards: a.beta().length };
+      const a = carded("approve", true), from = fake!.requests.length;
+      const r = await onceAllowed((answer) => callOn("Bash", { command, description }, 180_000, answer), a.answer);
+      const all = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).map((t) => t.text), q.afterResults]).filter((t): t is string => t !== undefined && t !== "").join("\n");
+      return { r, cards: a.beta().length, all };
     };
     const onBeta = (name: string) => join(betaUser, "project", name);
     /** Each engine's view of the other and its own lines about links, for a wait on Beta coming back that ran out. */
@@ -5667,7 +5672,7 @@ async function computersRun(): Promise<void> {
           tWrite = Date.now();
           await bothAt(DEFAULT_LEVEL);
           await mossInFront();
-          const a = carded("approve");
+          const a = carded("approve", true);
           const cardTimes: { issued?: number; seen: number; answered: number }[] = [];
           const answer = async (card: Card) => {
             const seenAt = Date.now();
@@ -5676,8 +5681,8 @@ async function computersRun(): Promise<void> {
             cardTimes.push({ ...(typeof issued === "number" ? { issued } : {}), seen: seenAt, answered: Date.now() });
             return said;
           };
-          const c1 = Date.now(), asked1 = fake!.requests.length;
-          wr = await callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (${writeCmd(mib * MIB, `home/Beta/project/${back}`)}; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          let c1 = Date.now(), asked1 = fake!.requests.length;
+          wr = await onceAllowed((yes) => callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (${writeCmd(mib * MIB, `home/Beta/project/${back}`)}; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, yes), answer, () => { tWrite = c1 = Date.now(); asked1 = fake!.requests.length; cardTimes.length = 0; }).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           timing.write = { start: tWrite, call: c1, called: Date.now(), asks: fake!.requests.slice(asked1), cards: cardTimes };
           r = { isError: (rd?.isError ?? true) || (wr?.isError ?? true), text: `${rd?.text ?? "(no read result)"}\n${wr?.text ?? "(no write result)"}` } as Seen;
         } finally {
@@ -6285,7 +6290,7 @@ async function computersRun(): Promise<void> {
     /** One way of writing, two parts. Part 1 (fully automatic, no grant; on macOS and Linux the write lands, and nobody is asked): on Windows the write does not land and the bot is told by a MOSS
      *  sentence (`toldOf`); a system whose logs show no such sentence prints that line instead of asserting it. Part 2 (the default
      *  level, the one card naming Beta answered yes): the bytes land (`grantEnds` false) or, for a job left behind with `&` on
-     *  Linux and Windows, the job ends with its command (nothing written, no task named). Part 2 runs whatever part 1 said. */
+     *  Windows, the job ends with its command (nothing written, no task named), on Linux the folder does (nothing written, the bot told). Part 2 runs whatever part 1 said. */
     /** A MOSS sentence the bot got for a write that was not let through (lane MR2's, and the older ones): the holder's reviewer could
      *  not judge the command, a held grant's holder refused it, the engine refused the changes, or (a Mac) the sandbox refused a write
      *  under home/Beta/ with no grant asked. */
@@ -6334,8 +6339,10 @@ async function computersRun(): Promise<void> {
         const ok = r !== undefined && !r.isError && r.text.includes(done);
         const named = r !== undefined && TASK.test(r.text);
         if (grantEnds) {
-          if (ok && got === "absent" && !named && m.cards === 1) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): the job ends with its command: nothing written (Beta's disk holds nothing), no background task named; the bot got ${gave(r)}${x2}`);
-          else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== "absent" ? `the job wrote after its command (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : named ? "the result named a background task" : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
+          // Linux: with no sandbox the job lives on, but the folder went with its command; the bot is told, and how to start such a job.
+          const goes = process.platform === "linux" ? named && m.all.includes("What this command left running can't reach home/") : !named;
+          if (ok && got === "absent" && goes && m.cards === 1) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): the folder ends with the command: nothing written (Beta's disk holds nothing), ${named ? "the bot told why" : "no background task named"}; the bot got ${gave(r)}${x2}`);
+          else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== "absent" ? `the job wrote after its command (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : !goes ? (named ? "the result named a background task and the bot wasn't told that the folder is gone for it" : "the result named no background task") : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
         } else if (ok && got === bytes && m.cards === 1 && (!later || named)) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): works, bytes on Beta's disk${later ? ", after the command returned, the result naming its task" : ""}; the bot got ${gave(r)}${x2}`);
         else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== bytes ? `the write did not land (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : later && !named ? "the result named no background task" : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
       } catch (e) { broke.push(`part 2 (grant given): ${why(e)}${x2}`); }

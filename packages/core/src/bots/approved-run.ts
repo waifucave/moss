@@ -277,7 +277,6 @@ function cutOutput(head: string, tail: string, total: number): string {
   return `${head.slice(0, CUT_HALF)}\n… (${total - 2 * CUT_HALF} characters left out here) …\n${tail.slice(-CUT_HALF)}`;
 }
 
-
 export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
   const logOf = (job: Pick<ApprovedRunJob, "sessionId" | "taskId">): string => join(o.mossHome, "logs", "approved", sessionFileStem(job.sessionId), `${job.taskId}.log`);
   const scratchOf = (bot: string | undefined): string | undefined => (bot === undefined ? undefined : botPaths(o.mossHome, bot).scratch);

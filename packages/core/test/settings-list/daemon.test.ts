@@ -5,7 +5,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, SETTINGS_LIST_FEATURE, type WritableSocket } from "@waifucave/moss-protocol";
+import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, SETTINGS_LIST_FEATURE, SETTINGS_SECRET_FEATURE, type WritableSocket } from "@waifucave/moss-protocol";
 import { catalogPointDecl } from "../../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../../src/auth/secret-store";
 import { Drivers } from "../../src/bots/tests/fixtures";
@@ -56,7 +56,7 @@ describe("the settings list on a real daemon", () => {
     await daemon.mossParts.ready;
     app = await appConn(daemon.socketPath, readFileSync(join(home, "run", "app.token"), "utf8"));
     expect(app.hello.error).toBeUndefined();
-    expect((app.hello.result as { features: string[] }).features).toContain(SETTINGS_LIST_FEATURE);
+    expect((app.hello.result as { features: string[] }).features).toEqual(expect.arrayContaining([SETTINGS_LIST_FEATURE, SETTINGS_SECRET_FEATURE]));
     const cli = { role: "cli" as const, token: daemon.tokens.harness, clientName: "settings-list-test" };
 
     const listed = (await mossCall(daemon.socketPath, cli, "settings.list", {})) as Listed;

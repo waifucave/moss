@@ -186,8 +186,8 @@ export interface CommandSandboxDeps {
    *  before support was there gets its live folders at its next command, with no reopen). Given, they replace `linux`
    *  and the hook's one reading at the open; a command with no pair or no per-command support runs as without a mount. */
   perCommand?: { pair: () => { mossMount: string; bwrap: string } | undefined; support: () => MountSupport };
-  /** The holder's answers for `computer`'s mount, for `session` (slice 3). */
-  requests: (computer: string, session: string) => MountRequests;
+  /** The holder's answers for `computer`'s mount, for this one call of `session` (slice 3): it writes there by its own grants alone. */
+  requests: (computer: string, session: string, call: Pick<CommandCall, "toolUseId" | "command">) => MountRequests;
   writable: (computer: string, session: string) => boolean;
   fds?: FdOps;
   log?: (line: string) => void;
@@ -336,7 +336,7 @@ export function commandSandboxFor(deps: CommandSandboxDeps, session: { id: strin
       try {
         l = await (deps.link ?? formALink)({
           mossMount: linux.mossMount, computer, point, expect, fds: deps.fds,
-          requests: deps.requests(computer, session.id), writable: () => deps.writable(computer, session.id),
+          requests: deps.requests(computer, session.id, call), writable: () => deps.writable(computer, session.id),
         });
       } catch (err) {
         // The descriptors couldn't be had: this command runs without that mount, and the place says why once.

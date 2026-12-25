@@ -281,12 +281,14 @@ describe("the person's own apps on a Mac", () => {
       expect(w.told[1]![0]).toBe("s2");
     });
 
-    test("a yes on the person's phone opens nothing there: the session hears where the steps are, and goes on once it is connected", async () => {
+    test("a yes on the person's phone: the session hears that the page is there and what is left for this environment, and goes on once it is connected", async () => {
       const w = byHand();
       await w.s.run("s1", { id: "github", why: "search your repository" });
       w.s.setUpAnswered("moss/github", true, "Studio");
       expect(w.told).toEqual([["s1", setUpAwayText("GitHub", "Studio")]]);
-      expect(w.told[0]![1]).toContain("the steps are on Studio, in MOSS, Settings, Plugins, GitHub");
+      expect(w.told[0]![1]).toContain("in MOSS's Settings, Plugins, GitHub");
+      expect(w.told[0]![1]).not.toContain("Studio");
+      expect(setUpAwayText("Google", "Studio", true)).toContain("Only the sign-in at the end is made on Studio");
       Object.assign(w.records.get("moss/github")!, { enabled: true });
       w.answer("moss/github", "running");
       expect([w.told.length, w.told[1]?.[1].startsWith("The user connected ")]).toEqual([2, true]);

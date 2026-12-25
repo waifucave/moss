@@ -257,6 +257,18 @@ export type PluginSummary = {
   adult: boolean;
   children: string[];
   labels?: string[];
+  setUp?: {
+    steps: {
+      text: string | {
+        en: string;
+        [key: string]: string;
+      };
+      url?: string;
+    }[];
+    connector: string;
+    signIn?: true;
+  };
+  macAsks?: true;
   dev: boolean;
   partlyRemoved?: true;
   parts?: {
@@ -293,6 +305,18 @@ export type PluginDetail = {
   adult: boolean;
   children: string[];
   labels?: string[];
+  setUp?: {
+    steps: {
+      text: string | {
+        en: string;
+        [key: string]: string;
+      };
+      url?: string;
+    }[];
+    connector: string;
+    signIn?: true;
+  };
+  macAsks?: true;
   dev: boolean;
   partlyRemoved?: true;
   parts?: {

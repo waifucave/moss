@@ -179,6 +179,24 @@ test("write grants: asked before a command that runs here for its very text, let
   expect(seen).toEqual(["before b_luna t1 make -C home/Studio/proj", "after t1", "drop b_luna"]);
 });
 
+test("with no sandbox, at a level that judges risk: the other environment is asked for write access once this one's own check let the command run, and not for one that waits or is refused here", async () => {
+  const seen: string[] = [];
+  const writes: NonNullable<BotDriverDeps["mountWrites"]> = { before: async (s) => { seen.push(`grants ${s.toolUseId}`); }, after: async () => undefined, dropSession: async () => {} };
+  const query = (() => { throw new Error("no runtime in this test"); }) as never;
+  const at = async (judges: boolean, id: string, behavior: "allow" | "deny") => {
+    const { d } = driver(fakeMounts().m, writes, { open: () => true, judges: () => judges, sandbox: () => openSandbox(), query, spawn: (() => ({})) as never });
+    await d.turn({ from: "user", text: "hi", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, turnControl()).catch(() => {});
+    const h = d.treeHooksForTest(), command = "make -C home/Studio/proj", signal = new AbortController().signal;
+    await h.preTool(bash(command, id), id, signal);
+    if (judges) await h.canUse(async (_n, input) => { seen.push(`check ${id}`); return behavior === "allow" ? { behavior, updatedInput: input } : { behavior, message: "Waiting for the person's approval" }; })("Bash", { command }, { signal, toolUseID: id } as never);
+    await d.stop();
+  };
+  await at(true, "t1", "allow");
+  await at(true, "t2", "deny");
+  await at(false, "t3", "allow");
+  expect(seen).toEqual(["check t1", "grants t1", "check t2", "grants t3"]);
+});
+
 test("a refusal at or under the scratch folder's held home/ says why, once per session, paired or not; never where it isn't held", async () => {
   const line = "`home/` in your scratch folder is where other environments' folders appear; only MOSS makes entries there";
   const failed = (id: string, command: string) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command }, tool_response: `mkdir: home/x: Operation not permitted\n[exit 1]` });
