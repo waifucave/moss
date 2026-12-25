@@ -506,7 +506,7 @@ describe("ios.yml", () => {
     expect(run).toContain('Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"');
     expect(run).not.toContain("-skip-testing");
     const gate = jobs.ios!;
-    expect(gate.if).toBe("always()");
+    expect(gate.if).toBe("${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}");
     expect(gate.needs).toEqual(["build", "package", "release", "ui", "quick-ui", "tall-card"]);
     expect(gate.steps[0]!.env!.WANTED).toBe("build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}");
   });

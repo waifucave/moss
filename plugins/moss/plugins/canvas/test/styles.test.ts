@@ -106,11 +106,11 @@ describe("the canvas stylesheet", () => {
     expect(css).not.toContain("@property");
   });
 
-  test("reduced motion: the ring is solid, the dashes and dots still, a wave a brief highlight", () => {
+  test("reduced motion: the ring's light stands on its side, never the whole frame of a block that needs the person, the dashes and dots still, a wave a brief highlight", () => {
     const reduced = rules.filter((r) => r.context.includes("@media (prefers-reduced-motion: reduce)"));
     const decl = (prelude: string) => reduced.find((r) => r.prelude === prelude)?.declarations ?? [];
     expect(decl(".cv-ring::before")).toContainEqual({ property: "animation", value: "none" });
-    expect(decl(".cv-ring::before")).toContainEqual({ property: "background", value: "linear-gradient(135deg, var(--c1), var(--c2))" });
+    expect(decl(".cv-ring::before").map((d) => d.property)).toEqual(["animation"]);
     expect(decl(".cv-node[data-motion=\"running\"] .cv-dot,\n  .cv-node[data-motion=\"waiting\"] .cv-dot,\n  .cv-march__rect")).toContainEqual({ property: "animation", value: "none" });
     // A message: each stretch in turn (its own delay), a brief highlight, no travel.
     expect(decl(".cv-mlight")).toContainEqual({ property: "display", value: "none" });

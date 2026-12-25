@@ -30,6 +30,7 @@ import { sdkLocalMcpServers, sdkUserMcpServers } from "../../settings";
 import { cliCommandName } from "../../profile";
 import { localScopeKeyFor, projectScopeRootFor, projectScopeTrusted } from "../../runtime-sdk/run-home-input";
 import { parseProjectMcpServers, readRawProjectMcpConfig, type McpOAuthSetting } from "./project-file";
+import { MOSS_MCP_CLIENT_METADATA_URL } from "./client-document";
 import { describeReconnectError } from "./reconnect";
 
 export type McpDoorScope = "local" | "user" | "project";
@@ -271,7 +272,7 @@ export class McpOAuthDoors {
           serverUrl: server.url,
           ...(server.oauth !== undefined ? { oauth: server.oauth as McpOAuthConfig } : {}),
           store,
-          ...(this.deps.clientMetadataUrl !== undefined ? { clientMetadataUrl: this.deps.clientMetadataUrl } : {}),
+          clientMetadataUrl: this.deps.clientMetadataUrl ?? MOSS_MCP_CLIENT_METADATA_URL,
           ...(this.deps.fetch !== undefined ? { fetch: this.deps.fetch } : {}),
           ...(this.deps.now !== undefined ? { now: this.deps.now } : {}),
           timeoutMs: this.deps.loginTtlMs ?? MCP_OAUTH_LOGIN_TIMEOUT_MS,

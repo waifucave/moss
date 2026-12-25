@@ -15,6 +15,10 @@ on:
     types: [checks_requested]
   workflow_dispatch:
     inputs:
+      keep:
+        description: "true: a newer run of this workflow on the branch does not end this one"
+        type: boolean
+        default: false
       print_pictures:
         description: "Also print every picture into the job's log (base64, between @@BEGIN and @@END lines), to compare two runs without downloading an artifact"
         type: boolean
@@ -29,11 +33,13 @@ on:
         options: ["after", "before"]
         default: "after"
 
+run-name: ${{ inputs.keep && 'Android apps · kept' || '' }}
+
 permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.head_ref || github.ref }}
+  group: android-${{ github.head_ref || github.ref }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
