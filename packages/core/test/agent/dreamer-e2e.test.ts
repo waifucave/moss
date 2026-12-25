@@ -155,9 +155,12 @@ describe("Dreaming end-to-end (Task 5): teach / forget / tombstone-survival / te
     expect(existsSync(join(dir, "home.md"))).toBe(false); // ...and the scripted (faithful) model didn't re-write it
 
     // ---- Cycle 4 (D): TEMPORAL REVISION ----
-    currentNow = Date.parse("2026-08-01T00:00:00Z");
+    // The first half hour of 1 August where the person is, still 31 July in UTC: the day is the person's, as in the agents' own prompt.
+    const zone = process.env.TZ;
+    process.env.TZ = "Europe/Berlin";
+    currentNow = Date.parse("2026-08-01T00:30:00+02:00");
     fillSubstantive(store, dispatchId, 45, "cycle4");
-    await dreamer.tick();
+    try { await dreamer.tick(); } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
 
     expect(provider.requests).toHaveLength(4);
     const promptD = requestContent(provider, 3);

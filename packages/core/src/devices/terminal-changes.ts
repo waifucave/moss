@@ -11,6 +11,7 @@
 // list itself (Settings' Paired devices, `moss device list`), which shows every paired device whatever this file says.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ownDay } from "@waifucave/moss-protocol/own-day";
 
 export interface TerminalChange {
   /** `main`: this computer made the main one (lane XC 5c). */
@@ -23,7 +24,7 @@ export interface TerminalChange {
 
 /** The engine's fixed words for one change: never the device's own text (its name goes in a row of its own). */
 export function terminalChangeWords(c: Pick<TerminalChange, "kind" | "at">): string {
-  const when = new Date(c.at).toISOString().slice(0, 10);
+  const when = ownDay(c.at);
   if (c.kind === "main") return `Made the main environment from a terminal on ${when}`;
   return c.kind === "paired" ? `A device was paired from a terminal on ${when}` : `A device was removed from a terminal on ${when}`;
 }
