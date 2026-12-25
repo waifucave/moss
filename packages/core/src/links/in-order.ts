@@ -20,8 +20,9 @@ export interface Standing {
   says?: true;
 }
 
-/** Longest wait for what isn't said here. A message has none: words never overtake words. */
 const LONG_MS = 10_000;
+/** A message waits longer for the one before it, whose files may take their time; one whose file never comes (a folder of a drive that is gone) doesn't keep the rest. */
+const SAID_MS = 60_000;
 /** A stop, and a level, wait for what was just said to the session, but hardly for one that takes its time (a big file on its way). */
 const SHORT_MS = 1_000;
 
@@ -38,10 +39,11 @@ const FILE_CALLS: Readonly<Record<string, "writes" | "reads">> = { "files.write"
 
 const LINES: Readonly<Record<string, Of>> = {
   // ---- what is said to a session, and what stops or changes it ----
-  [S.sessionSend.name]: (p) => ({ at: [session(p["id"])], ms: Infinity, says: true }),
+  [S.sessionSend.name]: (p) => ({ at: [session(p["id"])], ms: SAID_MS, says: true }),
   [APP_METHODS.userSend.name]: (p) => {
-    const to = (p["to"] ?? {}) as { bot?: string; session?: string; target?: string };
-    return { at: [to.bot !== undefined ? session(mainSessionIdFor(to.bot)) : to.session !== undefined ? session(to.session) : { of: `target ${to.target}` }], ms: Infinity, says: true };
+    const to = (p["to"] ?? {}) as { bot?: string; session?: string }, id = to.bot !== undefined ? mainSessionIdFor(to.bot) : to.session;
+    // (To a plugin's own target it reaches the plugin at once.)
+    return id === undefined ? undefined : { at: [session(id)], ms: SAID_MS, says: true };
   },
   [S.sessionInterrupt.name]: began("id", SHORT_MS),
   // (A message right after it takes the session up again, once it has stopped.)
@@ -114,7 +116,6 @@ export class InOrder {
 
 /** Resolves once all are through, or after `ms`. */
 async function passed(before: Promise<void>[], ms: number): Promise<void> {
-  if (ms === Infinity) { await Promise.all(before); return; }
   let late: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([Promise.all(before), new Promise<void>((r) => { late = setTimeout(r, ms); })]);
   clearTimeout(late);
