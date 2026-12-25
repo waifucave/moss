@@ -263,12 +263,17 @@ export class Cdp {
     // A window under load (a shard at a high load average) can leave one of the three events unanswered for 20 s: the press is
     // made again, twice at most, only for that answer's absence.
     for (let attempt = 0; ; attempt++) {
+      let pressed = false;
       try {
         for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
           await this.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 }, session);
+          pressed = type === "mousePressed";
         }
         return;
       } catch (err) {
+        // A card's sealed button answers as the mouse goes down, and an answered card goes, its frame with it: letting go then meets nothing, as a
+        // person's does (run 51674300948, window-3). Whether the answer was taken is for the row to see. Any other page's button needs the letting go.
+        if (pressed && this.frames.get(session)?.url.startsWith("moss-sealed://") === true && FRAME_GONE.test(String((err as Error).message))) return;
         if (attempt >= 2 || !/no answer/.test(String((err as Error).message))) throw err;
       }
     }

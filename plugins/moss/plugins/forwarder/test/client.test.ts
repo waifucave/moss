@@ -27,7 +27,7 @@ function testKeys(): ForwarderKeys & { unavailable: boolean; publicKeyNow(): Pro
   return keys;
 }
 
-function setup(options: { service?: FakeService; requestTimeoutMs?: number } = {}) {
+function setup(options: { service?: FakeService; requestTimeoutMs?: number; pingIntervalMs?: number; pongTimeoutMs?: number } = {}) {
   const service = options.service ?? new FakeService();
   const clock = new FakeClock();
   const keys = testKeys();
@@ -46,6 +46,8 @@ function setup(options: { service?: FakeService; requestTimeoutMs?: number } = {
     random: () => 1,
     deviceName: "Laptop",
     ...(options.requestTimeoutMs ? { requestTimeoutMs: options.requestTimeoutMs } : {}),
+    ...(options.pingIntervalMs ? { pingIntervalMs: options.pingIntervalMs } : {}),
+    ...(options.pongTimeoutMs ? { pongTimeoutMs: options.pongTimeoutMs } : {}),
   });
   return { service, clock, client, deliveries, states, logs, keys };
 }
@@ -173,6 +175,25 @@ describe("the connection", () => {
     await t.clock.advance(15_000);
     expect(t.service.sockets).toHaveLength(1);
     expect(t.client.state).toBe("open");
+  });
+
+  test("an answer that comes only after the next ping went out keeps the socket; from the last answer on, silence still drops it", async () => {
+    const t = setup({ pingIntervalMs: 100, pongTimeoutMs: 2_000 });
+    await connected(t);
+    await t.clock.advance(250);
+    expect(t.service.socket.sent).toEqual([PING, PING]);
+    t.service.socket.receive(PONG);
+    await settle();
+    // Each ping after that answered late as well, for longer than the wait for one answer.
+    for (let i = 0; i < 25; i++) {
+      await t.clock.advance(100);
+      t.service.socket.receive(PONG);
+      await settle();
+    }
+    expect(t.service.sockets).toHaveLength(1);
+    expect(t.client.state).toBe("open");
+    await t.clock.advance(100 + 2_000);
+    expect(t.service.sockets[0]!.closedBy?.code).toBe(4000);
   });
 
   test("an unanswered ping drops the socket and reconnects", async () => {

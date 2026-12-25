@@ -355,7 +355,9 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
   if ((deps.terminalChanges?.pending().length ?? 0) > 0) watchArrivals();
 
   /** A change made here: at once from the person's own terminal with none of their apps or phones connected, else once its card is answered. */
-  const confirmed = async (ctx: MethodContext, run: () => unknown, card: ApprovalRequest): Promise<ChangeResult> => {
+  const confirmed = async (ctx: MethodContext, change: () => unknown, card: ApprovalRequest): Promise<ChangeResult> => {
+    // Applied is what the drive holds.
+    const run = async (): Promise<void> => { await change(); await registry.kept(); };
     if (inTerminal(ctx) && deps.personAt?.() !== true) {
       await run();
       return { applied: true };
@@ -429,6 +431,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       if (!verifyEd25519(other, samePhoneBytes(registry.self().id, a.id, b), sig)) throw new MethodError(ERR.INVALID_REQUEST, "refused: that key didn't sign this");
       try {
         await deps.oneGroup.samePhone(a.id, b);
+        await registry.kept();
       } catch (e) {
         if (isContractError(e, "not_found")) throw new MethodError(ERR.NOT_FOUND, e.message);
         throw new MethodError(ERR.INVALID_REQUEST, e instanceof Error ? e.message : "refused");
@@ -446,6 +449,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       if (!verifyEd25519(key, replacesPhoneBytes(registry.self().id, now.id, old), sig)) throw new MethodError(ERR.INVALID_REQUEST, "refused: that key didn't sign this");
       try {
         await deps.oneGroup.replacesPhone(old, now.id);
+        await registry.kept();
       } catch (e) {
         if (isContractError(e, "not_found")) throw new MethodError(ERR.NOT_FOUND, e.message);
         throw new MethodError(ERR.INVALID_REQUEST, e instanceof Error ? e.message : "refused");
@@ -903,8 +907,10 @@ export function devicesEvents(
   const self = deps.registry.self().id;
   const offs: Unsubscribe[] = [];
   offs.push(deps.registry.watch((c) => {
-    if (c.type === "revoked") emit({ type: "device_removed", ts: ts(), id: c.id, revoked: true });
-    else emit({ type: "device_changed", ts: ts(), device: listedDevice(deps.registry, deps.transport, c.device, self) });
+    deps.registry.whenKept(() => {
+      if (c.type === "revoked") emit({ type: "device_removed", ts: ts(), id: c.id, revoked: true });
+      else if (deps.registry.get(c.device.id)?.revokedAt === undefined) emit({ type: "device_changed", ts: ts(), device: listedDevice(deps.registry, deps.transport, c.device, self) });
+    });
   }));
   offs.push(deps.transport.watch((link) => {
     emit({ type: "link_changed", ts: ts(), link });

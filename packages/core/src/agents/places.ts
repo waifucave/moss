@@ -63,7 +63,7 @@ export interface StartPlacesOptions {
   now?(): number;
   /** The worktree of each start, by the start's own id, written before git makes it: one that is asked for again, also after the engine ended in the middle
    *  of it, has the same one. */
-  begun?: { read(): unknown; write(all: Record<string, Begun>): void };
+  begun?: { read(): unknown; write(all: Record<string, Begun>): Promise<void> };
 }
 
 /** A worktree's name, and the git that makes it. */
@@ -201,9 +201,9 @@ export class StartPlaces {
       return { root: this.#treeOf(work, await realpath(this.o.userHome)), branch };
     };
     const add = async (name: string, branch: string): Promise<Worktree> => {
-      const note = (git?: number): void => { if (start !== undefined) this.#note(start, { name, ...(git === undefined ? {} : { git }) }); };
-      note();
-      const made = await this.#git(repo.top, ["worktree", "add", "--no-track", "-b", branch, join(place, name), from], undefined, start === undefined ? {} : { spawned: note });
+      const note = async (git?: number): Promise<void> => { if (start !== undefined) await this.#note(start, { name, ...(git === undefined ? {} : { git }) }); };
+      await note();
+      const made = await this.#git(repo.top, ["worktree", "add", "--no-track", "-b", branch, join(place, name), from], undefined, start === undefined ? {} : { spawned: (git: number) => void note(git).catch(() => undefined) });
       if (!made.ok) throw refuse("worktree", `git couldn't make the worktree. ${lastLine(made.err)}`.trim());
       return as(name, branch);
     };
@@ -233,9 +233,9 @@ export class StartPlaces {
   }
 
   #begun(): Record<string, Begun> { return z.record(z.string(), Begun).safeParse(this.o.begun?.read()).data ?? {}; }
-  #note(start: string, as: Begun): void {
+  #note(start: string, as: Begun): Promise<void> | undefined {
     const { [start]: _was, ...others } = this.#begun();
-    this.o.begun?.write({ ...Object.fromEntries(Object.entries(others).slice(1 - BEGUN_KEPT)), [start]: as });
+    return this.o.begun?.write({ ...Object.fromEntries(Object.entries(others).slice(1 - BEGUN_KEPT)), [start]: as });
   }
 
   /** The session of a worktree just made didn't start: it goes again, with its branch. git keeps one that holds changes. */

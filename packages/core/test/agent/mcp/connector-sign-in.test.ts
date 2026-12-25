@@ -12,6 +12,7 @@ import { createMemoryMcpOAuthStore, mcpOAuthTokenAccount, refreshMcpOAuthToken }
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import type { Caller, PluginAuthView } from "@waifucave/moss-protocol";
 import { ConnectorSignIns } from "../../../src/agent/mcp/connector-sign-in";
+import { MOSS_MCP_CLIENT_DOCUMENT, MOSS_MCP_CLIENT_METADATA_URL } from "../../../src/agent/mcp/client-document";
 import { McpOAuthDoors } from "../../../src/agent/mcp/oauth-doors";
 import { MossApprovalBroker } from "../../../src/approvals/broker";
 import { ConnectorSignInCards } from "../../../src/approvals/connector-sign-in-card";
@@ -398,3 +399,11 @@ describe("a service that lets only registered apps in, reached with the person's
     expect(w.service.tokenPosts).toEqual([]);
   }, 60_000);
 });
+
+test("a service that reads who asks at an address is given MOSS's own, whose way back it takes with any port", async () => {
+  const w = await world({ as: { cimd: true, dcr: false, cimdDocuments: { [MOSS_MCP_CLIENT_METADATA_URL]: { ...MOSS_MCP_CLIENT_DOCUMENT, redirect_uris: [...MOSS_MCP_CLIENT_DOCUMENT.redirect_uris] } } } });
+  const { authorizeUrl } = await w.signIns.signIn(ID, "notes");
+  expect(new URL(authorizeUrl).searchParams.get("client_id")).toBe("https://moss.waifucave.com/oauth-client.json");
+  await w.browser(authorizeUrl);
+  expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
+}, 60_000);
