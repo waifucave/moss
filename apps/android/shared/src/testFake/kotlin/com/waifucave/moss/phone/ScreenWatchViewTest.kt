@@ -171,6 +171,8 @@ class ScreenWatchViewTest {
         rule.onNodeWithContentDescription("More").performClick()
         rule.waitUntil(15_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(200, java.util.concurrent.TimeUnit.MILLISECONDS); rule.waitForIdle(); rule.onNodeWithTag("screen-numbers").isShown() }
         assertTrue(rule.onNodeWithTag("screen-show-2").isShown())
+        fun top(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("the figures are the heading over Direct touch", top("screen-show-2") < top("screen-numbers") && top("screen-numbers") < top("screen-direct-touch"))
         menu("screen-direct-touch", "more")
     }
 
@@ -241,5 +243,7 @@ class ScreenWatchViewTest {
         assertEquals(picture.height, room.height, 2f)
         val keyboard = rule.onNodeWithContentDescription("Keyboard").fetchSemanticsNode().boundsInRoot
         assertTrue("$picture $keyboard", keyboard.top >= picture.bottom && keyboard.bottom < rule.onRoot().fetchSemanticsNode().size.height / 2)
+        val control = rule.onNodeWithText("You're in control").fetchSemanticsNode().boundsInRoot
+        assertTrue("$keyboard $control", control.top >= keyboard.bottom)
     }
 }

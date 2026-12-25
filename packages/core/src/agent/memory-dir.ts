@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { realpathSync } from "node:fs";
 import { storeHomeFor } from "./paths";
-import { gitProgram } from "../platform/git-program";
+import { askGit, GitSlow } from "../platform/git-ask";
 
 /**
  * File-based memory (MEMDIR, T1) — project-key derivation + the per-project memory directory
@@ -88,6 +88,8 @@ export function knowRepoRoot(cwd: string, root: string): void {
  * and then the cwd's `--show-toplevel` (a `--separate-git-dir` checkout, re-review N3) are accepted
  * only when they CONTAIN the cwd — a checkout root, never another project's. Anything else falls back
  * to the cwd, with one log line (memoized with the answer).
+ *
+ * Git that gives no answer in time is none of these: `GitSlow` is thrown and nothing is kept.
  */
 export function repoRootFor(cwd: string): string {
   const live = liveFolderRoot(cwd);
@@ -98,9 +100,9 @@ export function repoRootFor(cwd: string): string {
 
   let root = key;
   try {
-    const p = Bun.spawnSync([gitProgram(), "-C", key, "rev-parse", "--git-common-dir"]);
-    if (p.exitCode === 0) {
-      const raw = p.stdout.toString("utf8").trim();
+    const p = askGit(["-C", key, "rev-parse", "--git-common-dir"]);
+    if (p.code === 0) {
+      const raw = p.stdout.trim();
       if (raw) {
         const commonDir = canon(isAbsolute(raw) ? raw : resolve(key, raw));
         const candidate = dirname(commonDir);
@@ -119,7 +121,8 @@ export function repoRootFor(cwd: string): string {
         else console.error(`memory-dir: ${key}'s git dir resolves to ${commonDir}, which neither contains it nor registers it as a worktree — using the directory itself as its project root`);
       }
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof GitSlow) throw err;
     // git unavailable (ENOENT spawning it, etc.) — non-repo fallback, same as a nonzero exit.
   }
   repoRootCache.set(key, root);
@@ -133,26 +136,26 @@ function within(path: string, dir: string): boolean {
 
 /** The cwd's own worktree top (`git rev-parse --show-toplevel`), canonical; `null` when git refuses. */
 function showToplevel(cwd: string): string | null {
-  const p = Bun.spawnSync([gitProgram(), "-C", cwd, "rev-parse", "--show-toplevel"]);
-  if (p.exitCode !== 0) return null;
-  const raw = p.stdout.toString("utf8").trim();
+  const p = askGit(["-C", cwd, "rev-parse", "--show-toplevel"]);
+  if (p.code !== 0) return null;
+  const raw = p.stdout.trim();
   return raw ? canon(raw) : null;
 }
 
 /** `core.worktree` from `commonDir`'s OWN config (a submodule's checkout), canonical — relative
  *  values resolve against the git dir, as git resolves them; `null` when unset. */
 function configuredWorktree(commonDir: string): string | null {
-  const p = Bun.spawnSync([gitProgram(), "--git-dir", commonDir, "config", "--get", "core.worktree"]);
-  if (p.exitCode !== 0) return null;
-  const raw = p.stdout.toString("utf8").trim();
+  const p = askGit(["--git-dir", commonDir, "config", "--get", "core.worktree"]);
+  if (p.code !== 0) return null;
+  const raw = p.stdout.trim();
   return raw ? canon(isAbsolute(raw) ? raw : resolve(commonDir, raw)) : null;
 }
 
 /** The worktrees `commonDir` registers (the main one included), canonical; `[]` when git refuses. */
 function registeredWorktrees(commonDir: string): string[] {
-  const p = Bun.spawnSync([gitProgram(), "--git-dir", commonDir, "worktree", "list", "--porcelain"]);
-  if (p.exitCode !== 0) return [];
-  return p.stdout.toString("utf8").split("\n")
+  const p = askGit(["--git-dir", commonDir, "worktree", "list", "--porcelain"]);
+  if (p.code !== 0) return [];
+  return p.stdout.split("\n")
     .filter((line) => line.startsWith("worktree "))
     .map((line) => canon(line.slice("worktree ".length)));
 }

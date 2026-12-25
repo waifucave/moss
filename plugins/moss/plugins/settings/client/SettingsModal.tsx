@@ -919,8 +919,8 @@ function Page({ props }: { props: SettingsModalProps }) {
               </Row>
             );
           })}
-          {/* MOSS's: how many agents each of its bots may have. */}
-          {props.app === "moss" ? <OwnRow door={props.door} id="bots.agentsPerBot" item={props.item} /> : null}
+          {/* How many agents work at once, for a bot and for a coding session with many of them. */}
+          <OwnRow door={props.door} id="bots.agentsPerBot" item={props.item} />
         </>
       );
     case "devices":

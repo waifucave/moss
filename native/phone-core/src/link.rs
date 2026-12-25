@@ -1803,7 +1803,7 @@ impl Connection {
     pub async fn set_session_icon(&self, session: String, icon: Option<String>) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::set_session_icon(&*i, &session, icon))
     }
-    /// `session.setLevel`: a coding session's approval level (`read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`).
+    /// `session.setLevel`: a coding session's approval level (`read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`), or `plan`.
     pub async fn set_session_level(&self, session: String, level: String, confirmed: bool) -> Result<crate::engine::LevelOutcome, CoreError> {
         typed!(self, |i| crate::engine::set_session_level(&*i, &session, &level, confirmed))
     }

@@ -84,6 +84,7 @@ public struct AppLaunch {
             case "projects": l.scenario = .projects
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
+            case "nested": l.scenario = .nested
             case "chats": l.scenario = .chats
             case "chatVersions": l.scenario = .chatVersions
             case "heldCard": l.scenario = .heldCard
@@ -91,6 +92,8 @@ public struct AppLaunch {
             case "answerThere": l.scenario = .answerThere
             case "newReplies": l.scenario = .newReplies
             case "newRepliesDone": l.scenario = .newRepliesDone
+            case "codeQuestionsOver": l.scenario = .codeQuestionsOver
+            case "codePlan": l.scenario = .codePlan
             case "messageBox": l.scenario = .messageBox
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
@@ -790,6 +793,7 @@ public struct MossCodeRoot: View {
             #if DEBUG
             // As the list gives it: how far the person has seen it.
             if [FakeEngineClient.Scenario.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = SampleData.newRepliesSeen }
+            if launch.scenario == .codePlan { s.level = "plan:ask-risky" }
             #endif
             _path = State(initialValue: [s])
             tabBar.show(s.id)

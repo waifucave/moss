@@ -33,6 +33,7 @@
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
 import { stageSessionImage, type StageImageMediaType } from "../agent/stage-image";
+import type { BotQuestions, PlanAnswer } from "../bots/questions";
 import { chatFolderOf, sentRootOf } from "../bots/staged-files";
 import type { PromptPicture } from "./acp/session";
 import type { DurableSessionHost } from "../sessions/durable-host";
@@ -60,6 +61,7 @@ import { mkdir, realpath, readFile, rm, stat, mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { botSandbox, ownedFolderChain, saveBackgroundReport } from "../runtime-sdk/turn-loop/driver";
+import { MANY_REFUSED } from "./many-agents";
 import { chosenPlace, compactPlaces, sizeOfShare, thresholdOf, usualPlace, type CompactPlace } from "./compact-size";
 import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
@@ -225,6 +227,8 @@ export interface AgentManagerOptions {
   trash?: typeof toTrash;
   /** A computer's level (§9.1), for an agent that acts without asking; read-only when it isn't known. */
   levelOf?: (computer: string) => Level | undefined;
+  /** Where a session's finished plan is put to the person (`bots/questions.ts`); absent: no session plans. */
+  plans?: () => Pick<BotQuestions, "askPlan" | "endPlans"> | undefined;
   /** THE GROUP for the coding harnesses (`bridge/group.ts`): the door for a session recorded as attached (`routing`, the one MOSS Code
    *  and the bots have) and G4's exec tools. Given, a harness session recorded as attached is fed list_environments, attach_environment,
    *  exec_command, write_stdin, apply_patch, view_image and transfer_files beside SendMessage, ListSessions and Glossary, and
@@ -253,6 +257,8 @@ export interface AgentManagerOptions {
   startUnsandboxedForTests?: boolean;
   /** Start a coding session's agent when the person opens it, before their first message (`AgentDriver.warm`). Default on. */
   warmStart?: boolean;
+  /** How much of its work a coding session shows from its start, as the person set it; none: the usual. A chat is always short. */
+  transcript?(): "short" | "all" | undefined;
   /** Whether the bot holds its child's root (a RequestAccess grant covering it, the conversation's or a kept one, or
    *  inside the bot's own shell write roots as drawn now at the child's level; agents/bot-child.ts): then the child's
    *  commands run in its bot-built sandbox with no card, as the bot's own.
@@ -303,7 +309,7 @@ const DEFAULT_STYLE = "default";
 const FOLDERS_MAX = 20;
 
 /** What an agent takes from the person, as `session.offers` tells it. */
-export interface AgentOffers { joins: boolean; compacts: boolean; sideChats?: true; folders?: string[]; changesFolder?: true; style?: { now: string; list: { name: string; description: string }[] }; compactAt?: { size: number | null; auto: CompactPlace; sizes: CompactPlace[] }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
+export interface AgentOffers { joins: boolean; compacts: boolean; plans?: true; sideChats?: true; folders?: string[]; changesFolder?: true; style?: { now: string; list: { name: string; description: string }[] }; manyAgents?: { on: boolean; atOnce: number; helpers?: true }; compactAt?: { size: number | null; auto: CompactPlace; sizes: CompactPlace[] }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
 
 /** How often a held agent looks at the switch when the gate can't say it moved. */
 const PAUSE_POLL_MS = 1_000;
@@ -322,10 +328,14 @@ export interface AgentSessionHooks {
   changeAgentFolder(id: string, folder: string): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle(id: string, style: string): Promise<void>;
+  /** `session.setManyAgents`. */
+  setAgentMany?(id: string, on: boolean): Promise<void>;
   /** `session.setCompactAt`. */
   setAgentCompactAt(id: string, size: number | null): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
-  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  setAgentLevel?(id: string, level: Level | null, planning?: { then?: Level }): Promise<"now" | "at-turn-end">;
+  /** The person started a plan no turn waits on (`session.answer`). */
+  startAgentPlan?(id: string): Promise<void>;
   pluginsSwitched?(id: string): Promise<void>;
   /** The level a coding session follows with none of its own: its environment's. */
   followedLevel?(id: string): Level | undefined;
@@ -368,6 +378,8 @@ export interface AgentRequest {
   root: string;
   /** A chat (`agents/chat.ts`), by `startChat` alone. */
   chat?: true;
+  /** A private one (`SessionView.private`). */
+  private?: true;
   /** The plugin agent definition it starts from, as the core read it from the registry (never the bot's words): its
    *  start record and its session row name it (`SessionView.definition`, `<plugin>:<id>`). */
   definition?: { pluginId: string; id: string };
@@ -517,6 +529,7 @@ export interface RemoteAgentEntry extends ReadState {
     /** Answers all the folders it has now. */
     setFolder(folder: string, on: boolean): Promise<string[]>;
     setStyle(style: string): Promise<void>;
+    setManyAgents(on: boolean): Promise<void>;
     setCompactAt(at: number | null): Promise<void>;
   };
   promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
@@ -565,6 +578,8 @@ export class AgentManager {
   readonly #entries = new Map<string, Entry>();
   /** What each backend's last running session said it takes, for one that hasn't run yet. */
   readonly #offered = new Map<string, Pick<AgentOffers, "joins" | "commands">>();
+  /** Whether a backend's agent had a plan mode, as the last one that ran said. */
+  readonly #planners = new Map<string, boolean>();
   /** The group each attached harness session is fed (`bridge/group.ts`), made when its tools are first listed. */
   readonly #groups = new Map<string, HarnessGroup>();
   /** Agents this computer's bots placed on other computers. */
@@ -1213,6 +1228,7 @@ export class AgentManager {
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     // Only a coding session has its own level; a bot's agent follows its bot and its computer, as ever.
     const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by?.atMost ?? req.atMost) : undefined;
+    const shows = this.#o.transcript?.();
     const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(project ? { project } : {}),
@@ -1223,7 +1239,8 @@ export class AgentManager {
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
       ...(shellMode === undefined ? {} : { shellMode }), ...(attachedComputer === undefined ? {} : { attachedComputer }),
-      ...(startLevel === undefined ? {} : { level: startLevel }), ...(req.chat === true ? { chat: {} } : {}),
+      ...(bot !== undefined || req.chat === true || shows === undefined ? {} : { transcript: shows }),
+      ...(startLevel === undefined ? {} : { level: startLevel }), ...(req.chat === true ? { chat: {}, ...(req.private === true ? { private: true as const } : {}) } : {}),
     };
     if (outside && req.caller.kind === "user") {
       // Load before publishing a tab. No empty session is left on a failed load.
@@ -1441,7 +1458,7 @@ export class AgentManager {
       ...(o.level === undefined ? {} : { level: o.level }), ...(o.chosen === undefined ? {} : { chosen: o.chosen }),
       // (A computer from before the mark doesn't say: such a session begins afresh when it can't be opened, as it did.)
       ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach, heard: o.heard === true }),
-      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }), ...(o.compactAt === undefined ? {} : { compactAt: o.compactAt }), ...(o.compactSize === undefined ? {} : { compactSize: o.compactSize }),
+      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }), ...(o.manyAgents === true ? { manyAgents: true as const } : {}), ...(o.compactAt === undefined ? {} : { compactAt: o.compactAt }), ...(o.compactSize === undefined ? {} : { compactSize: o.compactSize }),
     };
     const record: AgentRecordFile = {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: daemon.startedAt, ...who,
@@ -1938,6 +1955,8 @@ export class AgentManager {
         // The loop brake's depth of this turn (agents/bridge/messenger.ts): the host sets it too as the turn starts (the same store
         // when `depths` is the host's), so this only matters to a manager given no host store.
         this.#messenger.turnStarted(id, input);
+        // The person wrote on: a plan that still waits is out of date.
+        if (entry.bot === undefined && this.#o.host.get(id)?.planning !== undefined) this.#o.plans?.()?.endPlans(id);
         entry.began = input;
         entry.toldNotOpened = entry.notOpened === true;
         entry.notOpened = false;
@@ -2149,12 +2168,70 @@ export class AgentManager {
     const s = session as { setReadOnly?: (on: boolean) => Promise<void>; setLevel?: (level: Level) => Promise<void> };
     const level = this.#levelOf(e);
     e.appliedLevel = level;
+    if (await this.#holdPlan(e, session)) {
+      if (s.setLevel) await s.setLevel(level);
+      return;
+    }
     if (e.backend.quirks.marks.includes("unasked-actions")) {
       if (s.setReadOnly) await s.setReadOnly(level === "read-only");
       else if (level === "read-only") throw new ContractError("refused", `${e.backend.id} acts without asking and can't be held at read-only, so this turn wasn't sent`);
-    }
+    } else if (level !== "read-only") await s.setReadOnly?.(false);   // (one that began at read-only, in its agent's mode for it)
     // The sandbox writer's mode floor last, so it holds whatever mode that left.
     if (s.setLevel) await s.setLevel(level);
+  }
+
+  /** The agent's own plan mode as the session has it: in it while the session plans, out of it after. True: it plans. */
+  async #holdPlan(e: Entry, session: AgentSession): Promise<boolean> {
+    const s = session as { setPlanning?: (on: boolean) => Promise<void> };
+    const on = e.bot === undefined && this.#o.host.get(e.id)?.planning !== undefined;
+    if (on || s.setPlanning !== undefined) await s.setPlanning?.(on);
+    return on;
+  }
+
+  /** Whether a session's agent has a plan mode: what a running one says, else what the last one on its backend said. A chat has none. */
+  #canPlan(of: { id: string; bot?: string; model?: string; backend: { id: string }; chat?: boolean; session?: AgentSession }): boolean {
+    if (of.bot !== undefined || this.#o.plans === undefined || isLocalModel(of.model ?? "")) return false;
+    const view = this.#o.host.get(of.id);
+    if (of.chat === true || view === undefined || view.chat !== undefined || view.sideOf !== undefined || view.project?.id === of.id) return false;
+    const said = (of.session as { plans?: boolean } | undefined)?.plans;
+    if (said !== undefined) this.#planners.set(of.backend.id, said);
+    return said ?? this.#planners.get(of.backend.id) ?? of.backend.id === MOSS_CODE_ID;
+  }
+
+  /** The session's level as its plan starts: the one it had before, never a higher one its environment has taken since. `asked`: its agent waits for
+   *  the answer, and leaves its plan mode by itself once it has it (a switch from here would end what it waits for); its next turn sees to it. */
+  async startPlan(sessionId: string, asked = false): Promise<void> {
+    const view = this.#o.host.get(sessionId);
+    const plan = view?.planning;
+    if (view === undefined || plan === undefined) return;
+    const then: Level = (LEVELS as readonly string[]).includes(plan.then) ? plan.then as Level : "read-only";
+    const follows = plan.follows === true && !levelAbove(this.#o.levelOf?.(view.computer) ?? "read-only", then);
+    this.#recordLevel(sessionId, follows ? null : then, null);
+    const e = this.#entries.get(sessionId);
+    if (e === undefined) return;
+    // In force at once, though its turn runs: the agent goes on with the plan in that very turn.
+    e.heldBack = undefined;
+    if (e.session === undefined) return;
+    if (!asked) return this.#applyLevel(e, e.session);
+    const level = this.#levelOf(e);
+    e.appliedLevel = level;
+    await (e.session as { setLevel?: (level: Level) => Promise<void> }).setLevel?.(level);
+  }
+
+  /** A finished plan, from an agent whose session plans, or that began to plan by itself: put to the person. Undefined: it is no such plan. */
+  async #plan(e: Entry, callId: string, input: unknown, signal: AbortSignal): Promise<PlanAnswer | undefined> {
+    const plans = this.#o.plans?.();
+    const planning = () => this.#o.host.get(e.id)?.planning !== undefined;
+    // One that only reads is held by the same mode, so it never leaves it with a plan.
+    if (!planning() && this.#levelOf(e) === "read-only") return { start: false, reads: true };
+    // A bot's agent plans for itself: what it does then is judged call by call, as ever.
+    if (e.bot !== undefined) return { start: true };
+    if (plans === undefined || e.peer !== undefined) return undefined;
+    const plan = (input as { plan?: unknown } | null | undefined)?.plan;
+    const said = await plans.askPlan(e.id, callId, typeof plan === "string" ? e.transcript.redacted(plan) : undefined, signal, planning) ?? { start: false as const };
+    if (said.start) await this.startPlan(e.id, true);
+    e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: callId, toolKind: "switch_mode", allowed: said.start, by: "plan" });
+    return said;
   }
 
   /** The computers' levels changed (the daemon's `watchLevels`, or a caller): every running session's mode floor is
@@ -2175,6 +2252,7 @@ export class AgentManager {
     const before = e.appliedLevel;
     if (level === before) return;
     e.appliedLevel = level;
+    if (this.#o.host.get(e.id)?.planning !== undefined) return;
     if (level === "read-only" && before !== undefined && e.backend.quirks.marks.includes("unasked-actions")) {
       if (e.driver.busy()) {
         e.transcript.call({ ts: this.#o.clock.now(), type: "level-dropped", level, cancelled: true });
@@ -2461,6 +2539,7 @@ export class AgentManager {
       // (A chat's added folders go with its own rules: `#chatPlaces`.)
       ...(e.daemon.folders === undefined || e.chat === true ? {} : { folders: this.#foldersOf(e) }),
       ...this.#compactShareOf(e),
+      ...(this.#manyOf(e)?.on === true ? { manyAgents: true as const } : {}),
       ...(e.model === undefined ? {} : { model: e.model }),
       ...(e.effort === undefined ? {} : { effort: e.effort }),
       // The essentials, and for a session the person opened in a graphical client the visual answers section after them: the
@@ -2492,6 +2571,7 @@ export class AgentManager {
         if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
       },
       began: (agentSession) => this.#began(e.id, agentSession),
+      ...(this.#o.plans === undefined ? {} : { planAsked: (callId: string, input: unknown, over: AbortSignal) => this.#plan(e, callId, input, over) }),
       ...(e.importHistory ? { importHistory: e.importHistory } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
       level: this.#levelOf(e),
@@ -2633,6 +2713,18 @@ export class AgentManager {
       await this.#hold(e, signal);
     } catch {
       return { outcome: "cancelled" };
+    }
+    // An outside agent's finished plan (MOSS's own agent's comes through `planAsked`).
+    // (One it wrote with no plan asked for is put the same way, but where the session only reads: that is refused as any change is.)
+    if (raw.toolKind === "switch_mode" && childSignal === undefined && (this.#o.host.get(e.id)?.planning !== undefined
+      || (e.bot === undefined && this.#levelOf(e) !== "read-only" && typeof (raw.rawInput as { plan?: unknown } | undefined)?.plan === "string"))) {
+      const said = await this.#plan(e, raw.toolCallId, raw.rawInput, AbortSignal.any([signal, e.gone.signal].filter((x): x is AbortSignal => x !== undefined)));
+      if (said !== undefined) {
+        // Its refusal carries no words, so the person's reach it as their next message.
+        if (!said.start && said.words !== undefined) void this.#o.host.sendUser(e.id, { text: said.words, device: "core", sentAt: this.#o.clock.now(), clientMessageId: `plan-${raw.toolCallId}` }).catch((err: unknown) => this.#o.log?.(`[agents] ${e.id}: the words to its plan weren't sent: ${err instanceof Error ? err.message : String(err)}`));
+        const option = raw.options.find((o) => o.kind === (said.start ? "allow_once" : "reject_once"));
+        return option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
+      }
     }
     // The token never reaches a card, and the fence sees each path as it really is (reviews 8 and 9).
     const resolved = agentPaths(raw.paths, e.rootPath);
@@ -2909,8 +3001,10 @@ export class AgentManager {
       setAgentFolder: (id, folder, on) => this.setFolder(id, folder, on),
       changeAgentFolder: (id, folder) => this.changeFolder(id, folder),
       setAgentStyle: (id, style) => this.setStyle(id, style),
+      setAgentMany: (id, on) => this.setManyAgents(id, on),
       setAgentCompactAt: (id, size) => this.setCompactAt(id, size),
-      setAgentLevel: (id, level) => this.setLevel(id, level),
+      setAgentLevel: (id, level, planning) => this.setLevel(id, level, planning),
+      startAgentPlan: (id) => this.startPlan(id),
       pluginsSwitched: () => this.pluginsSwitched(),
       followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
       reattach: (views) => this.reattachAll(views),
@@ -2945,7 +3039,7 @@ export class AgentManager {
       const rest = this.#sized(sessionId);
       if (rest !== undefined) {
         const last = this.#offered.get(rest.backend.id);
-        return { commands: [...(last?.commands ?? [])], joins: last?.joins ?? rest.backend.compacts === true, compacts: rest.backend.compacts === true, ...this.#placesOf(rest) };
+        return { commands: [...(last?.commands ?? [])], joins: last?.joins ?? rest.backend.compacts === true, compacts: rest.backend.compacts === true, ...(this.#canPlan({ ...rest, id: sessionId }) ? { plans: true as const } : {}), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.#manyOf(rest)), ...this.#placesOf(rest) };
       }
       return { ...(there ?? { commands: [] }), joins: false, compacts: false };
     }
@@ -2958,7 +3052,7 @@ export class AgentManager {
     const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
     if (own !== undefined || joins !== undefined) this.#offered.set(e.backend.id, { joins: said.joins, commands: reported });
     const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
-    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...(this.#changesFolder(e) ? { changesFolder: true as const } : {}), ...this.#stylesOf(e), ...this.#placesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
+    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#canPlan(e) ? { plans: true as const } : {}), ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...(this.#changesFolder(e) ? { changesFolder: true as const } : {}), ...this.#stylesOf(e), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.#manyOf(e)), ...this.#placesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
   }
 
   /** The person's own session, run here: the one kind that is given more folders and an answer style. */
@@ -3122,6 +3216,31 @@ export class AgentManager {
     return size === undefined ? usualPlace(window, usual) : chosenPlace(window, size);
   }
 
+  /** Whether it may split a big task among many agents: the person's own session, never a chat or a side chat. */
+  #manyOf(e: AtRest): AgentOffers["manyAgents"] {
+    if (!this.#takesFolders(e) || e.daemon.chat === true || this.#o.host.get(e.id)?.sideOf !== undefined) return undefined;
+    const can = e.backend.manyAgents?.(this.#modelOf(e));
+    return can === undefined ? undefined : { on: e.daemon.manyAgents === true, ...can };
+  }
+
+  /** `session.setManyAgents`: the agent is opened again with it, or without, at its next turn. */
+  async setManyAgents(sessionId: string, on: boolean): Promise<void> {
+    const kept = (d: AtRest["daemon"]) => { const { manyAgents: _was, ...rest } = d; return { ...rest, ...(on ? { manyAgents: true as const } : {}) }; };
+    const r = this.#remote.get(sessionId);
+    if (r) {
+      await r.driver.setManyAgents(on);
+      return this.#keepOf(r, kept(r.daemon));
+    }
+    const e = this.#sized(sessionId);
+    if (!e) throw new ContractError("not_found", `no session ${sessionId} runs on this environment`);
+    const now = this.#manyOf(e);
+    if (now === undefined && on) throw new ContractError("refused", MANY_REFUSED);
+    if (on === (e.daemon.manyAgents === true)) return;
+    this.#keep(e, kept(e.daemon));
+    const running = this.#entries.get(sessionId);
+    if (running?.session !== undefined) running.toolsRestart = true;
+  }
+
   /** `session.setCompactAt`: the agent is opened again with it at its next turn. */
   async setCompactAt(sessionId: string, size: number | null): Promise<void> {
     const r = this.#remote.get(sessionId);
@@ -3234,7 +3353,9 @@ export class AgentManager {
    *  away, and it follows its computer's from then on, whatever that becomes. Lowering is in force
    *  at once (`now`); raising when the running turn ends (`at-turn-end`), or at once when it is idle. A session run on another
    *  computer is told there, which judges its requests and says when it applies. */
-  async setLevel(sessionId: string, level: Level | null): Promise<"now" | "at-turn-end"> {
+  async setLevel(sessionId: string, level: Level | null, planning?: { then?: Level }): Promise<"now" | "at-turn-end"> {
+    if (planning !== undefined) return this.#beginPlan(sessionId, planning);
+    if (this.#o.host.get(sessionId)?.planning !== undefined) this.#o.plans?.()?.endPlans(sessionId);
     const r = this.#remote.get(sessionId);
     if (r) {
       const driver = r.driver as { setLevel?(level: Level | null): Promise<"now" | "at-turn-end"> };
@@ -3270,13 +3391,35 @@ export class AgentManager {
     }
     e.heldBack = undefined;
     this.#followLevel(e);
+    // Out of a plan the agent leaves its plan mode too; its next turn sees to it when this doesn't get through.
+    if (e.session !== undefined) await this.#holdPlan(e, e.session).catch((err: unknown) => this.#o.log?.(`[agents] ${e.id}: ${err instanceof Error ? err.message : String(err)}`));
     return "now";
   }
 
-  /** The session's own level in its record (the host's), which its view and the other computers' copies show; `null` takes it out. */
-  #recordLevel(sessionId: string, level: Level | null): void {
+  /** `session.setLevel` with `planning`: the session is at read-only and its agent in its plan mode, at once. Said again while it plans, only the
+   *  level it goes on with changes. */
+  async #beginPlan(sessionId: string, planning: { then?: Level }): Promise<"now"> {
+    const view = this.#o.host.get(sessionId), e = this.#entries.get(sessionId);
+    if (view === undefined) throw new ContractError("not_found", `no session ${sessionId}`);
+    const was = view.planning;
+    const rest = e ?? this.#sized(sessionId);
+    if (was === undefined && (this.#remote.has(sessionId) || rest === undefined || !this.#canPlan({ ...rest, id: sessionId }))) throw new ContractError("refused", "this session's agent has no plan mode");
+    const own = view.level !== undefined && (LEVELS as readonly string[]).includes(view.level) ? view.level as Level : undefined;
+    const now = e === undefined ? own ?? this.#o.levelOf?.(view.computer) ?? "read-only" : this.#levelOf(e);
+    const follows = planning.then === undefined && (was === undefined ? own === undefined : was.follows === true);
+    this.#recordLevel(sessionId, "read-only", { then: planning.then ?? was?.then ?? now, ...(follows ? { follows: true as const } : {}) });
+    if (e === undefined || was !== undefined) return "now";
+    e.heldBack = undefined;
+    // A turn that runs goes on, and may only read and think from here.
+    if (e.session !== undefined) await this.#applyLevel(e, e.session);
+    return "now";
+  }
+
+  /** The session's own level in its record (the host's), which its view and the other computers' copies show; `null` takes it out. A level
+   *  chosen without a plan ends the plan. */
+  #recordLevel(sessionId: string, level: Level | null, planning: SessionView["planning"] | null = null): void {
     if (this.#o.host.update === undefined) throw new ContractError("refused", "this environment can't record a session's level");
-    this.#o.host.update(sessionId, { level });
+    this.#o.host.update(sessionId, { level, planning });
   }
 
   /** `session.setModel` on an agent or coding session (item 90's model picker). */

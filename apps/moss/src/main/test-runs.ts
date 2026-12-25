@@ -847,8 +847,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only?.startsWith("sidebar")) {
     const go = { bot: "luna", panel: false, strip: false };
     const all: Scene[] = [
-      // The first picture waits for the start page to have left.
-      { name: "sidebar-chat", go, run: `(async () => { for (const id of ["luna", "juniper", "tansy"]) window.moss.pinBot(id, false); for (let i = 0; i < 300 && document.getElementById("moss-start"); i++) await new Promise((r) => setTimeout(r, 100)); })()` },
+      { name: "sidebar-chat", go, run: `(async () => { for (const id of ["luna", "juniper", "tansy"]) window.moss.pinBot(id, false); })()` },
       { name: "sidebar-name", go, hover: '[data-bot-row="alpha"]' },
       { name: "sidebar-find", go, press: "[data-find-open]", opens: { row: ".finder .find", name: ".row__name" } },
       { name: "sidebar-new", go, press: '[aria-label="New bot"]' },
@@ -963,8 +962,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   }
   // A reply's files that lie on other environments (scripts/render.ts says which).
   if (only === "bot-files") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
-    for (let i = 0; i < 80 && (document.querySelector(".reply-files__get") === null || document.getElementById("moss-start") !== null); i++) await new Promise((r) => setTimeout(r, 100));
-    await new Promise((r) => setTimeout(r, 1500)); // (the opening's own page fades)
+    for (let i = 0; i < 80 && document.querySelector(".reply-files__get") === null; i++) await new Promise((r) => setTimeout(r, 100));
     if (document.querySelectorAll(".reply-files__chip").length !== 4 || document.querySelector(".reply-files__get") === null) throw new Error("Missing the files");
   })()` }];
   if (only === "openui-transcript") return [{
@@ -1075,6 +1073,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   }, 30_000);
   const written: string[] = [];
   const measured: Record<string, unknown>[] = [];
+  /** The window has loaded and no picture was taken since (`opened`). */
+  let loaded = true;
   // A scene that opened a form or said a refusal leaves the window as it was found for the next one.
   const reset = async (scene: Scene): Promise<void> => {
     if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
@@ -1090,8 +1090,25 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       t.dispatchEvent(new Event("input", { bubbles: true }));
     })()`).catch(() => undefined);
     win.webContents.reload();
+    loaded = true;
     await sleep(500);
     await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
+  };
+  /** After a load, MOSS's opening page has left the window, and the frames show it. The bots are drawn under that page while it still plays its way
+   *  out; and a runner's first frames come seconds after what they show, so a picture was of the page's empty ground, or of its fading, long after it
+   *  was gone. So a mark is put in the page until a frame has it, and taken away until a frame is without it. */
+  const opened = async (): Promise<boolean> => {
+    if (!loaded) return true;
+    loaded = false;
+    if (!(await until(async () => await win.webContents.executeJavaScript(`document.getElementById("moss-start") === null`).catch(() => false) === true, 30_000))) return false;
+    const marked = async (): Promise<boolean> => {
+      const [red, green, blue] = meanOf(await win.webContents.capturePage({ x: 0, y: 0, width: 8, height: 8 }), 1, { x: 2, y: 2, w: 4, h: 4 });
+      return red! > 180 && green! < 90 && blue! > 180;
+    };
+    await win.webContents.executeJavaScript(`(() => { const m = document.documentElement.appendChild(document.createElement("div")); m.id = "moss-frame-mark"; m.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;background:#f0f;z-index:2147483647"; })()`);
+    const shown = await until(marked, 30_000);
+    await win.webContents.executeJavaScript(`document.getElementById("moss-frame-mark")?.remove()`);
+    return shown && await until(async () => !(await marked()), 30_000);
   };
   let scriptFailed = false;
   if (ready) {
@@ -1138,6 +1155,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             // The engine answers signed out from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), "signed-out");
             win.webContents.reload();
+            loaded = true;
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
           }
@@ -1145,6 +1163,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             // The engine's `main.get` answers this lease from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, LEASE_FILE), scene.lease);
             win.webContents.reload();
+            loaded = true;
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
           }
@@ -1167,6 +1186,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           // What the last scene opened is put away: its file tabs, the bell's list.
           await win.webContents.executeJavaScript(`document.querySelectorAll('.top-tab__close, .bell > button[aria-expanded="true"]').forEach((b) => b.click()); if (document.querySelector('.thread, .held')) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`).catch(() => undefined);
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
+          if (!(await opened())) { scriptFailed = true; console.error("MOSS's opening page did not leave the frames", scene.name); }
           let approvalReport = "";
           const menuCard = scene.name.startsWith("menu-bar-card") && process.env.MOSS_RENDER_MEASURE !== "1";
           if (menuCard) {

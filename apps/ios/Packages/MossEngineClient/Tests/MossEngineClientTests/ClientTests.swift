@@ -705,6 +705,17 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(mine.map(\.text), ["Which folder?\nWork\n\nWhat should it do?\nAnything", "Work", "Skipped"])
     }
 
+    /// A coding session's answer is told nowhere but in the end of its question: it stands with the question, on a page and live.
+    func testACodingSessionsAnswerStandsWithItsQuestion() async throws {
+        let conn = FakeConnection()
+        let asked = ChatMessage(id: "c1#1", role: .question, text: "Which one?", at: 1, question: AskedQuestion(callId: "q", parts: [.init(text: "Which one?", options: ["Postgres"])]))
+        conn.pages = [nil: LinkPage(session: "c1", items: [(1, .message(asked)), (2, .questionResolved(callId: "q", state: .answered, answers: [.init(question: "Which one?", answer: "Postgres")]))], hasMore: false)]
+        let (c, _) = client(conn)
+        let page = try await c.history(session: "c1", before: nil, limit: 60)
+        XCTAssertEqual(page.messages.first?.question?.given, [.init(question: "Which one?", answer: "Postgres")])
+        XCTAssertEqual(page.messages.first?.question?.state, .answered)
+    }
+
     func testSearchingDoesNotFollowOrAdvanceAConversation() async throws {
         let conn = FakeConnection()
         conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]

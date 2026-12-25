@@ -90,7 +90,29 @@ public struct AskedQuestion: Hashable, Sendable {
         public var header: String?
         public var text: String
         public var options: [String]
-        public init(header: String? = nil, text: String, options: [String]) { self.header = header; self.text = text; self.options = options }
+        /// Several choices may be taken.
+        public var multi: Bool
+        /// The finished plan it asked about.
+        public var plan: String?
+        public init(header: String? = nil, text: String, options: [String], multi: Bool = false, plan: String? = nil) { self.header = header; self.text = text; self.options = options; self.multi = multi; self.plan = plan }
+
+        /// What was given, one entry a row: several choices come as one text, joined with ", " and the person's own words last. A
+        /// choice's "(Recommended)" is the agent's mark while it asks, and no part of the answer.
+        public func rows(_ answer: String) -> [String] {
+            if plan != nil { return [answer == AskQuestion.start ? "Started" : answer == AskQuestion.keepPlanning ? "Kept planning" : answer] }
+            func shown(_ label: String) -> String { label.replacingOccurrences(of: #"\s*\(recommended\)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive]) }
+            guard multi else { return [options.contains(answer) ? shown(answer) : answer] }
+            var left = options.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+            var rows: [String] = [], rest = answer
+            while !rest.isEmpty {
+                guard let i = left.firstIndex(where: { rest == $0 || rest.hasPrefix($0 + ", ") }) else { rows.append(rest); break }
+                let label = left.remove(at: i)
+                rows.append(shown(label))
+                rest = String(rest.dropFirst(label.count + 2))
+            }
+            return rows
+        }
+
         /// The options an answer names; none when it is the person's own words.
         func picks(in answer: String?) -> [String] {
             guard let answer else { return [] }
@@ -103,9 +125,12 @@ public struct AskedQuestion: Hashable, Sendable {
     /// Every question of the call (up to four).
     public var parts: [Part]
     public var state: State
+    /// What the person gave for a coding session's question that is over, drawn in its own row (none given: an empty list). Nil for a
+    /// bot's, whose answer is the person's own message.
+    public var given: [QuestionAnswer]?
     /// The first question's text: what an answer's caption names the call by.
     public var text: String { parts.first?.text ?? "" }
-    public init(callId: String, parts: [Part], state: State = .open) { self.callId = callId; self.parts = parts; self.state = state }
+    public init(callId: String, parts: [Part], state: State = .open, given: [QuestionAnswer]? = nil) { self.callId = callId; self.parts = parts; self.state = state; self.given = given }
     /// A call asking one question.
     public init(callId: String, header: String? = nil, text: String, options: [String], state: State = .open) {
         self.init(callId: callId, parts: [Part(header: header, text: text, options: options)], state: state)
@@ -523,7 +548,8 @@ public enum EngineEvent: Hashable, Sendable {
     /// A question was asked or closed (answered or skipped, here or on another device) in this session: re-read what is open.
     case questionChanged(subject: String)
     /// A question in this session closed: how (the conversation updates the question where it was asked).
-    case questionResolved(subject: String, callId: String, state: AskedQuestion.State)
+    /// `given`: what the person gave, in a coding session.
+    case questionResolved(subject: String, callId: String, state: AskedQuestion.State, given: [QuestionAnswer]? = nil)
     /// The person deleted a bot (`bot_removed`) or a session or bot's conversation (`session_removed`): lists drop it, and an
     /// open conversation says it is gone.
     case botRemoved(id: String)
@@ -828,6 +854,8 @@ public struct ComposerOffers: Equatable, Sendable {
     public var maxFiles: Int?
     /// A coding session keeps the files it received this many days.
     public var fileKeptDays: Int?
+    /// The session's agent has a plan mode: `PermissionLevel.plan` can be chosen.
+    public var plans = false
     public var isEmpty: Bool { !pictures && !files && commands.isEmpty && efforts.isEmpty && models.isEmpty && modes.isEmpty }
 }
 
@@ -857,10 +885,14 @@ public struct AskQuestion: Identifiable, Hashable, Sendable {
         public var text: String
         public var options: [Option]
         public var multiSelect: Bool
-        public init(header: String? = nil, text: String, options: [Option], multiSelect: Bool = false) {
-            self.header = header; self.text = text; self.options = options; self.multiSelect = multiSelect
+        /// The finished plan it asks about (markdown): drawn with its two answers (`PlanComposerView`).
+        public var plan: String?
+        public init(header: String? = nil, text: String, options: [Option], multiSelect: Bool = false, plan: String? = nil) {
+            self.header = header; self.text = text; self.options = options; self.multiSelect = multiSelect; self.plan = plan
         }
     }
+    /// The two answers to a finished plan; words of the person's own mean the second.
+    public static let start = "Start", keepPlanning = "Keep planning"
     public var callId: String
     public var questions: [Part]
     /// The environment takes a skip of an agent's question: the agent goes on without an answer. An older one doesn't say so.

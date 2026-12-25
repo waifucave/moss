@@ -308,12 +308,14 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
                     room(typing, Color.Transparent) {}
                     Box(Modifier.align(Alignment.BottomCenter).padding(8.dp)) { ScreenSaid(model) }
                 }
-                ScreenStatus(model)
+                val inControl = live && model.canControl
+                if (!inControl) ScreenStatus(model)
                 if (model.canControl) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         KeyboardButton(typing) { typing = it }
                         ScreenButtons(model, displays, onShow, turn)
                     }
+                    if (inControl) ScreenStatus(model)
                     if (!typing) ScreenHelp(model)
                 }
                 ScreenNote(model)
@@ -577,19 +579,19 @@ private fun ScreenButtons(model: ScreenWatchModel, displays: List<ComputerDispla
                 )
                 HorizontalDivider(color = c.stroke)
             }
+            // A menu's heading: to be read, not pressed.
+            model.numbers?.let { n ->
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 2.dp).testTag("screen-numbers").semantics(mergeDescendants = true) { heading() }) {
+                    Text(n.line, style = MossType.footnote, color = c.secondary)
+                    n.why?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+                }
+            }
             DropdownMenuItem(
                 text = { Text("Direct touch", style = MossType.body, color = c.text) },
                 trailingIcon = { Checkbox(checked = model.directTouch, onCheckedChange = null) },
                 onClick = { model.useDirectTouch(!model.directTouch); more = false },
                 modifier = Modifier.testTag("screen-direct-touch"),
             )
-            model.numbers?.let { n ->
-                HorizontalDivider(color = c.stroke)
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).testTag("screen-numbers")) {
-                    Text(n.line, style = MossType.footnote, color = c.secondary)
-                    n.why?.let { Text(it, style = MossType.footnote, color = c.secondary) }
-                }
-            }
         }
     }
 }

@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "office",
   "name": "Office",
-  "description": "Documents, Sheets and Slides panels beside a session: a word processor, a spreadsheet editor and a presentation editor for .docx, .xlsx and .pptx files. Documents and Slides are MOSS's own builds of open-source editors, downloaded when you first ask for them; Sheets is MOSS's own build of the open-source GridCraft, in MOSS's look, and comes with MOSS. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open document with its tools.",
+  "description": "Documents, Sheets and Slides panels beside a session: a word processor, a spreadsheet editor and a presentation editor for .docx, .xlsx and .pptx files. All three come with MOSS, in MOSS's own builds of open-source editors. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open document with its tools.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -26,20 +26,6 @@
     "shell.control"
   ],
   "downloads": {
-    "wordcraft": {
-      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.6.0/wordcraft-0.21.0-web.zip",
-      "sha256": "abb81b57ca4c93ec15991cfea1344580c121ea7b654959fa3f15e21943611418",
-      "size": 44532285,
-      "unpack": "zip",
-      "title": "WordCraft 0.21.0 (word processor)"
-    },
-    "deckcraft": {
-      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.6.0/deckcraft-0.20.0-web.zip",
-      "sha256": "cc02d08cb593d9fb507a64cda68166f7ea5fcf7169f468ceaf09662e057fe351",
-      "size": 19235800,
-      "unpack": "zip",
-      "title": "DeckCraft 0.20.0 (presentation editor)"
-    },
     "wordcraft-cli-darwin-arm64": {
       "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-cli-0.21.0-macos-universal.zip",
       "sha256": "10affbdc798ba17bd5d136422ac94d460fe006fa738412f2d0fcc76b387dcfd0",

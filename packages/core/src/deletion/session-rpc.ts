@@ -74,8 +74,9 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   const at = deps.now?.() ?? Date.now();
   // Before anything goes: sync never brings it back (a conversation reopens empty under its id, so only what was
   // written before now is refused there).
+  // (No other environment ever had a private chat: nothing is written down of it.)
   if (main !== undefined) tombstoneConversation(deps.home, id, at);
-  else tombstoneSessions(deps.home, [id], at);
+  else if (v.private !== true) tombstoneSessions(deps.home, [id], at);
   // The journal first: a stop from here on is finished at the next start. With each, the runtime's saved sessions that go with it, which
   // only its record names.
   const going = deps.host.goesWith(id).map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }), kind: s.kind as string }));
@@ -92,7 +93,7 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
     unorderThere(deps.home, stays);
     throw err;
   }
-  tombstoneSessions(deps.home, removed.map((s) => s.id).filter((s) => s !== id), at);
+  if (v.private !== true) tombstoneSessions(deps.home, removed.map((s) => s.id).filter((s) => s !== id), at);
   journalSessionDeletion(deps.home, removed);
   let left: LeftBehind | undefined;
   await removeSessionFiles(filesOf(deps), removed).catch((err: unknown) => { if (!(err instanceof LeftBehind)) throw err; left = err; });

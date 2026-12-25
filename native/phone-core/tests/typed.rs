@@ -381,6 +381,15 @@ fn a_sessions_level_is_read_when_it_is_one_the_core_knows() {
     assert_eq!(with(json!("from-a-newer-engine")), None, "an unknown value is treated as absent");
     assert_eq!(with(json!("bypass")), None, "the old policy names are not levels");
     assert_eq!(with(json!(5)), None);
+    // While it plans the engine keeps it at read-only, and says beside that what it goes on with.
+    let plans = |p: Value| {
+        let mut v = base.clone();
+        v["level"] = json!("read-only");
+        v["planning"] = p;
+        engine::session_row(&v).expect("the session").level
+    };
+    assert_eq!(plans(json!({ "then": "ask-risky", "follows": true })).as_deref(), Some("plan:ask-risky"));
+    assert_eq!(plans(json!({ "then": "from-a-newer-engine" })).as_deref(), Some("plan"));
 }
 
 #[test]

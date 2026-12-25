@@ -452,7 +452,7 @@ export class BotService {
     this.#started = true;
     this.#ranHere = this.#o.gate.main.runsHere();
     this.#lastRunner = this.#runner();
-    this.#offs.push(this.#o.host.watch((view) => this.#onSession(view)));
+    this.#offs.push(this.#o.host.watch((view) => this.#onSession(view), { private: true }));
     const records = this.#records;
     if (records !== undefined) {
       // Bots as engine data: the records are the bots; the one-time move runs first, once.

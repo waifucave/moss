@@ -552,7 +552,7 @@ public actor CoreEngineClient: EngineClient {
         case .questionResolved(let callId, let state, let answers):
             noteQuestion(callId, state)
             if let answers { given[callId] = answers }
-            emit(.questionResolved(subject: session, callId: callId, state: state))
+            emit(.questionResolved(subject: session, callId: callId, state: state, given: bot == nil ? answers ?? [] : nil))
             emit(.questionChanged(subject: session))
         case .other: break
         }
@@ -625,7 +625,11 @@ public actor CoreEngineClient: EngineClient {
             if out.takenBack { return botSession ? out : nil }
             if out.role == .user { out.delivery = marks.mark(item.seq) }
             if out.delivery == .takenBack { return nil }
-            if let q = out.question, let state = questionStates[q.callId] { out.question?.state = state }
+            if let q = out.question, let state = questionStates[q.callId] {
+                out.question?.state = state
+                // A coding session's answer is told nowhere else: it stands with its question.
+                if !botSession { out.question?.given = given[q.callId] ?? [] }
+            }
             return out
         }
     }
@@ -633,7 +637,7 @@ public actor CoreEngineClient: EngineClient {
     /// still shows how it ended). Bounded: the oldest are forgotten first.
     private var questionStates: [String: AskedQuestion.State] = [:]
     private var questionOrder: [String] = []
-    /// What the person gave for each question whose answer went to the bot, by call id: kept with `questionStates`.
+    /// What the person gave for each question, by call id: kept with `questionStates`.
     private var given: [String: [QuestionAnswer]] = [:]
     private func noteQuestion(_ id: String, _ state: AskedQuestion.State) {
         if questionStates.updateValue(state, forKey: id) == nil { questionOrder.append(id) }

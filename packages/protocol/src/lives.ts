@@ -72,7 +72,7 @@ type Lines = readonly (readonly [Lives, string])[];
 const LINES: Lines = [
   // ---- a coding session: done where it is kept, through the one door ----
   [{ of: "session", key: "id", chats: true }, "session.interrupt"],
-  [{ of: "session", key: "id" }, "session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.unlinkPr session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
+  [{ of: "session", key: "id" }, "session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.unlinkPr session.setStyle session.setManyAgents session.setCompactAt session.keepAwake session.setPlugin"],
   [{ of: "session", key: "id", paired: "change a session's mode" }, "session.setConfig"],
   [{ of: "session", key: "id", paired: "change a session's folders" }, "session.addFolder session.removeFolder session.changeFolder"],
   [{ of: "session", key: "id", paired: "start a session", writes: true }, "session.answerProposal"],
@@ -134,7 +134,7 @@ const LINES: Lines = [
   [{ of: "environment", key: "computer", older: "start" }, "agent.backends agent.options agent.folders agent.repositories agent.cloneStatus agent.cloneStop"],
   [{ of: "environment", key: "computer", older: "start", writes: true, paired: "clone a repository" }, "agent.clone"],
   [{ of: "environment", key: "computer", older: "start", paired: "start a session", once: true }, "agent.start"],
-  [{ of: "here" }, "session.programs archive.list archive.history agent.definitions agent.recent agent.listOutside agent.adoptOutside codeAgent.open codeAgent.send session.post"],
+  [{ of: "here" }, "session.programs session.closePrivate archive.list archive.history agent.definitions agent.recent agent.listOutside agent.adoptOutside codeAgent.open codeAgent.send session.post"],
   // ---- projects and routines ----
   // (One is where its main agent is. What is said about it is a record on every environment, and its sessions are listed on each.)
   [{ of: "project", key: "id", elseHere: true }, "projects.get"],

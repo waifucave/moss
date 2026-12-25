@@ -3718,7 +3718,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
                 const root = localScopeKeyFor(cwd); // review I5: the local tier's one key
                 // R.3 re-review B-2: the SAME trust the card offered this option under (`bridgeProjectTrustedFor`
                 // = `projectScopeTrusted`: a linked worktree of a trusted repo is trusted).
-                saveAnswerInProject({ root, mossHome, trusted: opts.trust ? projectScopeTrusted(cwd, opts.trust) : false }, option.rule);
+                saveAnswerInProject({ root, mossHome, trusted: opts.trust ? projectScopeTrusted(cwd, opts.trust) : false, engine: true }, option.rule);
               }
             } catch (err) {
               console.error(`approval.respond: a rule for session ${p.sessionId} was not saved: ${(err as Error).message} (the rule holds a tool's input, so it is not logged)`);

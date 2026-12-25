@@ -1,5 +1,5 @@
 // The editors the Media plugin's panels run, one per panel: Video (FilmCraft) and Motion (EffectCraft), each MOSS's own web
-// build from the moss-craft release (the manifest's `downloads`, fetched by the engine on the person's press). A further panel is one
+// build from the moss-craft release, shipped inside the plugin (`bundled`). A further panel is one
 // more entry here with its own `id` and `panel`: everything else (the frames, the tools, the channel) is keyed by `AppId`. The
 // panels' titles are plain words; the editors' own names appear only in the credit line and the notices.
 
@@ -27,6 +27,8 @@ export interface MediaApp {
   wasm: string;
   /** The canvas's id the editor looks up. */
   canvasId: string;
+  /** The folder of the plugin its build ships in (release staging fills it, it is never committed). */
+  bundled?: string;
   /** The document formats the editor opens (a project). */
   opens: readonly string[];
   /** Formats the document's own Save may write in place. */
@@ -51,7 +53,7 @@ export const STOCK_PREVIEWED_IMPORTS = ["png", "jpg", "jpeg", "gif", "webp", "bm
 
 export const APPS: readonly MediaApp[] = [
   {
-    id: "filmcraft", panel: "video", title: "Video", editor: "FilmCraft", kind: "a video editor",
+    id: "filmcraft", bundled: "editors/filmcraft-web", panel: "video", title: "Video", editor: "FilmCraft", kind: "a video editor",
     source: "github.com/waifucave/moss-craft", version: "0.21.1", size: 23606304,
     glue: "filmcraft_web.js", wasm: "filmcraft_web_bg.wasm", canvasId: "filmcraft_canvas",
     opens: ["fcproj"], inPlace: ["fcproj"], copies: ["fcproj"],
@@ -60,7 +62,7 @@ export const APPS: readonly MediaApp[] = [
     relinks: true,
   },
   {
-    id: "effectcraft", panel: "motion", title: "Motion", editor: "EffectCraft", kind: "a motion graphics editor",
+    id: "effectcraft", bundled: "editors/effectcraft-web", panel: "motion", title: "Motion", editor: "EffectCraft", kind: "a motion graphics editor",
     source: "github.com/waifucave/moss-craft", version: "0.26.0", size: 28405686,
     glue: "effectcraft_web.js", wasm: "effectcraft_web_bg.wasm", canvasId: "effectcraft_canvas",
     opens: ["ecproj"], inPlace: ["ecproj"], copies: ["ecproj"],

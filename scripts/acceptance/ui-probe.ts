@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync, closeSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { startFakeAnthropic } from "./fake-anthropic";
@@ -27,19 +27,38 @@ if (REAL_WINDOW && (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_
 const REPO = resolve(import.meta.dir, "..", "..");
 const DESKTOP = join(REPO, "apps", "desktop");
 const root = mkdtempSync(join(tmpdir(), "clv-ui-"));
-const home = join(root, "home");
 const userHome = join(root, "user");
+/** PROBE_HOME_IN_USER=1: MOSS's home lies in the person's, as on a real computer (files sent with a message need it). */
+const home = process.env.PROBE_HOME_IN_USER === "1" ? join(userHome, ".moss-probe") : join(root, "home");
 const logs = process.env.PROBE_LOGS ?? join(root, "logs");
 const keychain = join(root, "kc", "probe.keychain-db");
 const stubBin = join(root, "bin", "moss-core-stub");
-for (const d of [home, userHome, logs, dirname(keychain), dirname(stubBin), join(root, "tmp")]) mkdirSync(d, { recursive: true, mode: 0o700 });
+for (const d of [home, userHome, logs, dirname(keychain), dirname(stubBin), join(root, "tmp"), ...(process.platform === "win32" ? [join(userHome, "AppData", "Roaming"), join(userHome, "AppData", "Local")] : [])]) mkdirSync(d, { recursive: true, mode: 0o700 });
 const service = `com.waifucave.moss.core.test.probe-${randomBytes(4).toString("hex")}`;
 const dummyKey = `sk-ant-probe-dummy-${randomBytes(12).toString("hex")}`;
 writeFileSync(stubBin, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
 const env = (): Record<string, string> => ({
-  PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: userHome, TMPDIR: join(root, "tmp"), LANG: "en_US.UTF-8",
-  MOSS_HOME: home, MOSS_PROFILE: "dev", MOSS_KEYCHAIN_SERVICE: service, MOSS_TEST_KEYCHAIN: keychain,
+  // PROBE_PATH_FIRST: a folder of stand-in programs (the walk's `gh`) the engine finds before the runner's own.
+  PATH: [process.env.PROBE_PATH_FIRST, process.env.PATH ?? "/usr/bin:/bin"].filter(Boolean).join(delimiter), HOME: userHome, TMPDIR: join(root, "tmp"), LANG: "en_US.UTF-8",
+  MOSS_HOME: home, MOSS_PROFILE: "dev", MOSS_KEYCHAIN_SERVICE: service, MOSS_TEST_KEYCHAIN: keychain, ...systemEnv(),
 });
+/** What a child needs of the system (as the acceptance run gives it, run.ts): Linux's display and the private key store's bus; Windows' system folders, with
+ *  the person's own ones inside the run's folder. */
+function systemEnv(): Record<string, string> {
+  const of = (names: string[]) => Object.fromEntries(names.flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]])));
+  if (process.platform === "linux") return of(["SHELL", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "MOSS_PRIVATE_SECRET_SERVICE", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "MOSS_ACCEPT_TIME_SCALE"]);
+  if (process.platform !== "win32") return {};
+  return {
+    ...of(["SystemRoot", "SYSTEMROOT", "windir", "SystemDrive", "ComSpec", "PATHEXT", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "COMPUTERNAME", "USERNAME", "MOSS_ACCEPT_TIME_SCALE"]),
+    USERPROFILE: userHome, HOMEDRIVE: userHome.slice(0, 2), HOMEPATH: userHome.slice(2), APPDATA: join(userHome, "AppData", "Roaming"), LOCALAPPDATA: join(userHome, "AppData", "Local"), TEMP: join(root, "tmp"), TMP: join(root, "tmp"),
+  };
+}
+/** Ends a child this run started and what it started: its group, on Windows its tree. */
+function end(p: ChildProcess, signal: "SIGTERM" | "SIGKILL"): void {
+  if (p.pid === undefined) return;
+  if (process.platform === "win32") { spawnSync("taskkill", ["/pid", String(p.pid), "/T", "/F"], { stdio: "ignore" }); return; }
+  try { process.kill(-p.pid, signal); } catch { /* gone */ }
+}
 const children: ChildProcess[] = [];
 function start(name: string, cmd: string, args: string[], e: Record<string, string>): ChildProcess {
   const fd = openSync(join(logs, `${name}.log`), "a");
@@ -50,18 +69,19 @@ function start(name: string, cmd: string, args: string[], e: Record<string, stri
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function cleanup(): Promise<void> {
-  for (const p of children.reverse()) { try { process.kill(-p.pid!, "SIGTERM"); } catch { /* gone */ } }
+  for (const p of children.reverse()) { end(p, "SIGTERM"); }
   await sleep(1500);
-  for (const p of children) { try { process.kill(-p.pid!, "SIGKILL"); } catch { /* gone */ } }
-  spawnSync("security", ["delete-keychain", keychain], { stdio: "ignore" });
-  if (!process.env.PROBE_KEEP) rmSync(root, { recursive: true, force: true });
+  for (const p of children) { end(p, "SIGKILL"); }
+  if (process.platform === "darwin") spawnSync("security", ["delete-keychain", keychain], { stdio: "ignore" });
+  if (!process.env.PROBE_KEEP) { try { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* a file still held (Windows): the runner goes with it */ } }
 }
 process.on("SIGINT", () => void cleanup().then(() => process.exit(130)));
 
 async function main(): Promise<void> {
-  const before = spawnSync("security", ["list-keychains", "-d", "user"], { encoding: "utf8" }).stdout;
-  spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
-  spawnSync("security", ["set-keychain-settings", keychain]);
+  if (process.platform === "darwin") {
+    spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
+    spawnSync("security", ["set-keychain-settings", keychain]);
+  }
   // A notice from the start, for the pictures that show its bell.
   if (process.env.PROBE_NOTICE === "1") seedNotice(home);
   const fake = startFakeAnthropic({ key: dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n" });
@@ -75,26 +95,52 @@ async function main(): Promise<void> {
     await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)} });
   `], { cwd: REPO, env: env(), encoding: "utf8", timeout: 600_000 });
   if (built.status !== 0) throw new Error(`bundled build failed: ${built.stderr.slice(-300)}`);
-  const daemon = start("daemon", process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env(), ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: userHome });
+  const startEngine = () => start("daemon", process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env(), ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: userHome });
+  let daemon = startEngine();
   for (let i = 0; i < 240 && !existsSync(join(home, "run", "app.token")); i++) await sleep(500);
   const req = createRequire(join(DESKTOP, "package.json"));
   const pkgDir = dirname(req.resolve("electron/package.json"));
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
-  const port = 9300 + Math.floor(Math.random() * 500);
-  start("app", exe, [DESKTOP, ...(REAL_WINDOW ? [`--user-data-dir=${join(root, "user-data")}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
-    ...env(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", ...(JSON.parse(process.env.PROBE_APP_ENV ?? "{}") as Record<string, string>),
-  });
-  let cdp: Cdp | undefined;
-  for (let i = 0; i < 120 && cdp === undefined; i++) {
-    await sleep(500);
-    try { cdp = await Cdp.connect(port); } catch { /* not yet */ }
-  }
-  if (cdp === undefined) throw new Error("no devtools endpoint");
-  const rpc = (await hello(resolveEndpoint(join(home, "run")).path, "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-ui-probe", MOSS_PROTOCOL_VERSION)).client;
+  // One start of the app with its own debugging port, and the client on it. PROBE_APP_ENV may name the run's folder as @ROOT@.
+  let app: ChildProcess;
+  const startApp = async (): Promise<Cdp> => {
+    const port = 9300 + Math.floor(Math.random() * 500);
+    app = start("app", exe, [DESKTOP, ...(REAL_WINDOW ? [`--user-data-dir=${join(root, "user-data")}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+      ...env(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", ...(JSON.parse((process.env.PROBE_APP_ENV ?? "{}").replaceAll("@ROOT@", root.replaceAll("\\", "/"))) as Record<string, string>),
+    });
+    for (let i = 0; i < 120; i++) {
+      await sleep(500);
+      try { return await Cdp.connect(port); } catch { /* not yet */ }
+    }
+    throw new Error("no devtools endpoint");
+  };
+  let cdp = await startApp();
+  const connect = async () => (await hello(resolveEndpoint(join(home, "run")).path, "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-ui-probe", MOSS_PROTOCOL_VERSION)).client;
+  const rpc = await connect();
+  const over = async (p: ChildProcess, ms: number) => { for (let t = 0; t < ms && p.exitCode === null && p.signalCode === null; t += 200) await sleep(200); return p.exitCode !== null || p.signalCode !== null; };
+  /** What a script that walks a whole day needs beside the window: the engine gone and back, the app quit and opened again. */
+  const again = {
+    async stopEngine(): Promise<void> { end(daemon, "SIGTERM"); if (!(await over(daemon, 20_000))) { end(daemon, "SIGKILL"); await over(daemon, 5_000); } },
+    /** The engine gone at once, as after a crash (asked to stop, it asks the app to quit with it). */
+    async crashEngine(): Promise<void> { end(daemon, "SIGKILL"); await over(daemon, 5_000); },
+    /** The engine on the same home, and a client on it. */
+    async startEngine(): Promise<MossClient> {
+      daemon = startEngine();
+      for (let i = 0; ; i++) { await sleep(500); try { return await connect(); } catch (e) { if (i > 240) throw e; } }
+    },
+    /** Ends the app as `quit` asks it to (a file the app watches, a signal), and says whether it went by itself. */
+    async closeApp(quit: (p: ChildProcess) => void): Promise<boolean> { quit(app); const went = await over(app, 20_000); if (!went) { end(app, "SIGKILL"); } cdp.close(); return went; },
+    /** The app opened again. The engine stops with the app that quits; the app would start it anew, here the harness does (the app's own engine is a stub). */
+    async openApp(): Promise<{ cdp: Cdp; rpc: MossClient }> {
+      const gone = await over(daemon, 10_000);
+      const engine = gone ? again.startEngine() : connect();
+      cdp = await startApp();
+      return { cdp, rpc: await engine };
+    },
+  };
   const script = process.argv[2]!;
-  const mod = await import(resolve(script)) as { run(ctx: { cdp: Cdp; rpc: MossClient; home: string; fake: typeof fake; root: string; logs: string; dummyKey: string; daemon: ChildProcess }): Promise<void> };
-  try { await mod.run({ cdp, rpc, home, fake, root, logs, dummyKey, daemon }); } finally { cdp.close(); }
-  void before;
+  const mod = await import(resolve(script)) as { run(ctx: { cdp: Cdp; rpc: MossClient; home: string; fake: typeof fake; root: string; logs: string; dummyKey: string; daemon: ChildProcess; again: typeof again }): Promise<void> };
+  try { await mod.run({ cdp, rpc, home, fake, root, logs, dummyKey, daemon, again }); } finally { cdp.close(); }
 }
 main().catch((e) => { console.error(`probe: ${e instanceof Error ? e.stack : e}`); process.exitCode = 1; }).finally(() => void cleanup().then(() => process.exit(process.exitCode ?? 0)));
 void readdirSync;

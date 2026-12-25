@@ -920,11 +920,19 @@ class ConversationModel(
         if (chosen.needsConfirmation && !confirmed) return
         try {
             val result = client.setSessionLevel(sessionID, chosen.id, chosen.needsConfirmation && confirmed)
-            level = chosen.id
+            // Planning, it goes on with the level it has now; the computer's row says so too.
+            level = if (chosen == PermissionLevel.Plan) listOfNotNull(chosen.id, level?.takeIf { it.isNotEmpty() && PermissionLevel.of(it) != PermissionLevel.Plan }).joinToString(":") else chosen.id
             if (result.appliesWhenTurnEnds) permissionNote = PermissionLevel.APPLIES_LATER
         } catch (e: CancellationException) { throw e }
         catch (e: LevelNotOffered) { permissionNote = PermissionLevel.UPDATE_LINE }
         catch (e: Exception) { permissionNote = PermissionLevel.CHANGE_FAILED }
+    }
+    /** The level a session that plans goes on with once its plan is started: said beside the plan, and changed there. */
+    suspend fun setPlanThen(chosen: PermissionLevel, confirmed: Boolean = false) {
+        if (chosen.needsConfirmation && !confirmed) return
+        val to = PermissionLevel.Plan.id + ":" + chosen.id
+        try { client.setSessionLevel(sessionID, to, chosen.needsConfirmation); level = to }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = PermissionLevel.CHANGE_FAILED }
     }
     suspend fun run(command: PluginCommand) {
         try { client.runCommand(sessionID, command.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }

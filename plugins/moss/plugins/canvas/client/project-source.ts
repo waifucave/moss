@@ -2,6 +2,7 @@
 // session page (start.ts); those a project already has come back by the engine's own path, which this page only shows and hands back.
 import type { ProjectColour, ProjectOpened, ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import { Refused, type Refusal, type StartFolder } from "./start";
+import { S } from "./strings";
 
 export interface ProjectSaid {
   name: string;
@@ -26,6 +27,8 @@ export interface ProjectSource {
   /** `note`: it was started on another environment and can't be opened from here yet, in a sentence. */
   create(p: ProjectRequest): Promise<{ project: string; note?: string }>;
   edit(id: string, patch: ProjectChange): Promise<void>;
+  /** Puts a session that is in none into it. */
+  join(project: string, session: string): Promise<void>;
   /** Makes one of its sessions readable here. */
   open(project: string, session: string): Promise<void>;
 }
@@ -41,8 +44,19 @@ export function projectSource(call: (method: string, params: unknown) => Promise
     get: (id) => asked("projects.get", { id }),
     create: ({ agent, folder, folders, ...said }) => asked<{ project: string; note?: string }>("projects.create", { ...given(said), backend: agent, root: folder.token, ...(folders.length > 0 ? { folders } : {}) }),
     edit: async (id, patch) => { await asked("projects.edit", { id, patch }); },
+    join: async (project, session) => { await asked("projects.moveSession", { session, project }); },
     open: async (project, session) => { await asked("projects.openSession", { project, session }); },
   };
+}
+
+/** The same calls, but a project made with them takes `session` in. One that can't go in is said where the new project is, which stays. */
+export function projectFor(session: string, calls: ProjectSource): ProjectSource {
+  return { ...calls, create: async (p) => {
+    const made = await calls.create(p);
+    const why = await calls.join(made.project, session).then(() => undefined, (e: unknown) => S.madeNotJoined(e instanceof Error ? e.message : String(e)));
+    const note = [made.note, why].filter((x) => x !== undefined).join(" ");
+    return { project: made.project, ...(note === "" ? {} : { note }) };
+  } };
 }
 
 /** A folder's place in words, from its tree path: its name, and its environment. */

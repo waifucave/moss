@@ -38,6 +38,8 @@ export interface DaemonAgentRecord {
   style?: string;
   /** It changed since the agent last heard from them. */
   styleUntold?: true;
+  /** The person let it split a big task among many agents at once (`session.setManyAgents`). */
+  manyAgents?: true;
   /** The size, in tokens, at which the agent makes the conversation short, where the person chose one (`session.setCompactAt`). */
   compactSize?: number;
   /** The same as it was kept before 2026-12-23, a share of the model's window: it becomes the size it meant. */
