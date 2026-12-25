@@ -25,7 +25,7 @@ afterEach(async () => { for (const h of hosts.splice(0)) await h.dispose(); });
 
 /** A form: a field, two buttons of one name, a switch, a button that is off, what is hidden and what is below the screen. */
 function form() {
-  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0 };
+  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0, stall: 0 };
   const tree = () => node("AXApplication", "Sample", [0, 0, 402, 874], {
     screen: { width: 402, height: 874, orientation: s.turn },
     children: [
@@ -81,9 +81,11 @@ function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pa
         spawned.push({ name: opts?.name, udid: args[2]! });
         let output!: ReadableStreamDefaultController<Uint8Array>;
         const stdout = new ReadableStream<Uint8Array>({ start(c) { output = c; } });
-        const stdin = new WritableStream<Uint8Array>({ write(b) {
+        const stdin = new WritableStream<Uint8Array>({ async write(b) {
           for (const l of new TextDecoder().decode(b).trim().split("\n")) {
             const a = app.answer(JSON.parse(l));
+            // A Mac that stalls: one answer comes late.
+            if (l.includes('"touch1-move"') && app.s.stall > 0) { await Bun.sleep(app.s.stall); app.s.stall = 0; }
             if (a !== undefined) output.enqueue(new TextEncoder().encode(JSON.stringify(a) + "\n"));
           }
         } });
@@ -388,6 +390,15 @@ describe("touching and typing", () => {
     expect(pinch[0]).toEqual({ type: "touch2-down", x1: 100, y1: 400, x2: 200, y2: 400, width: 402, height: 874 });
     expect(pinch.at(-1)).toEqual({ type: "touch2-up", x1: 50, y1: 400, x2: 300, y2: 400, width: 402, height: 874 });
     expect((await t.use({ do: "path", paths: [] })).text).toStartWith('do: "path" takes paths');
+  });
+
+  test("a swipe stays one on a Mac that stalls: it takes longer and leaves no part of its way out", async () => {
+    const t = make({ pace: { step: 16 } });
+    t.s.stall = 120;
+    await t.use({ do: "swipe", ...one, x: 0, y: 400, toX: 300, toY: 400 });
+    const ways = t.s.lines.filter((l) => String(l.type).startsWith("touch1")).map((l) => l.x as number);
+    expect(ways.at(-1)).toBe(300);
+    expect(Math.max(...ways.slice(1).map((x, i) => x - ways[i]!))).toBeLessThanOrEqual(300 * 32 / 300 + 1);
   });
 
   test("a swipe that begins on the very edge is the system's own", async () => {

@@ -338,7 +338,10 @@ export class Simulators {
     this.#tell({ udid: d.udid, turn: g.turn, touch: { points: points.map((p) => ({ x: p.x / g.width, y: p.y / g.height })), up } });
   }
 
-  /** One or two fingers along their ways: seen points, each with its time in ms from the start. */
+  /**
+   * One or two fingers along their ways: seen points, each with its time in ms from the start. On a Mac that stalls the stroke takes longer; it doesn't
+   * jump ahead, since a finger that is down, somewhere else and up again is no swipe to iOS.
+   */
   async #fingers(d: Device, g: Glass, ways: readonly { x: number; y: number; ms: number }[][]): Promise<void> {
     const own = ways.map((w) => w.map((p) => {
       const q = toPanel(p, g);
@@ -360,13 +363,14 @@ export class Simulators {
       return p.length === 1 ? { type: `touch1-${name}`, x: p[0]!.x, y: p[0]!.y, ...size, ...(edge === undefined ? {} : { edge }) } : { type: `touch2-${name}`, x1: p[0]!.x, y1: p[0]!.y, x2: p[1]!.x, y2: p[1]!.y, ...size };
     };
     await this.#send(d, phase("down", where(0)));
-    const from = Date.now();
-    let shown = 0;
+    let t = 0, last = Date.now(), shown = 0;
     this.#show(d, g, where(0), false);
     try {
       for (;;) {
         await sleep(this.#pace.step);
-        const t = Math.min(end, Date.now() - from);
+        const now = Date.now();
+        t = Math.min(end, t + Math.min(now - last, 2 * this.#pace.step));
+        last = now;
         await this.#send(d, phase("move", where(t)));
         if (t - shown >= 50) { shown = t; this.#show(d, g, where(t), false); }
         if (t >= end) break;
