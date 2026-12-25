@@ -352,6 +352,9 @@ jobs:
           # Lane BR: the person's read rules through the runtime's own rule matcher on a Windows home (`//C:\...`), nothing of MOSS's hook in front.
           bun test --timeout 300000 test/fence/person-reads-windows.e2e.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # A bot's and a coding session's PowerShell at ask if risky: what plainly looks at once, the rest read by the reviewer.
+          bun test --timeout 300000 test/runtime-sdk/harmless-at-once.test.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Lane WS8: MOSS's coding agent's real turn on Windows, its Bash MOSS's.
           bun test --timeout 300000 src/agents/tests/moss-code.test.ts -t "a real agent turn on Windows"
 

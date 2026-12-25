@@ -1,7 +1,7 @@
 // Ask if risky, through a whole engine: in the shell a bot and a coding session have here (Windows: PowerShell), what plainly looks runs without the reviewer
 // being asked, and a command that changes something is read by it first.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, daemon, engine, stopEngine } from "../helpers/stand-in-engine";
 
@@ -20,7 +20,8 @@ test("a bot's and a coding session's harmless command runs at once; the reviewer
   await w.until("the session at rest", async () => (await app!.request("session.get", { id: session })).session.status === "idle");
   writeFileSync(join(w.work, "words.txt"), "blue whale\n");
   for (const [who, id] of [["bot", w.bot], ["session", session]] as const) {
-    const at = join(w.work, "words.txt"), made = join(w.work, `made-by-${who}.txt`), before = reviews();
+    // (By its long name: a runner's temp folder is given by its short one, which the list never takes for certain.)
+    const work = realpathSync.native(w.work), at = join(work, "words.txt"), made = join(work, `made-by-${who}.txt`), before = reviews();
     await w.turn(id, `look-${who}`, run(windows ? `Get-Content '${at}' | Select-String whale` : `cat '${at}' | grep whale`));
     expect([who, w.results(`look-${who}`).at(-1)?.includes("blue whale"), reviews() - before]).toEqual([who, true, 0]);
     await w.turn(id, `make-${who}`, run(windows ? `Set-Content -Path '${made}' -Value done` : `sh -c "echo done > '${made}'"`));
