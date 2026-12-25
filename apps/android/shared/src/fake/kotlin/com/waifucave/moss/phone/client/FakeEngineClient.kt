@@ -111,6 +111,8 @@ class FakeEngineClient(
         longNames,
         /** Paired; Alpha's conversation and the coding session c3's hold two messages each (a short conversation starts at the top). */
         shortChat,
+        /** Paired; the coding session c3's answer has commands, paths and links inside its sentences. */
+        codeWords,
         /** Paired; the coding session c2 runs on "6.3 Astra" with six efforts (high now) and its own approval level (ask before risky actions). */
         composerControls,
         /** Paired; an older engine: no session carries a level (they follow their computer's) and `session.setLevel` is not there. */
@@ -349,6 +351,7 @@ class FakeEngineClient(
                 conversations["s_alpha"] = SampleData.shortChat(MessageRole.bot).toMutableList()
                 conversations["c3"] = SampleData.shortChat(MessageRole.agent).toMutableList()
             }
+            Scenario.codeWords -> conversations["c3"] = SampleData.codeWords.toMutableList()
             Scenario.cardStates -> {
                 // The first card ran out of time; the third one is answered on another device.
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }

@@ -302,6 +302,7 @@ val PICTURES = listOf(
     code("28-composer-largest", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1"), fontScale = 2f),
     moss("54-short-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.shortChat)),
     code("29-short-session", FakeLaunch.of(Screen.session, scenario = Scenario.shortChat, openID = "c3")),
+    code("words-in-a-sentence", FakeLaunch.of(Screen.session, scenario = Scenario.codeWords, openID = "c3")),
     moss("55-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),
     moss("56-long-name-conversation", FakeLaunch.of(Screen.conversation, scenario = Scenario.longNames, openID = "longbot")),
     code("30-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),

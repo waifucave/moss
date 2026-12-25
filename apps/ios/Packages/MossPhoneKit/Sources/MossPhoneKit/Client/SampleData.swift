@@ -349,6 +349,19 @@ public enum SampleData {
         """, at: ago(120))
     ]
 
+    /// Commands, paths and links inside sentences (Android's `codeWords`).
+    static let codeWords = [
+        ChatMessage(id: "cw1", role: .user, text: "Did the tests pass?", at: ago(600)),
+        ChatMessage(id: "cw2", role: .agent, text: """
+        I ran `bun test` in `packages/core` and all of it passed.
+
+        The [review notes](https://example.com/review) say why, and `docs/pairing.md` has the steps.
+
+        - Run `pnpm install` once.
+        - Then open [the guide](https://example.com/guide) before you change `settings.json`.
+        """, at: ago(560)),
+    ]
+
     public static func sessionMessages(for id: String) -> [ChatMessage] {
         switch id {
         case "c1":
