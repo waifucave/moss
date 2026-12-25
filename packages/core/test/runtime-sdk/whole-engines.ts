@@ -61,7 +61,7 @@ export function anthropic(): { url: string; asked: Asked[]; answer(mark: string,
       const body = JSON.parse(text) as Asked["body"] & { model: string };
       asked.push({ body, text });
       const script = [...scripts].filter(([mark]) => text.includes(mark) && body.tools !== undefined).at(-1)?.[1];
-      const judged = api.verdict !== undefined && body.tools === undefined && text.includes("You are a security reviewer");
+      const judged = api.verdict !== undefined && body.tools === undefined && text.includes('\\"verdict\\"');
       const a: Answer = script?.shift() ?? { say: judged ? JSON.stringify({ verdict: api.verdict, reason: "an ordinary file" }) : "ok" };
       const events: [string, object][] = [
         ["message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } } }],

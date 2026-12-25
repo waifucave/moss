@@ -118,6 +118,15 @@ describe.skipIf(!opensAt("ask-risky"))("in a running engine", () => {
     expect(await told(w, "c")).toBe(NOBODY);
   });
 
+  test("with no answer from the reviewer nothing runs: a card in the bot's own chat says so, and the bot goes on", async () => {
+    const w = await world();
+    w.api.verdict = undefined;
+    await w.turn(w.bot, "Row-h please", reads("h"));
+    const { cards } = await app!.request("card.list", {});
+    expect(cards.map((c: { fields: Record<string, unknown> }) => [c.fields.command, c.fields.risk])).toEqual([[{ type: "code", code: "sh ./none-h.sh", language: "sh" }, { type: "text", text: "The reviewer didn't answer." }]]);
+    expect(w.results("Row-h").at(-1)).toContain("has not run");
+  });
+
   test("a coding session's agent, and an agent a bot starts", async () => {
     const w = await world();
     w.api.answer("begin-d", reads("d"));

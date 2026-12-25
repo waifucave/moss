@@ -3,8 +3,8 @@
 // only what it doesn't pass shows a card. What stays is the person's own word on a tool. Below those levels all is as it was.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { LEVELS, type Level, type TurnOrigin } from "@waifucave/moss-protocol";
-import { MossApprovalBroker } from "../../src/approvals/broker";
+import { LEVELS, type Card, type Level, type TurnOrigin } from "@waifucave/moss-protocol";
+import { MossApprovalBroker, REVIEWER_SILENT } from "../../src/approvals/broker";
 import { botApprovalCheck } from "../../src/approvals/bot-check";
 import type { BotSessionContext } from "../../src/bots/service";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
@@ -19,13 +19,14 @@ function world(level: Level, blocked?: string, says: "safe" | "risky" | "unavail
   const reviewed: ApprovalRequest[] = [];
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", heldFolder: (paths: readonly string[]) => (paths.some((x) => x.includes("/bin/")) ? { folder: "/x", kind: "path" } : undefined) as never, reviewer: async (r) => { reviewed.push(r); return says; }, fence: () => ({ touches: (p: readonly string[]) => (p.some((x) => x.includes(".ssh")) ? "credentials" : null) }) as never });
   let cards = 0;
-  broker.watch((e) => { if (e.type === "requested") { cards++; broker.cancelSession("b_luna"); } });
+  const shown: Card[] = [];
+  broker.watch((e) => { if (e.type === "requested") { cards++; shown.push(e.card); broker.cancelSession("b_luna"); } });
   const check = botApprovalCheck(broker, {
     home: HOME, mossHome: MOSS, localComputer: "Studio", levelOf: () => level, commandsSandboxed: true, runsLater: (_c, path) => path.endsWith(".zshrc"), open: () => opensAt(level, "macos"),
     harmless: (_c, command, cwd) => command === "npm test" && cwd === "/project",
     toolSetting: (_c, tool) => (tool === blocked ? { setting: "deny", message: "blocked by the person" } : tool.startsWith("mcp__crm__") ? { setting: "ask", readOnly: tool.endsWith("list") } : undefined),
   });
-  return { broker, reviewed, cards: () => cards, call: (origin: TurnOrigin, tool: string, input: Record<string, unknown>, agentID?: string, cwd?: string) =>
+  return { broker, reviewed, shown, cards: () => cards, call: (origin: TurnOrigin, tool: string, input: Record<string, unknown>, agentID?: string, cwd?: string) =>
     check(ctx, () => origin)(tool, input, { signal: new AbortController().signal, toolUseID: "t", ...(agentID === undefined ? {} : { agentID }), ...(cwd === undefined ? {} : { cwd }) } as never) as Promise<{ behavior: string; message?: string }> };
 }
 const ACTS: readonly [string, Record<string, unknown>][] = [
@@ -98,6 +99,9 @@ describe.if(unix)("ask if risky and accept edits", () => {
         expect((await w.call("user", "Bash", { command: "rm -rf ~/Documents" })).behavior).toBe("deny");
         expect((await w.call("user", "Read", { file_path: join(HOME, ".aws", "config") })).behavior).toBe("deny");
         expect(w.cards()).toBe(2);
+        // With no answer from it, the card says so.
+        expect(w.shown.map((c) => c.fields.risk)).toEqual(says === "risky" ? [undefined, undefined] : [{ type: "text", text: REVIEWER_SILENT }, { type: "text", text: REVIEWER_SILENT }]);
+        expect(w.shown[1]!.say!.labels?.risk).toBe(says === "risky" ? undefined : "Good to know");
       }
     });
   }
