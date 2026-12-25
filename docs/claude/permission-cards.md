@@ -44,6 +44,19 @@ Work that touches two environments is judged at the stricter of their levels.
 
 These offer no saved "always", except the app's.
 
+## What each tool may do
+
+Every tool of a plugin or a connector can be set to Always allow, Ask or Always block (`tool.permissions`, `tool.setPermission`; stored in `settings.mcp.toolPermissions`, one store for all). Always block holds at every level, and whoever tried is told.
+
+A **connector** is a service MOSS reaches over MCP: a server at an address, one added from a link or a configuration, or an app of this Mac (`isConnectorServer`, `approvals/connector-tools.ts`). Its tools differ from those of a plugin that brings its own program:
+
+- **Start values.** A tool its server marks `readOnlyHint: true` starts at Always allow, any other at Ask. Until the person sets a tool, it follows its mark, so a tool whose mark changes changes with it.
+- **Ask is a card** at every level below `automatic`. The safety reviewer doesn't decide in its place (`asksPerson`, the broker). For a plugin's own tool, Ask leaves it to the level.
+- **New.** A tool that appears after a connector's first listing is marked until the person sets something. What a connector first listed is kept per environment (`mcp.toolsListed`) and never synced.
+- **Two groups.** Each row carries `readOnly`, so a page draws "Read only" and "Can change things" without working anything out.
+
+An agent changes these only with the person's yes on a card, whatever the value (`settings-list/tool-change.ts`): the default bot through `SettingsAction`, a coding session through its `Settings` tool.
+
 ## How an answer counts
 
 - An answer comes from the engine's own frame in one of the desktop apps, or is signed by a device of the person's with its answer key. A phone always signs. The first answer wins.

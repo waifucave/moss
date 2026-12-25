@@ -32,7 +32,7 @@ export const TOOL_WORDS = {
   toolFor: (tool: string) => `What ${tool} may do`,
   rule: (who: string, computers: readonly string[]) => `Always allowed for ${who}${computers.length > 0 ? `, on ${computers.join(", ")} only` : ""}`,
   takeBack: "Take back",
-  takeBackFor: (who: string, tool: string) => `Take back ${who}'s Always allow for ${tool}`,
+  takeBackFor: (who: string, tool: string) => `Take back ${who}${who.endsWith("s") ? "'" : "'s"} Always allow for ${tool}`,
 } as const;
 
 const VALUES = ["allow", "ask", "deny"] as const;

@@ -16,7 +16,7 @@ import { ScreenCard } from "./ScreenCard";
 import { sizeOf } from "../../../../../plugins/moss/plugins/panel/client/library/strings";
 import { filesOf, watchCopying, type LibrarySpace } from "../../../../../plugins/moss/plugins/settings/client/copying";
 import { KeyField, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
-import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall } from "../../../../../plugins/moss/plugins/settings/client/door";
+import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall, toolChange, type ToolsAnswer, toolsView } from "../../../../../plugins/moss/plugins/settings/client/door";
 import { OwnRow, ownEntry, ownEnvironment } from "../../../../../plugins/moss/plugins/settings/client/list";
 import { WhoListens, whyNot, type Listener } from "../../../../../plugins/moss/plugins/voice/client/section";
 import { S } from "../../../../../plugins/moss/plugins/settings/client/strings";

@@ -431,6 +431,15 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
   shoot $AP moss $MOSS host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
   shoot $AP moss $MOSS host-plugin-remove-card -screen settings -scenario quiet -settingsTab 'plugins|weather|remove'
+  # A connector of 25 tools on its own page, from the start and at what can change things; one that isn't connected yet; and on the Tools tab.
+  for APP in "moss $MOSS" "code $CODE"; do
+    shoot $AP $APP host-connector -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes'
+    shoot $AP $APP host-connector-changes -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -scrollTo create_page
+    shoot $AP $APP host-connector-end -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -scrollTo update_row
+  done
+  shoot $AP moss $MOSS host-connector-waiting -screen settings -scenario quiet -settingsTab 'plugins|moss/slack'
+  shoot $AP moss $MOSS host-connector-largest -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS host-connector-tools -screen settings -scenario quiet -settingsTab 'tools|notes'
   shoot $AP moss $MOSS host-model-plugins -screen settings -scenario quiet -settingsTab 'plugins|models'
   shoot $AP moss $MOSS host-tools -screen settings -scenario quiet -settingsTab 'tools'
   shoot $AP moss $MOSS host-tools-plugin -screen settings -scenario quiet -settingsTab 'tools|web'

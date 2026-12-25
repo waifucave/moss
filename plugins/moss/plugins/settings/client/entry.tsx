@@ -14,7 +14,7 @@ import { filesOf, watchCopying, type LibrarySpace } from "./copying";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
-import { type ListedEnvironment, pluginRow, settingsDoor } from "./door";
+import { type ListedEnvironment, pluginRow, settingsDoor, toolChange, type ToolsAnswer, toolsView } from "./door";
 import { APPEARANCE_KEYS, NOTIFICATION_KEYS, secretName, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";

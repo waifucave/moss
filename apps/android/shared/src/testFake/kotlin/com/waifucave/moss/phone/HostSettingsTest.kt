@@ -161,6 +161,24 @@ class HostSettingsTest {
         assertTrue(web().tools[1].rules.isEmpty())
     }
 
+    @Test fun aConnectorsToolsStandInTheEnginesTwoGroupsAndAGroupIsSetAtOnce() = runTest {
+        val (client, model) = made()
+        val host = model.host
+        host.loadTools()
+        fun notes() = host.tools!!.first { it.server == "notes" }
+        assertEquals(listOf("Read only" to 11, "Can change things" to 14), notes().parts.map { it.title to it.tools.size })
+        assertEquals("a connector that isn't connected yet has no tools to show", listOf("moss/slack"), host.waitingTools.map { it.plugin })
+        host.setTools("notes", notes().parts[1], ToolPermission.deny)
+        assertEquals(ToolPermission.deny, notes().parts[1].permission)
+        assertNull("the other group stays as it was", notes().parts[0].permission)
+        assertTrue(client.hostCalls.last { it.first == "tool.setPermission" }.second.contains("\"tools\":[\"create_page\","))
+        // What a card kept for the coding sessions is on its tool's row, and is taken back there.
+        val kept = notes().tools.first { it.name == "add_row" }.rules.single()
+        assertEquals("Coding sessions", host.botName(kept.bot))
+        host.takeBack("notes", "add_row", kept.bot)
+        assertTrue(notes().tools.first { it.name == "add_row" }.rules.isEmpty())
+    }
+
     @Test fun privateFilesAreAddedAndRemoved() = runTest {
         val host = made().second.host
         assertEquals(listOf("~/Private", "~/Documents/taxes.pdf"), host.rules.map { it.place })
@@ -290,6 +308,16 @@ class HostSettingsTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Always allow").assertIsDisplayed()
+    }
+
+    @Test fun aConnectorsToolIsSetInItsRowAndAGroupWithOnePress() {
+        val client = show(PhoneApp.code)
+        press("settings-tab-plugins", "settings-plugin-mcp-notes")
+        compose.onNodeWithTag("settings-tools-read-only").performScrollTo()
+        compose.onAllNodesWithText("Mixed")[0].performClick()
+        compose.onNodeWithText("Always block").performClick()
+        compose.waitForIdle()
+        assertTrue(client.hostCalls.last { it.first == "tool.setPermission" }.second.contains("\"tools\":[\"search\","))
     }
 
     @Test fun aPrivatePlaceAndADevicesNameAreTyped() {

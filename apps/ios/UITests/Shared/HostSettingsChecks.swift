@@ -20,7 +20,10 @@ enum HostSettingsChecks {
         let app = SettingsTabsChecks.launch(bundle, ["-scenario", "quiet"])
         open(app, "settings-tab-plugins", "Plugins")
         open(app, "settings-plugin-weather", "Weather")
-        SettingsTabsChecks.element(app, "settings-plugin-remove").tap()
+        let remove = SettingsTabsChecks.element(app, "settings-plugin-remove")
+        var tries = 0
+        while !(remove.exists && remove.isHittable) && tries < 6 { app.swipeUp(); tries += 1 }
+        remove.tap()
         XCTAssertTrue(app.navigationBars["Needs you"].waitForExistence(timeout: 10), "the card is over Settings")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Remove this plugin?")).count, 1, "one card")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Allow")).count, 1)
@@ -45,6 +48,29 @@ enum HostSettingsChecks {
         let other = SettingsTabsChecks.element(app, "settings-tool-WebSearch")
         XCTAssertTrue(other.waitForExistence(timeout: 10))
         XCTAssertTrue((other.value as? String ?? "").contains("Always allow"), "the other tool stays as it was")
+    }
+
+    /// A connector's page has its tools in the engine's two groups: a whole group is set at once, one tool alone, in its own row.
+    static func aConnectorsToolsAreSetOnItsPage(_ bundle: String) {
+        let app = SettingsTabsChecks.launch(bundle, ["-scenario", "quiet"])
+        open(app, "settings-tab-plugins", "Plugins")
+        open(app, "settings-plugin-mcp-notes", "Notes")
+        XCTAssertTrue(app.staticTexts["Read only"].waitForExistence(timeout: 10), "what only reads stands first")
+        let all = app.buttons["Read only: all 11 tools"].firstMatch, search = app.buttons["Search"].firstMatch
+        XCTAssertEqual(all.value as? String, "Mixed", "one of them was set apart")
+        XCTAssertEqual(search.value as? String, "Always allow", "a tool that only reads starts so")
+        func pick(_ menu: XCUIElement, _ title: String) {
+            menu.tap()
+            let choice = app.buttons[title].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 10))
+            choice.tap()
+            let kept = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", title), object: menu)
+            XCTAssertEqual(XCTWaiter().wait(for: [kept], timeout: 10), .completed)
+        }
+        pick(all, "Always block")
+        XCTAssertEqual(search.value as? String, "Always block", "the group's choice is each tool's")
+        pick(search, "Ask")
+        XCTAssertEqual(all.value as? String, "Mixed")
     }
 
     /// A private place is added and taken off again.

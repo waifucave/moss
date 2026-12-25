@@ -17,6 +17,8 @@ import { SealedFrames } from "../src/main/sealed";
 import { mossHello } from "../src/main/connection";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 import type { BotSetting, MossBridge } from "../src/shared/view";
+import type { ToolsAnswer } from "../../../plugins/moss/plugins/settings/client/door";
+import { connectorAnswer } from "../../../plugins/moss/plugins/settings/gallery/connector";
 
 GlobalRegistrator.register();
 const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
@@ -62,10 +64,10 @@ async function botTab(r: { container: HTMLElement }, tab: string): Promise<void>
 
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { longTalk?: { bot: string; messages: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
+async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; messages: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
-  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
+  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.connector !== undefined ? { connector: opts.connector } : {}), ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(home)))!;
   closers.push(() => client.close());
@@ -207,6 +209,21 @@ describe("the side panel", () => {
 });
 
 describe("the Plugins page", () => {
+  test("a connector's tools stand in two groups, a whole group is set with one press, and one that isn't connected says when they show", async () => {
+    const { e } = await setup({ connector: connectorAnswer({ set: true }) });
+    const r = render(h(PluginsPage, {}));
+    await until(() => r.container.querySelector("[data-plugin=mcp-notes] [data-group=can-change]") !== null);
+    const notes = r.container.querySelector("[data-plugin=mcp-notes]")!;
+    expect([...notes.querySelectorAll("[data-group] h3")].map((x) => x.textContent)).toEqual(["Read only11", "Can change things14"]);
+    expect(r.container.querySelector("[data-plugin='moss/slack'] [data-unconnected]")?.textContent).toBe("Its tools show here once it's connected.");
+    await act(async () => { fireEvent.click(notes.querySelector("[data-group=can-change] [data-value=deny]")!); });
+    await until(() => callsOf(e, "tool.setPermission").length === 1);
+    const sent = callsOf(e, "tool.setPermission")[0] as { server: string; tools: string[]; permission: string };
+    expect([sent.server, sent.tools.length, sent.permission]).toEqual(["notes", 14, "deny"]);
+    await until(() => notes.querySelector("[data-tool=create_page] [data-setting=permission] [aria-checked=true]")?.getAttribute("data-value") === "deny");
+    expect(notes.querySelector("[data-tool=search] [data-setting=permission] [aria-checked=true]")?.getAttribute("data-value")).toBe("allow");
+  });
+
   test("each tool's two settings: availability with its declared default, and permission, each calling its own method", async () => {
     const { e } = await setup();
     const r = render(h(PluginsPage, {}));

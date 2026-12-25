@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { iconUrl, PluginIndexEntry, toDetail, toInstalled, toResults } from "../client/entry";
 import { arrange, Detail, Installed, kindsOf, PluginIcon, stateText } from "../client/Installed";
 import type { InstalledPlugin } from "../client/types";
+import { connectorAnswer } from "../../settings/gallery/connector";
 import { ENTRIES, INDEXES, INSTALLED, INSTALLED_ICONS, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW } from "../gallery/fixtures";
 
 afterEach(cleanup);
@@ -572,6 +573,30 @@ describe("the Plugins page: what is installed", () => {
     const head = screen.getByRole("heading", { level: 1 }).parentElement!;
     expect(head.querySelector(".cl-plugin-index__badge")?.textContent).toBe("On");
     expect(head.querySelector("img")?.getAttribute("src")).toBe("/_t/tarot-panel/assets/tarot%20card.png");
+  });
+
+  test("a connector's page has its tools in two groups; one tool and a whole group are set there, and what a card kept is taken back", async () => {
+    const sent: unknown[] = [];
+    await mount({ id: "tarot-panel" }, "found", {
+      "tool.permissions": () => connectorAnswer({ pluginId: "tarot-panel", title: "Tarot", server: "tarot", set: true }) as never,
+      "tool.setPermission": (p) => { sent.push(p); return { ok: true } as never; },
+      "tool.takeBackRule": (p) => { sent.push(p); return { ok: true } as never; },
+    });
+    const group = (name: string) => screen.getByRole("region", { name });
+    expect([group("Read only"), group("Can change things")].map((g) => g.querySelectorAll("[data-tool]").length)).toEqual([11, 14]);
+    const pick = async (of: string, choice: string) => { fireEvent.click(within(screen.getByRole("radiogroup", { name: of })).getByRole("radio", { name: choice })); await act(() => settle()); };
+    await pick("What Search may do", "Always block");
+    await pick("Can change things: what every tool of Tarot here may do", "Always block");
+    fireEvent.click(screen.getByRole("button", { name: "Take back Juniper's Always allow for Create a page" }));
+    await act(() => settle());
+    expect(sent[0]).toEqual({ server: "tarot", tool: "search", permission: "deny" });
+    expect((sent[1] as { tools: string[] }).tools).toHaveLength(14);
+    expect(sent[2]).toEqual({ server: "tarot", tool: "create_page", bot: "juniper" });
+  });
+
+  test("a connector that isn't connected yet says when its tools show", async () => {
+    await mount({ id: "tarot-panel" }, "found", { "tool.permissions": () => ({ plugins: [], unconnected: [{ pluginId: "tarot-panel", name: "Tarot" }] }) as never });
+    expect(screen.getByText("Its tools show here once it's connected.")).toBeTruthy();
   });
 
   test("a local server's plugin says whether it runs and how many models it lists, from the core's answer; any other says nothing (2026-11-24)", () => {
