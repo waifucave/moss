@@ -3499,7 +3499,8 @@ export class DurableSessionHost implements SessionHost {
           if (!s.releasing) this.#setStatus(s, "idle");
           this.#pump(s);
         }
-        settle(outcome);
+        // Who asked hears it once the drive holds it, as with every answer (`#out`): a look at the session at that word finds it made short.
+        this.#out(s, () => settle(outcome), () => settle(outcome));
       })
       .catch((err: unknown) => this.#warn(`session ${s.meta.id}: ending a compaction failed: ${errorText(err)}`));
     return done;

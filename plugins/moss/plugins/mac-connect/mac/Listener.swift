@@ -80,7 +80,7 @@ final class Listener {
         }
     }
     private static let calls: [String: Call] = calendarCalls.merging(reminderCalls) { a, _ in a }.merging(contactCalls) { a, _ in a }
-        .merging(mailCalls) { a, _ in a }.merging(noteCalls) { a, _ in a }.merging(messageCalls) { a, _ in a }
+        .merging(mailCalls) { a, _ in a }.merging(noteCalls) { a, _ in a }.merging(messageCalls) { a, _ in a }.merging(musicCalls) { a, _ in a }
 }
 
 extension Dictionary where Key == String, Value == Any {

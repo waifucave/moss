@@ -1384,6 +1384,28 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     }
   }, 90_000);
 
+  // What the bot reads beside a command that failed there: the runtime's own words for the refused path, and MOSS's line with the way.
+  darwinTest("a command stopped at the GitHub CLI's sign-in: the bot reads whose it is, that it is closed, and to propose MOSS's own connector", async () => {
+    const home = tempHome();
+    const userHome = realpathSync(tempHome());
+    const ctx = context(home, "winter-test/calls");
+    mkdirSync(ctx.paths.scratch, { recursive: true });
+    mkdirSync(join(userHome, ".config", "gh"), { recursive: true });
+    writeFileSync(join(userHome, ".config", "gh", "config.yml"), "dummy");
+    const github = { id: "moss/github", name: "GitHub", state: "off", enabled: false, children: [], provenance: { by: "core" }, manifest: {}, folder: join(home, "none") };
+    const registry = { entries: () => [], get: () => undefined, list: () => [github], points: () => [] } as never;
+    const fence = new MossFence({ home: userHome, mossHome: home, temp: join(userHome, "fence-temp") });
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, { registry, fileFence: botFileFence(fence, home, "macos", userHome) }));
+    try {
+      const end = await driver.turn(user(`CALL Bash ${JSON.stringify({ command: `cat ${JSON.stringify(join(userHome, ".config", "gh", "config.yml"))}` })}`), control());
+      const said = JSON.stringify(end);
+      expect(said).toContain("Operation not permitted");
+      expect(said).toContain("this command was stopped at the GitHub CLI's sign-in (~/.config/gh), which is closed to bots. MOSS connects GitHub itself: ");
+    } finally {
+      await driver.stop();
+    }
+  }, 90_000);
+
   // A coding session's sandbox (`childSandboxConfigFor`), on real Bash through the same runtime: its own outputs, store
   // entry and run folder read; another session's, a run folder's config copy and the bots' data never (#347's review).
   test("a coding session's Bash: its own outputs, store entry and run folder; never another session's, a config copy or the bots' data", async () => {

@@ -10,7 +10,13 @@ import { RUNNING_STATES, type PluginRecord } from "../contracts/plugin-registry"
 /** One entry, and why it isn't offered yet, if it isn't. */
 const pictured = (id: string): { picture?: string } => (Object.hasOwn(CONNECTOR_PICTURES, id) ? { picture: CONNECTOR_PICTURES[id]! } : {});
 
-interface Entry extends Omit<KnownConnector, "plugin"> { heldBack?: string }
+interface Entry extends Omit<KnownConnector, "plugin"> {
+  heldBack?: string;
+  /** Its sign-in wants MOSS to register each time: it says it takes an app's own web address (`agent/mcp/client-document.ts`), and then refuses MOSS's. */
+  registers?: true;
+  /** What somebody would say instead of its name: whole words, lower case. Never sent to an app. */
+  finds?: string;
+}
 
 const signIn = (id: string, name: string, address: string, about: string, docs: string, more: Pick<Entry, "limit" | "heldBack"> = {}): Entry => ({ id, name, address, about, access: "sign-in", docs, read: "2026-12-23", ...more });
 const open = (id: string, name: string, address: string, about: string, docs: string): Entry => ({ id, name, address, about, access: "none", docs, read: "2026-12-23" });
@@ -19,6 +25,11 @@ const open = (id: string, name: string, address: string, about: string, docs: st
  *  with nobody's account (`scripts/connector-sign-ins.ts`). Nobody has gone further yet. */
 const everyday = (id: string, name: string, address: string, about: string, docs: string, limit?: string): Entry =>
   ({ ...signIn(id, name, address, about, docs, limit === undefined ? {} : { limit }), read: "2026-12-24" });
+
+
+/** What people build and create with (the owner, 2026-12-25). Read and begun as the everyday ones. Where one costs money or reaches the public, its `limit` says so. */
+const building = (id: string, name: string, address: string, about: string, docs: string, limit?: string, more: Pick<Entry, "registers" | "heldBack" | "finds"> = {}): Entry =>
+  ({ ...signIn(id, name, address, about, docs, limit === undefined ? {} : { limit }), read: "2026-12-25", ...more });
 
 export const CONNECTORS: readonly Entry[] = [
   signIn("notion", "Notion", "https://mcp.notion.com/mcp", "Reads and changes the pages of your Notion workspace.", "https://developers.notion.com/docs/get-started-with-mcp"),
@@ -57,6 +68,38 @@ export const CONNECTORS: readonly Entry[] = [
     { heldBack: "Zapier lets only the apps it names sign in; any other needs a token made on its page. What is asked and answered passes through Zapier." }),
   signIn("dropbox", "Dropbox", "https://mcp.dropbox.com/mcp", "Finds and reads the files in your Dropbox.", "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
     { heldBack: "Dropbox lets only the apps it names sign in by themselves; any other needs an app registered with Dropbox." }),
+  building("stripe", "Stripe", "https://mcp.stripe.com", "Looks up and changes the payments, customers, invoices and refunds in your Stripe account.", "https://docs.stripe.com/mcp",
+    "It works with real money: it can refund, charge and send. Stripe asks you to sign in again every 14 days.", { finds: "payments payment invoices subscriptions refunds checkout" }),
+  building("paypal", "PayPal", "https://mcp.paypal.com/mcp", "Looks up payments and disputes, and writes invoices, orders and refunds in your PayPal account.", "https://developer.paypal.com/ai-tools/mcp-server",
+    "It works with real money: it can send invoices and refund payments.",
+    { finds: "payments payment invoices refunds", heldBack: "The address PayPal's page names answers \"not found\"; this one works, but only PayPal's sign-in service names it, no page of PayPal's." }),
+  building("revenuecat", "RevenueCat", "https://mcp.revenuecat.ai/mcp", "Looks up your app's subscriptions, purchases and customers in RevenueCat, and changes its products and offers.", "https://www.revenuecat.com/docs/tools/mcp/setup",
+    "What it changes reaches the people who pay for your app.", { finds: "in-app purchases subscriptions paywall" }),
+  building("aws", "AWS", "https://aws-mcp.us-east-1.api.aws/mcp", "Looks after your servers, S3 storage and everything else you run on Amazon Web Services.",
+    "https://docs.aws.amazon.com/agent-toolkit/latest/userguide/getting-started-aws-mcp-server.html", "What it starts there costs money. Your AWS user first needs the policy AWSMCPSignInOAuthAccessPolicy.", { finds: "amazon s3 ec2 lambda dynamodb cloudfront bucket" }),
+  building("runpod", "Runpod", "https://mcp.runpod.io/", "Starts, stops and looks after your GPU machines on Runpod.", "https://docs.runpod.io/get-started/mcp-servers", "A machine it starts costs money until it is stopped.", { finds: "gpu gpus pod pods" }),
+  building("railway", "Railway", "https://mcp.railway.com", "Deploys and looks after your apps and databases on Railway.", "https://docs.railway.com/ai/mcp-server", "What it starts there costs money, and what it deploys is live.", { finds: "hosting deploy" }),
+  building("netlify", "Netlify", "https://mcp.netlify.com/mcp", "Deploys and looks after your websites on Netlify.", "https://docs.netlify.com/build/build-with-ai/agent-setup-guides/agent-setup-overview/", "A site it publishes is on the web for everyone.", { finds: "hosting deploy website" }),
+  building("expo", "Expo", "https://mcp.expo.dev/mcp", "Starts and checks the app builds of your Expo projects, and hands them in to the stores.", "https://docs.expo.dev/mcp/",
+    "Builds, simulators and sandboxes can cost money, and what it hands in goes to the App Store or Google Play.", { finds: "react native ios android builds testflight" }),
+  building("lovable", "Lovable", "https://mcp.lovable.dev", "Builds, changes and publishes your apps on Lovable.", "https://docs.lovable.dev/integrations/lovable-mcp-server",
+    "Building uses your Lovable credits, and an app it publishes is on the web for everyone.", { registers: true, finds: "app builder website" }),
+  building("base44", "Base44", "https://app.base44.com/mcp", "Builds and changes your apps on Base44.", "https://docs.base44.com/developers/backend/overview/mcp-server",
+    "It needs Base44's Builder plan or a higher one, and it can publish what it builds and post for your business.", { finds: "app builder" }),
+  building("replit", "Replit", "https://mcp.replit.com/server/mcp", "Builds, changes and publishes your apps on Replit.", "https://docs.replit.com/platforms/mcp-server",
+    "Building there can cost money, and an app it publishes is on the web for everyone.", { finds: "app builder coding" }),
+  building("higgsfield", "Higgsfield", "https://mcp.higgsfield.ai/mcp", "Makes pictures, videos and sound with Higgsfield.", "https://higgsfield.ai/creator-hub/help-center/integrations/how-do-i-connect-higgsfield-to-ai-agent",
+    "It needs a paid Higgsfield plan, and everything it makes uses your credits.", { finds: "image images video videos pictures" }),
+  building("elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1/mcp", "Makes speech, music, sound effects and pictures with ElevenLabs, and looks after your voice agents there.", "https://elevenlabs.io/docs/eleven-api/resources/mcp-server",
+    "Everything it makes uses your ElevenLabs credits.", { finds: "voice voices speech tts music" }),
+  building("tripo", "Tripo", "https://msapi.tripo3d.ai/mcp", "Makes 3D models from text or pictures in your Tripo Studio account, and remeshes, textures, rigs and animates them.", "https://github.com/Tripo-Developer/Tripo-Studio-MCP/blob/main/INSTALL.md",
+    "Everything it makes uses your Tripo Studio credits. It works with a personal account, not yet with a team's.", { finds: "3d model models mesh rig" }),
+  building("replicate", "Replicate", "https://mcp.replicate.com", "Runs AI models for pictures, video, sound and text on Replicate.", "https://replicate.com/docs/reference/mcp",
+    "Each run costs money. Its sign-in page asks for a token you make at Replicate.", { finds: "image images video models" }),
+  building("resend", "Resend", "https://mcp.resend.com/mcp", "Sends email from your own domain with Resend, and looks up what was sent.", "https://resend.com/docs/mcp-server", "It can write to real people in your name.", { finds: "email newsletter" }),
+  building("posthog", "PostHog", "https://mcp.posthog.com/mcp", "Reads your product's analytics, recordings and errors in PostHog, and changes its feature flags and surveys.", "https://posthog.com/docs/model-context-protocol",
+    "A few of its tools use AI that PostHog bills.", { finds: "analytics funnels session replay" }),
+  building("trello", "Trello", "https://mcp.trello.com/v1", "Reads and changes your boards, lists and cards in Trello.", "https://support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp/", undefined, { finds: "kanban board boards cards tasks" }),
   open("microsoft-learn", "Microsoft Learn", "https://learn.microsoft.com/api/mcp", "Searches Microsoft's documentation and its code samples.", "https://learn.microsoft.com/en-us/training/support/mcp"),
   open("context7", "Context7", "https://mcp.context7.com/mcp", "Looks up the current documentation of code libraries.", "https://context7.com/docs/resources/all-clients"),
 ];
@@ -85,18 +128,28 @@ export const MAC_PARTS: readonly MacPart[] = [
   { id: "apple-reminders", plugin: "moss/mac-reminders", name: "Apple Reminders", does: "look up, add and finish your reminders", about: "Looks up, adds and finishes your reminders.", asks: asks("Allow Full Access"), finds: "tasks todo to-do list icloud" },
   { id: "apple-contacts", plugin: "moss/mac-contacts", name: "Apple Contacts", does: "look up and add people's numbers and addresses", about: "Looks up people's numbers and addresses, and adds new ones.", asks: asks(), finds: "address book people phone numbers google icloud" },
   { id: "apple-notes", plugin: "moss/mac-notes", name: "Apple Notes", does: "find, read and write your notes", about: "Finds, reads and writes your notes.", asks: asks(), finds: "notes icloud" },
+  { id: "apple-music", plugin: "moss/mac-music", name: "Apple Music", does: "play your music and look through your library", about: "Plays, pauses and finds the music in your library, and makes playlists.", asks: asks(), finds: "music songs song playlist album play pause itunes" },
 ];
 export const macPart = (plugin: string): MacPart | undefined => MAC_PARTS.find((p) => p.plugin === plugin);
 /** What the person sets up themselves, once, on its own page: a service that takes only registered apps with an app of their own, or one with a token they make
  *  there. Suggest proposes one with a card whose yes opens that page and turns nothing on (`plugin-host/set-up-cards.ts`). */
-const SET_UP: readonly Omit<KnownPart, "on">[] = [
-  { id: "google", plugin: "moss/google", name: "Google", about: "Gmail, Google Calendar and Google Drive, through a Google app of your own.", asks: "Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing.", setUp: true },
-  { id: "slack", plugin: "moss/slack", name: "Slack", about: "Your channels, direct messages and searches in Slack, through a Slack app of your own workspace.", asks: "You make an app on Slack's page, which is filled in already, and paste its two codes here.", setUp: true },
-  { id: "github", plugin: "moss/github", name: "GitHub", about: "Your repositories, issues and pull requests on GitHub, with a token of your own.", asks: "You make a token on GitHub's page, which is filled in already, and paste it here.", setUp: true },
+const SET_UP: readonly (Omit<KnownPart, "on"> & Pick<Entry, "finds">)[] = [
+  { id: "google", plugin: "moss/google", name: "Google", about: "Gmail, Google Calendar and Google Drive, through a Google app of your own.", asks: "Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing.", setUp: true, finds: "mail email calendar drive files" },
+  { id: "slack", plugin: "moss/slack", name: "Slack", about: "Your channels, direct messages and searches in Slack, through a Slack app of your own workspace.", asks: "You make an app on Slack's page, which is filled in already, and paste its two codes here.", setUp: true, finds: "messages channels chat" },
+  { id: "github", plugin: "moss/github", name: "GitHub", about: "Your repositories, issues and pull requests on GitHub, with a token of your own.", asks: "You make a token on GitHub's page, which is filled in already, and paste it here.", setUp: true, finds: "git repository repositories issues pull requests" },
+  { id: "canva", plugin: "moss/canva", name: "Canva", about: "Your designs in Canva: finds, makes, changes and exports them, through a Canva app of your own.", asks: "Canva lets only registered apps in. You make one for yourself on its page and paste its two codes here.", setUp: true, finds: "design designs poster presentation" },
+  { id: "google-cloud", plugin: "moss/google-cloud", name: "Google Cloud", about: "Your projects on Google Cloud (GCP), with Google's own gcloud and bq commands, through a Google app of your own. What it starts there costs money.", asks: "Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing.", setUp: true, finds: "gcp gcloud bigquery bq" },
+  { id: "meta", plugin: "moss/meta", name: "Meta", about: "Your ads on Facebook and Instagram, through a Meta app of your own. Ads it starts cost money; it can't write posts.", asks: "Meta lets only registered apps in. You make one for yourself on its page and paste its number here.", setUp: true, finds: "facebook instagram ads ad campaign adverts marketing" },
+  { id: "render", plugin: "moss/render", name: "Render", about: "Your web services, databases and their logs on Render, with a key of your own. What it starts there costs money.", asks: "You make a key on Render's page and paste it here.", setUp: true, finds: "hosting deploy" },
 ];
+/** What a bot is told of one that is set up when its tools aren't there: a token has an end, which nothing here is told of. */
+const NOT_THERE: Readonly<Record<string, string>> = {
+  github: "If they aren't there, its token has most likely run out (GitHub's page proposes 90 days): say so, and that the user makes a new one with the steps in MOSS, Settings, Plugins, GitHub.",
+};
+export const whereNotThere = (id: string): string => (Object.hasOwn(NOT_THERE, id) ? ` ${NOT_THERE[id]!}` : "");
 /** Those, whatever the system. */
 export const setUpList = (plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[]): KnownPart[] =>
-  SET_UP.flatMap((p) => { const r = plugins.find((x) => x.id === p.plugin); return r === undefined ? [] : [{ ...p, on: r.enabled, ...pictured(p.id) }]; });
+  SET_UP.flatMap(({ finds: _, ...p }) => { const r = plugins.find((x) => x.id === p.plugin); return r === undefined ? [] : [{ ...p, on: r.enabled, ...pictured(p.id) }]; });
 
 /** The parts this computer has: none where its system isn't macOS. */
 export function partList(plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[], os: string = process.platform): (KnownPart & Pick<MacPart, "finds">)[] {
@@ -112,8 +165,11 @@ export function partList(plugins: readonly Pick<PluginRecord, "id" | "state" | "
 const BY_BROWSER: readonly { name: string; words: readonly string[] }[] = [
   { name: "WhatsApp", words: ["whatsapp"] }, { name: "Telegram", words: ["telegram"] }, { name: "Discord", words: ["discord"] }, { name: "Spotify", words: ["spotify"] },
   { name: "Outlook", words: ["outlook", "hotmail"] }, { name: "Gmail", words: ["gmail"] }, { name: "Google", words: ["google"] }, { name: "Slack", words: ["slack"] }, { name: "iMessage", words: ["imessage"] },
+  { name: "Unsplash", words: ["unsplash", "stock photo", "stock photos"] }, { name: "Instagram", words: ["instagram"] }, { name: "Facebook", words: ["facebook"] }, { name: "Figma", words: ["figma"] },
+  { name: "Shopify", words: ["shopify"] }, { name: "PayPal", words: ["paypal"] }, { name: "Asana", words: ["asana"] }, { name: "HubSpot", words: ["hubspot"] }, { name: "Box", words: ["box", "box.com"] }, { name: "Zoom", words: ["zoom"] },
 ];
-export const byBrowser = (words: readonly string[]): string[] => BY_BROWSER.filter((b) => b.words.some((w) => words.includes(w))).map((b) => b.name);
+/** One written as two words needs both. */
+export const byBrowser = (words: readonly string[]): string[] => BY_BROWSER.filter((b) => b.words.some((w) => w.split(" ").every((x) => words.includes(x)))).map((b) => b.name);
 
 const same = (url: string): string | undefined => { try { return new URL(url).href.replace(/\/$/, ""); } catch { return undefined; } };
 
@@ -136,7 +192,7 @@ export const addedAs = (plugins: readonly Pick<PluginRecord, "id" | "manifest">[
 /** The list as it is offered, each with the plugin it is already added as. */
 export function connectorList(plugins: readonly Pick<PluginRecord, "id" | "manifest">[]): KnownConnector[] {
   const added = addedBy(plugins);
-  return CONNECTORS.flatMap(({ heldBack, ...c }) => {
+  return CONNECTORS.flatMap(({ heldBack, registers: _r, finds: _f, ...c }) => {
     const plugin = added.get(same(c.address)!);
     return heldBack !== undefined ? [] : [{ ...c, ...pictured(c.id), ...(plugin !== undefined ? { plugin } : {}) }];
   });

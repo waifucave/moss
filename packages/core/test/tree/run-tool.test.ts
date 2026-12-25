@@ -165,12 +165,13 @@ test("a run_tool call's transcript row is the inner tool's, with its own argumen
 
 const SESSION: AgentSessionFacts = { id: "a1", kind: "coding", backend: "moss-code", computer: "Alpha", root: "/tmp/agent-root" };
 
-function bridge(o: { attached?: string; phone?: string; visited?: string[]; remote?: BotMcpServer[] } = {}) {
+function bridge(o: { attached?: string; phone?: string; visited?: string[]; remote?: BotMcpServer[]; own?: BotMcpServer[]; betaOff?: boolean } = {}) {
   const seen = { servers: [] as ({ keepOff?: boolean; oneHome?: boolean } | undefined)[], judged: [] as { served: string; input: unknown }[], hooked: [] as { name: string; input: unknown }[], ran: [] as { server: string; tool: string; at?: string; input: unknown }[] };
-  const dir = directory([computer("Alpha"), computer("Beta")]);
+  const dir = directory([computer("Alpha"), { ...computer("Beta"), ...(o.betaOff === true ? { online: false } : {}) }]);
   const home: BotMcpServer[] = [
     { server: "notes", plugin: "notes-kit", computers: ["Alpha"], reachable: true, tools: [{ name: "write", inputSchema: { type: "object" }, load: "preload" }] },
     { server: "screen", plugin: "screen-kit", computers: ["Alpha", "Beta"], reachable: true, tools: [{ name: "act", inputSchema: { type: "object" }, load: "preload", followsAttach: true }] },
+    ...(o.own ?? []),
   ];
   const deps: AgentPluginReachDeps = {
     servers: (_k, _b, _bot, opts) => { seen.servers.push(opts); return home; },
@@ -275,4 +276,38 @@ test("bridge Glossary: a tool only Beta has, once the session attached there, wi
   const text = JSON.stringify(found);
   expect(text).toContain("mcp__forge__build on Beta (run with run_tool");
   expect(found.load ?? []).not.toContain("mcp__forge__build");
+});
+
+const calendar = (computers: string[], more: Partial<BotMcpServer> = {}): BotMcpServer => ({
+  server: "calendar", plugin: "moss/mac-calendar", computers, reachable: true,
+  tools: [{ name: "FindEvents", description: "Looks up appointments.", inputSchema: { type: "object" }, load: "on-demand" }], ...more,
+});
+
+test("one of the person's own apps is found wherever it is: several environments are named, those that are off are said to be, home's own is left to home", () => {
+  const items = (computers: string[], on: string[], more = {}) => otherToolItems(otherToolsOf([calendar(computers, more)]), [], "Alpha", (n) => on.includes(n));
+  expect(items(["Beta"], ["Beta"]).map((i) => i.description)).toEqual(["on Beta, run with run_tool: Looks up appointments."]);
+  const two = items(["Beta", "Gamma", "Delta"], ["Beta", "Gamma"])[0]!;
+  expect(two.description).toStartWith("on Beta and Gamma, run with run_tool");
+  expect(two.body).toEndWith("Beta and Gamma each have one of their own: name the environment the user means.");
+  expect(items(["Beta"], [])[0]).toMatchObject({ description: "Apple Calendar: only Beta has it, and that environment is off now: say so, it can't run until then. Looks up appointments.", body: "Apple Calendar: only Beta has it, and that environment is off now. It can't run until then: say so in one short sentence." });
+  expect(items(["Beta"], ["Beta"], { home: true })).toEqual([]);
+});
+
+test("bridge: a coding session finds the person's calendar on Beta without attaching there and runs it there; home's own answers from home when attached to Beta; with Beta off, the one line says so", async () => {
+  const b = bridge({ attached: "Alpha", visited: [], remote: [calendar(["Beta"])] });
+  const found = JSON.stringify(await b.glossary(SESSION.id, { query: "calendar appointments" }, SESSION));
+  expect(found).toContain("mcp__calendar__FindEvents on Beta (run with run_tool");
+  await b.tools.call(SESSION.id, { callId: "c1", tool: "run_tool", input: { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: {} } }, b.ctx);
+  expect(b.seen.ran).toEqual([{ server: "calendar", tool: "FindEvents", at: "Beta", input: {} }]);
+  // Home has it, attached to Beta: home answers, and Beta's own is reached by its name.
+  const h = bridge({ attached: "Beta", own: [calendar(["Alpha", "Beta"])], remote: [calendar(["Beta"], { home: true })] });
+  await h.tools.call(SESSION.id, { callId: "c2", tool: "calendar__FindEvents", input: {} }, h.ctx);
+  await h.tools.call(SESSION.id, { callId: "c3", tool: "run_tool", input: { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: {} } }, h.ctx);
+  expect(h.seen.ran.map((r) => r.at)).toEqual(["Alpha", "Beta"]);
+  // Beta off: nothing runs.
+  const off = bridge({ attached: "Alpha", visited: [], remote: [calendar(["Beta"])], betaOff: true });
+  expect(JSON.stringify(await off.glossary(SESSION.id, { query: "calendar appointments" }, SESSION))).toContain("Apple Calendar: only Beta has it, and that environment is off now");
+  const r = await off.tools.call(SESSION.id, { callId: "c4", tool: "run_tool", input: { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: {} } }, off.ctx);
+  expect((r.content[0] as { text: string }).text).toBe("environment offline: Beta is offline, so mcp__calendar__FindEvents didn't run.");
+  expect(off.seen.ran).toEqual([]);
 });

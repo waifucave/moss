@@ -225,6 +225,13 @@ describe("Glossary: a search loads what plainly fits", () => {
     expect((await tool([]).run({ query: "notion" })).text).toBe('No matches for "notion".');
   });
 
+  test("what the user sets up by hand (GitHub, Google, Slack) is shown there too, until it is set up", async () => {
+    const github = (enabled: boolean) => ({ id: "moss/github", name: "GitHub", state: enabled ? "running" : "off", enabled, children: [], provenance: { by: "core" }, manifest: {} });
+    const search = async (enabled: boolean) => (await glossaryTool({ tools: () => [held("Suggest", "Find a connector or plugin")], registry: { entries: () => [], get: () => undefined, list: () => [github(enabled)], points: () => [] } as never, searchLoads: () => true }).run({ query: "github repositories" })).text;
+    expect(await search(false)).toContain("- github (connector): GitHub, not connected. Your repositories, issues and pull requests on GitHub");
+    expect(await search(true)).not.toContain("(connector)");
+  });
+
   test("the list of what could be connected carries words only, no picture", async () => {
     const registry = { entries: () => [], get: () => undefined, list: () => [], points: () => [] } as never;
     const all = glossaryIndex({ tools: () => [{ name: "Suggest" }], registry }).filter((i) => i.kind === "connector");

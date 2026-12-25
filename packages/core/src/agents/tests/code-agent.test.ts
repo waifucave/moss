@@ -21,6 +21,8 @@ class StandIn {
   readonly fed: Msg[] = [];
   spec?: CodeAgentServeSpec;
   closed = false;
+  /** While set, the agent's end waits for it. */
+  held?: Promise<void>;
   installed = true;
   #out?: (line: string) => void;
   #end!: () => void;
@@ -37,6 +39,7 @@ class StandIn {
       feed: (line: string) => void this.fed.push(JSON.parse(line) as Msg),
       ended,
       close: async () => {
+        await this.held;
         this.closed = true;
         this.#end();
       },
@@ -302,5 +305,20 @@ describe("MOSS's coding agent for an outside ACP client (daemon side)", () => {
     expect(s5.host.get(e.session)!.status).toBe("stopped");
     expect(s5.service.bound(7)).toBe(false);
     expect(s5.ended()).toBe(1);
+  });
+
+  test("MOSS stopping waits for an ending that had begun by itself", async () => {
+    const s = setup();
+    const a = await s.service.open(s.conn, { cwd: s.project });
+    let letGo!: () => void;
+    s.agent.held = new Promise<void>((r) => (letGo = r));
+    s.service.close(7);
+    let done = false;
+    const all = s.service.closeAll().then(() => { done = true; });
+    await Bun.sleep(10);
+    expect([done, s.agent.closed]).toEqual([false, false]);
+    letGo();
+    await all;
+    expect([s.agent.closed, s.host.get(a.session)!.status]).toEqual([true, "stopped"]);
   });
 });
