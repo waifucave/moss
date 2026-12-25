@@ -1069,6 +1069,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     rmSync(project, { recursive: true, force: true });
     mkdirSync(join(project, "src"), { recursive: true });
     writeFileSync(join(project, "README.md"), "a project\n");
+    // A program that turns on Node's compile cache, as npm does: Node keeps it in the temp folder it is given (`node-compile-cache`).
+    writeFileSync(join(project, "src", "part.cjs"), "module.exports = 1;\n");
+    writeFileSync(join(project, "src", "start.cjs"), 'const m = require("node:module");\nm.enableCompileCache();\nrequire("./part.cjs");\nconsole.log("cache " + m.getCompileCacheDir());\n');
     const listing = () => readdirSync(project, { recursive: true }).map(String).sort();
     const before = listing();
     const agent = { kind: "session", sessionId: "e2e-temp-place", sessionKind: "agent" } as Extract<Caller, { kind: "session" }>;
@@ -1085,6 +1088,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const wrote = await watched(() => call(t.Bash!, { command: `f=$(mktemp) && echo kept > "$TMPDIR/kept.txt" && echo made > "$f" && cat "$f" && echo "home $(cd "$HOME" && pwd -W)" && sleep 3` }));
     const found = await watched(() => call(t.Bash!, { command: `cat "$TMPDIR/kept.txt"; pwd -W` }));
     const ps = await watched(() => call(t.PowerShell!, { command: "Set-Content -LiteralPath (Join-Path $env:TEMP 'ps.txt') -Value 'ps-kept'; Get-Content -LiteralPath (Join-Path $env:TEMP 'ps.txt'); (Get-Location).Path; Start-Sleep -Seconds 1" }));
+    const node = await watched(() => call(t.Bash!, { command: "node src/start.cjs" }));
+    console.log(`[e2e] temp place: Node said ${JSON.stringify(node.r.text.slice(0, 200))}; other listings ${JSON.stringify(node.other.slice(0, 3))}`);
+    expect([node.r.isError, /cache .*moss-e2e-temp-place.*node-compile-cache/i.test(node.r.text), node.other]).toEqual([false, true, []]);
     console.log(`[e2e] temp place: ${wrote.looks + found.looks + ps.looks} looks at the project while commands ran; other listings ${JSON.stringify([...wrote.other, ...found.other, ...ps.other].slice(0, 3))}`);
     expect([wrote.r.isError, wrote.r.text.includes("made"), /home .*moss-e2e-temp-place/i.test(wrote.r.text)]).toEqual([false, true, true]);
     expect([found.r.text.includes("kept"), ps.r.text.includes("ps-kept")]).toEqual([true, true]);
