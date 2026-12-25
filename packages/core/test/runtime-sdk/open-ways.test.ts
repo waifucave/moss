@@ -43,9 +43,10 @@ const WAYS: Record<string, Way> = {
   "a bot's Monitor": {
     start: async (w, command, mark) => {
       await w.turn(w.bot, mark, { call: "Glossary", input: { load: "Monitor" } }, { call: "Monitor", input: { command, description: `watch-${mark}`, timeout_ms: 5_000, persistent: false } });
-      const ended = () => w.api.asked.map((a) => /<output-file>([^<]+)<\/output-file>/.exec(a.text.slice(a.text.lastIndexOf("<task-notification>")))).findLast((m) => m !== null)?.[1];
-      const id = /"taskId":"([^"]+)"/.exec(w.results(mark).at(-1)!)![1]!;
-      await w.until("the end of what it watches", () => ended()?.includes(id) === true);
+      // (Told inside the turn, or in one of its own when it had ended: the two name the file differently.)
+      const id = /"taskId":"([^"]+)"/.exec(w.results(mark).at(-1)!)![1]!, named = new RegExp(`(?:<output-file>|Its output: )([^<"\\\\]*${id}[^<"\\\\]*)`);
+      const ended = () => w.api.asked.map((a) => named.exec(a.text)).findLast((m) => m !== null)?.[1];
+      await w.until("the end of what it watches", () => ended() !== undefined);
       return readFileSync(ended()!, "utf8");
     },
   },
