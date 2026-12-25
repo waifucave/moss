@@ -1858,7 +1858,8 @@ if (!app.requestSingleInstanceLock()) {
   gpuGuard.beforeSystemEnd(leaveNow);
   app.on("browser-window-created", (_e, w) => { w.on("session-end", () => { systemEnds = true; }); });
   app.on("before-quit", (e) => {
-    if (systemEnds) { leaveNow(); return; }
+    // MOSS ends itself: Electron's own quit waits for every window to close, and one that opens meanwhile (MOSS was still starting) would keep it, and the logout.
+    if (systemEnds) { e.preventDefault(); leaveNow(); prepareStop.abort(); dragsOut.end(); ways.exit(); return; }
     if (!quitTold) {
       e.preventDefault();
       quitTold = true;
