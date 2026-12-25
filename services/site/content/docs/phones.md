@@ -37,7 +37,7 @@ Open a session and tap **Session actions** at the top.
 - **Rename** changes the title. **Pin** keeps the session near the top. Choose **Unpin** to undo it.
 - **Archive** moves the session out of the active list. Choose **Archived** in the list menu to find it again.
 - **Changes** shows what changed. **Files** lets you browse the session’s folder.
-- **Move** takes the session to another of your environments.
+- **Move** takes the session [to another of your environments](/docs/sessions/#move-a-session-to-another-environment).
 - **Side chats** opens the [side chats](/docs/moss-code/#side-chats) of the session, if it has any.
 
 ## Phone notifications
@@ -60,7 +60,7 @@ If a bot asks for a password or key, use its [private entry card](/docs/secrets/
 
 ## Watching and controlling an environment
 
-A paired phone can also watch an environment's screen and drive it, with touches and the keyboard. In MOSS Code it is **Screen** under the environment you choose on **Environments**; in MOSS it is **Screen** at the top of **Files**. The phone goes to that environment and opens its screen; if it isn't paired with it yet, it offers to pair. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
+A paired phone can also watch an environment's screen and drive it, with touches and the keyboard. In MOSS Code it is **Screen** under the environment you choose on **Environments**; in MOSS it is under **Computer**, behind the grid sign at the end of the bar (on an iPad, in the strip on the right). The phone goes to that environment and opens its screen; if it isn't paired with it yet, it offers to pair. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
 
 **Allow…** opens a small window beside System Settings that says what to switch on, one thing after the other, and closes when both are on. If macOS asks to quit MOSS Screen, press either button; the window stays.
 
@@ -80,7 +80,7 @@ The environment can also be a Windows or a Linux one. What it needs:
 
 **From outside your home** the picture comes straight from the environment when it can. When it has to go through a relay it has less detail, and the screen says so. A minute through a relay is at most about 4.5 MB.
 
-**From another environment** you can watch and control a screen in the same way: the **Screen** tab of the side panel, in MOSS and in MOSS Code. Between two Macs, what you copy there can be pasted here and the other way round while you control it: text and pictures, up to 8 MB. Through a relay it is text alone, up to 256 KB. Files, and formatting in text, don't go this way.
+**From another environment** you can watch and control a screen in the same way: **Computer** in the strip on the right of MOSS, and the **Screen** tab of the side panel in MOSS Code. Between two Macs, what you copy there can be pasted here and the other way round while you control it: text and pictures, up to 8 MB. Through a relay it is text alone, up to 256 KB. Files, and formatting in text, don't go this way.
 
 On a Windows or Linux environment, holding ⌘ on a hardware keyboard sends Ctrl, so ⌘C copies there. On Linux, an environment with no H.264 encoder shows still pictures instead of video. Nobody has to be signed in at a Mac or a Windows environment's screen for it to be listed, but on Linux someone has to be signed in to a desktop.
 

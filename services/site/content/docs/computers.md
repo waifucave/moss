@@ -13,6 +13,8 @@ Once your environments are [paired](/docs/pairing/), a bot works on all of them 
 2. Ask *“Attach to Studio and run git status in my web-app folder.”* The bot uses `attach_environment`. Changing folders in a command alone won’t switch environments.
 3. Ask *“Switch back to Laptop”* when you’re done. The attachment lasts across messages. If Studio goes offline, the bot won’t silently run your commands elsewhere.
 
+This page is about bots. To take a coding session to another environment, see [Moving a session](/docs/sessions/#move-a-session-to-another-environment).
+
 If only Studio has a plugin you need, ask the bot to attach there and find the tool. It can use `run_tool` to run it on Studio under [Studio’s tool settings](/docs/plugins/).
 
 ## One folder tree
@@ -32,7 +34,7 @@ A bot sees `home/<Environment>/` for each of your environments that runs MOSS: `
 
 ### By folder (Beta 1)
 
-New MOSS sessions start attached. *By folder (Beta 1)* is the way MOSS worked before attaching: a command runs on the environment that holds its folder, `cd home/Studio/web-app && git status` runs git on Studio, and a plain `mv` or `cp -r` between two environments' folders sends the files straight from one environment to the other. A session keeps the way it started with, so the sessions you had before attaching existed stay by folder. The coding agents MOSS Code runs for you other than its own (Claude Code, Codex) work the way they did until their attach tools arrive.
+New MOSS sessions start attached. You can change that in **Settings**, **Devices**, **How agents reach your other environments**. *By folder (Beta 1)* is the way MOSS worked before attaching: a command runs on the environment that holds its folder, `cd home/Studio/web-app && git status` runs git on Studio, and a plain `mv` or `cp -r` between two environments' folders sends the files straight from one environment to the other. A session keeps the way it started with, so the sessions you had before attaching existed stay by folder. The coding agents MOSS Code runs for you other than its own (Claude Code, Codex) work the way they did until their attach tools arrive.
 
 ## Other environments' folders in a bot's commands (Linux)
 

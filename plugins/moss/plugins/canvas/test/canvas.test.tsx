@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SAMPLE_SESSION_SCENE, type SessionSceneStep } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { fakeCore, playSessionScene, runtimeWith, TestLayer, type FakeCore } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { BlockView } from "../client/Block";
 import { CanvasBar, CanvasStart, type ShellRoute } from "../client/entry";
 import { overlaps } from "../client/layout";
+import type { Block } from "../client/model";
 import { BACKENDS, FOLDERS, LAST_LINES, OPTIONS, RECENT } from "../gallery/fixtures";
 
 afterEach(() => cleanup());
@@ -175,6 +177,17 @@ describe("the canvas plays the sample scene", () => {
     await waitFor(() => expect(block("s_a")!.getAttribute("data-motion")).toBe("waiting"));
     h.to(9_000);
     await waitFor(() => expect((block("s_a")!.querySelector(".cv-ring[data-handover]") as HTMLElement | null)?.style.getPropertyValue("--a0")).toBe(`${(180 - 317 + 360) % 360}deg`));
+  });
+
+  test("a block that needs the person has the still, whole frame and nothing that moves, though it runs or waits; one that runs keeps its light", () => {
+    const draw = (more: Partial<Block>) => {
+      const { container, unmount } = render(<BlockView block={{ id: "x", type: "main", session: "x", title: "Cart total", meta: "", status: "", motion: "running", startedAt: 1, messageable: true, ...more } as Block} rect={{ x: 0, y: 0, w: 252, h: 86 }} open={false} joined={new Set()}
+        onToggle={() => undefined} onClose={() => undefined} onSend={async () => undefined} onOpenTab={() => undefined} onOpenInMoss={async () => undefined} />);
+      const node = container.querySelector(".cv-node")!, is = [node.hasAttribute("data-needs"), node.querySelector(".cv-ring") !== null, node.querySelector(".cv-march") !== null];
+      unmount();
+      return is;
+    };
+    expect([draw({}), draw({ needsYou: true }), draw({ motion: "waiting" }), draw({ motion: "waiting", needsYou: true })]).toEqual([[false, true, false], [true, false, false], [false, false, true], [true, false, false]]);
   });
 
   test("running shows the light, waiting the dashes, running wins; at the end, still and idle, nothing animates", async () => {

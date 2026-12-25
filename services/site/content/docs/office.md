@@ -5,9 +5,9 @@ description: The Office panels open and edit Word, Excel and PowerPoint files be
 
 > **Not released yet.** This page describes MOSS Code as it is being built for the first release.
 
-MOSS Code has three Office panels beside a session: **Documents** for `.docx`, **Sheets** for `.xlsx` and **Slides** for `.pptx`. Each runs a real editor in the panel. The editors are WordCraft, GridCraft and DeckCraft, made by the ArtCraft team (MIT or Apache-2.0) and downloaded unmodified from their GitHub releases. MOSS credits them here and in each panel's first card, and its source tree carries their licence and notice texts.
+MOSS Code has three Office panels beside a session: **Documents** for `.docx`, **Sheets** for `.xlsx` and **Slides** for `.pptx`. Each runs a real editor in the panel. The editors are MOSS's own builds of WordCraft, GridCraft and DeckCraft, made by the ArtCraft team (MIT or Apache-2.0), with MOSS's changes and look. MOSS's source tree carries their licence and notice texts.
 
-An editor is fetched the first time you use it: its panel shows a **Get the editor** button with the size and where it comes from, and nothing downloads until you press it. After that it starts with the panel.
+Sheets comes with MOSS. Documents and Slides are fetched the first time you use them: the panel shows a **Get the editor** button with the size and where it comes from, and nothing downloads until you press it. After that the editor starts with the panel.
 
 Open two files in the same editor to switch between them in separate tabs. Each tab takes its file’s name.
 
