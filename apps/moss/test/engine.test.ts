@@ -550,6 +550,18 @@ describe("a change the person made themselves (a device added)", () => {
     expect(seen).toEqual([card.id]);
   });
 
+  test("a coding agent's card names the session it opens, a bot's own card none", async () => {
+    const { engine } = await setup();
+    for (const [id, kind] of [["card_agent1", "agent-permission"], ["card_tool1", "tool"]] as const) {
+      engine.notification("core.event", { type: "card_requested", card: { ...await addCard(), id, kind, change: undefined, session: "coding_one", bot: "luna" } });
+      engine.notification("core.event", { type: "card_placed", card: id, place: { kind: "strip", program: "moss", window: "main" } });
+    }
+    const rows = engine.view().cards.filter((c) => c.id !== undefined && c.id.startsWith("card_"));
+    expect(rows.find((c) => c.id === "card_agent1")?.session).toBe("coding_one");
+    expect(rows.find((c) => c.id === "card_tool1")).toBeDefined();
+    expect(rows.find((c) => c.id === "card_tool1")?.session).toBeUndefined();
+  });
+
   test("placed in this window's strip, or waiting for a window, it is told to the app (the app notifies without raising or opening the window); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
     const { engine } = await setup();
     const told: { id: string; notice?: { title: string; body: string } }[] = [];

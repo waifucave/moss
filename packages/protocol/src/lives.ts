@@ -198,8 +198,12 @@ const LINES: Lines = [
   // (This app's own view of them, drawn here.)
   [{ of: "here" }, "screen.remote.displays screen.remote.watch screen.remote.stop"],
   [{ of: "environment", by: "page" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp browser.point"],
+  // (A connector is set up on the environment whose bot asked for it, also from a phone linked to another one. One that isn't named is this one, and what is
+  // switched is told to the others as every plugin's switch is.)
+  [{ of: "environment", key: "computer" }, "plugin.list plugin.auth.list"],
+  [{ of: "environment", key: "computer", writes: true }, "plugin.setEnabled"],
   // ---- the same on every environment, by a copy of it ----
-  [{ of: "environment", by: "told" }, "plugin.list plugin.get plugin.setEnabled plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.list plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
+  [{ of: "environment", by: "told" }, "plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
   // ---- this device's own: its windows, its programs, its links ----
   [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit ui.keyTaken computers.atWork settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computers.mountStatus"],
   [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.index.list plugin.index.add plugin.index.remove plugin.index.search plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],

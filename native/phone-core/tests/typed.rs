@@ -282,6 +282,10 @@ fn what_a_hostile_computer_sends_is_read_safely() {
     assert!(c.files.is_none());
     assert_eq!(c.picture_chunks.map(|p| p.chunk_bytes), Some(2));
     assert_eq!(c.commands[0].description, "Ship it");
+    // A level that means something else for the session's agent, in the levels' order; one this core doesn't know is left out.
+    let c = engine::composer_offers(&json!({ "kind": "coding", "pictures": false, "commands": [], "models": [], "efforts": [],
+        "levelNotes": { "newer": "x", "ask-risky": "Codex has no mode for this: MOSS answers what it asks.", "ask": "" } })).unwrap();
+    assert_eq!(c.level_notes.iter().map(|n| n.level.as_str()).collect::<Vec<_>>(), ["ask-risky"]);
     assert!(engine::composer_offers(&json!([1])).is_err());
 }
 

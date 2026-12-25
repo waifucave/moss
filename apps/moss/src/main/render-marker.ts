@@ -11,7 +11,7 @@ export const LEASE_FILE = ".lease";
 export const CARD_SET_FILE = ".card-set";
 /** `three`, `long`: the strip's. `start`: Juniper asks to start a coding agent; `start-old`: the same as an engine without the card's words
  *  sent it; `cloud-`: no card, but MOSS Cloud with nobody signed in to an account, signed in and off, and on; `invented`: a card of a kind, fields, shapes and an answer no build has heard of. */
-export const CARD_SETS = ["default", "three", "long", "offline", "retention", "start", "start-old", "invented", "app", "wanted", "wanted-plugin", "connect", "connected", "start-model", "edit-bot", "cloud-out", "cloud-off", "cloud-on"] as const;
+export const CARD_SETS = ["default", "three", "long", "offline", "retention", "start", "start-old", "invented", "app", "wanted", "wanted-plugin", "connect", "connected", "start-model", "edit-bot", "agent", "cloud-out", "cloud-off", "cloud-on"] as const;
 export type CardSet = (typeof CARD_SETS)[number];
 
 /** The marker a scene of the local model's download writes in the render folder: where the files stand; the fake engine's settings follow it. */

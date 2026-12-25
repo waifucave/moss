@@ -47,7 +47,7 @@ class LastAnswerVisibleTest {
     private fun check(source: (FakeEngineClient) -> ConversationModel.Source, fontScale: Float) {
         val client = FakeEngineClient(Scenario.quiet)
         val model = ConversationModel(source(client), client)
-        val cards = CardsModel(client, PhoneApp.code) { SampleData.now }
+        val cards = CardsModel(client, PhoneApp.code, now = { SampleData.now })
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale), LocalStill provides true) {

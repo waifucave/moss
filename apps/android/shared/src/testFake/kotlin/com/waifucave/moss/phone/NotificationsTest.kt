@@ -36,7 +36,7 @@ class NotificationsTest {
 
     @Test fun aLineOpensInPlaceAndOneAtATime() {
         val fake = FakeEngineClient(Scenario.idle)
-        val cards = CardsModel(fake, PhoneApp.moss) { SampleData.now }; val notices = NoticesModel(fake)
+        val cards = CardsModel(fake, PhoneApp.moss, now = { SampleData.now }); val notices = NoticesModel(fake)
         runBlocking { cards.load(); notices.load() }
         assertTrue("the sample has requests", cards.cards.size > 1)
         compose.setContent {
@@ -59,7 +59,7 @@ class NotificationsTest {
 
     @Test fun aNoticeIsDismissedWhereItStands() {
         val fake = FakeEngineClient(Scenario.notices)
-        val cards = CardsModel(fake, PhoneApp.moss) { SampleData.now }; val notices = NoticesModel(fake)
+        val cards = CardsModel(fake, PhoneApp.moss, now = { SampleData.now }); val notices = NoticesModel(fake)
         runBlocking { cards.load(); notices.load() }
         val n = notices.notices.first(); val before = notices.notices.size
         compose.setContent {

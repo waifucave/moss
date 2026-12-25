@@ -2,7 +2,7 @@
 // judged by the real broker (the review on 5c89129a1; a regression row for the hole int/next had at f931fe76e, where
 // the in-process backend handed the runtime's tool names as the tool kind, so a child's Bash and Write went as "other":
 // the reviewer then a card at the default level, and allowed by the level with no card at automatic).
-//   * its command is a command: a card every time (no grant here), at the default level and at automatic;
+//   * its command is a command: read by the reviewer at the default level (no grant here), and a card where it can't answer, as here;
 //   * its Writes are edits, and a run-later place is refused before any card;
 //   * every built-in tool the runtime offers a child is classified (an unknown one would card every time);
 //   * its Read, Grep and Glob of a secret place, the MOSS home's denied paths and the checkpoint store return none of
@@ -105,7 +105,7 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
   }
 
   for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) for (const level of ["ask-risky"] as const) {
-    darwinTest(`${backend} at ${level}: its command cards every time; its Writes are edits; a run-later place is refused before any card`, async () => {
+    darwinTest(`${backend} at ${level}: its command goes to the reviewer, whose silence is a card; its Writes are edits; a run-later place is refused before any card`, async () => {
       const { w, seen } = worldWith(spawn, level);
       const cmd = join(w.project, "cmd.txt");
       const notes = join(w.project, "notes.txt");
@@ -118,7 +118,7 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
       ].join("\n"));
       await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
       const command = seen.filter((s) => s.effect === "execute");
-      expect(command.map((s) => [s.cardAlways, s.carded, s.allowed])).toEqual([[true, true, false]]);
+      expect(command.map((s) => [s.cardAlways, s.carded, s.allowed])).toEqual([[false, true, false]]);
       expect(existsSync(cmd)).toBe(false);
       // Every other request is an edit (none "other"), and none names the run-later place.
       expect(seen.filter((s) => s.effect !== "execute").map((s) => s.effect)).toEqual(["edit"]);
@@ -168,7 +168,7 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
     expect(unclassified).toEqual([]);
   });
 
-  darwinTest("its Read, Grep and Glob of the secret places, the MOSS home and the checkpoint store return none of their content", async () => {
+  darwinTest("its Read, Grep and Glob of the secret places, the MOSS home and the checkpoint store return none of their content while nobody allows it", async () => {
     const { w } = worldWith(spawn, "ask-risky");
     const MARK = "the-child-must-never-see-this";
     const secrets = [

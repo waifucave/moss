@@ -58,7 +58,7 @@ class EarlierMessagesTest {
         val fake = FakeEngineClient(Scenario.quiet)
         val client = client(fake)
         val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), client)
-        val cards = CardsModel(client, PhoneApp.moss) { SampleData.now }
+        val cards = CardsModel(client, PhoneApp.moss, now = { SampleData.now })
         compose.setContent {
             CompositionLocalProvider(LocalStill provides true) { MossTheme(false) { ConversationScreen(model, cards, onBack = {}) } }
         }

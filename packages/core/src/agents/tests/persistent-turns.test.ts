@@ -110,7 +110,8 @@ describe("the person's message during a turn", () => {
     const { id, sent } = await messageDuringTurn(w);
     expect(sent.disposition).toBe("folded");
     const steer = await waitFor(() => w.report("steer")[0], "the steer");
-    expect(steer).toMatchObject({ text: "Also check the staging logs.", turn: true, idle: "promptRequired" });
+    // (It is a bot's agent, which the person's first message there tells that they are there now.)
+    expect(steer).toMatchObject({ text: expect.stringMatching(/^Also check the staging logs\.\n\n\[The person has written/), turn: true, idle: "promptRequired" });
     wake(w);
     await waitFor(() => w.host.get(id)?.status === "idle" ? true : undefined, "the turn's end");
     await flush();

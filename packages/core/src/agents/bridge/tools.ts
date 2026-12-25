@@ -255,6 +255,12 @@ export const BRIDGE_OWN_TOOLS: readonly BridgeToolDef[] = [SEND_MESSAGE, LIST_SE
 /** Whether the bridge serves this tool itself, for the sessions it lists it to: never a plugin's. */
 export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || name === SUGGEST.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
 
+/** What a session a bot started is told about questions, and what a question it puts all the same is answered with (the owner's words of
+ *  2026-12-25: it works on its own; what really matters goes to its bot). */
+export function worksAlone(who: string): string {
+  return `You work on your own here: nobody sits in front of this session. Ask no questions and don't wait for a go-ahead; decide yourself, and say in your final reply what you decided. Only when something really matters and you can't decide it, ask ${who} with SendMessage as soon as you see it, and go on with the rest meanwhile; your final reply asks nothing.`;
+}
+
 /** The essentials an agent must know (S5 edit 3): who sent the work, how to report, how to reach another session, where skills are. `window`: it has the
  *  bridge's own tools on demand; `own`: it is MOSS's own agent, which has agents of its own, and whose question to the person is there once they have
  *  written into the session a bot started. The words are the same before and after that, so what the agent has read of its conversation holds. */
@@ -272,9 +278,10 @@ export function bridgeInstructions(a: { bot?: string; serverName: string; window
   const who = `the bot "${a.bot}"`;
   return [
     `You are working on a task from ${who} in MOSS, as a background agent.`,
+    worksAlone(who),
     "To show the person a file or a picture, call send_file.",
     `Your final reply is delivered to ${who} when you finish, together with this session's transcript.`,
-    `The MCP server "${a.serverName}" gives you SendMessage, to send ${who} progress or a question while you work (or, with \`to\`, another session you may reach), ListSessions, to see which, and`,
+    `The MCP server "${a.serverName}" gives you SendMessage, to write to ${who} while you work (or, with \`to\`, another session you may reach), ListSessions, to see which, and`,
     "Glossary, to look up and load the skills and tools MOSS's plugins offer you.",
     ...(a.window === true ? ["Through Glossary you also load Sessions, to look into the user's other sessions; once the user has written to you here themselves, it starts a session of its own too, for work that stands apart from yours (a nested session)."] : []),
     ...(a.own === true ? [

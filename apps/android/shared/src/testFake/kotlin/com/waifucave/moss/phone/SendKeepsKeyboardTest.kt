@@ -41,7 +41,7 @@ class SendKeepsKeyboardTest {
         val client = FakeEngineClient(scenario)
         val source = if (code) ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }) else ConversationModel.Source.OfBot(SampleData.bots.first())
         model = ConversationModel(source, client)
-        val cards = CardsModel(client, if (code) PhoneApp.code else PhoneApp.moss) { SampleData.now }
+        val cards = CardsModel(client, if (code) PhoneApp.code else PhoneApp.moss, now = { SampleData.now })
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalSoftwareKeyboardController provides keyboard, LocalStill provides true) {
                 MossTheme(false) { ConversationScreen(model, cards, onBack = {}) }

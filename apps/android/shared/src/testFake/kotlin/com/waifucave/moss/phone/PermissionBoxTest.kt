@@ -57,7 +57,7 @@ class PermissionBoxTest {
     private fun open(vararg waiting: com.waifucave.moss.phone.model.Card, dark: Boolean = false) {
         waiting.forEach(fake::raise)
         model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), fake)
-        cards = CardsModel(fake, PhoneApp.moss, { SampleData.now }, { clock })
+        cards = CardsModel(fake, PhoneApp.moss, { SampleData.now }, com.waifucave.moss.phone.vm.SteadyClock { clock })
         runBlocking { cards.load() }
         compose.setContent { MossTheme(dark) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
         compose.waitUntil(10_000) { model.messages.isNotEmpty() }

@@ -55,9 +55,9 @@ describe("a session's own approval level", () => {
 
   test("lowering during a turn: the next request the running turn makes carries the lowered level", async () => {
     const w = make({
-      level: "automatic",
+      level: "accept-edits",
       script: [[
-        { tool: { id: "t1", kind: "other", title: "First call", ask: true } },
+        { tool: { id: "t1", kind: "read", title: "First call", ask: true } },
         { exec: { seconds: 3 } },
         { tool: { id: "t2", kind: "other", title: "Second call", ask: true } },
       ]],
@@ -72,7 +72,7 @@ describe("a session's own approval level", () => {
     await waitFor(() => (seen.length >= 1 ? true : undefined), "the first request");
     expect(await w.manager.setLevel(r.sessionId, "read-only")).toBe("now");
     await waitFor(() => (seen.length >= 2 ? true : undefined), "the second request");
-    expect(seen.slice(0, 2)).toEqual(["automatic", "read-only"]);
+    expect(seen.slice(0, 2)).toEqual(["accept-edits", "read-only"]);
   });
 
   test("a saved coding session that isn't running takes the level into its record and answers now; a saved bot's agent is refused; no session is not found", async () => {

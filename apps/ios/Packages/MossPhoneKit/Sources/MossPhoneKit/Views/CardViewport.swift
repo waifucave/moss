@@ -100,11 +100,7 @@ private struct CardViewportReader: ViewModifier {
             .onChange(of: model.frameRequest[surface], initial: true) { _, ticket in
                 guard let ticket else { return }
                 framing?.cancel()
-                framing = Task { @MainActor in
-                    await FrameClock.presented()
-                    guard !Task.isCancelled else { return }
-                    model.framePresented(surface, ticket: ticket)
-                }
+                framing = Task { @MainActor in await model.present(surface, from: ticket) { await FrameClock.presented() } }
             }
             .onAppear { model.surface(surface, inFront: inFront) }
             .onDisappear { framing?.cancel(); model.surfaceGone(surface) }
