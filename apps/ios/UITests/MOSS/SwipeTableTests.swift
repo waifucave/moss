@@ -27,29 +27,22 @@ final class SwipeTableTests: XCTestCase {
         fflush(stdout)
     }
 
-    /// The app busy once after the finger went down.
-    func testBusy() {
-        for old in [true, false] {
-            for ms in [0, 200, 400, 700] {
-                for n in 1...2 {
-                    let app = launch(["-scrollTop", "-holdAfterTouch", "\(ms)"] + (old ? ["-oldSwipeClock", "YES"] : []))
-                    pair(app, "busy \(ms) \(old ? "old" : "new") \(n)", 0.3, 0.5, 140, 0, 2000, 0.01)
-                    app.terminate()
-                }
-            }
+    /// The app busy once, right after the finger went down on a message (or beside it). What came of it.
+    private func busy(_ tag: String, _ ms: Int, old: Bool, x: CGFloat, way: CGVector) {
+        for n in 1...3 {
+            let app = launch(["-scenario", "quiet", "-scrollTop", "-holdAfterTouch", "\(ms)"] + (old ? ["-oldSwipeClock", "YES"] : []))
+            let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
+            XCTAssertTrue(bubble.waitForExistence(timeout: 30)); sleep(2)
+            let was = bubble.frame, from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x < 0 ? was.midX : x, dy: was.midY))
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(way), withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
+            sleep(2)
+            let menu = app.buttons["Copy"].exists, panel = app.buttons["Close the side panel"].exists, thread = app.descendants(matching: .any)["reply-thread"].exists
+            print("IW BUSY \(tag) \(ms) \(old ? "old" : "new") \(n): menu \(menu) panel \(panel) thread \(thread) moved \(bubble.exists ? "\(Int(bubble.frame.minY - was.minY))" : "away")")
+            fflush(stdout); app.terminate()
         }
     }
-    private func table(_ tag: String, _ old: Bool, _ extra: [String] = []) {
-        let app = launch(extra + (old ? ["-oldSwipeClock", "YES"] : []))
-        for y in [0.25, 0.5, 0.7] as [CGFloat] { for x in [0.06, 0.3, 0.6] as [CGFloat] { pair(app, tag, x, y, 140, 0, 1000, 0.05) } }
-        for speed in [150, 400, 3000] as [CGFloat] { pair(app, tag, 0.3, 0.5, 140, 0, speed, 0.05) }
-        for rest in [0.2, 0.3, 0.45] { pair(app, tag, 0.3, 0.5, 140, 0, 1000, rest) }
-        for dy in [-60, 60, 90, 120] as [CGFloat] { pair(app, tag, 0.3, 0.5, 140, dy, 1000, 0.05) }
-        for dx in [25, 40, 70] as [CGFloat] { pair(app, tag, 0.3, 0.5, dx, 0, 1000, 0.05) }
-    }
-    func testTableNew() { table("top", false, ["-scrollTop"]) }
-    func testTableEnd() { table("end", false) }
-    func testTableQuiet() { table("quiet", false, ["-scenario", "quiet"]) }
-    func testLoadOld() { for n in 1...3 { let app = launch(["-scrollTop", "-oldSwipeClock", "YES"]); for _ in 1...5 { pair(app, "load old \(n)", 0.3, 0.5, 140, 0, 2000, 0.01) } } }
-    func testLoadNew() { for n in 1...3 { let app = launch(["-scrollTop"]); for _ in 1...5 { pair(app, "load new \(n)", 0.3, 0.5, 140, 0, 2000, 0.01) } } }
+    func testUp() { for ms in [0, 600] { busy("up on message", ms, old: true, x: -1, way: CGVector(dx: 0, dy: -160)) } }
+    func testLeft() { for old in [true, false] { busy("left on message", 600, old: old, x: -1, way: CGVector(dx: -120, dy: 0)) } }
+    func testRight() { for old in [true, false] { busy("right on message", 600, old: old, x: -1, way: CGVector(dx: 120, dy: 0)) } }
+    func testRightBeside() { for old in [true, false] { busy("right beside", 600, old: old, x: 60, way: CGVector(dx: 140, dy: 0)) } }
 }

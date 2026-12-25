@@ -12,6 +12,10 @@ extension EnvironmentValues {
     @Entry var windowControls = CGSize.zero
 }
 
+func panLog(_ f: String, _ a: CVarArg...) {
+    let line = String(format: f, arguments: a) + "\n"
+    if let h = FileHandle(forWritingAtPath: "/tmp/iwpan.log") { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+}
 /// Decide once, before the page starts moving. A horizontal scroller with room to
 /// travel in this direction, an editor, or an active text selection keeps its pan.
 /// With `past` one keeps it at its end too: who swipes through photos and goes on once more means the photos.
@@ -50,8 +54,8 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
             guard enabled else { return false }
             if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x; self.touch = touch; began = touch.timestamp }
             app = ProcessInfo.processInfo.systemUptime
-            NSLog("IWPAN down left=%d late=%.3f", leftward ? 1 : 0, app - began)
-            TouchHold.shared.hold()
+            panLog("IWPAN down left=%d late=%.3f", leftward ? 1 : 0, app - began)
+            DispatchQueue.main.async { TouchHold.shared.hold() }
             var ancestor = touch.view
             while let view = ancestor {
                 if view is UISegmentedControl || view is PhoneTabStrip { return false }
@@ -73,7 +77,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
             let v = pan.velocity(in: pan.view), own = (touch?.timestamp ?? -1) - began, mine = ProcessInfo.processInfo.systemUptime - app
-            NSLog("IWPAN begin left=%d finger=%.3f app=%.3f v=%.0f,%.0f", leftward ? 1 : 0, own, mine, v.x, v.y)
+            panLog("IWPAN begin left=%d finger=%.3f app=%.3f v=%.0f,%.0f", leftward ? 1 : 0, own, mine, v.x, v.y)
             guard (Self.old ? mine : own) < 0.35 else { return false }
             return (leftward ? -v.x : v.x) > abs(v.y) * 1.4
         }
@@ -107,7 +111,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
             changed(recognizer.translation(in: recognizer.view).x, gone)
         case .changed: changed(recognizer.translation(in: recognizer.view).x, gone)
         case .ended:
-            NSLog("IWPAN ended gone=%.0f", gone)
+            panLog("IWPAN ended gone=%.0f", gone)
             ended(gone, gone + recognizer.velocity(in: recognizer.view).x * 0.15)
         case .cancelled, .failed: ended(0, 0)
         default: break

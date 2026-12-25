@@ -120,7 +120,7 @@ private struct HoldPress: UIGestureRecognizerRepresentable {
         r.minimumPressDuration = 0.35; r.allowableMovement = 8; r.delegate = context.coordinator
         return r
     }
-    func handleUIGestureRecognizerAction(_ r: UILongPressGestureRecognizer, context: Context) { if r.state == .began { began(context.converter.localLocation) } }
+    func handleUIGestureRecognizerAction(_ r: UILongPressGestureRecognizer, context: Context) { if r.state == .began { panLog("IWPAN hold began"); began(context.converter.localLocation) } }
 }
 
 /// The reaction a message has, on its lower outer corner.
