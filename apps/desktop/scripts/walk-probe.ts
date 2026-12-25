@@ -184,6 +184,7 @@ export async function run(ctx: Ctx): Promise<void> {
   const beside: { at: number; ms: number }[] = [];
   let sampling = process.platform === "win32";
   if (sampling) void (async () => {
+    await sleep(3_000); // (The folder it asks about is made below.)
     for (; sampling; await sleep(1_500)) {
       const at = Date.now(), t = performance.now();
       await new Promise<void>((done) => { const p = spawn("git", ["rev-parse", "HEAD"], { cwd: web, stdio: ["ignore", "pipe", "ignore"] }); p.stdout.resume(); p.on("close", () => done()); p.on("error", () => done()); });
@@ -612,6 +613,7 @@ export async function run(ctx: Ctx): Promise<void> {
       await page("(() => { const f = document.querySelector('.cl-composer__field'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); return true; })()");
       await type(" yet", 15);
       const was = await sight();
+      await sleep(300); // The hand's way to the keys that quit.
       const went = await ctx.again.closeApp((p) => { if (SEAMS.MOSS_TEST_QUIT_FILE !== undefined) seam("MOSS_TEST_QUIT_FILE", "quit"); else p.kill("SIGTERM"); });
       say(`the app ${went ? "went by itself" : "had to be ended"}`);
       if (!went) finding("C quit", "the app did not go within 20 s of Quit");
