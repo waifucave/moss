@@ -16,7 +16,7 @@ const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const say = (line: string) => console.log(`page: ${line}`);
 interface Card { id: string; kind: string; hash: string; session?: string; pluginId?: string; options: { id: string; kind: string; remember?: string }[] }
-interface Again { crashEngine(): Promise<void>; startEngine(): Promise<MossClient>; closeApp(quit: (p: { kill(signal?: string): boolean }) => void): Promise<boolean>; openApp(): Promise<{ cdp: Cdp; rpc: MossClient }> }
+interface Again { stopEngine(): Promise<void>; crashEngine(): Promise<void>; startEngine(): Promise<MossClient>; closeApp(quit: (p: { kill(signal?: string): boolean }) => void): Promise<boolean>; openApp(): Promise<{ cdp: Cdp; rpc: MossClient }> }
 interface Box { x: number; y: number; w: number; h: number }
 
 async function until<T>(what: string, ms: number, probe: () => Promise<T | undefined>): Promise<T> {
@@ -179,7 +179,9 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
 
     // MOSS closed and opened again: nothing is left of the page but what was kept of it.
     const calls = app.seen.filter((m) => m === "tools/call:Issue").length, said = app.reports().length;
+    const starts = app.seen.filter((m) => m === "initialize").length;
     await ctx.again.closeApp((p) => p.kill("SIGTERM"));
+    await ctx.again.stopEngine();
     ({ cdp, rpc } = await ctx.again.openApp());
     await until("the window again", 120_000, () => doc(".cl-window, .cl-sidebar"));
     await sleep(4_000);
@@ -188,7 +190,14 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     check(title === "The list stays empty after a search", `after MOSS started again the page shows, with what was written in it (${JSON.stringify(title)})`);
     check(app.seen.filter((m) => m === "tools/call:Issue").length === calls, "and its tool wasn't called again");
     say(`after the start it said: ${app.reports().slice(said).join(" | ").slice(0, 400)}`);
+    check(app.seen.filter((m) => m === "initialize").length > starts, "and the engine really was a new one (it said hello to the connector again)");
     await photograph("again-light");
+    const refreshed = app.refreshes();
+    await pressInPage("#go");
+    const later = await until("the card of the page's call after the start", 30_000, async () => (await rpc.request<{ cards: Card[] }>("card.list", {})).cards.find((c) => c.session === id)).catch(() => undefined);
+    if (later !== undefined) await approveCard(later.id);
+    await sleep(2_000);
+    check(later !== undefined && app.refreshes() === refreshed + 1, "its button works after the start too: a card, and it ran once after the yes");
   } catch (err) {
     await Bun.spawn(["screencapture", "-x", "-t", "png", join(OUT, "zz-failed.png")]).exited;
     say(`it said: ${app.reports().join(" | ").slice(-1_200)}; its server was asked ${app.seen.slice(-20).join(", ")}`);

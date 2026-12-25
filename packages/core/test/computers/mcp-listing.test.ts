@@ -284,7 +284,7 @@ describe("a local server another environment runs", () => {
     const runs = (name: "Studio" | "Laptop1") => (s: string) => ticks[name].ticked(s, s === "blender" ? "acme/blender" : "acme/coder");
     const listing = (name: "Studio" | "Laptop1"): McpListing[] => ([
       { server: "blender", plugin: "acme/blender", name: "blender", tools: [{ name: "Render", description: `Render on ${name}`, inputSchema: { type: "object" }, load: "preload" }], instructions: "Blender's notes", scope: "both" },
-      { server: "coder", plugin: "acme/coder", name: "coder", tools: [{ name: "Fix", inputSchema: { type: "object" } }], scope: "agents" },
+      { server: "coder", plugin: "acme/coder", name: "coder", tools: [{ name: "Fix", inputSchema: { type: "object" }, ui: { resourceUri: "ui://coder/fix", visibility: ["model", "app"] } }, { name: "Again", inputSchema: { type: "object" }, ui: { visibility: ["app"] } }], scope: "agents" },
       // No scope: it serves no one elsewhere.
       { server: "quiet", plugin: "acme/quiet", name: "quiet", tools: [{ name: "Hush", inputSchema: { type: "object" } }] },
     ] satisfies McpListing[]).filter((l) => runs(name)(l.server));
@@ -320,6 +320,10 @@ describe("a local server another environment runs", () => {
     }]);
     expect(laptop.node.mcpRemoteServers("coding").map((s) => s.server).sort()).toEqual(["blender", "coder"]);
     expect(studio.node.mcpRemoteServers("bot")).toEqual([]);
+    // Its tool's page comes along; the tool only that page may call is offered to no agent, and is known to the page.
+    expect(laptop.node.mcpRemoteServers("coding").find((s) => s.server === "coder")!.tools.map((t) => [t.name, t.ui?.resourceUri])).toEqual([["Fix", "ui://coder/fix"]]);
+    expect(laptop.node.mcpUiTools("Studio", "coder").map((t) => [t.name, t.ui?.visibility.join()])).toEqual([["Fix", "model,app"], ["Again", "app"]]);
+    expect(laptop.node.mcpUiTools("Nowhere", "coder")).toEqual([]);
     // The call from Laptop1 runs on Studio.
     const ctx = { session: "s_alpha", as: BOT, callId: "c1" };
     const r = await laptop.node.mcp!.run("blender", "Render", { scene: "a" }, ctx);

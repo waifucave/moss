@@ -197,6 +197,7 @@ import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
 import { computersPart, computersRows } from "./computers-parts";
 import { MOVE_SESSION_STEP, moveSessionStep, type MoveSessionDeps } from "./move-session-step";
+import { PAGE_THERE_STEP, pageThereStep } from "./page-there-step";
 import { PROJECT_SESSIONS_STEP, projectSessionsStep } from "./project-sessions-step";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
 import { ENV_SHELL_BASH_STEP, ENV_SHELL_NO_BASH_STEP, ENV_SHELL_PS_REFUSED_STEP, ENV_SHELL_PS_STEP, envShellBashStep, envShellNoBashStep, envShellPsRefusedStep, envShellPsStep, type EnvShellDeps } from "./env-shell-step";
@@ -6689,6 +6690,12 @@ async function computersRun(): Promise<void> {
       },
       sent: () => fake!.requests.map((r) => ({ said: r.lastUserText, ...(r.job === undefined ? {} : { job: r.job }), get whole() { return JSON.stringify(r.body ?? ""); } })),
       prepareBeta: keysDeps.prepareBeta,
+      approve: async (who, match) => {
+        const client = who === "Alpha" ? c : betaApp, card = (await cards(client)).find(match);
+        if (card === undefined) return undefined;
+        await approve(client, card);
+        return true;
+      },
       stopAlpha: async () => {
         alpha.proc.kill("SIGTERM");
         await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true));
@@ -6711,6 +6718,7 @@ async function computersRun(): Promise<void> {
     };
     await step(MOVE_SESSION_STEP, () => moveSessionStep(pairDeps));
     await step(PROJECT_SESSIONS_STEP, () => projectSessionsStep(pairDeps));
+    await step(PAGE_THERE_STEP, () => pageThereStep(pairDeps));
     await step(KEYS_ARRIVE_STEP, () => keysArriveStep(keysDeps));
     await step(KEYS_SIGN_IN_STEP, () => keysSignInStep(keysDeps, plantSignIn));
     // The unit's last row: it unpairs Beta.

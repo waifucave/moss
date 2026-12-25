@@ -1,5 +1,6 @@
 // A code session's plugin tool calls show what a bot's do (runtime-sdk/tool-display.ts): the tool's declared title on its
 // `tool_call` and its successful result's display on its `tool_result`, from the bridge through the driver to the wire.
+import { loggedCall } from "../page-again";
 import { describe, expect, test } from "bun:test";
 import type { AgentEvent, AgentSession, AgentTurnEnd } from "../../contracts/agent-backend";
 import type { SessionRecord, TurnControl } from "../../contracts/session-host";
@@ -186,6 +187,9 @@ describe("MCP Apps through the bridge", () => {
     await driver.turn({ from: "user", text: "plot", device: "d", sentAt: 1, clientMessageId: "m1" } as never, ctl);
     const wire = projectRecords(recorded.map((event, seq) => ({ type: "driver", seq, sessionId: "s_code", ts: 1, event })) as SessionRecord[], { kind: "coding" });
     expect(wire.find((e) => e.type === "tool_result")?.app).toEqual({ resourceUri: "ui://charts/p" });
+    // And its log is enough to build the page again where nothing else was kept of it.
+    const log = recorded.map((event, seq) => ({ type: "driver", seq, sessionId: "s_code", ts: 1, event })) as SessionRecord[];
+    expect(loggedCall(log, "t1")).toEqual({ title, input: { q: 1 }, text: "ran plot", resourceUri: "ui://charts/p" });
     // The page is bound under the AGENT's call id, for this session only.
     const open = await service.open("s_code", "t1");
     expect(open.html).toBe("<p>chart</p>");

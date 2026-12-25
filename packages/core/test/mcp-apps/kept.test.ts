@@ -123,6 +123,18 @@ describe("a connector's page read on the environment it runs on", () => {
   });
 });
 
+test("a page of a session kept here, asked for from the person's other environment, opens and answers here; another session's doesn't", async () => {
+  const e = engine();
+  e.service.bind("s_one", "t1", (await e.site())!);
+  const methods = mcpAppMethods(() => e.service, async () => []);
+  const act = (method: string, params: Record<string, unknown>) => actHere({ host: { get: (id: string) => (id === "s_one" ? { id, kind: "coding" } : undefined), keptHere: (id: string) => id === "s_one" } as never, method: personMethods(methods) as never }, { method, params });
+  expect(await act("mcpApp.open", { session: "s_one", callId: "t1" })).toMatchObject({ html: "<p>chart</p>" });
+  const told = await act("mcpApp.request", { session: "s_one", callId: "t1", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "plot", arguments: {} } } });
+  expect(told).toMatchObject({ messages: [{ id: 1, result: { content: [] } }] });
+  expect(e.ran).toEqual(["plot"]);
+  await expect(act("mcpApp.open", { session: "s_two", callId: "t1" })).rejects.toThrow();
+});
+
 describe("what is kept", () => {
   test("nothing of a private chat: no file, and the page isn't told that it can keep its state", async () => {
     const e = engine({ private: true });
