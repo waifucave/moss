@@ -380,7 +380,6 @@ export class MossCodeBackend implements AgentBackend {
   async start(spec: AcpStartSpec): Promise<AcpAgentSession> {
     const readRules = this.#deps.readRules;
     const own = this.#deps.local;
-    if (readRules === undefined && this.#deps.execTool === undefined && own === undefined && this.#deps.ended === undefined && this.#deps.home === undefined) return this.#startOnce(spec);
     // The person's model for this session (none: the default), and what answers now: that model, or the one MOSS runs
     // itself, which has a short prompt and few tools and so is another runtime with a conversation of its own.
     let model = spec.model;

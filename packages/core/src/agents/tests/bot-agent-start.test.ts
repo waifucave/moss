@@ -394,7 +394,16 @@ describe("what holds the child to its bot", () => {
     return seen.filter((r) => r.kind === "agent-permission" && r.effect === "execute") as (ApprovalRequest & { cardAlways?: boolean })[];
   };
 
-  for (const level of ["ask", "ask-risky", "accept-edits", "automatic"] as const) {
+  // The owner's word of 25 December 2026: an agent has what its bot has, at its bot's level.
+  test.skipIf(process.platform === "win32")("at fully automatic: every command of a bot's agent runs with no card, whatever its bot was granted and whichever backend it is", async () => {
+    for (const draws of [true, false]) {
+      expect((await commandRequests({ level: "automatic", draws, held: () => false })).map((r) => r.cardAlways)).toEqual([undefined]);
+      await world?.close();
+      world = undefined;
+    }
+  });
+
+  for (const level of ["ask", "ask-risky", "accept-edits"] as const) {
     test(`at ${level}: a bot's agent in a root its bot holds no grant for asks on a card for every command`, async () => {
       const reqs = await commandRequests({ level, draws: true, held: () => false });
       expect(reqs.map((r) => r.cardAlways)).toEqual([true]);
@@ -416,12 +425,12 @@ describe("what holds the child to its bot", () => {
   });
 
   test("a backend that doesn't draw the child by the bot's builder: every command asks, even in a held root", async () => {
-    const reqs = await commandRequests({ level: "automatic", draws: false, held: () => true });
+    const reqs = await commandRequests({ level: "ask-risky", draws: false, held: () => true });
     expect(reqs.map((r) => r.cardAlways)).toEqual([true]);
   });
 
   test("the grants can't be read: every command asks (fails closed)", async () => {
-    const reqs = await commandRequests({ level: "automatic", draws: true, held: () => { throw new Error("no grants"); } });
+    const reqs = await commandRequests({ level: "ask-risky", draws: true, held: () => { throw new Error("no grants"); } });
     expect(reqs.map((r) => r.cardAlways)).toEqual([true]);
   });
 
@@ -574,7 +583,7 @@ describe("what holds the child to its bot", () => {
     expect(w.approvals.cards()).toEqual([]);
   });
 
-  test("a bot's agent's change of a run-later place is refused before any card, at every level; an ordinary file still asks", async () => {
+  test("a bot's agent's change of a run-later place is refused before any card below fully automatic, and not held back there; an ordinary file still asks", async () => {
     for (const level of ["ask-risky", "automatic"] as const) {
       const targets = [".husky/pre-commit", ".claude/settings.json", ".git/hooks/pre-commit", "mirror.git/hooks/post-checkout", ".vscode/tasks.json", ".envrc"];
       const w = make({ level, script: [[
@@ -588,7 +597,7 @@ describe("what holds the child to its bot", () => {
       await w.delegate();
       await waitFor(() => seen.some((r) => r.kind === "agent-permission" && (r.paths ?? []).some((p) => p.endsWith("notes.md"))), "the ordinary write's request");
       const asked = seen.filter((r) => r.kind === "agent-permission").flatMap((r) => r.paths ?? []);
-      for (const t of targets) expect([level, t, asked.some((p) => p.endsWith(t))]).toEqual([level, t, false]);
+      for (const t of targets) expect([level, t, asked.some((p) => p.endsWith(t))]).toEqual([level, t, level === "automatic" && process.platform !== "win32"]);
       await world?.close();
       world = undefined;
     }

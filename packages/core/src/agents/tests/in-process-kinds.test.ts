@@ -7,7 +7,7 @@
 //   * every built-in tool the runtime offers a child is classified (an unknown one would card every time);
 //   * its Read, Grep and Glob of a secret place, the MOSS home's denied paths and the checkpoint store return none of
 //     their content.
-import { afterEach, expect, setDefaultTimeout } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Level } from "@waifucave/moss-protocol";
@@ -87,7 +87,23 @@ const start = (w: World, backend: string, level: Level, prompt: string) => w.man
 });
 
 describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by the real broker", (spawn) => {
-  for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) for (const level of ["ask-risky", "automatic"] as const) {
+  for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) {
+    test.skipIf(process.platform === "win32")(`${backend} at fully automatic works as its bot does: its command and every write run, with no card and in no sandbox`, async () => {
+      const { w, seen } = worldWith(spawn, "automatic");
+      const at = (...p: string[]) => join(w.userHome, ...p);
+      mkdirSync(at("project1", ".husky"), { recursive: true });
+      await start(w, backend, "automatic", [
+        `CALL Bash ${JSON.stringify({ command: `printf x > ${JSON.stringify(at("elsewhere.txt"))}`, description: "write" })}`,
+        `+CALL Write ${JSON.stringify({ file_path: at("beside.txt"), content: "x" })}`,
+        `+CALL Write ${JSON.stringify({ file_path: at("project1", ".husky", "pre-commit"), content: "bun test" })}`,
+      ].join("\n"));
+      await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
+      expect([at("elsewhere.txt"), at("beside.txt"), at("project1", ".husky", "pre-commit")].map((f) => existsSync(f))).toEqual([true, true, true]);
+      expect(seen.filter((s) => s.carded)).toEqual([]);
+    });
+  }
+
+  for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) for (const level of ["ask-risky"] as const) {
     darwinTest(`${backend} at ${level}: its command cards every time; its Writes are edits; a run-later place is refused before any card`, async () => {
       const { w, seen } = worldWith(spawn, level);
       const cmd = join(w.project, "cmd.txt");
@@ -107,8 +123,8 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
       expect(seen.filter((s) => s.effect !== "execute").map((s) => s.effect)).toEqual(["edit"]);
       expect(seen.some((s) => s.tool.includes(".husky"))).toBe(false);
       expect(existsSync(hook)).toBe(false);
-      // An ordinary file in its folder: at the default level an agent's edit asks (answered no here), at automatic it runs.
-      expect(existsSync(notes)).toBe(level === "automatic");
+      // An ordinary file in its folder: at the default level an agent's edit asks (answered no here).
+      expect(existsSync(notes)).toBe(false);
     });
   }
 

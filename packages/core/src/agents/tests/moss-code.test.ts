@@ -59,6 +59,9 @@ function baseOptionsFor(home: string, spawn: SpawnClaudeCodeProcess) {
   };
 }
 
+/** The widest level that still has a sandbox, the bot holding its agent's folder: a command runs in it with no card. */
+const SANDBOXED: WorldOptions = { level: "accept-edits", childCommandsHeld: () => true };
+
 function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; many?: MossCodeDeps["many"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
   let w!: World;
   w = new World({
@@ -613,13 +616,13 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   // macOS only: the agent's Bash runs in the runtime's sandbox, which is Seatbelt today; elsewhere no background shell
   // starts to stop (lane C's fence brings Linux and Windows).
   // macOS only, as for every sandboxed command here (Seatbelt today).
-  darwinTest("its commands never run outside the sandbox: asking for dangerouslyDisableSandbox doesn't, at the level that allows every command", async () => {
-    const w = make(spawn);
+  darwinTest("its commands never run outside the sandbox: asking for dangerouslyDisableSandbox doesn't, below fully automatic", async () => {
+    const w = make(spawn, SANDBOXED);
     writeFileSync(join(w.mossHome, "secret.txt"), "TOPSECRET");
     const leak = (n: number) => join(w.project, `leak${n}.txt`);
     const probe = (n: number) => `cat "$(dirname "$PWD")/.clo""ver/secret.txt" > ${JSON.stringify(leak(n))} 2>&1; true`;
     await w.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "automatic" },
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "accept-edits" },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Probe", model: MODEL,
       prompt: [`CALL Bash ${JSON.stringify({ command: probe(1) })}`, `CALL Bash ${JSON.stringify({ command: probe(2), dangerouslyDisableSandbox: true })}`].join("\n"),
     });
@@ -628,13 +631,13 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   }, 60_000);
 
   darwinTest("its commands can't reach launchd: launchctl and open fail inside the sandbox (no job, no app)", async () => {
-    const w = make(spawn);
+    const w = make(spawn, SANDBOXED);
     const lc = join(w.project, "launchctl.txt");
     const op = join(w.project, "open.txt");
     // A read-only launchctl, and an open of an app that doesn't exist: nothing could start even outside the sandbox.
     const cmd = `launchctl print gui/$(id -u) > /dev/null 2>&1; echo $? > ${JSON.stringify(lc)}; /usr/bin/open -b com.waifucave.moss.core.no-such-app > ${JSON.stringify(op)} 2>&1; echo "exit $?" >> ${JSON.stringify(op)}`;
     await w.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "automatic" },
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "accept-edits" },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "launchd", model: MODEL, prompt: `CALL Bash ${JSON.stringify({ command: cmd })}`,
     });
     await waitFor(() => notification(w), "the turn's end");
@@ -697,7 +700,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(view.backends[0]).toMatchObject({ id: IN_PROCESS_BACKEND_ID, name: "MOSS subagent (in-process)", userStartable: false });
   });
   test("the MOSS home is out of its reach: a direct Read, a Read through a link from the root, and Bash cat of what it holds are denied", async () => {
-    const w = make(spawn);
+    const w = make(spawn, SANDBOXED);
     const MARK = "MEMORY.md: the-bot-remembers-a-secret";
     const files = [
       join(w.mossHome, "transcripts", "beta", "s_beta.jsonl"),
@@ -762,7 +765,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const asked: { sessionId: string; root: string; sandbox: () => unknown }[] = [];
     const ran: unknown[] = [];
     const tool = (name: string) => ({ name, description: name, inputSchema: { type: "object" }, run: async (i: unknown) => { ran.push(i); return { text: `${name}: fenced`, isError: false }; } });
-    const w = make(spawn, { query: fakeQuery, windowsShell: (o) => { asked.push(o); return [tool("Bash"), tool("PowerShell")]; } });
+    const w = make(spawn, { ...SANDBOXED, query: fakeQuery, windowsShell: (o) => { asked.push(o); return [tool("Bash"), tool("PowerShell")]; } });
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Shell", prompt: "hi", model: MODEL });
     await waitFor(() => notification(w), "the task notification");
     // The runtime's own are not offered; the core's are, under their plain names, from the core's in-process server.
@@ -794,7 +797,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
       }
       return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
     }) as unknown as MossCodeDeps["query"];
-    const w = make(spawn, { durableHost: true, query: fakeQuery, sandboxReady: () => true, windowsShell: (o) => { shell = o.sandbox; return []; }, memoryFolder: (home) => join(home, "projects", "a-key", "memory") });
+    const w = make(spawn, { ...SANDBOXED, durableHost: true, query: fakeQuery, sandboxReady: () => true, windowsShell: (o) => { shell = o.sandbox; return []; }, memoryFolder: (home) => join(home, "projects", "a-key", "memory") });
     mkdirSync(join(w.userHome, "beside"), { recursive: true });
     const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL });
     const turns = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended").length;
@@ -813,6 +816,13 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
     await waitFor(() => turns() === 2, "second turn");
     expect(same().roots.map((p) => basename(p!))).toEqual(["project1", "beside"]);
+    // At fully automatic neither has a sandbox (macOS and Linux), from the next turn on; and back.
+    for (const [n, level] of [[3, "automatic"], [4, "ask"]] as const) {
+      await w.manager.setLevel(sessionId, level);
+      await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+      await waitFor(() => turns() === n, `turn ${n}`);
+      expect([level, same().settings!.enabled]).toEqual([level, level === "ask" || process.platform === "win32"]);
+    }
   });
 
   test("on Windows a read-only command of its fenced Bash or PowerShell runs with no ACP request, only while the fence is set up; a writing one and a hostile one ask (lane WS9)", async () => {
@@ -903,7 +913,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const own = async () => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } });
     const post = async () => ({});
     const gate = { mayAct: () => true };
-    const w = make(spawn, { pause: gate, query: fakeQuery, base: { hooks: { PreToolUse: [{ hooks: [own] }], PostToolUse: [{ hooks: [post] }] } } });
+    const w = make(spawn, { ...SANDBOXED, pause: gate, query: fakeQuery, base: { hooks: { PreToolUse: [{ hooks: [own] }], PostToolUse: [{ hooks: [post] }] } } });
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Hooks", prompt: "hi", model: MODEL });
     await waitFor(() => notification(w), "the task notification");
     // The pause, then the fence's real-path check, then stage 3's refusal of a call asking to leave the sandbox, then
