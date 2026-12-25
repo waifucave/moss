@@ -22,6 +22,7 @@
     "AUTH_URL": "",
     "AUTH_ANON_KEY": "",
     "AUDIENCES": "hooks.waifucave.com,push.waifucave.com,handshake.waifucave.com",
+    "DELETION_SERVICES": "hooks,push,handshake",
     "EPHEMERAL_KEYS": "1",
     "DEV_MINT": "1"
   },
@@ -57,11 +58,14 @@
         // Set at the live gates: waifucave's Supabase project and its public anon key.
         "AUTH_URL": "",
         "AUTH_ANON_KEY": "",
-        // The account's deletion (PROTOCOL.md, "Deleting the account") sends its wipes to these three hosts, in this
+        // The account's deletion (PROTOCOL.md, "Deleting the account") sends its wipes to these hosts, in this
         // order (hooks, push, handshake), unless HOOKS_SERVICE, PUSH_SERVICE and HANDSHAKE_SERVICE bindings or
         // HOOKS_URL, PUSH_URL and HANDSHAKE_URL are set. AUTH_SERVICE_ROLE_KEY (the project's service-role key, for the
         // sign-in's deletion) is a secret from `wrangler secret put`, never in this file.
-        "AUDIENCES": "hooks.waifucave.com,push.waifucave.com,handshake.waifucave.com"
+        "AUDIENCES": "hooks.waifucave.com,push.waifucave.com,handshake.waifucave.com",
+        // Which of those services run: a deletion waits for exactly these, and is refused while this is empty. The deploy
+        // (scripts/services/deploy.ts) reads from Cloudflare which are there and fills it in.
+        "DELETION_SERVICES": ""
       },
       "durable_objects": {
         "bindings": [

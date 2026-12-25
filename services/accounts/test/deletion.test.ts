@@ -82,18 +82,36 @@ describe("deleting the account", () => {
   });
 
   test("a Worker that could never finish a deletion refuses it before deleting anything", () => {
-    const ok = { AUTH_URL: "https://auth.example.test", AUTH_SERVICE_ROLE_KEY: "dummy", AUDIENCES: "hooks.example.test,push.example.test,handshake.example.test" };
+    const ok = { AUTH_URL: "https://auth.example.test", AUTH_SERVICE_ROLE_KEY: "dummy", AUDIENCES: "hooks.example.test,push.example.test,handshake.example.test", DELETION_SERVICES: "handshake" };
     expect(deletionUnavailable(ok)).toBeUndefined();
     const { AUTH_SERVICE_ROLE_KEY: _key, ...noKey } = ok;
     expect(deletionUnavailable(noKey)).toBeDefined();
     expect(deletionUnavailable({ ...ok, AUTH_URL: "" })).toBeDefined();
+    // It has to know which services run, and where each of those is.
+    for (const DELETION_SERVICES of ["", "handshake,", "handshake,mail"]) expect(deletionUnavailable({ ...ok, DELETION_SERVICES })).toBeDefined();
     expect(deletionUnavailable({ ...ok, AUDIENCES: "hooks.example.test" })).toBeDefined();
+    expect(deletionUnavailable({ ...ok, DELETION_SERVICES: "handshake,cloud" })).toBeDefined();
   });
 
-  test("MOSS Cloud is told too where its address is the fourth audience, before the sign-in goes; where it isn't, no deletion waits for it", async () => {
+  test("a deletion tells the services that run and waits for no other: it finishes where only the handshake does", async () => {
+    expect(stepsOf({ DELETION_SERVICES: "cloud, handshake" })).toEqual(["handshake", "cloud", "sign-in"]);
+    const { session, studio } = await account();
+    const { dev, t, sig } = await deleteBody(session, studio), before = (await erases()).length;
+    const reply = await runInDurableObject(env.ACCOUNTS.getByName(session.account), async (o: AccountDO) => {
+      const own = o as unknown as { env: typeof env }, all = own.env;
+      own.env = { ...all, DELETION_SERVICES: "handshake" };
+      try { return await o.deleteAccount(session.account, dev, t, sig, Date.now()); } finally { own.env = all; }
+    });
+    expect(reply).toMatchObject({ status: 200, body: { deletion: { pending: [] } } });
+    expect((await erases()).slice(before).map((e) => e.host)).toEqual(["handshake.test", "auth.test"]);
+    // A service that comes later holds nothing of it: the account gets no token any more.
+    expect((await runInDurableObject(env.ACCOUNTS.getByName(session.account), (o: AccountDO) => o.deleteAccount(session.account, dev, t, sig, Date.now()))).status).toBe(200);
+    expect((await erases()).slice(before)).toHaveLength(2);
+  });
+
+  test("MOSS Cloud is told too where it runs, before the sign-in goes", async () => {
     const three = "hooks.example.test,push.example.test,handshake.example.test";
-    expect(stepsOf({ AUDIENCES: three })).toEqual(["hooks", "push", "handshake", "sign-in"]);
-    expect(stepsOf({ AUDIENCES: `${three}, cloud.example.test` })).toEqual(["hooks", "push", "handshake", "cloud", "sign-in"]);
+    expect(stepsOf({ DELETION_SERVICES: "hooks,push,handshake,cloud" })).toEqual(["hooks", "push", "handshake", "cloud", "sign-in"]);
     const before = (await erases()).length;
     expect(await runDeletionStep({ ...env, AUDIENCES: `${three},cloud.example.test`, CLOUD_URL: "https://cloud.test" }, "somebody", "cloud")).toBe(true);
     const [sent, ...more] = (await erases()).slice(before);
