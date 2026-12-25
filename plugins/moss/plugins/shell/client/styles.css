@@ -2427,6 +2427,8 @@ button.cl-tab--start[data-selected] {
 /* The top of a project's main conversation: its day on a thin line, the welcome in the size of an answer, and the card of suggestions. */
 .cl-opening {
   display: grid;
+  /* As wide as its place, never as its waves would like to be. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   /* The day stands 22 px under the bar, nearer than a conversation's first words. */
   margin-top: -11px;
@@ -2450,6 +2452,7 @@ button.cl-tab--start[data-selected] {
 
 .cl-opening__day > svg {
   flex: 1 1 0;
+  width: 0;
   min-width: 0;
   color: var(--moss-color-hairline);
 }

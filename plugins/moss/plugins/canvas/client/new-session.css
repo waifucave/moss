@@ -259,6 +259,18 @@
   flex: none;
 }
 
+/* In a small window the choices stand closer, so their words stay whole. */
+@media (max-width: 860px) {
+  .cv-start__under .cv-start__pill {
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .cv-start__under .cv-start__pill > svg[data-moss-icon^="chevron"][width] {
+    margin-left: 0;
+  }
+}
+
 /* Its arrow: 9 by 5, quiet, 18 after the words. */
 .cv-start__pill > svg[data-moss-icon^="chevron"] {
   width: 16px;
