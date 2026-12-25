@@ -20,7 +20,7 @@ A session's tab in MOSS Code can have panels beside its conversation, each a tab
 
 **File previews.** Select a file in **Files** to see its preview where available. To edit a Word, Excel or PowerPoint file, see [Documents, Sheets and Slides](/docs/office/). Open several documents to keep each in its own tab, named after the file.
 
-**Editors.** MOSS brings more editors as panels: **MOSS Editor** for code, **Vector**, **PDF**, **Design** and **Photo library** for pictures and documents, **Video** and **Motion** for films, **Mochi Maker** for small animated characters, and **3D**. They all come with MOSS. Your agent can work in most of them with you, and you see each change.
+**Editors.** MOSS brings more editors as panels: **MOSS Editor** for code, **Vector**, **PDF**, **Design** and **Photo library** for pictures and documents, **Video** and **Motion** for films, **Mochi Maker** for Live2D-compatible models, and **3D**. They all come with MOSS. Your agent can work in most of them with you, and you see each change.
 
 **Your agent opens panels too.** It can show you a file or a page, or a terminal with a command in it. A sign on the panel's button says that something new is there.
 
