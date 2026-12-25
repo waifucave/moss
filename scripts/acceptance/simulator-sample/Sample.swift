@@ -1,5 +1,5 @@
 // A small app for the simulator tool's check on a real simulator (scripts/acceptance/simulator-real.ts): a field, buttons, two of one name, a switch,
-// a disabled button, a list longer than the screen, a second page and a link that opens the app.
+// a disabled button, a long press, a list longer than the screen, a second page to pinch and a link that opens the app.
 import SwiftUI
 
 @main
@@ -26,13 +26,25 @@ struct Home: View {
           Button("Delete") { greeting = "First gone" }.buttonStyle(.bordered)
           Button("Delete") { greeting = "Second gone" }.buttonStyle(.bordered)
         }
-        Text("Hold me \(held)").onLongPressGesture(minimumDuration: 0.6) { held += 1 }
+        Text("Hold me \(held)").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onLongPressGesture(minimumDuration: 0.6) { held += 1 }
         Text("Link \(link)")
-        NavigationLink("More") { Text("The second page").navigationTitle("Second") }
+        NavigationLink("More") { Second() }
         ForEach(1..<41) { Text("Row \($0)") }
       }
       .navigationTitle("Sample")
       .onOpenURL { link = $0.host() ?? "empty" }
     }
+  }
+}
+
+struct Second: View {
+  @State private var zoom = "as it was"
+
+  var body: some View {
+    Text("Size \(zoom)")
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .contentShape(Rectangle())
+      .gesture(MagnifyGesture().onEnded { zoom = $0.magnification > 1.2 ? "larger" : "smaller" })
+      .navigationTitle("Second")
   }
 }

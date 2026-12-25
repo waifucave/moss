@@ -22,7 +22,7 @@ afterEach(async () => { for (const h of hosts.splice(0)) await h.dispose(); });
 
 /** A form: a field, two buttons of one name, a switch, a button that is off, what is hidden and what is below the screen. */
 function form() {
-  const s = { said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, extra: [] as Node[], blank: 0 };
+  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, extra: [] as Node[], blank: 0 };
   const tree = () => node("AXApplication", "Sample", [0, 0, 402, 874], {
     screen: { width: 402, height: 874, orientation: s.turn },
     children: [
@@ -47,8 +47,10 @@ function form() {
       if (line.y >= 140 && line.y < 184) s.focused = true;
       if (line.y >= 200 && line.y < 244) s.said = `Hello, ${s.field}`;
     }
-    if (line.type === "type" || line.type === "paste") s.field += line.text;
-    if (line.type === "key" && line.code === "Backspace") s.field = "";
+    if (line.type === "paste" && s.board-- > 0) return { ok: false, error: "xcrun simctl pasteboard command exited 60" };
+    if (line.type === "type" || line.type === "paste") { s.field = (s.chosen ? "" : s.field) + line.text; s.chosen = false; }
+    if (line.type === "key" && line.code === "KeyA") s.chosen = true;
+    if (line.type === "key" && line.code === "Backspace") { s.field = s.chosen ? "" : s.field.slice(0, -1); s.chosen = false; }
     return { ok: true };
   };
   return { s, answer };
@@ -254,10 +256,11 @@ describe("the screen as text", () => {
     t.s.extra = [
       node("AXStaticText", "11:20 PM", [32, 16, 39, 19]), node("AXGenericElement", "Cellular", [302, 19, 17, 11], { value: "No signal" }),
       node("AXGenericElement", null, [325, 18, 17, 12], { value: "SSID, 3 of 3 Wi-Fi bars" }), node("AXGenericElement", "100% battery power", [347, 19, 25, 12]),
+      node("AXGenericElement", "Dynamic Island, Empty", [138, 14, 125, 37]),
       node("AXButton", "Back", [16, 47, 44, 44]), node("AXStaticText", "11:20 PM", [20, 600, 60, 20]),
     ];
     const { text } = await t.use({ do: "read", ...one });
-    expect(text).not.toMatch(/Cellular|Wi-Fi|battery/);
+    expect(text).not.toMatch(/Cellular|Wi-Fi|battery|Island/);
     expect(text).toContain('button "Back" 16,47 44x44');
     expect(text.match(/11:20 PM/g)).toHaveLength(1);
   });
@@ -375,6 +378,21 @@ describe("touching and typing", () => {
     await t.use({ do: "type", value: "Sol", clear: true });
     expect(t.s.field).toBe("Sol");
     expect((await t.use({ do: "type" })).text).toBe('do: "type" takes the text in value.');
+  });
+
+  test("a pasteboard that fails is tried again; when it goes on failing the old text stays and the answer says so", async () => {
+    const t = make({ pace: { patience: 2 } });
+    t.s.field = "old";
+    t.s.board = 2;
+    expect((await t.use({ do: "type", ...one, value: "日", clear: true })).text).toBe("Pasted 1 character.");
+    expect(t.s.field).toBe("日");
+    t.s.board = 9;
+    const failed = await t.use({ do: "type", value: "é", clear: true });
+    expect(failed).toMatchObject({ failed: true, text: expect.stringContaining("The text was not entered: xcrun simctl pasteboard command exited 60.") });
+    expect(t.s.field).toBe("日");
+    t.s.board = 0;
+    expect((await t.use({ do: "type", clear: true })).text).toBe("Cleared the text.");
+    expect(t.s.field).toBe("");
   });
 
   test("keys and buttons by plain names", async () => {

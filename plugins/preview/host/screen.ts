@@ -123,7 +123,7 @@ export function readTree(tree: unknown): Reading | undefined {
     if (added !== undefined) added.end = elements.length;
   };
   walk(tree, undefined, true);
-  const seen = withoutKeyboard(withoutStatusBar(elements, signs), bottoms);
+  const seen = withoutKeyboard(withoutStatusBar(elements, signs, glass.width), bottoms);
   return { glass, app: words(tree.label) || words(tree.title), elements: seen };
 }
 
@@ -134,8 +134,10 @@ function only(elements: readonly Element[], keep: (e: Element) => boolean): Elem
   return elements.flatMap((e) => (keep(e) ? [{ ...e, end: before[e.end]! }] : []));
 }
 
-/** The clock, the signal and the battery stand in every reading and are not the app's. */
-function withoutStatusBar(elements: Element[], signs: ReadonlySet<Element>): Element[] {
+/** The clock, the signal and the battery stand in every reading and are not the app's; nor is the island of an iPhone, which the tree puts in the upright
+ *  screen's middle even when the screen is turned. */
+function withoutStatusBar(all: Element[], signs: ReadonlySet<Element>, width: number): Element[] {
+  const elements = only(all, (e) => !(e.kind === "element" && e.place.y <= 24 && e.place.height >= 25 && e.place.height <= 45 && Math.abs(e.place.x + e.place.width / 2 - width / 2) <= 2));
   if (signs.size < 2) return elements;
   const top = Math.min(...[...signs].map((e) => e.place.y)) - 6, bottom = Math.max(...[...signs].map((e) => e.place.y + e.place.height)) + 6;
   return only(elements, (e) => !(["element", "text"].includes(e.kind) && e.place.y >= top && e.place.y + e.place.height <= bottom));

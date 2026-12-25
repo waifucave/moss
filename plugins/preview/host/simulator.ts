@@ -16,6 +16,9 @@ export type Content = { type: "text"; text: string } | { type: "image"; data: st
 export class Refusal extends Error {}
 const refuse = (message: string): never => { throw new Refusal(message); };
 
+/** "iOS 26.5" as a number that sorts. */
+const system = (d: Device) => Number(/(\d+)(?:\.(\d+))?/.exec(d.runtime)?.slice(1, 3).map((n) => (n ?? "0").padStart(3, "0")).join("") ?? 0);
+
 /** What this half needs of the plugin's host. */
 export interface SimulatorHost {
   devices(): Promise<{ devices: Device[]; problem?: string }>;
@@ -91,7 +94,8 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 300).replace(/[.\s]+$/, "");
 
 interface Lane { input: Input; used: number; busy: number; shadowed: boolean }
-interface Act { say: string; before?: Reading | undefined; content?: Content[] }
+/** `after`: the screen at rest, when the action itself had to wait for it. */
+interface Act { say: string; before?: Reading | undefined; after?: { reading: Reading; changed: boolean; still: boolean } }
 
 export class Simulators {
   /** Who uses a simulator: the session, and when it last did. */
@@ -430,14 +434,25 @@ export class Simulators {
       into = el === undefined ? "" : ` into ${called(el)}`;
       before = tapped.before;
     } else if (a.then !== undefined) before = await this.#read(d);
-    if (a.clear === true) {
-      await this.#send(d, { type: "key", code: "KeyA", modifiers: ["command"] });
-      await this.#send(d, { type: "key", code: "Backspace" });
-    }
+    // What is chosen is replaced by what comes: a text that doesn't come leaves the old one.
+    if (a.clear === true) await this.#send(d, { type: "key", code: "KeyA", modifiers: ["command"] });
+    if (text === "") await this.#send(d, { type: "key", code: "Backspace" });
     // Keys reach plain English letters only; everything else goes over the simulator's own pasteboard.
     const keys = text.length <= TYPE_MAX && /^[\t\n\x20-\x7e]*$/.test(text);
-    if (text !== "") await this.#send(d, { type: keys ? "type" : "paste", text }, text.length * 100);
-    return { say: text === "" ? `Cleared the text${into}` : `${keys ? "Typed" : "Pasted"} ${text.length} characters${into}`, before };
+    if (text !== "" && keys) await this.#send(d, { type: "type", text }, text.length * 100);
+    if (!keys) await this.#paste(d, text);
+    return { say: text === "" ? `Cleared the text${into}` : `${keys ? "Typed" : "Pasted"} ${text.length} character${text.length === 1 ? "" : "s"}${into}`, before };
+  }
+
+  /** baguette fills the simulator's pasteboard first and presses paste only then: while the pasteboard is what failed, nothing has happened yet. */
+  async #paste(d: Device, text: string): Promise<void> {
+    for (let n = 1; ; n++) {
+      const r = await this.#ask(d, { type: "paste", text });
+      if (r.ok === true) return;
+      const why = oneLine(String(r.error ?? "no reason given"));
+      if (n >= 3 || !/pasteboard/i.test(why)) refuse(`The text was not entered: ${why}. Letters other than plain English ones go over the simulator's pasteboard.`);
+      await sleep(this.#pace.patience);
+    }
   }
 
   async #open(d: Device, a: Args, value: string): Promise<Act> {
@@ -499,9 +514,9 @@ export class Simulators {
         const to = TURN_VALUES[value.toLowerCase()] ?? refuse(`do: "rotate" takes one of these in value: ${Object.keys(TURN_VALUES).join(", ")}.`);
         const seen = await this.#look(d);
         await this.#run(BAGUETTE, ["orientation", "--udid", d.udid, to]);
-        const { reading } = await this.#rest(d, seen);
-        const stayed = reading.glass.turn !== to;
-        return { say: `Turned ${nameOf(d)} to ${value.toLowerCase()}${stayed ? `; the app shows itself ${reading.glass.turn}` : ""}`, before: seen };
+        const after = await this.#rest(d, seen);
+        const stayed = after.reading.glass.turn !== to;
+        return { say: `Turned ${nameOf(d)} to ${value.toLowerCase()}${stayed ? `; the app shows itself ${after.reading.glass.turn}` : ""}`, before: seen, after };
       }
       case "appearance": {
         const to = value.toLowerCase();
@@ -529,10 +544,9 @@ export class Simulators {
     if (a.simulator !== undefined) d = this.#asked(all, a.simulator);
     else {
       const mine = this.#mine(session);
-      const newest = (x: Device) => Number(/(\d+)(?:\.(\d+))?/.exec(x.runtime)?.slice(1, 3).map((n) => (n ?? "0").padStart(3, "0")).join("") ?? 0);
       const stopped = all.filter((x) => x.state === "Shutdown" && this.#userOf(x.udid, session) !== "another");
       const phones = stopped.filter((x) => x.name.startsWith("iPhone"));
-      d = all.find((x) => x.udid === mine) ?? (phones.length > 0 ? phones : stopped).sort((x, y) => newest(y) - newest(x))[0] ?? refuse('Every simulator is in use. do: "list" shows them.');
+      d = all.find((x) => x.udid === mine) ?? (phones.length > 0 ? phones : stopped).sort((x, y) => system(y) - system(x))[0] ?? refuse('Every simulator is in use. do: "list" shows them.');
     }
     this.#claim(d, a, session);
     if (d.state === "Booted") return `${nameOf(d)} was already running.`;
@@ -551,7 +565,7 @@ export class Simulators {
   async #listed(session: string): Promise<string> {
     const all = await this.#list();
     const order = ["running", "waiting", "stopped"];
-    const sorted = [...all].sort((x, y) => order.indexOf(statusOf(x)) - order.indexOf(statusOf(y)));
+    const sorted = [...all].sort((x, y) => order.indexOf(statusOf(x)) - order.indexOf(statusOf(y)) || system(y) - system(x));
     const shown = sorted.slice(0, LIST_MAX).map((d) => {
       const user = this.#userOf(d.udid, session);
       return `- ${short(d.udid)} · ${d.name} · ${d.runtime} · ${statusOf(d)}${user === undefined || statusOf(d) === "stopped" ? "" : ` · ${user} session`}`;
@@ -606,7 +620,7 @@ export class Simulators {
         const act = await this.#act(d, a);
         const hub = this.#lanes.get(d.udid)?.shadowed === true ? "\nApple's Device Hub is open and may keep touches and keys from arriving. Stopping and starting this simulator here repairs that; it closes its apps." : "";
         if (a.then === undefined) return text(`${act.say}.${hub}`);
-        const { reading, changed, still } = await this.#rest(d, act.before);
+        const { reading, changed, still } = act.after ?? await this.#rest(d, act.before);
         const note = `${act.say}.${act.before !== undefined && !changed ? " Nothing on the screen changed." : ""}${still ? "" : " The screen kept on changing; this is how it was last."}${hub}`;
         if (a.then === "picture") return [...text(note), ...await this.#picture(d, false)];
         return text(`${note}\n\n${this.#screen(d, reading, a)}`);

@@ -109,6 +109,8 @@ try {
   check("the status bar is left out", !/battery|Wi-Fi/.test(opened.text), opened.text);
   check("what is below the screen is left out", opened.text.includes('"Row 1"') && !opened.text.includes('"Row 40"'), opened.text);
   check("the button that is off says so", /button "Not now" .* disabled/.test(opened.text), opened.text);
+  const field = await use({ do: "tap", name: "Your name", then: "read" });
+  check("an open keyboard is one line", field.text.includes("\nkeyboard ") && !field.text.includes('button "q"'), field.text);
   const typed = await use({ do: "type", name: "name-field", value: "Luna", then: "read" });
   check("it types into the field by its name", /field .*= "Luna"/.test(typed.text), typed.text);
   events.length = 0;
@@ -124,7 +126,6 @@ try {
   check("a switch turns on", /switch "Loud" = "on"/.test(loud.text), loud.text);
   const held = await use({ do: "tap", name: "Hold me 0", hold: 1, then: "read" });
   check("a long press is a long press", held.text.includes('"Hold me 1"'), held.text);
-  check("an open keyboard is one line", typed.text.includes("\nkeyboard ") && !typed.text.includes('button "q"'), typed.text);
   let linked = await use({ do: "link", value: "mosssample://came-in", then: "read" });
   if (linked.text.includes('button "Open"')) linked = await use({ do: "tap", name: "Open", then: "read" });
   check("a link opens in the app", linked.text.includes('"Link came-in"'), linked.text);
@@ -133,6 +134,12 @@ try {
   await use({ do: "swipe", value: "down" });
   const back = await use({ do: "swipe", value: "down", then: "read" });
   check("and back", back.text.includes('button "Greet"'), back.text);
+  const second = await use({ do: "tap", name: "More", then: "read" });
+  check("a second page", second.text.includes('"Size as it was"'), second.text);
+  const pinched = await use({ do: "path", paths: [[[180, 500], [60, 500, 400]], [[220, 500], [340, 500, 400]]], then: "read" });
+  check("two fingers pinch", pinched.text.includes('"Size larger"'), pinched.text);
+  const edge = await use({ do: "swipe", x: 0, y: 500, toX: 330, toY: 500, then: "read" });
+  check("a swipe from the edge goes back", edge.text.includes('button "Greet"'), edge.text);
 
   const picture = await use({ do: "picture" });
   const size = /picture (\d+)x(\d+)/.exec(picture.text);
@@ -154,6 +161,9 @@ try {
     await must(["/usr/bin/sips", "-Z", "480", "-s", "format", "jpeg", "-s", "formatOptions", "45", file, "--out", join(dir, "wide.jpg")]);
     row(`picture-of-the-turned-screen jpeg base64 ${Buffer.from(await Bun.file(join(dir, "wide.jpg")).arrayBuffer()).toString("base64")}`);
   }
+  await use({ do: "rotate", value: "landscape-right" });
+  const right = await use({ do: "tap", name: "Loud", kind: "switch", then: "read" });
+  check("and on the screen turned the other way", / landscape-right/.test(right.text) && /switch "Loud" = "off"/.test(right.text), right.text);
   await use({ do: "rotate", value: "portrait" });
 
   const dark = await use({ do: "appearance", value: "dark" });
@@ -165,6 +175,8 @@ try {
   const times: number[] = [];
   for (let i = 0; i < 5; i++) times.push((await use({ do: "tap", name: "Greet" })).ms);
   row(`a tap by name takes ms=${times.join(",")}`);
+  const locked = await use({ do: "button", value: "lock", then: "read" });
+  check("it locks", !locked.failed && !locked.text.includes('app "Sample"'), locked.text);
   const stopped = await use({ do: "stop" });
   check("it stops", !stopped.failed && (await use({ do: "list" })).text.includes("· running") === false, stopped.text);
   check("no process of the helper is left", running.size === 0, [...running.keys()].join(","));
