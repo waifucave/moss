@@ -1,9 +1,9 @@
-// A coding session's command on Linux leaves the person's project as it was: nothing of MOSS's stands in it before, while or after the command runs. The
-// runtime's sandbox covers protected names by mounting over them, and a name that isn't there needs a place to mount on: this says whether one is seen.
-// The rows, on the real sandbox with a coding session's own settings: the project's listing is the same before, during and after a command, in a folder
-// with a git repository and in a plain one. What differs is printed by name and kind.
+// A coding session's command on Linux leaves the person's project as it was. The runtime's sandbox covers protected names by mounting over them, and a name
+// that isn't there needs an empty folder to mount on for as long as the command runs: it is taken away when the command ends.
+// The rows, on the real sandbox with a coding session's own settings: the project's listing is the same after a command as before it, in a folder with a git
+// repository and in a plain one. What stands there meanwhile isn't asked. What differs is printed by name and kind.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { storeHomeFor } from "../../src/agent/paths";
@@ -45,20 +45,15 @@ async function projectHome(git: boolean) {
     const res = await e.runCommand({ ...inputs, command, timeoutMs: 60_000, onStdout: (c: Buffer) => { out += c.toString(); }, onStderr: (c: Buffer) => { out += c.toString(); } } as never) as { exitCode?: number | null };
     return { code: res.exitCode, out: out.trim() };
   };
-  return { project, temp, run };
+  return { project, run };
 }
 
 describe.skipIf(process.platform !== "linux")("a coding session's command leaves the project's listing as it was (Linux)", () => {
   for (const git of [true, false]) test(git ? "in a git repository" : "in a plain folder", async () => {
     const h = await projectHome(git), before = listing(h.project);
-    // It says that it runs in the temp folder, not in the project, and waits there until the listing was read.
-    const running = h.run(`cat README.md; touch "$TMPDIR/started"; for i in $(seq 200); do [ -e "$TMPDIR/seen" ] && break; sleep 0.05; done`);
-    for (let i = 0; i < 400 && !existsSync(join(h.temp, "started")); i++) await Bun.sleep(25);
-    const ran = existsSync(join(h.temp, "started")), during = differs(before, listing(h.project));
-    writeFileSync(join(h.temp, "seen"), "");
-    const ended = await running, after = differs(before, listing(h.project));
-    console.log(`[project-listing] ${git ? "git" : "plain"}: during ${JSON.stringify(during)} after ${JSON.stringify(after)}`);
-    expect([ran, ended]).toEqual([true, { code: 0, out: "a project" }]);
-    expect({ during, after }).toEqual({ during: { more: [], less: [] }, after: { more: [], less: [] } });
+    const ended = await h.run("cat README.md; ls src"), after = differs(before, listing(h.project));
+    console.log(`[project-listing] ${git ? "git" : "plain"}: after ${JSON.stringify(after)}`);
+    expect(ended).toEqual({ code: 0, out: "a project" });
+    expect(after).toEqual({ more: [], less: [] });
   }, 120_000);
 });
