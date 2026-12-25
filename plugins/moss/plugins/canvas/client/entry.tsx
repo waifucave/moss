@@ -185,8 +185,22 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const words = useRef(kept);
   words.current = kept;
   // (Said once its files are known: a box said without them would lose them.)
-  useEffect(() => { if (files.current !== undefined) here.box("new", kept, files.current); }, [here, kept]);
-  const stands = useMemo(() => ({ came: () => here.files("new"), lies: (f: File) => here.file(f), now: (at: readonly string[]) => { files.current = at; here.box("new", words.current, at); } }), [here]);
+  const going = useRef(false);
+  const tell = useRef(() => undefined as void);
+  tell.current = () => { if (files.current !== undefined) here.box("new", going.current ? "" : words.current, going.current ? [] : files.current); };
+  useEffect(() => tell.current(), [kept]);
+  const stands = useMemo(() => ({
+    came: () => here.files("new"), lies: (f: File) => here.file(f),
+    now: (at: readonly string[]) => { files.current = at; tell.current(); },
+    sent: (how: "going" | "gone" | "refused") => {
+      going.current = how === "going";
+      if (how === "gone") { words.current = ""; files.current = []; }
+      tell.current();
+    },
+  }), [here]);
+  // The person can go elsewhere while it starts: then it stands in the list, and they stay where they went.
+  const onPage = useRef(true);
+  useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
   const [chosen, setChosen] = useKept<StartChosen | undefined>("new.chosen", undefined);
   // In the search window the words are the window's; the page keeps them too (closing the search then loses nothing), unless words of its own wait there.
   const empty = useRef(kept === "");
@@ -218,7 +232,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
       {...(compose === undefined && about === undefined ? { chosen, onChosen: setChosen } : {})}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();
-        props.navigate?.({ route: "agent", params: { session } });
+        if (onPage.current) props.navigate?.({ route: "agent", params: { session } });
       }}
       onSend={(session, text, images, files) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text, ...(images.length > 0 ? { images: images.map((x) => ({ mediaType: x.mediaType as "image/png" | "image/jpeg" | "image/webp", data: x.data })) } : {}), ...(files.length > 0 ? { files } : {}) }))}
       {...(props.navigate !== undefined ? { onAddEnvironment: () => props.navigate!({ route: "settings", params: { section: "devices" } }) } : {})}

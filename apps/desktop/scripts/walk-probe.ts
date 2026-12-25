@@ -250,6 +250,7 @@ export async function run(ctx: Ctx): Promise<void> {
     { phrase: "Is the shop reachable", title: "Is the shop reachable", rounds: [{ text: "Yes, it answers." }] },
     { phrase: "Try it once more now", rounds: [{ text: "It answers again, as before." }] },
     // The long conversation: many short exchanges, as weeks of work leave them.
+    { phrase: "5: the page after it", title: "Weeks of notes", rounds: [{ text: Array.from({ length: 5 }, (_, i) => `**${i + 1}.** ${long(i + 1)}`).join("\n\n"), pace: 0 }] },
     { phrase: "Note number", title: "Weeks of notes", rounds: [{ text: "Written down.", calls: [read("README.md")], pace: 0 }, { text: "It fits with the note before it: the cart, the account and the help pages each have a list of their own, and none of them waits for the others.", pace: 0 }] },
   ];
 
@@ -575,7 +576,12 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("The long conversation opened", () => openRow(id), { moves: true, film: 8, settle: 250 });
       await step("Read up, turn by turn of the wheel", async () => { for (let i = 0; i < 40; i++) { await wheel(-500); await sleep(30); } }, { film: 4, settle: 300, quiet: true });
       // At the speed of a hand, over more than one page's edge: here a jump would be seen.
+      // One row in view is followed frame by frame: read upwards it only ever goes down.
+      await page("(() => { const v = document.querySelector('.cl-conv__viewport'), r = { on: true, back: [], frames: 0 }; let el, top; window.__readUp = r; const f = () => { if (!r.on) return; const b = v.getBoundingClientRect(); if (el && el.isConnected) { const t = el.getBoundingClientRect().top; if (t < top - 4) r.back.push(Math.round(top - t)); top = t; } if (!el || !el.isConnected || top > b.top + b.height * 0.7) { el = [...v.querySelectorAll('.cl-conv__unit')].find((u) => { const q = u.getBoundingClientRect(); return q.top > b.top + 40 && q.top < b.top + b.height * 0.5; }); top = el ? el.getBoundingClientRect().top : 0; } r.frames++; requestAnimationFrame(f); }; f(); return true; })()");
       await step("Read up at the speed of a hand", async () => { for (let i = 0; i < 110; i++) { await wheel(-120); await sleep(50); } }, { settle: 300, quiet: true });
+      const read = await page<{ back: number[]; frames: number }>("(() => { const r = window.__readUp; r.on = false; return { back: r.back, frames: r.frames }; })()");
+      say(`read up by hand: ${read.frames} frames, the text went back ${read.back.length} times (${read.back.slice(0, 20).join(", ")})`);
+      if (read.back.length > 0) finding("C reading up", `the text went back under the reader ${read.back.length} times, by up to ${Math.max(...read.back)} points`);
       await step("A long way up", async () => { for (let i = 0; i < 80; i++) { await wheel(-3000); await sleep(20); } }, { film: 4, settle: 500, quiet: true });
       say(`far up: ${await page<string>("(() => { const v = document.querySelector('.cl-conv__viewport'); return v.scrollTop + ' of ' + v.scrollHeight + ', units ' + document.querySelectorAll('.cl-conv__unit').length + ', first ' + (document.querySelector('.cl-conv__unit')?.innerText || '').slice(0, 60); })()")}`);
       if (await has(".cl-conv__jump")) await step("Down to the end", () => press(".cl-conv__jump"), { film: 4, settle: 250 });

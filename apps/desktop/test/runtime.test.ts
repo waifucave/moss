@@ -534,6 +534,7 @@ describe("the composer spot's mount record", () => {
     // What a window had open and what stood in its boxes is for the app's own parts alone.
     expect(s.rt.ownPart(shell.shellFrame, shell.info.mount)).toEqual({ windowId: WIN, pluginId: "moss/shell" });
     expect(s.rt.ownPart(child, comp.mount)).toBeUndefined();
+    expect([s.rt.ownDocument(shell.shellFrame), s.rt.ownDocument(child)]).toEqual([{ windowId: WIN }, undefined]);
     expect(s.rt.mainShell(shell.shellFrame, tab.mount)).toBeUndefined();
   });
 });
