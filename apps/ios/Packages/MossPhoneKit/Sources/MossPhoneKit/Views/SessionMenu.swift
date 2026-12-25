@@ -23,13 +23,14 @@ struct SessionMenu: View {
     @Environment(\.dynamicTypeSize) private var letters
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            rows
-            ScrollView(.vertical) { rows }.scrollIndicators(.hidden).modifier(FadesWhereItGoesOn())
+        AsTallAsItsOwn(limit: height) {
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView(.vertical) { rows }.scrollIndicators(.hidden).modifier(FadesWhereItGoesOn())
+            }
         }
         // At the accessibility sizes it takes the room there is, so a word stays whole.
         .frame(width: letters.isAccessibilitySize ? 340 : 260)
-        .frame(maxHeight: height)
         .accessibilityElement(children: .contain).accessibilityIdentifier("session-menu")
     }
 
@@ -55,6 +56,19 @@ struct SessionMenu: View {
             }
         }
         .padding(.vertical, 10)
+    }
+}
+
+/// Its content's own height, and never more than the limit or the room offered. (A frame's `maxHeight` takes all the room it is offered.)
+struct AsTallAsItsOwn: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let own = subviews.first?.sizeThatFits(.init(width: proposal.width, height: nil)) ?? .zero
+        return CGSize(width: own.width, height: min(own.height, limit, proposal.height ?? .infinity))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size))
     }
 }
 
