@@ -299,6 +299,7 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["c1"] = SampleData.codeReview
+            conversations["c3"] = SampleData.codeWords
             efforts["c1"] = "medium"
             if let i = sessionList.firstIndex(where: { $0.id == "c1" }) {
                 sessionList[i].title = "Check the changes to the folder picker and session list"

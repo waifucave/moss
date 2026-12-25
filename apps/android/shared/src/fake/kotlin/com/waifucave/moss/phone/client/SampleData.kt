@@ -69,6 +69,19 @@ object SampleData {
         ChatMessage("sc2", role, "Yes. I found it in two pages and fixed both.", ago(560)),
     )
 
+    /** Commands, paths and links inside sentences (the iPhone's `codeWords`). */
+    val codeWords: List<ChatMessage> = listOf(
+        ChatMessage("cw1", MessageRole.user, "Did the tests pass?", ago(600)),
+        ChatMessage("cw2", MessageRole.agent, """
+            I ran `bun test` in `packages/core` and all of it passed.
+
+            The [review notes](https://example.com/review) say why, and `docs/pairing.md` has the steps.
+
+            - Run `pnpm install` once.
+            - Then open [the guide](https://example.com/guide) before you change `settings.json`.
+        """.trimIndent(), ago(560)),
+    )
+
     /** The bots the person pinned: the phone keeps this itself (the engine has no such field). */
     val pinned: List<String> = listOf("luna", "juniper", "tansy")
 
