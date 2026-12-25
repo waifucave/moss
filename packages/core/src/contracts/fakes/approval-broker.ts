@@ -1,14 +1,14 @@
 // FakeApprovalBroker: the broker's rules on an injected clock, levels and fence, with cards answered by tests. Its
 // default reviewer is unavailable, so "ask for risky actions" asks, as the real broker does when no model can run, and
 // its default verifier refuses every device answer: a test that answers by device passes `deviceProofVerifier`.
-import { opensAt } from "../../fence/open-level";
+import { judgesAt, opensAt } from "../../fence/open-level";
 import { createHash, randomBytes } from "node:crypto";
 import {
   type Card, type CardMeta, type CardOption, type CardOutcome, type Level, type Os,
   type TreeTransferParams, DEFAULT_LEVEL, TREE_TRANSFER, UNATTENDED_CARD_TIMEOUT_MS, answerTimeOk, callBindingInput, cardHashInput,
 } from "@waifucave/moss-protocol";
 import {
-  ALWAYS_CARD_KINDS, bindsOutsideRequest, CALL_CARD_METHODS, callBindingOf, cardExpires, cardMetaOf, deviceMayHaveCard, isBridgeCall, levelDecision, strictestLevel, writesRunLater,
+  ALWAYS_CARD_KINDS, WRITE_EFFECTS, bindsOutsideRequest, CALL_CARD_METHODS, callBindingOf, cardExpires, cardMetaOf, deviceMayHaveCard, isBridgeCall, levelDecision, strictestLevel, writesRunLater,
   type AnswerLedger, type CallCardRenderer, type AnswerOrigin, type AnswerResult, type ApprovalBroker, type ApprovalDecision, type ApprovalEvent,
   type ApprovalRequest, type CardAnswer, type CardRecord, type ProofVerifier, type Reviewer, type SavedRule,
 } from "../approval-broker";
@@ -187,7 +187,18 @@ export class FakeApprovalBroker implements ApprovalBroker {
     if (level === "read-only" && levelDecision(level, req.effect) !== "allow") return { allowed: false, by: "level", level };
     if (level === "read-only" && !bound) return { allowed: true, by: "level", level };
     const here = this.#localComputer !== undefined && req.computers.length > 0 && req.computers.every((c) => c === this.#localComputer);
-    if (!bound && here && opensAt(level, this.#opensOn?.()) && (req.kind === "tool" || req.kind === "agent-permission") && (req as { cardAlways?: boolean }).cardAlways !== true) return { allowed: true, by: "level", level };
+    if (!bound && here && opensAt(level, this.#opensOn?.()) && (req.kind === "tool" || req.kind === "agent-permission") && (req as { cardAlways?: boolean }).cardAlways !== true) {
+      if (!judgesAt(level, this.#opensOn?.())) return { allowed: true, by: "level", level };
+      // Where the level judges risk: what is harmless runs, the reviewer reads the rest (one careful place too), and what it doesn't pass is a card.
+      const careful = req.careful === true || writesRunLater(req, this.#fence) || (WRITE_EFFECTS.includes(req.effect) && req.paths?.length && req.computers.some((c) => this.#fence?.(c)?.touches(req.paths!)));
+      if (!careful) {
+        if (req.ruleKey !== undefined && this.#rules.some((r) => r.ruleKey === req.ruleKey && r.bot === req.bot && req.computers.every((c) => r.computers.includes(c)))) return { allowed: true, by: "rule" };
+        const verdict = levelDecision(level, req.effect, req.ownTarget, req.contained === true && (req.effect === "fetch" || req.effect === "other" || req.effect === "execute"));
+        if (verdict === "allow") return { allowed: true, by: "level", level };
+        if (verdict === "ask" && req.effect !== "delete") return undefined;
+      }
+      return (await this.#reviewer({ ...req, open: true })) === "safe" ? { allowed: true, by: "level", level } : undefined;
+    }
     // Rule 3: a write where a file runs later is refused; any other fenced path is a card.
     if (writesRunLater(req, this.#fence)) return { allowed: false, by: "fence" };
     // Rule 9: a bound call is a card, whatever a rule, the level or the reviewer would say.

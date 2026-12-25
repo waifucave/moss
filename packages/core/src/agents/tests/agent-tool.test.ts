@@ -1072,7 +1072,8 @@ describe("check 2's minors", () => {
 
 describe("a level drop reaches every running agent at once (INT, #292 review)", () => {
   test("S1: a routine agent started at accept edits is judged at the environment's level once it drops: its write at read-only is refused", async () => {
-    const w = make({ level: "accept-edits", script: [[{ wait: true }, { tool: { kind: "edit", title: "Edit", paths: ["a.txt"] } }, { say: "edited" }]] });
+    // (`held`: with no sandbox at the higher level the running turn ends instead: `bot-agent-start.test.ts`.)
+    const w = make({ level: "accept-edits", held: true, script: [[{ wait: true }, { tool: { kind: "edit", title: "Edit", paths: ["a.txt"] } }, { say: "edited" }]] });
     await w.manager.start({
       caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "routine", level: "accept-edits" },
       backend: "fake", prompt: "Fix the tests.", root: "home/Studio/project1", title: "Fix the tests",

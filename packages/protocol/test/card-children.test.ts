@@ -1,7 +1,7 @@
 // A card's boxes as the windows draw and answer them: the iPhone's rules (`drawnWhole`, `cutFields`) kept once for both
 // desktop apps.
 import { describe, expect, test } from "bun:test";
-import { CHILDREN_CUT_ITEMS, CHILDREN_LABEL_MAX, checkTicks, childLine, drawChildren, oneLine } from "../src/card-children";
+import { CHILDREN_CUT_ITEMS, CHILDREN_LABEL_MAX, KeptTicks, checkTicks, childLine, drawChildren, oneLine } from "../src/card-children";
 
 const kid = (id: string, label: unknown = id, checked = true) => ({ id, label, checked });
 
@@ -63,5 +63,28 @@ describe("the ticks that are signed", () => {
     expect(checkTicks(bad, "approve", ["a"])).toMatchObject({ ok: false });
     expect(checkTicks(bad, "approve", undefined)).toMatchObject({ ok: false });
     expect(checkTicks(bad, "deny", undefined)).toEqual({ ok: true });
+  });
+});
+
+describe("the ticks a person left on a card that still waits", () => {
+  const card = (hash = "h1") => ({ id: "c1", hash, children: [kid("a"), kid("b"), kid("c", "c", false)] });
+  const ticks = (k: KeptTicks, c = card()) => k.of(c)!.map((x) => x.checked);
+  test("the engine's own until the person changes one, then theirs, until the card waits no more", () => {
+    const kept = new KeptTicks();
+    expect(ticks(kept)).toEqual([true, true, false]);
+    expect(kept.keep(card(), ["a", "c"])).toBe(true);
+    expect(ticks(kept)).toEqual([true, false, true]);
+    expect(kept.keep(card(), [])).toBe(true);
+    expect(ticks(kept)).toEqual([false, false, false]);
+    kept.forget("c1");
+    expect(ticks(kept)).toEqual([true, true, false]);
+  });
+  test("a card with other contents starts from the engine's; a box it doesn't have changes nothing; no boxes stay none", () => {
+    const kept = new KeptTicks();
+    kept.keep(card(), ["a"]);
+    expect(ticks(kept, card("h2"))).toEqual([true, true, false]);
+    expect(kept.keep(card(), ["other"])).toBe(false);
+    expect(ticks(kept)).toEqual([true, false, false]);
+    expect(kept.of({ id: "c9", hash: "h" })).toBeUndefined();
   });
 });

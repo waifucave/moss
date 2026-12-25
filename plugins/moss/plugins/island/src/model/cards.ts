@@ -56,6 +56,8 @@ export interface ApprovalCard extends CardBase {
   access?: "app" | "foreground";
   /** A tool call (not a plugin's OK or a provider's): the app says it in a line and a preview, which the card places. */
   tool?: boolean;
+  /** A coding agent's card: the agent's session, which the card can open. */
+  session?: string;
   /** Its question is the sealed title, its sentence goes under it, and its answers are said in words (the no-internet card). */
   titled?: true;
   /** Its answers' ids and kinds; absent, one approve and one deny. */

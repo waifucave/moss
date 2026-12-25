@@ -22,8 +22,9 @@
 //    `WIN_SHELL_BACKGROUND_ENGINE` run in the whole engine (two accounts always stay for ordinary commands), and at
 //    most `WIN_SHELL_BACKGROUND_PER_SESSION` in one conversation;
 //  - it ends when the fenced set grows past what it was started under (the spawner's rule 8c, `onFenceGrew`, looked at
-//    every 30 s): a protected path that appears later is never open to it for longer than that, and the profile
-//    grant's refresh (rule 8b), which waits for every command to end, is never kept waiting by one;
+//    every 5 s): a protected place that appears later is never open to it for longer than that. One that was there, and
+//    shut to it, when it started doesn't end it: the profile grant's refresh (rule 8b), which waits for every command to
+//    end, then waits for this one too, up to its longest life, and each command stamps that place itself meanwhile;
 //  - the daemon ends a conversation's background commands when the bots are paused or this computer stops running
 //    them, when its bot is removed or archived, when the approval level drops below the one it started under, and
 //    when the conversation is deleted (`endWindowsBackground`); and each lives at most `WIN_SHELL_BACKGROUND_MAX_MS`.

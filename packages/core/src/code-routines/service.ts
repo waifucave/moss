@@ -142,6 +142,9 @@ export class CodeRoutines {
 
   // -- here ------------------------------------------------------------------------------------------------------------------
 
+  /** Its instructions as the person wrote or accepted them, without what a run is told besides. */
+  textOf(id: string): string | undefined { return this.#engine.file(id)?.body; }
+
   #view(id: string): CodeRoutineView | undefined {
     const v = this.#engine.get(id), r = this.#engine.file(id), t = r?.triggers[0];
     if (v === undefined || r === undefined || t === undefined || !("spec" in t) || v.state === "duplicate") return undefined;

@@ -16,7 +16,7 @@
 // the bridge's tools are answered by MOSS's own broker without a card (rule 2), and Codex's entry is `approve`
 // (`bridge/attached.ts`).
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { ToolDisplay } from "@waifucave/moss-protocol";
 import type { ExecSession, MossExecTools } from "../../contracts/exec-tools";
 import { IMAGE_MIME, VIEW_IMAGE_MAX } from "../../tree/door";
@@ -77,7 +77,7 @@ const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | 
 };
 
 /** The bots' approval check for a call of a group tool, as the daemon gives it (`BridgeToolSource.judge`). */
-export type GroupJudge = (call: { served: string; input: Record<string, unknown>; callId: string }) => Promise<{ allowed: true } | { allowed: false; message: string }>;
+export type GroupJudge = (call: { served: string; input: Record<string, unknown>; callId: string; /** Where a command starts on this computer. */ cwd?: string }) => Promise<{ allowed: true } | { allowed: false; message: string }>;
 
 export interface GroupOptions {
   /** MOSS's session id. */
@@ -236,7 +236,8 @@ export class HarnessGroup {
         if (exec === undefined) return text("exec_command isn't available here.", true);
         // Judged as the shell it runs in here: on Windows PowerShell unless bash is named (exec-tools' own default), so its rule
         // and its card are PowerShell's; elsewhere, and for another computer (whose holder judges it again there), Bash.
-        const verdict = await this.#judge(this.#shellHere(input), { command: typeof input["cmd"] === "string" ? input["cmd"] : "" }, ctx.callId);
+        const verdict = await this.#judge(this.#shellHere(input), { command: typeof input["cmd"] === "string" ? input["cmd"] : "" }, ctx.callId,
+          this.#where(input) !== this.#o.self ? undefined : typeof input["workdir"] === "string" && input["workdir"] !== "" ? resolve(this.#o.folder, input["workdir"]) : this.#o.folder);
         if (verdict !== undefined) return verdict;
         const where = this.#callComputer(input);
         if (typeof where === "object") return text(where.refused, true);
@@ -274,8 +275,8 @@ export class HarnessGroup {
     }
   }
 
-  async #judge(served: string, input: Record<string, unknown>, callId: string): Promise<GroupResult | undefined> {
-    const v = await this.#o.judge({ served, input, callId });
+  async #judge(served: string, input: Record<string, unknown>, callId: string, cwd?: string): Promise<GroupResult | undefined> {
+    const v = await this.#o.judge({ served, input, callId, ...(cwd === undefined ? {} : { cwd }) });
     return v.allowed ? undefined : text(v.message, true);
   }
 

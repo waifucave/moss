@@ -125,7 +125,10 @@ describeWithEmbeddedRuntime("a connector's long work, on the engine", () => {
     await until("let go", () => existsSync(join(home, "run", "connector-tasks.json")) && kept().tasks.length === 0);
     expect(JSON.stringify(log())).not.toContain(task);
 
-    // Another one, stopped by the person: the server is asked to stop, and the bot hears it.
+    // Another one, stopped by the person: the server is asked to stop, and the bot hears it. (The end began a turn of its own: `say` would take that one's
+    // end for its message's.)
+    const host = daemon.mossParts.bots()!.host, atRest = () => until("the bot at rest", () => host.turnOrigin(session) === undefined && host.get(session)?.status === "idle");
+    await atRest();
     await say("Glossary", { load: TOOL });
     await say(TOOL);
     const second = await until("the second one", async () => ((await app.request("session.tasks", { id: session })) as { tasks: { id: string; connector?: boolean; state: string }[] }).tasks.find((t) => t.connector && t.state === "running"));
@@ -133,8 +136,7 @@ describeWithEmbeddedRuntime("a connector's long work, on the engine", () => {
     await until("asked to stop", () => server.cancelled.length === 1);
     await until("the bot told", () => log().some((r) => r.type === "input" && JSON.stringify(r.input).includes("The person stopped it.")));
     expect(await app.request("session.stopTask", { id: session, task: "a command of its own" }).catch((err: Error) => err.message)).toBe("session.stopTask: There is nothing to stop.");
-    const host = daemon.mossParts.bots()!.host;
-    await until("the bot at rest", () => host.turnOrigin(session) === undefined && host.get(session)?.status === "idle");
+    await atRest();
   }, 150_000);
 
   // A bot's work over a restart is the row above. A coding session's: nobody writes in it after the start.

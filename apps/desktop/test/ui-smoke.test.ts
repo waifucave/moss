@@ -584,7 +584,8 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
 
   // The system ends the app as each one does it: Linux tells every process of it to end together, a Mac says so and then has the app quit, Windows says it to the
   // window. Nobody is at a question then: with a bot at work the app asks nothing, goes at once, and leaves the engine to the system. The harness would answer Cancel.
-  test("a logout or a restart with a bot at work: the app asks nothing, leaves at once with no crash, and doesn't tell the engine to quit", async () => {
+  // Also in the middle of its first loading, when its own pages are still being sent to its windows (leaving.ts).
+  for (const [when, afterMs] of [["", 2_000], [", also while its pages load", 150]] as const) test(`a logout or a restart with a bot at work${when}: the app asks nothing, leaves at once with no crash, and doesn't tell the engine to quit`, async () => {
     const h = home();
     const netlog = join(h, "net.json");
     const ends = join(h, "system-ends");
@@ -601,7 +602,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
       const until = Date.now() + 40_000;
       while (!events().includes("request plugin.ui") && Date.now() < until) await new Promise((r) => setTimeout(r, 200));
       expect(events(), output.slice(-4000)).toContain("request plugin.ui");
-      await new Promise((r) => setTimeout(r, 2_000));
+      await new Promise((r) => setTimeout(r, afterMs));
       const told = Date.now();
       if (linux) process.kill(-app.pid!, "SIGTERM"); else writeFileSync(ends, "now");
       const end = await Promise.race([exited, new Promise<undefined>((r) => setTimeout(() => r(undefined), 20_000))]);
@@ -609,7 +610,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
       // On Linux its helpers ended with it, so it ended itself on the spot (SIGKILL, by its own hand); a crash is another signal.
       expect(end, howItEnded({ ...end!, pid: app.pid!, began, home: h, all: output })).toEqual(linux ? { status: null, signal: "SIGKILL" } : { status: 0, signal: null });
       expect(output).not.toContain("GPU process isn't usable");
-      console.log(`the app left ${Date.now() - told} ms after the system's word`);
+      console.log(`the app left ${Date.now() - told} ms after the system's word${when} (${/leaving: .*/.exec(output)?.[0] ?? "nothing was still going out"})`);
       expect(events()).not.toContain("request pair.quit");
       expect(events()).not.toContain("daemon-quit");
       // The next start draws as before: a drawing process that ended with the app is no sign of a broken one.

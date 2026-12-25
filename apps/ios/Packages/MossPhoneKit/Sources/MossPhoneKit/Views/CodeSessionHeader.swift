@@ -52,7 +52,7 @@ struct CodeSessionHeader: View {
         own.append(Entry(title: "Archive", icon: .archive, removes: true) { change(.archived(true)) })
         var panels: [Entry] = []
         // A chat has files of its own, and no changes to a project.
-        if !row.chat { panels.append(Entry(title: "Changes", icon: .branch) { panel = .changes }) }
+        if !row.chat { panels.append(Entry(title: "Changes", icon: .fileDiff) { panel = .changes }) }
         panels.append(Entry(title: "Files", icon: .folder) { panel = .files })
         if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: "Folders", icon: .folder) { foldering = true }) }
         panels.append(Entry(title: "Options", icon: .gear) { panel = .options })

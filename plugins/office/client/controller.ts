@@ -10,7 +10,7 @@ import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../s
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel, type WriteAnswer } from "../shared/wire";
 import { glueLoaderOf, type Bundled, type EditorLike, type HeldFile } from "./editor";
 import { DIFFERENT_DOCUMENT } from "./identity";
-import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
+import { onSaveKey, pickRefused, savesInPage } from "../../../vendor/craft/save-key";
 import { renamedPath } from "../../creative/shared/rename";
 
 export interface PanelView {
@@ -602,7 +602,14 @@ export class PanelController {
     };
     if (files?.pickSave === undefined) return no("Save as… isn't available here.");
     const name = suggested ?? `${baseName(this.view.name ?? a.untitled).replace(/\.[^.]*$/, "")}.${a.native}`;
-    const picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...a.writes] }] });
+    let picked;
+    try {
+      picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...a.writes] }] });
+    } catch (e) {
+      const reason = pickRefused(e);
+      this.#update({ note: { text: reason, error: true, saveAs: true } });
+      return no(reason, false);
+    }
     if ("cancelled" in picked) return no("cancelled", false);
     const g: FileGrant | undefined = picked.grants[0];
     if (g === undefined) return no("nothing was picked", false);
@@ -647,7 +654,12 @@ export class PanelController {
     if (held === undefined) return;
     if (files?.pickSave === undefined) return this.#update({ note: { text: "Save as… isn't available here.", error: true } });
     const ext = extOf(held.name);
-    const picked = await files.pickSave({ suggestedName: held.name, ...(ext !== "" ? { filters: [{ name: ext.toUpperCase(), extensions: [ext] }] } : {}) });
+    let picked;
+    try {
+      picked = await files.pickSave({ suggestedName: held.name, ...(ext !== "" ? { filters: [{ name: ext.toUpperCase(), extensions: [ext] }] } : {}) });
+    } catch (e) {
+      return this.#update({ note: { text: pickRefused(e), error: true } });
+    }
     if ("cancelled" in picked) return;
     const g = picked.grants[0];
     if (g === undefined) return;

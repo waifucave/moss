@@ -455,7 +455,8 @@ export interface World {
   craft: FakeVector | FakePdf | FakeFig | FakePhoto;
   fs: ReturnType<typeof disk>;
   frames: Frames;
-  picks: { save?: FilePickResult; open?: { name: string; token: string; size: number } };
+  /** `late`: the press came too late for MOSS's picker. */
+  picks: { late?: boolean; save?: FilePickResult; open?: { name: string; token: string; size: number } };
   /** One call of a bot; `session`: the session it comes from (the panel's own is s1). */
   tool(name: string, args: Record<string, unknown>, session?: string): Promise<{ text: string; error: boolean }>;
 }
@@ -492,7 +493,7 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
-    files: fakeSdkFiles({ stat: fs.stat, readBytes: fs.readBytes, writeBegin: fs.writeBegin, writePiece: (...a) => fs.writePiece(...a), writeEnd: fs.writeEnd, pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => (picks.open === undefined ? { cancelled: true } : ({ grants: [picks.open] } as never)), url: (t) => `https://files.invalid/${t}` }),
+    files: fakeSdkFiles({ stat: fs.stat, readBytes: fs.readBytes, writeBegin: fs.writeBegin, writePiece: (...a) => fs.writePiece(...a), writeEnd: fs.writeEnd, pickSave: async () => { if (picks.late === true) throw new Error("files.pickSave goes only right after the user's own key press or click"); return picks.save ?? { cancelled: true }; }, pickOpen: async () => (picks.open === undefined ? { cancelled: true } : ({ grants: [picks.open] } as never)), url: (t) => `https://files.invalid/${t}` }),
   });
   const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, ...(o.largeBytes !== undefined ? { largeBytes: o.largeBytes } : {}) });
   live.push(ctl);

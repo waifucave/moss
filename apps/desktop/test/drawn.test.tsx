@@ -43,6 +43,49 @@ test("a document says it has drawn once its spots are answered, a plugin's frame
   expect(drawn).toBe(1);
 });
 
+/** A page one of whose parts waits when told to, in a window that isn't on the screen: no animation frame comes there, so the word comes a moment later by the clock. */
+async function unseen(run: (after: (ms: number, waits?: boolean) => Promise<void>, drawn: () => number) => Promise<void>): Promise<void> {
+  const frames = globalThis.requestAnimationFrame;
+  Object.assign(globalThis, { requestAnimationFrame: () => 0 });
+  try {
+    let drawn = 0, waits: (b: boolean) => void = () => undefined;
+    const bridge = new Proxy({ token: "t", onMessage: () => () => undefined, reportDrawn: () => { drawn++; } } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : () => undefined) }) as unknown as LayerBridge;
+    const Page = () => { const [on, set] = useState(false); waits = set; ui.useDrawing(on); return h("p", null, "page"); };
+    ui.configureLayer({ bridge, modules: { p: { Page } }, sleepAfterMs: 60_000 });
+    render(h(ui.LayerRoot, { info: { mount: "between", pluginId: "p", entryId: "page", component: "Page", spot: "app.root", props: {}, tokens: {}, context: { os: "macos", material: "vibrancy", safeMode: false, window: { narrow: false } }, css: [] } }));
+    await run(async (ms, on) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); if (on !== undefined) waits(on); }); }, () => drawn);
+  } finally { Object.assign(globalThis, { requestAnimationFrame: frames }); }
+}
+
+test("between two of a part's reads nothing waits for a moment: the word on its way from before is not said then, only once nothing has waited since", async () => {
+  await unseen(async (after, drawn) => {
+    // Read once, and again: the pause between them is shorter than the word takes from its end on.
+    await after(100, true);
+    await after(100, false);
+    await after(200, true);
+    await after(300);
+    expect(drawn()).toBe(0);
+    await after(0, false);
+    await after(700);
+    expect(drawn()).toBe(1);
+  });
+}, 15_000);
+
+test("a page where something new waits again and again, as while an agent writes, is said all the same, two seconds on", async () => {
+  await unseen(async (after, drawn) => {
+    const began = performance.now();
+    let said: number | undefined;
+    while (said === undefined && performance.now() - began < 4_500) {
+      await after(120, true);
+      await after(10, false);
+      if (drawn() > 0) said = performance.now() - began;
+    }
+    expect(said ?? Infinity).toBeLessThan(4_500);
+    expect(said).toBeGreaterThan(1_500);
+    expect(drawn()).toBe(1);
+  });
+}, 15_000);
+
 test("a layer set up after another in the same process says its own word: what the first one said, or still waits for, is not its", async () => {
   const words: string[] = [];
   const layer = (name: string) => {

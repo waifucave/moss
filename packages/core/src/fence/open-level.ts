@@ -8,9 +8,14 @@ import type { Level, Os } from "@waifucave/moss-protocol";
 
 const hostOsNow = (): Os => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
 
-/** Fully automatic, on macOS and Linux. */
+/** Ask if risky, accept edits and fully automatic, on macOS and Linux. */
 export function opensAt(level: Level | undefined, os: Os = hostOsNow()): boolean {
-  return level === "automatic" && os !== "windows";
+  return (level === "automatic" || level === "ask-risky" || level === "accept-edits") && os !== "windows";
+}
+
+/** Of those, the ones where an act that isn't plainly harmless is read by the reviewer before it runs, and what it finds really risky asks on a card. */
+export function judgesAt(level: Level | undefined, os: Os = hostOsNow()): boolean {
+  return opensAt(level, os) && level !== "automatic";
 }
 
 /** The runtime's settings for a session that is open: no sandbox, and nothing for its file tools to be held to. */

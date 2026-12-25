@@ -18,7 +18,7 @@ import { glueLoaderOf, type EditorLike, type PersonSave } from "./editor";
 import { systemReader } from "./reader";
 import type { Reads } from "../host/read";
 import { canWriteLarge, heldBy, readFromPage, writeFromPage } from "./large";
-import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
+import { onSaveKey, pickRefused, savesInPage } from "../../../vendor/craft/save-key";
 import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
 import { renamedPath } from "../shared/rename";
 
@@ -623,7 +623,12 @@ export class PanelController {
     if (note !== undefined && !(await this.#ask(note))) return no("cancelled", false);
     const formats = mode === "export" ? a.exports : a.copies;
     const name = suggested ?? `${baseName(this.view.name ?? a.untitled).replace(/\.[^.]*$/, "")}.${formats[0]}`;
-    const picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...formats] }] });
+    let picked;
+    try {
+      picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...formats] }] });
+    } catch (e) {
+      return no(pickRefused(e, mode === "save" ? undefined : `Not saved yet: press ${mode === "copy" ? "Save a copy…" : "Export…"} again to choose where.`));
+    }
     if ("cancelled" in picked) return no("cancelled", false);
     const g: FileGrant | undefined = picked.grants[0];
     if (g === undefined) return no("nothing was picked", false);
@@ -708,7 +713,7 @@ export class PanelController {
         if (moved) this.#update({ target: to, name: targetName(to) });
         this.#update({ note: { text: `Saved to ${to.kind === "path" ? to.path : to.name}.` } });
       } catch (err) {
-        this.#update({ note: { text: `Not saved: ${message(err)}`, error: true } });
+        this.#update({ note: { text: pickRefused(err), error: true } });
       } finally {
         this.#update({ busy: undefined, held: undefined });
       }

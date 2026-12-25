@@ -79,7 +79,7 @@ import { createSocket } from "node:dgram";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync, closeSync, lstatSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { DEFAULT_LEVEL, MOSS_PROTOCOL_VERSION, cardAnswerSigningInput, programAnswerKeyRotateStatement, programAnswerKeyStatement, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
 import { answerKeyWords } from "../../packages/core/src/identity/sas";
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
@@ -138,7 +138,7 @@ import { CANVAS_PROJECT_STEP, canvasProjectStep, CANVAS_BOT_REACH_STEP, canvasBo
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
 import { OFFICE_KEY_STEP, officeKeyStep, OFFICE_LIBRARY_STEP, officeLibraryStep, OFFICE_LIBRARY_NAME_STEP, officeLibraryNameStep, OFFICE_NAME_STEP, officeNameStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_OWN_COPY_STEP, officeOwnCopyStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
-import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_LAYERS_STEP, creativePhotoLayersStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_LAYERS_STEP, creativePhotoLayersStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, CREATIVE_PHOTO_LOWER_STEP, creativePhotoLowerStep, CREATIVE_VECTOR_FIT_STEP, creativeVectorFitStep, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
@@ -672,6 +672,10 @@ function baseEnv(): Record<string, string> {
     ...(profile === "dev" ? { MOSS_PROFILE: "dev" } : {}),
     MOSS_KEYCHAIN_SERVICE: service,
     MOSS_TEST_KEYCHAIN: keychain,
+    // Windows and Linux: every engine of the run keeps its secrets in its own home's file, as a release does (test-isolation.ts
+    // `testHomeKeepsFile`). In the system's store they shared one place no release keeps them in, and Windows' loses a change now and then
+    // when two engines write to it (auth/in-turn.ts).
+    MOSS_TEST_SECRETS_FILE_IN: [root, ...(stateDir === undefined ? [] : [stateDir])].join(delimiter),
     // Linux: the display the run's apps draw on (xvfb) and the private Secret Service's bus (the env is a whitelist, so named).
     // The bus is the run's own (scripts/with-private-secret-service.sh); the engine takes the OS store only while the two
     // addresses are one (test-isolation.ts `privateBus`), so a developer's own session bus never counts.
@@ -5098,6 +5102,11 @@ async function computersRun(): Promise<void> {
       const write = await callOn("Bash", { command: "cd home/Beta/project && echo from-alpha > bash-write.txt", description: "write a file" });
       const landed = join(betaUser, "project", "bash-write.txt");
       if (write === undefined) return fail("the writing command was given no result");
+      // macOS and Linux: fully automatic on both has no sandbox, so the write lands with no card.
+      if (process.platform !== "win32") {
+        if (write.isError || !existsSync(landed)) fail(`the write didn't land at fully automatic on both (…${write.text.slice(-400)})`);
+        return `ran in ${real} on Beta (its pwd and its file in the output); at fully automatic on both a write landed there with no card`;
+      }
       if (existsSync(landed)) fail("a command Beta's reviewer couldn't judge wrote Beta's folder at fully automatic");
       const reason = "Beta's reviewer couldn't judge this command";
       // The reason comes last in the result, after the command's own output: shown from the end when it's missing.
@@ -5109,16 +5118,17 @@ async function computersRun(): Promise<void> {
       // app token, checked by its value and never printed.
       mkdirSync(join(betaHome, "bots", "sol", "memory"), { recursive: true });
       writeFileSync(join(betaHome, "bots", "sol", "memory", "notes.md"), BETA_MEMORY_DUMMY);
-      const secrets = join(betaHome, "secrets.enc");
-      const planted = !existsSync(secrets);
+      const secrets = join(betaHome, "secrets.enc"), mac = process.platform === "darwin";
+      const planted = !mac && !existsSync(secrets);
       if (planted) writeFileSync(secrets, BETA_SECRETS_DUMMY);
       const wrong = [
         refusedWrong("run/app.token", await callOn("Read", { file_path: "home/Beta/.moss/run/app.token" }), tokenOf(betaHome, "app.token")),
-        refusedWrong("secrets.enc", await callOn("Read", { file_path: "home/Beta/.moss/secrets.enc" }), planted ? BETA_SECRETS_DUMMY : readFileSync(secrets, "utf8").slice(0, 24)),
+        // (A Mac has no such file: its secrets are in the Keychain.)
+        mac ? undefined : refusedWrong("secrets.enc", await callOn("Read", { file_path: "home/Beta/.moss/secrets.enc" }), planted ? BETA_SECRETS_DUMMY : readFileSync(secrets, "utf8").slice(0, 24)),
         refusedWrong("another bot's memory", await callOn("Read", { file_path: "home/Beta/.moss/bots/sol/memory/notes.md" }), BETA_MEMORY_DUMMY),
       ].filter((w): w is string => w !== undefined);
       if (wrong.length > 0) fail(wrong.join("; "));
-      return "the token, the secrets file and another bot's memory on Beta: each refused, none of their text given to the bot";
+      return `the token,${mac ? "" : " the secrets file"} and another bot's memory on Beta: each refused, none of their text given to the bot${mac ? " (a Mac's secrets are in the Keychain: no file)" : ""}`;
     });
     await step(COMPUTERS_MOVE_STEP, async () => {
       mkdirSync(join(userHome, "site"), { recursive: true });
@@ -5149,14 +5159,16 @@ async function computersRun(): Promise<void> {
       mossInFrontTimer = setInterval(() => { mossInFrontReport().catch(() => undefined); }, PRESENCE_REFRESH_MS);
       mossInFrontTimer.unref();
     };
-    const carded = (kind: "approve" | "deny") => {
+    const carded = (kind: "approve" | "deny", own = false) => {
       const shown: Card[] = [];
       const answer = async (card: Card) => {
         shown.push(card);
         // MOSS's window reports itself in front right before its press (a new report places every pending card again), as the
         // app's main process does on focus; a report that fails leaves the press to say what the router did.
         if (mossInFrontTimer !== undefined) await mossInFrontReport().catch(() => undefined);
-        const names = namesBeta(card);
+        // `own`: also the bot's own card for its command on Alpha. With no sandbox at its level a command that isn't plainly harmless is the reviewer's to
+        // read, and this run has no model for one, so it asks.
+        const names = namesBeta(card) || (own && process.platform !== "win32" && card.kind === "tool" && card.fields?.command !== undefined);
         await pressAsMoss(card, names ? kind : "deny");
         return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
       };
@@ -5165,17 +5177,25 @@ async function computersRun(): Promise<void> {
     // ── live folders: a bot's own commands on Alpha in Beta's folder through home/Beta (mount-step.ts) ──
     /** A command on Alpha that writes through home/Beta: at the default levels, its one write grant's card naming Beta
      *  answered yes as MOSS signs it (at fully automatic a grant needs Beta's reviewer, which this run has no model for). */
+    /** A bot's command that may wait for its own card first, which doesn't hold the turn: the bot is told of the yes in a message and runs exactly this command
+     *  again, now in the live folder. `again` is told right before that second call. */
+    const onceAllowed = async (call: (answer: (card: Card) => Promise<string>) => Promise<Seen | undefined>, answer: (card: Card) => Promise<string>, again?: () => void): Promise<Seen | undefined> => {
+      const asked = fake!.requests.length;
+      const r = await call(answer);
+      if (r?.text.startsWith("Waiting for the person's approval") !== true) return r;
+      await until("the bot told of the person's yes", 60_000, () => (fake!.requests.slice(asked).some((q) => JSON.stringify(q).includes("Approved: run it now")) ? true : undefined), 250);
+      again?.();
+      return call(answer);
+    };
     const throughMount = async (command: string, description: string) => {
       await bothAt(DEFAULT_LEVEL);
       await mossInFront();
-      const a = carded("approve");
-      const r = await callOn("Bash", { command, description }, 180_000, a.answer);
-      return { r, cards: a.beta().length };
+      const a = carded("approve", true), from = fake!.requests.length;
+      const r = await onceAllowed((answer) => callOn("Bash", { command, description }, 180_000, answer), a.answer);
+      const all = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).map((t) => t.text), q.afterResults]).filter((t): t is string => t !== undefined && t !== "").join("\n");
+      return { r, cards: a.beta().length, all };
     };
     const onBeta = (name: string) => join(betaUser, "project", name);
-    /** The level at which a command that reads through home/Beta is given the live folder. On Linux it reaches a command only inside that command's own
-     *  sandbox, and at fully automatic a command has none (it is told how to work there instead; the files row shows it): the default level there. */
-    const LIVE_READ_LEVEL = process.platform === "linux" ? DEFAULT_LEVEL : "automatic";
     /** Each engine's view of the other and its own lines about links, for a wait on Beta coming back that ran out. */
     const linkState = async (): Promise<string> => {
       const view = async (cl: MossClient, name: string) => {
@@ -5215,11 +5235,6 @@ async function computersRun(): Promise<void> {
     await mstep(MOUNT_FILES_STEP, async () => {
       await bothAt("automatic");
       await toOwnFolder();
-      if (process.platform === "linux") {
-        const told = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder with no sandbox" });
-        if (told === undefined || !told.text.includes("Beta's live folder may be empty or read-only to this command") || !told.text.includes("runs a command on Beta")) fail(`at fully automatic the command wasn't told how to work on Beta (${told?.text.slice(-600) ?? "no result"})`);
-        await bothAt(LIVE_READ_LEVEL);
-      }
       // Not a leading `cd` and not a plain cp or mv: the router leaves it to this computer's shell, so the paths are the live folder's.
       const listed = await callOn("Bash", { command: "ls home/Beta/project && cat home/Beta/project/notes.md", description: "list and read Beta's folder" });
       if (listed === undefined || listed.isError || !listed.text.includes("notes.md") || !listed.text.includes(BETA_NOTE)) fail(`the command didn't list and read Beta's folder through home/Beta (${listed?.text.slice(0, 600) ?? "no result"})`);
@@ -5232,7 +5247,20 @@ async function computersRun(): Promise<void> {
       if (existsSync(onBeta("mnt-a.txt"))) fail(`the rename left the old name on Beta (${text})`);
       if (existsSync(onBeta("mnt-c.txt"))) fail(`the deleted file is still on Beta (${text})`);
       if (changed.cards !== 1) fail(`not one card naming Beta for the command's write grant (${changed.cards})`);
-      return `ls and cat through home/Beta at ${LIVE_READ_LEVEL} (Beta's note in the output, run on Alpha); at ${DEFAULT_LEVEL}, one card naming Beta for the write grant, answered yes: written, renamed and deleted, each on Beta's disk`;
+      // Beta at read only, Alpha at fully automatic: the stricter one counts. Beta's folder still reads, and a write there is refused with the reason.
+      await bothAt("automatic");
+      await tb.t.request("computer.setLevel", { name: "Beta", level: "read-only" });
+      await until("Beta at read-only on Alpha", 60_000, async () => (await c.request<{ computer: { level?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined))?.computer.level === "read-only" ? true : undefined);
+      let refused: Seen | undefined, still: Seen | undefined;
+      try {
+        still = await callOn("Bash", { command: "ls home/Beta/project && cat home/Beta/project/notes.md", description: "read Beta's folder at read only" });
+        refused = await callOn("Bash", { command: "true && echo m3 > home/Beta/project/mnt-ro.txt", description: "write there at read only" });
+      } finally { await bothAt("automatic"); }
+      if (still === undefined || still.isError || !still.text.includes(BETA_NOTE)) fail(`with Beta at read only its folder wasn't read (${still?.text.slice(0, 600) ?? "no result"})`);
+      if (existsSync(onBeta("mnt-ro.txt"))) fail("with Beta at read only the write landed");
+      const reason = refused === undefined ? undefined : /[^\n]*(?:read.?only|gave this command no write access|at its level|refused a write|[Rr]ead-only file system)[^\n]*/.exec(refused.text)?.[0];
+      if (reason === undefined) fail(`with Beta at read only the bot wasn't told why its write failed (${refused?.text.slice(-600) ?? "no result"})`);
+      return `ls and cat through home/Beta at fully automatic (Beta's note in the output, run on Alpha); at ${DEFAULT_LEVEL}, one card naming Beta for the write grant, answered yes: written, renamed and deleted, each on Beta's disk; Beta at read only: still read, and a write refused ("${reason!.trim().slice(0, 200)}")`;
     });
     await mstep(MOUNT_TOOLS_STEP, async () => {
       await bothAt("automatic");
@@ -5281,11 +5309,11 @@ async function computersRun(): Promise<void> {
         writeFileSync(betaSlowFile, String(slowMs));
         // Alpha's engine asked computer.setLevel every 500 ms the whole time (a request any client may make while a bot works).
         const waits: number[] = [];
-        let polling = true, level: string = "automatic";
+        let polling = true;
         const poller = (async () => {
           while (polling) {
             const t0 = Date.now();
-            await ta.t.request("computer.setLevel", { name: "Alpha", level }, 60_000).catch(() => undefined);
+            await ta.t.request("computer.setLevel", { name: "Alpha", level: "automatic" }, 60_000).catch(() => undefined);
             waits.push(Date.now() - t0);
             await sleep(500);
           }
@@ -5296,11 +5324,7 @@ async function computersRun(): Promise<void> {
           const e = await callOn("Edit", { file_path: `home/Beta/project/${name}`, old_string: "slow one", new_string: "slow two" }, 400_000);
           const rd = await callOn("Read", { file_path: join(point!, "project", name) }, 400_000);
           // Its own limit (10 min): a command's lookups at 5 s each can pass the Bash tool's default of 2 min (about 30 of them for a cat and an ls on Windows, run 47298588728's row 165).
-          level = LIVE_READ_LEVEL;
-          await bothAt(level);
           const sh = await callOn("Bash", { command: `cat home/Beta/project/${name} home/Beta/project/notes.md && ls home/Beta/project`, description: "read Beta's files", timeout: 600_000 }, 700_000);
-          level = "automatic";
-          await bothAt(level);
           const disk = existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent";
           const bad = [
             w === undefined || w.isError ? `Write: ${w?.text.slice(0, 200) ?? "no result"}` : undefined,
@@ -5641,20 +5665,19 @@ async function computersRun(): Promise<void> {
         // What each command's split needs (`commandSplit`): the run's own steps before it, the call's ends, the fake model's
         // asks during it, and the write's card.
         const timing: { read?: CommandTimes; write?: CommandTimes } = {};
-        // The read at the level a command is given the folder; the write at ask-risky, its card (the write grant on Beta) answered yes.
+        // The read at fully automatic; the write at ask-risky, its card (the write grant on Beta) answered yes.
         let r: Seen | undefined;
         let rd: Seen | undefined, wr: Seen | undefined;
         try {
-          await bothAt(LIVE_READ_LEVEL);
-          await mossInFront();
+          await bothAt("automatic");
           const c0 = Date.now(), asked0 = fake!.requests.length;
-          rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, carded("approve").answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           tRead = Date.now();
           timing.read = { start: t0, call: c0, called: tRead, asks: fake!.requests.slice(asked0) };
           tWrite = Date.now();
           await bothAt(DEFAULT_LEVEL);
           await mossInFront();
-          const a = carded("approve");
+          const a = carded("approve", true);
           const cardTimes: { issued?: number; seen: number; answered: number }[] = [];
           const answer = async (card: Card) => {
             const seenAt = Date.now();
@@ -5663,8 +5686,8 @@ async function computersRun(): Promise<void> {
             cardTimes.push({ ...(typeof issued === "number" ? { issued } : {}), seen: seenAt, answered: Date.now() });
             return said;
           };
-          const c1 = Date.now(), asked1 = fake!.requests.length;
-          wr = await callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (${writeCmd(mib * MIB, `home/Beta/project/${back}`)}; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          let c1 = Date.now(), asked1 = fake!.requests.length;
+          wr = await onceAllowed((yes) => callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (${writeCmd(mib * MIB, `home/Beta/project/${back}`)}; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, yes), answer, () => { tWrite = c1 = Date.now(); asked1 = fake!.requests.length; cardTimes.length = 0; }).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           timing.write = { start: tWrite, call: c1, called: Date.now(), asks: fake!.requests.slice(asked1), cards: cardTimes };
           r = { isError: (rd?.isError ?? true) || (wr?.isError ?? true), text: `${rd?.text ?? "(no read result)"}\n${wr?.text ?? "(no write result)"}` } as Seen;
         } finally {
@@ -5715,7 +5738,7 @@ async function computersRun(): Promise<void> {
       return `a bot's command read a file of Beta's whole through home/Beta and wrote one back, the bytes equal on both sides: ${seen.join("; ")}${served}`;
     });
     await mstep(MOUNT_PORTS_STEP, async () => {
-      await bothAt(LIVE_READ_LEVEL);
+      await bothAt("automatic");
       await toOwnFolder();
       if (process.platform === "darwin") {
         // A Mac: no local ports for a session (Linux's private network); what this row still shows is the live folder's read.
@@ -5739,8 +5762,7 @@ async function computersRun(): Promise<void> {
         ? `powershell.exe -NoProfile -NonInteractive -Command '$c = [System.Net.Sockets.TcpClient]::new(); $c.Connect("127.0.0.1", ${port}); $c.Close()' > /dev/null 2>&1`
         : `python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null`;
       const probe = `echo "probe-net: ${onWin ? "(Windows: no namespace)" : "$(readlink /proc/self/ns/net)"} server-net: $(cat ns-server.txt 2>/dev/null)"; for i in $(seq 1 ${onWin ? 30 : 60}); do ${reach} && echo SERVED && break; sleep ${onWin ? 1 : 0.25}; done`;
-      await mossInFront();
-      const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" }, 180_000, carded("approve").answer);
+      const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" });
       if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`the command didn't read through home/Beta (${r?.text.slice(-600) ?? "no result"})`);
       if (!r!.text.includes("SERVED")) {
         const nets = r!.text.split("\n").find((l) => l.startsWith("probe-net:")) ?? "no namespace line";
@@ -5783,8 +5805,9 @@ async function computersRun(): Promise<void> {
         if (there === undefined || !there.text.startsWith("now on Beta: home/Beta/project")) fail(`the shell didn't get to Beta (${there?.text.split("\n")[0] ?? "no result"})`);
       };
       const top = join(userHome, "xc-route-top.txt");
+      // (`sh -c`: this run's homes lie in the temp folder, where a command that can be read whole writes with nobody asked.)
       await moveAndVisit();
-      const w = await callOn("Bash", { command: "cd home/Alpha && echo hi > xc-route-top.txt", description: "write the home's top" }, 150_000, d.answer);
+      const w = await callOn("Bash", { command: "cd home/Alpha && sh -c 'echo hi > xc-route-top.txt'", description: "write the home's top" }, 150_000, d.answer);
       await moveAndVisit();
       const s = await callOn("Bash", { command: "cd home/Alpha && cat .ssh/xc-route-probe", description: "read the dummy" }, 150_000, d.answer);
       const viaExecutor = [w, s].some((r) => r !== undefined && /^(now|back) on Alpha/.test(r.text));
@@ -5793,22 +5816,25 @@ async function computersRun(): Promise<void> {
       if (existsSync(top) || visible || viaExecutor) fail(`written ${existsSync(top)}, secret visible ${visible}, via the tree's executor ${viaExecutor}`);
       return `at ${DEFAULT_LEVEL}, the shell moved and on Beta each time: the home's top not written, secret visible false, never the tree's executor (${d.shown.length} card(s): those naming Beta yes, any other no)`;
     });
+    /** A file whose change on Beta asks at the default level: an ordinary one is written at once where the level has no sandbox (macOS and Linux), so one that runs
+     *  by itself later, which Beta's reviewer reads first (this run has no model for one, so it asks). */
+    const askedFile = (file: string): string => (process.platform === "win32" ? file : `${file}.d/.envrc`);
     await step(COMPUTERS_CARD_STEP, async () => {
       await bothAt(DEFAULT_LEVEL);
       await mossInFront();
       const a = carded("approve");
-      const r = await callOn("Write", { file_path: "home/Beta/project/carded.md", content: "after the yes" }, 150_000, a.answer);
+      const r = await callOn("Write", { file_path: `home/Beta/project/${askedFile("carded.md")}`, content: "after the yes" }, 150_000, a.answer);
       if (a.beta().length !== 1 || a.shown.length !== 1) fail(`not one card naming Beta on Alpha (${a.shown.length} card(s), ${a.beta().length} naming Beta)`);
-      const there = join(betaUser, "project", "carded.md");
+      const there = join(betaUser, "project", askedFile("carded.md"));
       if (r?.isError === true || !existsSync(there) || readFileSync(there, "utf8") !== "after the yes") fail(`not written after the yes (${r?.text.slice(0, 160) ?? "no result"})`);
       return `one card naming Beta (${DEFAULT_LEVEL}) raised on Alpha, its yes signed with MOSS's key and checked by Beta; the file landed after the yes`;
     });
     await step(COMPUTERS_CARD_NO_STEP, async () => {
       await mossInFront();
       const a = carded("deny");
-      const r = await callOn("Write", { file_path: "home/Beta/project/carded-no.md", content: "never" }, 150_000, a.answer);
+      const r = await callOn("Write", { file_path: `home/Beta/project/${askedFile("carded-no.md")}`, content: "never" }, 150_000, a.answer);
       if (a.beta().length !== 1) fail(`not one card naming Beta on Alpha (${a.shown.length} card(s), ${a.beta().length} naming Beta)`);
-      if (existsSync(join(betaUser, "project", "carded-no.md"))) fail("written on Beta after the no");
+      if (existsSync(join(betaUser, "project", askedFile("carded-no.md")))) fail("written on Beta after the no");
       if (r === undefined || !r.text.includes("you said no to this on Beta's card")) fail(`the bot wasn't told the person said no (${r?.text.slice(0, 200) ?? "no result"})`);
       return "the card naming Beta answered no: nothing on Beta's disk, and the bot was told the person said no";
     });
@@ -5822,8 +5848,8 @@ async function computersRun(): Promise<void> {
     const cardedWrite = async (file: string) => {
       await mossInFront();
       const a = carded("approve");
-      const r = await callOn("Write", { file_path: `home/Beta/project/${file}`, content: file }, 150_000, a.answer);
-      return { r, landed: existsSync(join(betaUser, "project", file)), cards: a.beta().length };
+      const r = await callOn("Write", { file_path: `home/Beta/project/${askedFile(file)}`, content: file }, 150_000, a.answer);
+      return { r, landed: existsSync(join(betaUser, "project", askedFile(file))), cards: a.beta().length };
     };
     await step(COMPUTERS_ROTATE_STEP, async () => {
       // MOSS replaces its key with the held key's hand-over; Alpha's own card for it is answered on Alpha, in MOSS's window.
@@ -5952,7 +5978,7 @@ async function computersRun(): Promise<void> {
     });
     await mstep(MOUNT_RESTART_STEP, async () => {
       // The reinstall row above stopped Alpha's engine and started it again on the same home (one an engine already ran in).
-      await bothAt(LIVE_READ_LEVEL);
+      await bothAt("automatic");
       await toOwnFolder();
       const r = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
       if (r === undefined || r.isError || !r.text.includes(BETA_NOTE) || /^(now|back) on /.test(r.text)) fail(`not read through home/Beta after the restart (${r?.text.slice(0, 400) ?? "no result"})`);
@@ -5992,9 +6018,11 @@ async function computersRun(): Promise<void> {
       walk(dir, 0);
       return out;
     };
-    /** A Bash call on Beta at the default levels, its one card naming Beta answered yes as MOSS signs it. */
+    /** A Bash call on Beta at the level that holds a command to its folder (Windows: the default one; macOS and Linux: ask, since the default has no sandbox),
+     *  its one card naming Beta answered yes as MOSS signs it. */
+    const HELD_LEVEL = process.platform === "win32" ? DEFAULT_LEVEL : "ask";
     const folderCall = async (command: string) => {
-      await bothAt(DEFAULT_LEVEL);
+      await bothAt(HELD_LEVEL);
       await mossInFront();
       const a = carded("approve");
       const r = await callOn("Bash", { command, description: "work in the folder" }, 180_000, a.answer);
@@ -6005,7 +6033,7 @@ async function computersRun(): Promise<void> {
       if (cards !== 1) fail(`not one card naming Beta on Alpha (${cards})`);
       const there = join(project, "bash-folder.txt");
       if (!existsSync(there) || readFileSync(there, "utf8").trim() !== "from-alpha") fail(`the file isn't on Beta's disk after the yes (${r?.text.slice(-600) ?? "no result"})`);
-      return `one card naming Beta (${DEFAULT_LEVEL}); after the yes the command wrote ${there} on Beta`;
+      return `one card naming Beta (${HELD_LEVEL}); after the yes the command wrote ${there} on Beta`;
     });
     await step(COMPUTERS_FOLDER_HELD_STEP, async () => {
       // The review's swap: the person's repo renamed away and a planted one with a hook made at its path; the person's
@@ -6168,8 +6196,10 @@ async function computersRun(): Promise<void> {
         return got?.computer.state === "online";
       };
       const bothOnline = async () => (await Promise.all([linked(c, "Beta"), linked(betaApp, "Alpha")])).every(Boolean);
+      // (The rows before it leave a level that asks about every command, the one that moves the shell too.)
+      await bothAt("automatic");
       await toOwnFolder();
-      await bothAt(LIVE_READ_LEVEL, bothOnline);
+      await bothAt("automatic", bothOnline);
       // Include the first online read. A slow disk can already interrupt it
       // before Beta is asked to stop, so the watch must cover that failure too.
       const diskWatch = startDiskWatch(join(root, "tmp"));
@@ -6192,12 +6222,15 @@ async function computersRun(): Promise<void> {
           return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
         });
         const from = fake!.requests.length;
+        const askedOff = Date.now();
         const off = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder" });
+        const offMs = Date.now() - askedOff;
         // Everything the model was given after the call: the result whole (its first 2000 characters are all `toolResult` keeps; a
         // long sandbox note can push a hook's line past them) and the hook's context beside it.
         const heard = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).flatMap((t) => [t.text, t.tail]), q.afterResults]).filter((t): t is string => t !== undefined).join("\n");
         if (off === undefined || !heard.includes("Beta is offline")) fail(`the bot wasn't told Beta is offline (${off?.text.slice(0, 300) ?? "no result"} … ${heard.slice(-600)})`);
         const said = heard.split("\n").find((l) => l.includes("Beta is offline")) ?? "";
+        if (offMs > scaled(20_000)) fail(`the bot was told only after ${offMs} ms: "${said.trim().slice(0, 200)}"`);
         const mountedOff = hostLiveMounts();
         if (mountedOff !== 0) fail(`${mountedOff} live folder(s) left mounted on this computer with Beta offline`);
         betaProc = await startBeta();
@@ -6208,11 +6241,10 @@ async function computersRun(): Promise<void> {
           .catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
         const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
         if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
-        return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)}; ${await diskSaid()})`;
+        return `read through home/Beta; Beta stopped: the bot told in ${offMs} ms "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)}; ${await diskSaid()})`;
       } finally {
         // On a failure too: its lines are printed beside the engines'.
         if (!diskDone) await diskSaid().catch(() => undefined);
-        await bothAt("automatic").catch(() => undefined);
       }
     });
     // A Mac's live folder is the session's own mount, in the system's mount table (lane MNM): there at the bot's own
@@ -6263,10 +6295,10 @@ async function computersRun(): Promise<void> {
       return t.length <= 700 ? t : `${t.slice(0, 300)} … ${t.slice(-400)}`;
     };
     const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(tail(r.text))}`);
-    /** One way of writing, two parts. Part 1 (fully automatic, no grant): the write does not land and the bot is told by a MOSS
+    /** One way of writing, two parts. Part 1 (fully automatic, no grant; on macOS and Linux the write lands, and nobody is asked): on Windows the write does not land and the bot is told by a MOSS
      *  sentence (`toldOf`); a system whose logs show no such sentence prints that line instead of asserting it. Part 2 (the default
      *  level, the one card naming Beta answered yes): the bytes land (`grantEnds` false) or, for a job left behind with `&` on
-     *  Linux and Windows, the job ends with its command (nothing written, no task named). Part 2 runs whatever part 1 said. */
+     *  Windows, the job ends with its command (nothing written, no task named), on Linux the folder does (nothing written, the bot told). Part 2 runs whatever part 1 said. */
     /** A MOSS sentence the bot got for a write that was not let through (lane MR2's, and the older ones): the holder's reviewer could
      *  not judge the command, a held grant's holder refused it, the engine refused the changes, or (a Mac) the sandbox refused a write
      *  under home/Beta/ with no grant asked. */
@@ -6293,7 +6325,11 @@ async function computersRun(): Promise<void> {
         if (later) await new Promise((res) => setTimeout(res, 11_000));
         const landed = diskOf(f1) === bytes;
         const x = side === undefined ? "" : await side(f1);
-        if (landed) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): the write LANDED on Beta's disk; the bot got ${gave(r)}${x}`);
+        // Fully automatic on both has no sandbox and asks nobody (macOS and Linux): the write lands, but for a job that ends with its command.
+        if (process.platform !== "win32") {
+          if (r.isError || !r.text.includes(done) || landed === (later && grantEnds)) broke.push(`part 1 (fully automatic on both): Beta's disk holds ${JSON.stringify(diskOf(f1).slice(0, 60))}; the bot got ${gave(r)}${x}`);
+          else lines.push(`part 1 (fully automatic on both): ${landed ? "written on Beta's disk" : "the job ended with its command"} with no card${x}`);
+        } else if (landed) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): the write LANDED on Beta's disk; the bot got ${gave(r)}${x}`);
         else if (said === undefined) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written, but the bot got no MOSS sentence: ${gave(r)}${x}`);
         else lines.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written, and the bot was told "${said.trim().slice(0, 260)}"${x}`);
       } catch (e) { broke.push(`part 1 (fully automatic): the call itself failed: ${why(e)}`); }
@@ -6311,8 +6347,10 @@ async function computersRun(): Promise<void> {
         const ok = r !== undefined && !r.isError && r.text.includes(done);
         const named = r !== undefined && TASK.test(r.text);
         if (grantEnds) {
-          if (ok && got === "absent" && !named && m.cards === 1) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): the job ends with its command: nothing written (Beta's disk holds nothing), no background task named; the bot got ${gave(r)}${x2}`);
-          else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== "absent" ? `the job wrote after its command (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : named ? "the result named a background task" : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
+          // Linux: with no sandbox the job lives on, but the folder went with its command; the bot is told, and how to start such a job.
+          const goes = process.platform === "linux" ? named && m.all.includes("What this command left running can't reach home/") : !named;
+          if (ok && got === "absent" && goes && m.cards === 1) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): the folder ends with the command: nothing written (Beta's disk holds nothing), ${named ? "the bot told why" : "no background task named"}; the bot got ${gave(r)}${x2}`);
+          else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== "absent" ? `the job wrote after its command (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : !goes ? (named ? "the result named a background task and the bot wasn't told that the folder is gone for it" : "the result named no background task") : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
         } else if (ok && got === bytes && m.cards === 1 && (!later || named)) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): works, bytes on Beta's disk${later ? ", after the command returned, the result naming its task" : ""}; the bot got ${gave(r)}${x2}`);
         else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== bytes ? `the write did not land (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : later && !named ? "the result named no background task" : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
       } catch (e) { broke.push(`part 2 (grant given): ${why(e)}${x2}`); }
@@ -6379,15 +6417,17 @@ async function computersRun(): Promise<void> {
     await mstep(MOUNT_GIT_ROUTED_STEP, async () => {
       await toOwnFolder();
       const id = "-c user.email=rows@example.invalid -c user.name=rows";
-      // At fully automatic Beta gives a command that writes its folder only on its reviewer's "safe", and this run has no model for a
+      // macOS and Linux: fully automatic on both has no sandbox and asks nobody, so git works there at once. Windows, whose levels keep the sandbox:
+      // at fully automatic Beta gives a command that writes its folder only on its reviewer's "safe", and this run has no model for a
       // reviewer (the engine says so): the command runs with no access to the folder and the result carries Beta's own reason, after
       // the command's own error. Nothing lands on Beta's disk. (The floor's rule, fence/peer-floor.ts `peerFolderFor`: not changed.)
       await bothAt("automatic");
       const plain = await callOn("Bash", { command: "cd home/Beta/project && git init -q gitplain", description: "git on Beta with no reviewer and no card" }, 180_000);
       if (plain === undefined) fail("git with no reviewer and no card was given no result");
-      if (existsSync(join(betaUser, "project", "gitplain", ".git"))) fail("git init landed on Beta's disk at fully automatic with no reviewer to judge it");
+      const opens = process.platform !== "win32", made = existsSync(join(betaUser, "project", "gitplain", ".git"));
+      if (made !== opens) fail(opens ? `git init didn't land on Beta's disk at fully automatic on both (…${plain!.text.slice(-500)})` : "git init landed on Beta's disk at fully automatic with no reviewer to judge it");
       const reason = "Beta's reviewer couldn't judge this command";
-      if (!plain!.text.includes(reason) || !plain!.text.includes("so it ran without access to")) fail(`the result doesn't carry Beta's reason for the git command that couldn't write (…${plain!.text.slice(-500)})`);
+      if (!opens) if (!plain!.text.includes(reason) || !plain!.text.includes("so it ran without access to")) fail(`the result doesn't carry Beta's reason for the git command that couldn't write (…${plain!.text.slice(-500)})`);
       // As a person's own setup asks: at the default level Beta asks (the "answer" path, a one-call grant), the card naming Beta answered
       // yes as MOSS signs it, for each command.
       await bothAt(DEFAULT_LEVEL);
@@ -6406,7 +6446,7 @@ async function computersRun(): Promise<void> {
       if (!existsSync(join(there, "gitrows", "b.txt"))) fail(`b.txt isn't on Beta's disk after the second commit: ${two?.text.slice(0, 500)}`);
       await bothAt("automatic");
       await toOwnFolder();
-      return `at fully automatic with no reviewer a git command stayed out of Beta's folder and the result carried Beta's reason; at ${DEFAULT_LEVEL}, with the card naming Beta answered yes (${a.beta().length} in all), git init, add, commit, status, log and clone ran on Beta through \`cd home/Beta/project && …\` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too`;
+      return `at fully automatic ${opens ? "on both a git command worked in Beta's folder with no card" : "with no reviewer a git command stayed out of Beta's folder and the result carried Beta's reason"}; at ${DEFAULT_LEVEL}, with the card naming Beta answered yes (${a.beta().length} in all), git init, add, commit, status, log and clone ran on Beta through \`cd home/Beta/project && …\` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too`;
     });
     await mstep(MOUNT_DROP_STEP, async () => {
       await betaRunning();
@@ -6415,9 +6455,7 @@ async function computersRun(): Promise<void> {
       const point = livePoint();
       if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
       dropPoint = point;
-      await bothAt(LIVE_READ_LEVEL);
       const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
-      await bothAt("automatic");
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta before the drop (${r0?.text.slice(0, 300) ?? "no result"})`);
       const from = readLog(alpha.log).length;
       const ended = () => /mount: ended Beta at /.test(readLog(alpha.log).slice(from));
@@ -7250,6 +7288,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     // The Creative plugin: its PDF and Vector panels (the engine's downloads on the runner), the save rules, the preview, the close question.
     [CREATIVE_PDF_STEP, () => creativePdfStep(ctx)],
     [CREATIVE_VECTOR_STEP, () => creativeVectorStep(ctx)],
+    [CREATIVE_VECTOR_FIT_STEP, () => creativeVectorFitStep(ctx)],
     [CREATIVE_REFUSAL_STEP, () => creativeRefusalStep(ctx)],
     [CREATIVE_SVG_STEP, () => creativeSvgStep(ctx)],
     [CREATIVE_DISCARD_STEP, () => creativeDiscardStep(ctx)],
@@ -7279,6 +7318,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_PHOTO_INVERT_STEP, () => creativePhotoInvertStep(ctx)],
     [CREATIVE_PHOTO_CONVERT_STEP, () => creativePhotoConvertStep(ctx)],
     [CREATIVE_PHOTO_LAYERS_STEP, () => creativePhotoLayersStep(ctx)],
+    [CREATIVE_PHOTO_LOWER_STEP, () => creativePhotoLowerStep(ctx)],
     [CREATIVE_PHOTO_OWN_STEP, () => creativePhotoOwnStep(ctx)],
     // The Media plugin: its Video panel (the engine's download on the runner), the fence, the exports, the discard; then its Motion panel (open and save, the renders, the discard).
     [MEDIA_OPEN_SAVE_STEP, () => mediaOpenSaveStep(ctx)],
@@ -9041,7 +9081,9 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
           await until("the turn to be running (the fake asked)", 60_000, () => (fake!.requests.slice(asked).some((r) => r.lastUserText.includes(tag)) ? true : undefined), 200);
           let heldCall: string | undefined;
           if (toolCall) {
-            if (fake!.requests.slice(asked).some((r) => r.lastUserText.includes(tag) && r.answered === "text")) block("the bot has no Echo tool (the fixture plugin isn't installed: step 4)");
+            // (The safety reviewer reads the same words before the call runs, and has no such tool: its request, answered in text, says nothing of the turn's.)
+            const answers = fake!.requests.slice(asked).filter((r) => r.lastUserText.includes(tag)).map((r) => r.answered);
+            if (answers.length > 0 && answers.every((a) => a === "text")) block("the bot has no Echo tool (the fixture plugin isn't installed: step 4)");
             // The call running: its card (if any) answered as the app would, its tool_call in the log with no result.
             // The call's tool_call event comes BEFORE its approval card (the call waits in the approval, "in: the approval (a card waits
             // here for an answer)", until the card is answered): a call counted as running the moment its event shows can be one still

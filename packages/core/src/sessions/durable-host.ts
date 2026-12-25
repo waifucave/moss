@@ -1477,8 +1477,8 @@ export class DurableSessionHost implements SessionHost {
     }
     // The user's message drops a cache-timed compaction, which is tried again later (§6.3).
     if (s.compacting?.reason === "cache") s.compacting.abort.abort("the user's message");
-    // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn.
-    if (wait !== true && s.running && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
+    // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn; never one the person just stopped: it is the next one's.
+    if (wait !== true && s.running && s.running.stoppedByUser !== true && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
       const steered = this.#steer(s, s.driver, full);
       await this.#kept(s);
       this.#previewSent(s, full, steered.seq);
@@ -3370,6 +3370,12 @@ export class DurableSessionHost implements SessionHost {
   /** What started the turn it runs now, or undefined between turns. */
   turnInput(id: string): TurnInput | undefined {
     return this.#sessions.get(id)?.running?.start.input;
+  }
+
+  /** What the turn it runs now began with and what came into it since, in order; none between turns. */
+  turnInputs(id: string): TurnInput[] {
+    const running = this.#sessions.get(id)?.running;
+    return running === undefined ? [] : [running.start, ...running.folds.handed()].map((i) => i.input);
   }
 
   /** How many inputs wait for the session's next turn (held by the pause, the lease, the update gate, or a turn). */

@@ -56,6 +56,13 @@ export function leadingCdBase(command: string, start: string): { base: string; r
   return { base, rest };
 }
 
+/** Whether `command` may look into the session's `home/` (its live folders): it starts inside one, or its text has the folder as a path's first part or by its full
+ *  path. Wide on purpose: a command read wrongly as one gets a mount it doesn't use. */
+export function touchesLiveFolders(command: string, cwd: string, scratches: readonly string[]): boolean {
+  for (const s of scratches.map((x) => x.replace(/\/+$/, ""))) if (cwd === `${s}/home` || cwd.startsWith(`${s}/home/`) || command.includes(`${s}/home`)) return true;
+  return /(?:^|[\s"'`=:(<>|&;,]|\$\{?PWD\}?\/)(?:\.\/)*home(?:$|[\s/"'`)<>|&;*])/.test(command);
+}
+
 /** Every path of another computer `command` names, as tree paths (`home/<Computer>/…`), by computer; the computers'
  *  names matched as the volume here compares them, and given back in the tree's spelling. A relative path resolves
  *  against the scratch folder, where the command starts, or the folder its leading literal `cd`s move it to. */

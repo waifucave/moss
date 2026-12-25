@@ -16,6 +16,7 @@
     "./gpu-guard": "./src/gpu-guard.ts",
     "./remote-screen": "./src/remote-screen.ts",
     "./system-end": "./src/system-end.ts",
+    "./leaving": "./src/leaving.ts",
     "./start-time": "./src/start-time.ts",
     "./last-look": "./src/last-look.ts",
     "./icon-menu": "./src/icon-menu.ts",

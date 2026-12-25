@@ -1457,11 +1457,24 @@ describe("the Plugins page's calls as main sends them", () => {
     expect(sent.at(-1)).toEqual(["app.openIn", { program: "moss", what: { kind: "bot", bot: "luna" } }]);
     const n = sent.length;
     expect(await go(["shell.control", "bots.read"], { program: "code", what: { kind: "window" } })).toMatch(/place only/);
-    expect(await go(["shell.control", "bots.read"], { what: { kind: "session", session: "s_1" } })).toMatch(/opens its window or a bot/);
-    expect(await go(["shell.control", "bots.read"], { what: { kind: "bot", bot: "../x" } })).toMatch(/opens its window or a bot/);
+    expect(await go(["shell.control", "bots.read"], { what: { kind: "bot", bot: "../x" } })).toMatch(/a window, a bot/);
     expect(await go(["bots.read"], { what: { kind: "window" } })).toMatch(/shell\.control/);
     expect(await go(["shell.control"], { what: { kind: "window" } }, false)).toMatch(/key press or click/);
     expect(sent.length).toBe(n);
+  });
+
+  test("app.openIn at a session: MOSS Code's own, brought forward by main for a holder of shell.control, on the user's press", async () => {
+    const shown: string[] = [], sent: string[] = [];
+    const go = async (caps: string[], session: string, gesture = true, showSession = async (id: string) => { shown.push(id); }) => {
+      const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps, method: "app.openIn", params: { what: { kind: "session", session } }, gesture, request: async (m) => { sent.push(m); return {}; } });
+      try { return await routeCall({ ...r, showSession }); } catch (e) { return (e as Error).message; }
+    };
+    expect(await go(["shell.control"], "agent_1")).toEqual({ opened: true, started: false });
+    expect(await go(["shell.control"], "agent_1", true, async () => { throw new Error("Not connected"); })).toEqual({ opened: false, refused: "MOSS Code didn't open it." });
+    expect(await go(["sessions.read"], "agent_1")).toMatch(/shell\.control/);
+    expect(await go(["shell.control"], "agent_1", false)).toMatch(/key press or click/);
+    expect(await go(["shell.control"], "../x y")).toMatch(/a session/);
+    expect([shown, sent]).toEqual([["agent_1"], []]);
   });
 
   test("ui.pick: main's dialog, a token and the name back, never the path; cancelled says so", async () => {

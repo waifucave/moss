@@ -740,7 +740,8 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   // The person points at the page's heading: a press in its picture, and what was pressed is in the message box, with its picture. Nothing
   // is sent, the page got no press, and the session's tab is still its agent's.
   const asked = ctx.requests().length;
-  await press("the pointer button", ".cl-browser__button[aria-label='Point at a part of the page']");
+  // (Off while the panel takes the page for loading: a press on it then does nothing, and the wait after it would say nothing of why.)
+  await press("the pointer button, on once the page has loaded", ".cl-browser__button[aria-label='Point at a part of the page']:not(:disabled)");
   const layer = await until("the page's picture to point in", 20_000, () => inPanel<string>("(() => { const l = document.querySelector('.cl-browser__point'), i = l?.querySelector('img'); return i && i.complete && i.naturalWidth > 0 ? i.naturalWidth + ' px wide' : null; })()"), async () => `the panel said ${await inPanel<string>("document.querySelector('.cl-browser__error')?.innerText")}`);
   // The page begins with its heading: the picture fills the frame at the page's own size.
   await until("a press on the page's heading in its picture", 20_000, async () => {

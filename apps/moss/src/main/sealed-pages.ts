@@ -597,13 +597,16 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
   // The page's own height, for the window that holds it (numbers only). A reading made while the frame has no width is no reading (the frame
   // starts at nothing and every word wraps: it read 3082 px, and a frame only grows, so it stayed that tall): nothing is said until the frame has
   // a width, and it is said when it does (the observer fires as the body takes its width).
-  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(${input.stands !== undefined ? `document.querySelector(".own").getBoundingClientRect().height` : `document.documentElement.scrollHeight`})); } catch (e) { /* no window to tell */ } };
+  let sized = false;
+  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(${input.stands !== undefined ? `document.querySelector(".own").getBoundingClientRect().height` : `document.documentElement.scrollHeight`})); sized = true; } catch (e) { /* no window to tell */ } };
   addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(${input.stands !== undefined ? `document.querySelector(".own")` : `document.body`}); size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
   const isReady = () => pointerEntered && Date.now() - openedAt >= 1000;
   const mark = () => { if (document.body === null) return; document.body.dataset.ready = isReady() ? "yes" : "no"; };
-  setInterval(mark, 100);
+  // The first height doesn't wait for the page to be drawn (the observer does): on a busy environment the frame stood at the height it starts at
+  // for most of a second, then grew under the pointer, and a click meant for a box landed on the line that had moved there.
+  setInterval(() => { mark(); if (!sized && document.readyState !== "loading") size(); }, 100);
   // Hidden and shown again: the pointer must come in again and a second pass, as on a fresh page.
   document.addEventListener("visibilitychange", () => { openedAt = Date.now(); pointerEntered = false; mark(); });
   mark();
@@ -627,6 +630,8 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
   const ticks = () => kids === null ? undefined : [...kids.querySelectorAll("input[data-id]")].filter((i) => i.checked).map((i) => i.dataset.id);
   const wireKids = () => {
     kids = document.querySelector(".kids:not(.kids-bad)");
+    // What the person ticks is kept while the card waits: the page is drawn anew each time the window takes the card back.
+    kids?.addEventListener("change", (e) => { if (e.isTrusted) b.ticked?.(ticks()); });
     const bad = document.querySelector(".kids-bad");
     if (kids === null) { read = bad === null; return; }
     const list = kids.querySelector(".kids-list");

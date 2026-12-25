@@ -190,7 +190,7 @@ struct SessionsSidebar: View {
         // What a session started is no row of its own: it is seen under that one, or found by a search.
         let whole = archived || !query.isEmpty, listed = rows.filter { $0.codingProject == nil }
         let nest = SessionNest(listed + (whole ? [] : model.started.values.flatMap { $0 }.filter { $0.placed != true }))
-        let ordinary = whole ? nest.tops : nest.tops.filter(\.isListed)
+        let ordinary = whole ? nest.tops : nest.tops.filter { $0.isListed || $0.isBots }
         let chats = order == .project ? ordinary.filter { $0.chat && $0.pinned != true } : []
         let visible = order == .project ? groups(ordinary.filter { $0.pinned != true && !$0.chat }) : []
         let counts = Dictionary(grouping: visible, by: \.project)

@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Level, Os } from "@waifucave/moss-protocol";
 import { ContractError } from "../../src/contracts/common";
 import { NO_HOOKS } from "../../src/runtime-sdk/turn-loop/hooks";
 import { TreeDoor, type DoorHost, type DoorTreeDeps, type TreeHandOffTools } from "../../src/tree/door";
@@ -17,7 +18,7 @@ const NAMES = ["Alpha", "Beta"];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await sleep(10); expect(ok()).toBe(true); };
 
-function setup(extra: Partial<TreeHandOffTools> & { floor?: (path: string) => string | undefined } = {}) {
+function setup(extra: Partial<TreeHandOffTools> & { floor?: (path: string) => string | undefined; level?: Level; os?: Os } = {}) {
   const state = {
     ctxs: [] as TreeToolContext[],
     inputs: [] as Array<{ session: string; callId: string; data: string; eof: boolean }>,
@@ -25,7 +26,7 @@ function setup(extra: Partial<TreeHandOffTools> & { floor?: (path: string) => st
     fail: undefined as ((e: unknown) => void) | undefined,
     inputRefusals: 0,
   };
-  const { floor, ...more } = extra;
+  const { floor, level = "automatic", os = "macos", ...more } = extra;
   const tools: TreeHandOffTools = {
     run: (_tool, _input, ctx) => {
       state.ctxs.push(ctx);
@@ -37,7 +38,7 @@ function setup(extra: Partial<TreeHandOffTools> & { floor?: (path: string) => st
     },
     ...more,
   };
-  const directory = { self: () => "Alpha", get: (n: string) => (NAMES.includes(n) ? { name: n, aliases: [], online: true, level: "automatic" as never, home, os: "macos" as never } : undefined) };
+  const directory = { self: () => "Alpha", get: (n: string) => (NAMES.includes(n) ? { name: n, aliases: [], online: true, level, home, os: os as never } : undefined) };
   const tree: DoorTreeDeps = {
     directory, resolve: (p) => ({ computer: p.split("/")[1]!, path: `/${p}` }), names: () => NAMES, toTreePath: () => null, toDiskPath: (c: string, real: string) => (real.startsWith("/") ? `disk/${c}${real}` : null), tools,
     ...(floor === undefined ? {} : { remoteFloor: (_t: string, i: unknown) => floor((i as { file_path: string }).file_path) }),
@@ -144,7 +145,7 @@ describe("patchFiles", () => {
 
   test("the attached environment's files come with its folder; a write there passes this environment's floor first", async () => {
     const written: string[] = [];
-    const { door } = setup({ files: () => files(written), floor: (p) => (p.endsWith(".git/hooks/pre-commit") ? "that runs later outside the sandbox" : undefined) });
+    const { door } = setup({ level: "ask", files: () => files(written), floor: (p) => (p.endsWith(".git/hooks/pre-commit") ? "that runs later outside the sandbox" : undefined) });
     const got = await door.patchFiles({ callId: "p1", computer: "Beta", folder: "home/Beta/proj" }, new AbortController().signal);
     expect(got.kind).toBe("files");
     if (got.kind !== "files") return;
@@ -152,6 +153,17 @@ describe("patchFiles", () => {
     await expect(got.files.writeText("home/Beta/proj/.git/hooks/pre-commit", "x")).rejects.toThrow("runs later");
     await got.files.remove("home/Beta/proj/a.txt");
     expect(written).toEqual(["home/Beta/proj/a.txt", "rm home/Beta/proj/a.txt"]);
+  });
+
+  test("where the level there has no sandbox, that environment judges the write itself, as it does a command's", async () => {
+    for (const [level, os, goes] of [["ask-risky", "macos", true], ["automatic", "linux", true], ["automatic", "windows", false], ["ask", "macos", false]] as const) {
+      const written: string[] = [];
+      const { door } = setup({ files: () => files(written), floor: () => "that runs later outside the sandbox", level, os });
+      const got = await door.patchFiles({ callId: "p9", computer: "Beta", folder: "home/Beta/proj" }, new AbortController().signal);
+      if (got.kind !== "files") throw new Error("expected files");
+      await got.files.writeText("home/Beta/proj/.envrc", "x").catch(() => {});
+      expect([level, os, written.length === 1]).toEqual([level, os, goes]);
+    }
   });
 
   test("a path that is on another environment is refused before anything is written: the patch is for the environment it was made for", async () => {

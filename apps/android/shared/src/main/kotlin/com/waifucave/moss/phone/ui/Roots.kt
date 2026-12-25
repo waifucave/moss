@@ -439,7 +439,7 @@ fun MossApp(
                                                 PhoneTab.More -> BotPlacesPage(currentBot, places, open, onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onSearch = { stack.add(MossDest.Search) }) { place = it }
                                                 PhoneTab.Routines -> BotRoutines(currentBot, client, nav) { tab = PhoneTab.Chat }
                                                 PhoneTab.Library -> LibraryPage(client, nav)
-                                                PhoneTab.Agents -> AgentsPage(client, cards, hostID, nav)
+                                                PhoneTab.Agents -> AgentsPage(client, cards, hostID, draftStore, nav)
                                                 PhoneTab.Computer -> ComputersPage(settings, nav)
                                                 PhoneTab.Screen -> BotScreenPage(currentBot, model, nav)
                                                 PhoneTab.Plugins -> SettingsScreen(settings, "MOSS", onUnpaired = {}, onBack = { if (tab == PhoneTab.More) place = null else tab = PhoneTab.Chat }, cards = cards, only = "plugins", nav = nav)
