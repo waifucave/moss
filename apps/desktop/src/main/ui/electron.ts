@@ -1,6 +1,7 @@
 // The Electron half of the plugin runtime: the app's schemes, the UI session's hardening, the protocol handlers that
 // serve the core root and the layers, the IPC the preload's bridge speaks, and the crash census. Spike S9's measured
 // design, with decision 94 (stock Electron) and the E-M0 review: the WebRTC UDP policy on every window, no PAC.
+import { Answers } from "@waifucave/moss-app-release/leaving";
 import { browserReach, browserRefusal } from "./browser-calls";
 import { readFileSync } from "node:fs";
 import type { FrameWatches } from "./frame-watches";
@@ -42,12 +43,16 @@ export function registerSchemes(): void {
   })));
 }
 
+/** The answers going out to the app's own pages, which the app's end waits for (leaving.ts). */
+export const pageAnswers = new Answers();
+
 /** Every session the app has, the default one included (S9, and the E-M0 review's S2): no permission, an explicit
  *  proxy (no WPAD lookups), no spellchecker. On Windows and Linux Chromium's spellchecker loads a dictionary for the
  *  app's language as soon as the session exists, downloading it from Google's CDN, which no request filter sees and
  *  turning it off doesn't stop (the UI test's net log caught it on Linux): so the session gets no languages at all,
  *  first thing, and a download URL on loopback in case one starts anyway. Call it right after the session is made. */
 export async function hardenSession(ses: Session, log: (line: string) => void): Promise<void> {
+  pageAnswers.watch(ses);
   if (process.platform !== "darwin") {
     ses.setSpellCheckerLanguages([]);
     ses.setSpellCheckerDictionaryDownloadURL("http://127.0.0.1:9/");

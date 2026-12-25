@@ -12,7 +12,7 @@ const NOBODY = "Nobody asked for it just now: the assistant works by itself, in 
 
 /** The words on one line, in quotes, so that nothing in them reads as another part of the question. */
 function quoted(text: string): string {
-  const all = Array.from(plainOf(text.replace(/\s+/gu, " ")).trim());
+  const all = Array.from(plainOf(text.toWellFormed().replace(/\s+/gu, " ")).trim());
   return JSON.stringify(all.length <= ASKED_START + ASKED_END ? all.join("") : `${all.slice(0, ASKED_START).join("")} [cut here] ${all.slice(-ASKED_END).join("")}`);
 }
 

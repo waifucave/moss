@@ -23,6 +23,7 @@ import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch"
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { visibleOnXvfb, xServerNow } from "@waifucave/moss-app-release/xvfb-visible";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
+import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
@@ -165,6 +166,9 @@ if ((typeof __MOSS_TEST_BUILD__ === "string")) {
 const gpuGuard = installGpuGuard(app, nodeGpuFiles, (l) => console.log(`moss: ${l}`));
 // Told to its page and to every open window: bars are opaque while there are no graphics to blur with.
 const drawnPlain = watchDrawing(app, (plain) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send("moss:opaque", plain); });
+/** MOSS's one end, whoever asks for it: a Quit, the system, an update; it waits for the answers going out to its own pages (leaving.ts). */
+const pageAnswers = new Answers();
+const ways = new Leaving({ app, answers: pageAnswers, windows: () => BrowserWindow.getAllWindows(), log: (line) => log(line) });
 if (headless) {
   // Nothing on the screen and no sound: no Dock icon, no window shown, every page muted.
   app.commandLine.appendSwitch("mute-audio");
@@ -299,7 +303,7 @@ const installs = new InstallGate(mossInstallGateDeps({
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);
     if (relaunch) app.relaunch();
-    app.exit(relaunch ? 0 : 1);
+    ways.exit(relaunch ? 0 : 1);
   },
   after: (ms, fn) => { setTimeout(fn, ms); },
   every: (ms, fn) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
@@ -361,7 +365,7 @@ const connection = new EngineConnection({
   onStep: (step, ms) => startClock.took(`connection ${step}`, ms),
   onEngineQuit: (reason) => {
     log(`the engine asked MOSS to leave (${reason})`);
-    app.exit(0);
+    ways.exit();
   },
 });
 connection.onNotification((method, params) => {
@@ -577,6 +581,7 @@ const SEALED_CSP = [
 ].join("; ");
 
 async function hardenSession(ses: Session): Promise<void> {
+  pageAnswers.watch(ses);
   // MOSS's thin scroll bars on every OS but macOS (scroll-bars.ts): the window's sealed card pages carry them as the window does.
   SEALED_BARS.on = thinBarsOn(process.platform);
   ses.setSpellCheckerEnabled(false);
@@ -1839,7 +1844,7 @@ if (!app.requestSingleInstanceLock()) {
   if (app.isPackaged && !headless) openedPaths.add(pathsIn(process.argv));
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {
-    if (windowsClosedQuits(process.platform, headless)) app.quit();
+    if (!ways.ending && windowsClosedQuits(process.platform, headless)) app.quit();
   });
   app.on("activate", () => { if (!headless) void openWindow(); });
   app.on("web-contents-created", (_e, contents) => {
@@ -1858,7 +1863,8 @@ if (!app.requestSingleInstanceLock()) {
   gpuGuard.beforeSystemEnd(leaveNow);
   app.on("browser-window-created", (_e, w) => { w.on("session-end", () => { systemEnds = true; }); });
   app.on("before-quit", (e) => {
-    if (systemEnds) { leaveNow(); return; }
+    // MOSS ends itself: Electron's own quit waits for every window to close, and one that opens meanwhile (MOSS was still starting) would keep it, and the logout.
+    if (systemEnds) { e.preventDefault(); leaveNow(); prepareStop.abort(); dragsOut.end(); ways.exit(); return; }
     if (!quitTold) {
       e.preventDefault();
       quitTold = true;
@@ -1880,7 +1886,7 @@ if (!app.requestSingleInstanceLock()) {
     // The Mac says it before it asks every app to quit; Linux at a shutdown.
     powerMonitor.on("shutdown", () => { systemEnds = true; });
     // A signal: on Linux a logout, which ends its helpers with it (`leaveAtSignal`).
-    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid); leaveNow(); leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) }); });
+    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid); leaveNow(); leaveAtSignal({ platform: process.platform, helpers, exit: () => ways.exit() }); });
     if ((typeof __MOSS_TEST_BUILD__ === "string") && headless && process.env.MOSS_TEST_SYSTEM_ENDS !== undefined) {
       // The app's own tests: once the named file is there, the system ends the session as it does on this one: it says so, then has the app quit.
       const file = process.env.MOSS_TEST_SYSTEM_ENDS;

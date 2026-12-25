@@ -96,6 +96,9 @@ const WAYS: Record<string, Way> = {
 
 /** The ways another file starts, at these levels too. */
 const ELSEWHERE: Record<string, { file: string; row: string }> = {
+  "a command on another environment, fully automatic": { file: "test/computers/peer-open.test.ts", row: "fully automatic on both: it runs as the person's own, writes outside its folder" },
+  "a command on another environment, ask if risky": { file: "test/computers/peer-open.test.ts", row: "ask if risky: a harmless command at once; the reviewer reads another" },
+  "a command on another environment, accept edits": { file: "test/computers/peer-open.test.ts", row: "accept edits: what the reviewer finds risky asks on the holder's card" },
   "a command the person allowed on its card": { file: "src/bots/tests/approved-run.test.ts", row: "for a bot with no sandbox at its level it runs as the bot's own command would" },
 };
 

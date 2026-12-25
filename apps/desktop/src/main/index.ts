@@ -55,6 +55,7 @@ import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
+import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
@@ -112,7 +113,7 @@ import { readUiPlugins, type UiPluginExtras } from "./ui/model";
 import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
-import { guardContents, hardenSession, installIpc, installUiSession, registerSchemes, startCensus } from "./ui/electron";
+import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
 import { madePageOf, readMadePage } from "./ui/app-page";
 import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
@@ -127,7 +128,6 @@ import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
-import { mayLoad, onceQuiet } from "./quiet-end";
 import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
@@ -268,6 +268,8 @@ if (headless || preview || typeof __MOSS_TEST_BUILD__ === "string") {
 // itself (packages/app-release/src/gpu-guard.ts). Nothing is shown.
 const gpuGuard = installGpuGuard(app, nodeGpuFiles, (l) => console.log(`[desktop] ${l}`));
 const drawnPlain = watchDrawing(app, (plain) => runtime?.setOpaque(plain));
+/** The app's one end, whoever asks for it: a Quit, the system, an update. */
+const ways = new Leaving({ app, answers: pageAnswers, windows: () => BrowserWindow.getAllWindows(), log: (line) => log(line) });
 // A headless run, a test-marked build and the acceptance run's build play no sound: the bots' voices still play through
 // the player (its clock and counters run), muted at Chromium's output.
 const silent = headless || preview || typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string";
@@ -396,7 +398,7 @@ const installs = new InstallGate({
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);
     if (relaunch) app.relaunch();
-    app.exit(relaunch ? 0 : 1);
+    ways.exit(relaunch ? 0 : 1);
   },
   after: (ms, fn) => { setTimeout(fn, ms); },
   every: (ms, fn) => {
@@ -474,7 +476,10 @@ if (!app.requestSingleInstanceLock()) {
     });
   });
   app.on("before-quit", (event) => {
-    if (leaving || shuttingDown) return;
+    if (leaving) return;
+    // The system ends the app: it ends itself. Electron's own quit closes the windows that are open now and waits for the list to be empty, and one that opens
+    // after that (the app was still starting) keeps the app, and with it the logout.
+    if (shuttingDown) { event.preventDefault(); log("quit (os): the system ends the app (the engine is not told to quit)"); prepareStop.abort(); newSessionKey.close(); exitApp(); return; }
     // The OS asked (the Dock's Quit): the app's own Quit stops both halves, so it asks first.
     event.preventDefault();
     void requestQuit("os");
@@ -550,7 +555,7 @@ async function ready(): Promise<void> {
       if (signalled) { app.exit(0); return; }
       const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid);
       systemEndsApp();
-      leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) });
+      leaveAtSignal({ platform: process.platform, helpers, exit: () => ways.exit() });
     });
   }
   // A laptop suspends: the lease goes without leaving, so the bots are taken while this computer sleeps (§6.4,
@@ -2849,7 +2854,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
-  if (gate.apply && engineAway.takeBack()) { engineBackAt = Date.now(); runtime.engineBack(); }
+  if (gate.apply && engineAway.takeBack()) runtime.engineBack();
   if (settings.success) {
     // An engine that has just come up hears again what was said before it.
     if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
@@ -2981,8 +2986,6 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
 }
 
 /** The engine went while a window was showing: said over it once it lasts, and the windows are drawn anew by the next one (`loadRegistry`). */
-/** When the windows were last drawn anew for an engine that came back. */
-let engineBackAt = 0;
 const engineAway = new EngineAway({
   later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
   changed: () => { for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" }); },
@@ -3069,7 +3072,7 @@ async function requestQuit(source: string): Promise<void> {
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
   // the host and the bots keep working (spec §3.1). Stand-in until the pair is retired (lanes RT, RL, then HS).
   if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await privateChats.end(pair.client); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
-  if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(true); return; }
+  if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(); return; }
   const client = pair?.client;
   let status: unknown, answers = true;
   try {
@@ -3110,14 +3113,9 @@ async function restart(safe: boolean): Promise<void> {
   exitApp();
 }
 
-function exitApp(atOnce = false): void {
+function exitApp(): void {
   leaveApp();
-  // (`quiet-end.ts`. MOSS Code's own windows alone: a web page in the browser's panel that is slow keeps nobody.)
-  const windows = () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed());
-  if (atOnce || !mayLoad(engineBackAt, Date.now()) || windows().length === 0) return app.exit(0);
-  const loading = () => windows().some((w) => w.webContents.isLoading());
-  for (const w of windows()) w.hide();
-  onceQuiet({ loading, now: Date.now, later: (fn, ms) => void setTimeout(fn, ms) }, () => app.exit(0));
+  ways.exit();
 }
 
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */

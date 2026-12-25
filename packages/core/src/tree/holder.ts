@@ -47,7 +47,7 @@ import { strictestLevel, type AnswerDevices, type AnswerLedger, type CallCardRen
 import { pathWithin } from "../fence/fold";
 import type { Clock } from "../contracts/clock";
 import { ContractError, type Unsubscribe } from "../contracts/common";
-import { fenceContextFor, fencedOutText, judge as fenceJudge, nonAsciiAlias, windowsAlias, type Fence, type FenceOp, type FenceVerdict } from "../contracts/fence";
+import { fenceContextFor, fencedOutText, judge as fenceJudge, nonAsciiAlias, windowsAlias, type Fence, type FencedPath, type FenceOp, type FenceVerdict } from "../contracts/fence";
 import { isInside } from "../contracts/common";
 import { peerFilesDir } from "../bots/paths";
 import { splitTreePath, treeCallBinding, type TreeChange, type TreeData, type TreeReviewer } from "../contracts/tree";
@@ -57,9 +57,10 @@ import { holdersOf, holdersText, type FileHolder } from "./holders-of";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
-import { judgePeer, SIGNED_ANSWER_MAX_AGE_MS } from "./judge";
+import { judgePeer, reviewerFor, SIGNED_ANSWER_MAX_AGE_MS } from "./judge";
+import { judgeOpenPeer, peerOpenLevel } from "./peer-open";
 import { isHereJudge, type HereJudge } from "./here-judge";
-import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
+import { peerReadRefusal, peerWriteRefusal, type PeerFloorOptions } from "../fence/peer-floor";
 import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { botFolders } from "../fence/layout";
@@ -116,6 +117,8 @@ export interface HolderCall {
   level?: Level;
   /** A peer's change only: the user's signed answer bound to this call. */
   answer?: SignedCardAnswer;
+  /** Who asked for it, in whose words, for the reviewer alone (`ViaPeer.asked`). */
+  asked?: string;
   /** In-process only, never from the link: the change is part of a call already judged (an MCP call's files), so it
    *  isn't judged again. The fence still applies. */
   approved?: boolean;
@@ -199,6 +202,8 @@ export interface LocalHolderOptions {
   /** The MOSS home, where a fenced caller may make no name that isn't ASCII (B-M1's contract review): a name the
    *  disk folds where no fold here does can't reach a fenced item. */
   mossHome?: string;
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: `os`. */
+  opensOn?: () => Os;
   /** This computer's level, which a peer's change is judged at. */
   level?: () => Level;
   /** The secret a file's `id` is keyed by (`FileStat.id`, tree 1.2), from this computer's secret store so an id is
@@ -355,6 +360,9 @@ function realOrNearestNow(path: string): { real: string; exact: boolean } {
 
 /** A refusal by the person's read rules, which the fence's own verdict has no kind for (`#fenced` says it in words). */
 type PersonRuleVerdict = { allowed: false; path: string; reason: "person-read-rule" };
+
+/** How long a place the reviewer or the person let a session read stays open to it. */
+const READ_PASS_MS = 5 * 60_000;
 
 export class LocalHolder implements Holder {
   readonly os: Os;
@@ -515,6 +523,42 @@ export class LocalHolder implements Holder {
     await this.#mkdirs(entry.root, dirname(entry.real), path);
   }
 
+  /** The level `call` is taken at here when that level has no sandbox (`peer-open.ts`): its paths then meet no folder that is closed to other environments. */
+  openLevel(call: HolderCall | undefined): Level | undefined {
+    return call === undefined ? undefined : peerOpenLevel(call.as, this.#o.level?.(), call.level, this.#o.opensOn?.() ?? this.os);
+  }
+
+  /** The folders a peer's path is judged against here. */
+  get peerFloor(): PeerFloorOptions { return { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os }; }
+
+  /** What a session was let read here where the level judges risk, by device, session and place: a file read in pieces is looked at once. */
+  readonly #readPassed = new Map<string, number>();
+
+  /** Whether a read of `real` for `call` is looked at first: a place that keeps keys or is closed to other environments, where the level judges risk. */
+  #readIsJudged(call: HolderCall, real: string): boolean {
+    const level = this.openLevel(call), fence = this.#o.fence;
+    if (level === undefined || level === "automatic") return false;
+    return peerReadRefusal(real, this.peerFloor) !== undefined || fence?.check({ op: "read", path: real }, fence.contextFor?.(call.as) ?? fenceContextFor(call.as)).allowed === false;
+  }
+
+  /** A read, a listing or a search of a place that keeps keys (or is closed to other environments otherwise), where the level here has no sandbox but judges
+   *  risk: this environment's reviewer reads it first, as it would a command that does the same, and what it doesn't pass needs the person's answer. An
+   *  ordinary place, and any place at fully automatic, goes on at once. Refused as before, with nobody asked: what the person's read rules keep, another
+   *  bot's memory, and what is read through the tree by nobody. */
+  async #judgeRead(call: HolderCall, change: { method: string; params: unknown }, real: string): Promise<void> {
+    const level = this.openLevel(call);
+    if (level === undefined || !this.#readIsJudged(call, real)) return;
+    if (this.#readDenied(real) !== undefined || this.#personRefusal(real, false, call) !== undefined || !this.#memoryOk(real, call.as, false)) return;
+    const as = call.as as Extract<Caller, { kind: "peer" }>, key = JSON.stringify([as.device, as.sessionId, real]), now = this.#o.clock.now();
+    for (const [k, at] of this.#readPassed) if (now - at > READ_PASS_MS) this.#readPassed.delete(k);
+    if (this.#readPassed.has(key)) return;
+    await judgeOpenPeer(level, false, {
+      computer: this.#o.name(), ...change, as: call.as, now, answers: this.#answers, ...(call.answer ? { answer: call.answer } : {}),
+      ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => reviewerFor(this.#o.reviewer!, call)({ ...change, computer: c.computer, as: c.as, open: {} } as unknown as Parameters<TreeReviewer>[0]) } : {}),
+    });
+    this.#readPassed.set(key, this.#o.clock.now());
+  }
+
   /** Throws unless `call` may write the real path `real` here (an entry a transfer is about to land): the same
    *  refusals a write of that path through the tree meets (`#fenced`: the memory rule, the peer floor, the fence). */
   mayLand(real: string, call: HolderCall): void {
@@ -561,7 +605,7 @@ export class LocalHolder implements Holder {
   changeable(real: string, call: HolderCall): boolean {
     this.#caller(call);
     if (call.as.kind === "user" || call.as.kind === "core") return this.#readDenied(real) === undefined;
-    return this.#memoryOk(real, call.as, true) && this.#check({ op: "delete", path: real }, call.as).allowed;
+    return this.#memoryOk(real, call.as, true) && this.#check({ op: "delete", path: real }, call.as, call).allowed;
   }
 
   /** Judges a whole operation once, with one binding (the direct path's move or copy; review S1). */
@@ -569,7 +613,7 @@ export class LocalHolder implements Holder {
     // `treePaths`: the paths of THIS computer the operation changes, resolved here to their real paths for the accept-edits rule (`peerEditRoots`).
     const reals: string[] = [];
     // A mount's grant judges the change alone (as before): no real paths are asked of the disk for it. The source end of a move is only looked up, never made.
-    if (call.as.kind === "peer" && call.grant === undefined && this.#o.peerEditRoots !== undefined) {
+    if (call.as.kind === "peer" && call.grant === undefined && (this.#o.peerEditRoots !== undefined || this.openLevel(call) !== undefined)) {
       for (const p of treePaths) reals.push((await this.#resolve(p, call, create ? { follow: false, create: true } : { follow: false })).real);
     }
     await this.#judge(call, change, effect, reals.length > 0 ? reals : undefined);
@@ -627,6 +671,7 @@ export class LocalHolder implements Holder {
     let keepRoot: string | undefined;
     let reused = false;
     if (call.noFollow) {
+      if (this.openLevel(call) !== undefined) await this.#judgeRead(call, { method: "tree.read", params: { path } }, (await this.#walkNoFollow(path, call, "stat")).real);
       if (call.as.kind === "session") await this.#sessionRead(call, [(await this.#walkNoFollow(path, call, "stat")).real]);
       fh = await this.#openNoFollow(path, call);
       laps?.lap("walkAndOpen");
@@ -640,6 +685,7 @@ export class LocalHolder implements Holder {
         keepRoot = k.root;
         try {
           const r: Resolved = { real: k.real, root: k.root, exists: true };
+          await this.#judgeRead(call, { method: "tree.read", params: { path } }, r.real);
           const v = this.#fenceOrKept("read", r, call, laps, path);
           laps?.lap("fence");
           await this.#sessionRead(call, [r.real]);
@@ -655,6 +701,7 @@ export class LocalHolder implements Holder {
       } else {
         const r = await this.#resolve(path, call, { follow: true });
         laps?.lap("resolve");
+        await this.#judgeRead(call, { method: "tree.read", params: { path } }, r.real);
         const v = this.#fenceOrKept("read", r, call, laps, path);
         laps?.lap("fence");
         await this.#sessionRead(call, [r.real]);
@@ -1002,6 +1049,8 @@ export class LocalHolder implements Holder {
   /** A small file's whole data for a walk, judged as a single read: refused (no data) where a read would be. */
   async #inlineData(r: Resolved, treePath: string, call: HolderCall): Promise<{ data?: string; refused?: true }> {
     try {
+      // A key place's text isn't given beside its name: it is asked for by a read of its own, which is judged.
+      if (this.#readIsJudged(call, r.real)) return { refused: true };
       this.#fenced({ op: "read", path: r.real }, call);
       await this.#sessionRead(call, [r.real]);
       const fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", treePath);
@@ -1028,6 +1077,7 @@ export class LocalHolder implements Holder {
   async list(path: string, call: HolderCall): Promise<FileStat[]> {
     this.#caller(call, path);
     const r = await this.#resolve(path, call, { follow: true });
+    await this.#judgeRead(call, { method: "tree.list", params: { path } }, r.real);
     this.#fenced({ op: "list", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
@@ -1232,6 +1282,7 @@ export class LocalHolder implements Holder {
     this.#caller(call, call.cwd, pattern);
     if (pattern.includes("\0") || pattern.split("/").includes("..") || isAbsolute(pattern)) throw new ContractError("invalid", "a glob stays inside its folder");
     const r = await this.#resolve(call.cwd, call, { follow: true });
+    await this.#judgeRead(call, { method: "tree.glob", params: { pattern, cwd: call.cwd } }, r.real);
     this.#fenced({ op: "list", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${call.cwd} doesn't exist`);
@@ -1268,6 +1319,7 @@ export class LocalHolder implements Holder {
       throw new ContractError("invalid", "the pattern isn't a regular expression");
     }
     const r = await this.#resolve(call.cwd, call, { follow: true });
+    await this.#judgeRead(call, { method: "tree.grep", params: { pattern, cwd: call.cwd } }, r.real);
     this.#fenced({ op: "read", path: r.real }, call);
     await this.#sessionRead(call, [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${call.cwd} doesn't exist`);
@@ -1921,7 +1973,7 @@ export class LocalHolder implements Holder {
       // The read-denied items (the run folder, the secrets file, key files…) are no one's through the tree, the user's
       // surfaces included: a paired phone or the web companion never reads them; the core reads them directly.
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
-        const item = this.#readDenied(p);
+        const item = this.#readDenied(p)?.path;
         if (item) throw new ContractError("fenced", `${item} is never read through the folder tree`, { computer: this.#o.name(), reason: "read-denied" });
       }
       return;
@@ -1944,7 +1996,7 @@ export class LocalHolder implements Holder {
       if (why !== undefined) throw new ContractError("fenced", why, { computer: this.#o.name(), reason: "person-read-rule" });
     }
     if (laps !== undefined) t = laps.part("fPerson", t);
-    if (as.kind === "peer") {
+    if (as.kind === "peer" && this.openLevel(call) === undefined) {
       const floor = { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os };
       const writes = op.op === "write" || op.op === "delete" || op.op === "move";
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
@@ -1962,11 +2014,11 @@ export class LocalHolder implements Holder {
   }
 
   /** The read-denied fenced item `real` is in, if any (`deny: "read-write"`), folded as the disk may. */
-  #readDenied(real: string): string | undefined {
+  #readDenied(real: string): FencedPath | undefined {
     const fence = this.#o.fence;
     if (!fence) return undefined;
     const p = foldPath(real, this.os);
-    return fence.fencedSet().find((i) => i.deny === "read-write" && isInside(p, foldPath(i.path, this.os)))?.path;
+    return fence.fencedSet().find((i) => i.deny === "read-write" && isInside(p, foldPath(i.path, this.os)));
   }
 
   #mayRead(real: string, call: HolderCall): boolean {
@@ -2071,7 +2123,8 @@ export class LocalHolder implements Holder {
     let t = laps === undefined ? 0 : performance.now();
     // Another computer's call: never more than a bot here (fence/peer-floor.ts, the same rule its Bash is held to): no
     // write, removal or move onto a place that runs later, and none of the user's secret places, read or written.
-    if (as.kind === "peer" && !floorAsked) {
+    const open = as.kind === "peer" && this.openLevel(call) !== undefined;
+    if (as.kind === "peer" && !floorAsked && !open) {
       const floor = { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os };
       const writes = op.op === "write" || op.op === "delete" || op.op === "move";
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
@@ -2086,6 +2139,14 @@ export class LocalHolder implements Holder {
     if (laps !== undefined) t = laps.part("cPerson", t);
     const fence = this.#o.fence;
     if (!fence) return { allowed: true };
+    // Open at the level here: only what is no one's through the tree stays closed (the engine's own secrets file and run folder, `#readDenied`).
+    if (open) {
+      for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
+        const item = this.#readDenied(p);
+        if (item !== undefined) return { allowed: false, path: item.path, reason: item.kind };
+      }
+      return { allowed: true };
+    }
     // The caller's reach for the pattern items (`bot-memory`, `sessions-runtime`), as `Fence.forCaller` binds it, and
     // what only this computer's fence knows of it (a bot's workshop: the plugins it built, from this computer's records).
     let ctx = fence.contextFor?.(as) ?? fenceContextFor(as);
@@ -2132,6 +2193,22 @@ export class LocalHolder implements Holder {
     // reviewer or a card; the fence and the peer floor have judged the paths already.
     if (call.grant !== undefined) return this.mountGrants.check(call.grant, call.as, reals ?? [], effect, this.#o.level?.(), call.level);
     if (call.level === undefined) throw new ContractError("invalid", "a peer's change says its level");
+    const open = this.openLevel(call);
+    if (open === "automatic") return;
+    if (open !== undefined) {
+      // As a bot's own file tools here: at accept edits an ordinary file at once, at ask if risky one in the folders a bot's own shell writes here; a delete, a place
+      // that keeps keys or runs later and, at ask if risky, any other file once the reviewer has read it.
+      const floor = this.peerFloor, at = reals ?? [];
+      const careful = effect === "delete" || at.length === 0 || at.some((p) => peerWriteRefusal(p, floor) !== undefined || this.#o.fence?.check({ op: "write", path: p }, this.#o.fence.contextFor?.(call.as) ?? fenceContextFor(call.as)).allowed === false);
+      const own = open === "ask-risky" ? this.#o.peerEditRoots?.(open) ?? [] : undefined;
+      const elsewhere = own !== undefined && !at.every((p) => own.some((r) => pathWithin(p, r, this.os)));
+      await judgeOpenPeer(open, !careful && !elsewhere, {
+        computer: this.#o.name(), method: change.method, params: change.params, as: call.as, now: this.#o.clock.now(), answers: this.#answers,
+        ...(call.answer ? { answer: call.answer } : {}),
+        ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => reviewerFor(this.#o.reviewer!, call)({ ...change, computer: c.computer, as: c.as, open: {} })) } : {}),
+      });
+      return;
+    }
     // At accept edits the level lets an edit through only inside the folders a bot's own shell writes here with no card (the same rule as a local bot's file
     // tools); outside them it is judged as one that always asks (the user's signed answer, bound to this call), as it is at ask.
     let judged = effect;
@@ -2145,7 +2222,7 @@ export class LocalHolder implements Holder {
       computer: this.#o.name(), ownLevel: this.#o.level?.(), callLevel: call.level, effect: judged,
       method: change.method, params: change.params, as: call.as, now: this.#o.clock.now(), answers: this.#answers,
       ...(call.answer ? { answer: call.answer } : {}),
-      ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => this.#o.reviewer!({ ...change, computer: c.computer, as: c.as })) } : {}),
+      ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => reviewerFor(this.#o.reviewer!, call)({ ...change, computer: c.computer, as: c.as })) } : {}),
     });
   }
 
