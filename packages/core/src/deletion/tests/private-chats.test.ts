@@ -15,6 +15,8 @@ import type { ApprovalRequest } from "../../contracts/approval-broker";
 import { sendCoreEvent } from "../../ipc/core-events";
 import type { MossConn } from "../../ipc/moss";
 import { DurableSessionHost } from "../../sessions/durable-host";
+import { MossUsageCounter } from "../../usage/counter";
+import { mossUsageDbPath, UsageLedger } from "../../usage/ledger";
 import { PRIVATE_KEPT_MS, PrivateChats } from "../private-chats";
 
 const cleanups: (() => void)[] = [];
@@ -35,17 +37,19 @@ function world() {
   };
   const { host, chats } = engine();
   host.open({ id: "c_open", kind: "coding", computer: "Studio", title: "The table", root: "home/Studio/table" }, new FakeSessionDriver());
+  const drivers = new Map<string, FakeSessionDriver>();
   const start = async (id = "c_private") => {
+    drivers.set(id, new FakeSessionDriver());
     const folder = chatFolderOf(home, id);
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "notes.txt"), SECRET);
-    host.open({ id, kind: "coding", computer: "Studio", root: `home/Studio/${id}`, backend: "moss-code", chat: {}, private: true }, new FakeSessionDriver());
+    host.open({ id, kind: "coding", computer: "Studio", root: `home/Studio/${id}`, backend: "moss-code", chat: {}, private: true }, drivers.get(id)!);
     noteAgentSession(home, id, SAVED);
     await host.sendUser(id, { text: SECRET, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: clock.now() });
     await flush();
     return folder;
   };
-  return { home, clock, host, chats, runtime, engine, start, windows: (on: boolean) => { open = on; if (!on) chats.windowClosed(); } };
+  return { home, clock, host, chats, runtime, engine, start, drivers, windows: (on: boolean) => { open = on; if (!on) chats.windowClosed(); } };
 }
 
 /** Every file under MOSS's home and the chats' folders that names it or holds its words. */
@@ -91,6 +95,24 @@ test("closing it deletes it for good, and no other session can be closed so", as
   await t.chats.close("c_private");
   await expect(t.chats.close("c_open")).rejects.toThrow("Only a private chat");
   expect(t.host.get("c_open")).toBeDefined();
+});
+
+test("what it used is in Usage's sum as Private chats, with neither the chat nor the time of day", async () => {
+  const t = world(), ledger = new UsageLedger({ path: mossUsageDbPath(t.home), computer: "Studio" });
+  const counter = new MossUsageCounter({ ledger, host: t.host });
+  cleanups.push(() => { counter.stop(); ledger.close(); });
+  void counter.start();
+  await t.start();
+  const driver = t.drivers.get("c_private")!;
+  driver.emit({ type: "turn_usage", model: "openai/gpt-6", inputTokens: 300, outputTokens: 40, costUsd: 0.25 });
+  driver.end({ text: SECRET, usage: { inputTokens: 300, outputTokens: 40 } });
+  await flush();
+  const day = new Date(t.clock.now()).setHours(0, 0, 0, 0);
+  expect(ledger.rows({ since: 0 }).rows).toEqual([{ id: expect.any(String), computer: "Studio", source: "moss", at: day, provider: "openai", model: "openai/gpt-6", session: "private-chats", inputTokens: 300, outputTokens: 40, costUsd: 0.25 }]);
+  expect(ledger.summary({ from: 0, to: t.clock.now() + 1, groupBy: "source" })).toEqual([{ key: "private-chats", inputTokens: 300, outputTokens: 40, costUsd: 0.25 }]);
+  await t.chats.close("c_private");
+  await ledger.flushed();
+  expect([ledger.totals().costUsd, left(t.home)]).toEqual([0.25, []]);
 });
 
 test("with no window of MOSS Code left it goes after a minute; one that comes back in time finds it", async () => {

@@ -14,7 +14,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { UsageRow, UsageSource } from "@waifucave/moss-protocol";
+import { PRIVATE_CHATS_USAGE, type UsageRow, type UsageSource } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 
 export const LEDGER_SCHEMA_VERSION = 1;
@@ -272,7 +272,7 @@ export class UsageLedger {
       return out([...days.values()].sort((a, b) => (a.k < b.k ? -1 : 1)));
     }
     const key = {
-      source: "source",
+      source: `CASE WHEN session = '${PRIVATE_CHATS_USAGE}' THEN session ELSE source END`,
       model: "COALESCE(model, 'unknown')",
       bot: "COALESCE(bot, '-')",
       computer: "computer",

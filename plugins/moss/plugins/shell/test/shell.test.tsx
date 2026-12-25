@@ -1183,7 +1183,7 @@ describe("the shell", () => {
     expect(route()).toContain('"route":"plugins"');
   });
 
-  test("a private chat's tab asks once before it closes, and closing it deletes it; Keep open leaves it", async () => {
+  test("closing a private chat's tab deletes it, with no question; one that couldn't be deleted stays open and says so", async () => {
     const own: SessionView = { ...SESSIONS.find((s) => s.kind === "coding")!, id: "own", title: "A present", chat: {}, private: true };
     let away = true;
     const { core } = await mount({ route: { route: "agent", params: { session: "own" } }, tabs: ["code-1", "own"] }, [], SESSIONS, undefined, {}, { "session.closePrivate": () => { if (away) throw new Error("away"); return { ok: true }; } } as never);
@@ -1191,16 +1191,11 @@ describe("the shell", () => {
     await act(async () => { core.emit("session_changed", { type: "session_changed", session: own } as never); await settle(20); });
     const close = () => fireEvent.click(document.querySelector(".cl-tab[data-selected] .cl-tab__close")!);
     const asked = () => core.calls.filter((c: { method: string }) => c.method === "session.closePrivate").map((c: { params: unknown }) => c.params);
-    close();
-    expect(screen.getByRole("alertdialog").textContent).toContain("Close the private chat? It isn't saved, so it's gone for good.");
-    fireEvent.click(screen.getByRole("button", { name: "Keep open" }));
-    expect([title(), asked()]).toEqual(["A present", []]);
     // An engine that can't be reached: it stays, and says so.
-    close();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Close and delete" })); await settle(20); });
-    expect([title(), screen.getByRole("alert").textContent]).toEqual(["A present", "It couldn't be deleted now, so it's still open."]);
+    await act(async () => { close(); await settle(20); });
+    expect([title(), screen.getByRole("alertdialog").textContent]).toEqual(["A present", expect.stringContaining("The private chat couldn't be deleted now, so it's still open.")]);
     away = false;
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Close and delete" })); await settle(20); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); await settle(20); });
     expect([screen.queryByRole("alertdialog"), title() === "A present", asked()]).toEqual([null, false, [{ id: "own" }, { id: "own" }]]);
   });
 

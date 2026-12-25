@@ -5,7 +5,7 @@
 // * the last window of MOSS Code is gone: after a minute, since a connection that breaks for a moment comes back to the same open chat;
 // * the engine starts: at once, before anything is opened (`DurableSessionHost.takeLeftPrivate`: such a chat isn't opened again).
 //
-// It goes as any session the person deletes does (`session-rpc.ts`), without the card: closing it is the person's own press, and its window asks.
+// It goes as any session the person deletes does (`session-rpc.ts`), without the card: closing it is the person's own press, and what it is for.
 import { SESSIONS_METHODS } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";

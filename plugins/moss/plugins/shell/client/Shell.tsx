@@ -100,8 +100,6 @@ export interface ShellStart {
   search?: FoundKind | true;
   /** It opens as the box for a new session's first message. */
   composing?: boolean;
-  /** The question before this private chat's tab closes stands over the window. */
-  closesPrivate?: string;
   /** The side of the window a page of neither starts on (`side.ts`); none: coding. */
   side?: Sides["side"];
   /** Where the person has been, the place shown last. */
@@ -383,7 +381,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     return () => { heard?.(); gone?.(); };
   }, [core]);
   const isPrivate = (id: string | undefined): boolean => sessions?.some((x) => x.id === id && x.private === true) === true;
-  const [endsPrivate, setEndsPrivate] = useState<{ id: string; note?: string; then: () => void } | undefined>(props.start?.closesPrivate === undefined ? undefined : { id: props.start.closesPrivate, then: () => undefined });
+  // A private chat is deleted as it closes, without a question. Only one that couldn't be is said, and stays open.
+  const [endsPrivate, setEndsPrivate] = useState<{ id: string; then: () => void } | undefined>(undefined);
+  const endPrivate = (id: string, then: () => void) => {
+    setEndsPrivate(undefined);
+    (core === undefined ? Promise.reject(new Error("no engine")) : core.call("session.closePrivate", { id })).then(then, () => setEndsPrivate({ id, then }));
+  };
   const besideAgent = useBesideAgent(core as never, session?.kind === "coding" ? session.backend : undefined);
   const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id), [sessions, session?.id]);
   const [sideAsks, setSideAsks] = useState<Readonly<Record<string, SideAsk>>>({});
@@ -628,7 +631,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
   const closeSessionTab = (id: string) => {
     if (shownId !== id) {
-      if (isPrivate(id)) return setEndsPrivate({ id, then: () => dropTab(id) });
+      if (isPrivate(id)) return endPrivate(id, () => dropTab(id));
       dropTab(id);
       return;
     }
@@ -636,9 +639,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const rest = openTabs.filter((t) => t.id !== id);
     const next = rest[at] ?? rest[at - 1];
     const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next.id } } : { route: "start", params: {} };
-    const finish = () => { dropTab(id); go(to); };
-    // Closing it deletes it: asked once, whatever else its panels hold.
-    if (isPrivate(id)) return setEndsPrivate({ id, then: finish });
+    const leave = () => { dropTab(id); go(to); };
+    const finish = isPrivate(id) ? () => endPrivate(id, leave) : leave;
     const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
     if (heldId === undefined) finish();
     else guard.request(titleOfView(heldId), elOfView(heldId), finish);
@@ -1467,14 +1469,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     </Window>
     {guard.dialog}
     {endsPrivate !== undefined && (
-      <CloseConfirm
-        title="" words={{ text: S.privateClose, close: S.closeAndDelete, ...(endsPrivate.note === undefined ? {} : { note: endsPrivate.note }) }}
-        onKeep={() => setEndsPrivate(undefined)}
-        onClose={() => {
-          const { id, then } = endsPrivate;
-          (core === undefined ? Promise.reject(new Error("no engine")) : core.call("session.closePrivate", { id })).then(() => { setEndsPrivate(undefined); then(); }, () => setEndsPrivate({ id, then, note: S.privateNotClosed }));
-        }}
-      />
+      <CloseConfirm title="" words={{ text: S.privateNotClosed, close: S.closeAgain }} onKeep={() => setEndsPrivate(undefined)} onClose={() => endPrivate(endsPrivate.id, endsPrivate.then)} />
     )}
     {wantsSettings && pinned === undefined && (
       <div hidden data-settings-rows=""><Spot name="main" spotKey="settings" props={{ route: "settings", params: {}, navigate, onActions: setSettingActions }} /></div>

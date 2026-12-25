@@ -37,7 +37,7 @@ import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREF
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { Pair, type PairState } from "./pair/pair";
-import { mayLeave, privateCloseQuestion, quitQuestion, systemEnds, type QuitChoice } from "./pair/quit";
+import { mayLeave, quitQuestion, systemEnds, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
 import { endTalksWithSleep, ENGINE_SAID, requestSendWith, requestTalk, requestUserSend } from "./ui/engine-send";
 import { sentFiles } from "./ui/sent-with";
@@ -520,7 +520,7 @@ async function ready(): Promise<void> {
     // macOS: an app with unsaved work holds a logout and asks (the quit the system then asks for goes through `requestQuit`, whose Keep
     // open stops it, and the system says the app stopped the logout). The question is shown even with no window (the native dialog).
     // Linux: the system gives a delay lock of seconds, not time to answer, so no block there: it goes through as before.
-    if (process.platform === "darwin" && unsavedPanels().length > 0) { systemEndsAt = Date.now(); return; }
+    if (process.platform === "darwin" && heldPanels().length > 0) { systemEndsAt = Date.now(); return; }
     shuttingDown = true;
   });
   // A TERM, INT or HUP (a logout on Linux, a kill, a terminal) is no person at a card: the app leaves at once, asks nothing and doesn't tell the engine to quit.
@@ -1461,7 +1461,8 @@ function tellBell(): void {
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
   tellNotices();
 }
-/** The private chats of this app's window (`SessionView.private`): nobody else keeps one, so they count as unsaved work, and go as the window does. */
+/** The private chats of this app's window (`SessionView.private`): nobody else keeps one, so an update or a restart of the
+ *  app asks before it takes one along. Closing the window or quitting deletes them without a question: that is what the person chose them for. */
 const privateChats = new Set<string>();
 const PRIVATE_CHAT_HELD = "Your private chat";
 let engineHasPrivateChats = false;
@@ -2935,14 +2936,15 @@ async function openFor(pluginId: string, target: OpenTarget): Promise<void> {
  *  (`UiRuntime.heldTitles`, from each frame's `useHoldAwake`). What Quit and the app's own restart ask about, and what an install's gate reads. */
 /** A test's one answer to the unsaved-work question (the quit seam below): set for the one quit it asks for. */
 let testQuitAnswer: QuitChoice | undefined;
-const unsavedPanels = (): string[] => [...(runtime?.heldTitles() ?? []), ...[...privateChats].map(() => PRIVATE_CHAT_HELD)];
+const heldPanels = (): string[] => [...(runtime?.heldTitles() ?? [])];
+const unsavedPanels = (): string[] => [...heldPanels(), ...[...privateChats].map(() => PRIVATE_CHAT_HELD)];
 
 /** One question for the whole app before it quits or restarts: it names every panel that holds unsaved work, in any window, and Keep open
  *  cancels. Nothing held: no question. A logout or a shutdown (`shuttingDown`, on macOS, Windows and Linux alike) never asks (the system would only kill the app waiting on
  *  a card), and a headless run answers from MOSS_TEST_QUIT_CHOICE (cancel keeps the app; anything else quits). True: go on. */
 async function unsavedAllowed(source: string): Promise<boolean> {
   return mayLeave({
-    shuttingDown: shuttingDown || signalled, source, titles: unsavedPanels(), log,
+    shuttingDown: shuttingDown || signalled, source, titles: source === "update" || source === "restart" ? unsavedPanels() : heldPanels(), log,
     ask: async (q) => {
       if (preview) return "quit";
       if (testQuitAnswer !== undefined) return testQuitAnswer;
@@ -2951,17 +2953,6 @@ async function unsavedAllowed(source: string): Promise<boolean> {
       return q.buttons[r.response]?.id ?? "cancel";
     },
   });
-}
-
-/** The main window is to close with a private chat in it: the one question, and on the yes it is deleted. */
-async function closeWithPrivateChats(win: BrowserWindow): Promise<boolean> {
-  const q = privateCloseQuestion();
-  if (!headless && !preview) {
-    const r = await dialog.showMessageBox(win, { type: "question", message: q.message, detail: q.detail, buttons: q.buttons.map((b) => b.label), defaultId: 0, cancelId: 0, noLink: true });
-    if (q.buttons[r.response]?.id !== "quit") return false;
-  }
-  await endPrivateChats();
-  return true;
 }
 
 async function requestQuit(source: string): Promise<void> {
@@ -3211,7 +3202,8 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   win.on("close", (event) => {
     if (privateChats.size === 0 || closing || leaving || shuttingDown) return;
     event.preventDefault();
-    void closeWithPrivateChats(win).then((go) => { if (go && !win.isDestroyed()) { closing = true; win.close(); } });
+    win.hide();
+    void endPrivateChats().finally(() => { if (!win.isDestroyed()) { closing = true; win.close(); } });
   });
   win.on("closed", () => {
     runtime.closeWindow(id);
@@ -3229,7 +3221,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   // the question shows, and Windows lists MOSS as the app preventing it; Keep open leaves that to the person's choice there. Without
   // unsaved work nothing is delayed. (Electron takes no reason text for that list.)
   win.on("query-session-end", (event) => {
-    if (unsavedPanels().length === 0) return;
+    if (heldPanels().length === 0) return;
     event.preventDefault();
     void unsavedAllowed("session").then((go) => { if (go) { shuttingDown = true; app.quit(); } });
   });
