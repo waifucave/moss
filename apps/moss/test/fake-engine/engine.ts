@@ -180,6 +180,8 @@ export interface FakeEngine {
   /** Replaces what a bot's conversation reads as (`bot.conversation`'s pages), as the engine's does when its log was set back on
    *  this computer: the events as given, with their own seqs; nothing is sent live. */
   setTalk(bot: string, events: Record<string, unknown>[]): void;
+  /** What a bot's conversation holds now, as `setTalk` takes it. */
+  talkOf(bot: string): Record<string, unknown>[];
   /** The coding sessions `session.list` lists, and the agents `agent.backends` serves: none until they are set. */
   coding: { sessions: readonly unknown[]; backends: readonly unknown[] };
   /** What `session.replyFileOpen` answers for a reply's file, by its number: there, until it is set. */
@@ -1029,7 +1031,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
-    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, coding, files, hear,
+    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, talkOf: (bot) => [...(talk.get(bot) ?? [])], coding, files, hear,
     calls: () => [...log],
     answered: () => [...answered],
     placements: () => router.list(),
