@@ -60,6 +60,8 @@ import {
   HELPERS,
   HELPERS_AT_WORK,
   HELPERS_OPEN,
+  MANY_AGENTS,
+  MANY_AT_WORK,
   TOOLS_OPEN,
   VISUAL,
   VISUAL_FALLBACK,
@@ -292,6 +294,12 @@ export const stories: Story[] = [
     title: "Agents sent off together",
     notes: "One row that stays one: both at work; one of them back, opened, each with how it stands; both back.",
     render: () => <View items={HELPERS} turn={{ running: false }} background={{ agents: 3, commands: 0, atWork: HELPERS_AT_WORK }} initialExpanded={HELPERS_OPEN} />,
+  },
+  {
+    id: "conversation/many-agents",
+    title: "Many agents at work",
+    notes: "One row for all of them, with how many are back and what they used so far.",
+    render: () => <View items={MANY_AGENTS} turn={{ running: false }} background={{ agents: 6, commands: 0, atWork: new Set([MANY_AT_WORK.call]), many: MANY_AT_WORK }} />,
   },
   {
     id: "conversation/connector-steps",

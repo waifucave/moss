@@ -153,6 +153,14 @@ export const HELPERS: ConversationItem[] = [user(at(0, 14, 0), "Have two helpers
 export const HELPERS_AT_WORK = new Set([...BOTH, ONE[1]!].map((x) => x.call.callId));
 export const HELPERS_OPEN = [ONE[0]!.id];
 
+/** A task of many agents that runs, sent off after the agent looked around. */
+const MANY_CALL = tool(at(0, 14, 0), { name: "Workflow", output: "" });
+export const MANY_AGENTS: ConversationItem[] = [
+  user(at(0, 14, 0), "Go through all the texts of the site and find what is out of date"),
+  bot(at(0, 14, 0), "There are 48 pages. I split them among many agents."), MANY_CALL,
+];
+export const MANY_AT_WORK = { call: MANY_CALL.call.callId, running: 6, finished: 14, tokens: 412_000 };
+
 export const TOOLS: ConversationItem[] = [
   user(at(0, 14, 0), "Clean up the plugin manifests and check the build."),
   runA,

@@ -25,7 +25,7 @@ const ENTRIES: ListedSetting[] = [
   entry("plugin:moss/composer.nextMessages", { title: "Suggested messages", kind: "toggle", value: true, belongs: "person" }),
   entry("push.setup", { title: "Notifications need a set-up step", kind: "state", value: "Open the paired app.", change: "no" }),
   RELAY,
-  entry("bots.agentsPerBot", { title: "Agents per bot", help: "How many at once.", kind: "number", min: 1, max: 20, value: 6 }),
+  entry("bots.agentsPerBot", { title: "Agents at once", help: "How many at once.", kind: "number", min: 1, max: 20, value: 6 }),
   entry("coding.instructions", { title: "Instructions for every project", kind: "text", value: "Be brief.\nUse metres." }),
   entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: [{ value: "off", title: "Off" }, { value: "N", title: "N" }], value: "N" }),
   entry("ui.newSessionKeyTaken", { title: "Another program has this key", kind: "state", value: "Pick another letter" }),

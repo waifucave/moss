@@ -350,6 +350,22 @@ describe("the session column", () => {
     expect([opened, panels]).toEqual([["sub-1"], ["tasks", "tasks", "tasks"]]);
   });
 
+  test("a task of many agents is one row: a line for each of them inside it, each with its own stop, and its own stop is for all", async () => {
+    const agent = (id: string, state: "running" | "done") => ({ id, kind: "agent" as const, title: `Page ${id}`, state, startedAt: Date.now() - 9_000, ...(state === "done" ? { endedAt: Date.now() } : {}), failed: 0, canStop: state === "running", of: "run" });
+    const list = [{ id: "run", kind: "agent" as const, title: "Texts", state: "running" as const, startedAt: Date.now() - 9_000, failed: 0, canStop: true, many: { running: 1, finished: 1 } }, agent("a1", "running"), agent("a2", "done")];
+    const { of } = mount(() => <SessionTasks props={{ session: "code-1" }} />, [CODE], { "session.tasks": () => ({ tasks: list, running: 1, finished: 0 }), "session.stopTask": () => ({ stopped: 1 }) });
+    await act(() => settle());
+    expect([...document.querySelectorAll(".cl-tasks__head h3")].map((e) => e.textContent)).toEqual(["Running 1"]);
+    expect([...document.querySelectorAll(".cl-tasks__card")].map((e) => e.textContent)).toEqual(["Texts9s2 agents (1 finished)"]);
+    fireEvent.click(document.querySelector(".cl-tasks__toggle")!);
+    await act(() => settle());
+    expect([...document.querySelectorAll(".cl-tasks__inside li .cl-tasks__name")].map((e) => e.textContent)).toEqual(["Page a1"]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop Page a1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop Texts" }));
+    await act(() => settle());
+    expect(of("session.stopTask")).toEqual([{ id: "code-1", task: "a1" }, { id: "code-1", task: "run" }]);
+  });
+
   test("the panel: what runs and what is over with their counts; each is stopped, all are, the finished cleared; read again as the session's row moves", async () => {
     const list = LIST();
     const { of, say } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: list, running: 2, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }), "session.clearTasks": () => ({ ok: true }) });
