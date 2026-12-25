@@ -158,6 +158,7 @@ export async function run(ctx: Ctx): Promise<void> {
     }
     return [...spent].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, ms]) => `${Math.round(ms)} ms ${k}`).join("\n    ");
   };
+  const signsSeen = new Set<string>();
   const step = async (name: string, act: () => Promise<unknown>, o: StepOptions = {}): Promise<void> => {
     const id = `${letter}${String(++n).padStart(2, "0")}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48)}`;
     const consoleAt = cdp.console.length;
@@ -183,6 +184,11 @@ export async function run(ctx: Ctx): Promise<void> {
         if (m.input && o.quiet !== true && (m.first === null || m.first > 200)) finding(id, m.first === null ? "nothing in the window changed after the press" : `the window answered the press after ${m.first} ms`);
         if (m.gap > 2_000) say(`${id}: stood still, the step began ${m.from}; its clock stopped for at most ${m.idle} ms (at ${m.idleAt}), the page is ${m.hidden}, long tasks ${JSON.stringify(m.long)}`);
         if (m.gap > 400 && did !== undefined) say(`${id}: what held the page:\n    ${heldBy(did)}`);
+        // A sign no named font has is looked for in all fonts of the computer (Windows), which holds the page: so the signs on the screen that weren't there before.
+        const signs = [...new Set((await page<string>("document.body.innerText + [...document.querySelectorAll('[placeholder]')].map((e) => e.getAttribute('placeholder')).join('')").catch(() => "")).match(/[^\u0000-\u00ff]/gu) ?? [])];
+        const fresh = signs.filter((x) => !signsSeen.has(x));
+        for (const x of fresh) signsSeen.add(x);
+        if (m.gap > 250 && fresh.length > 0) say(`${id}: signs on the screen for the first time: ${fresh.map((x) => `${x} U+${x.codePointAt(0)!.toString(16)}`).join(", ")}`);
         if (m.gap > 400) finding(id, `the window stood still for ${m.gap} ms (at ${m.gapAt} ms)`);
         if (o.moves !== true) for (const x of loud.slice(0, 4)) finding(id, `moved by itself at ${x.at} ms (${x.v}): ${x.of.join("; ")}`);
       }
