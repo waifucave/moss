@@ -29,6 +29,7 @@ import { join } from "node:path";
 import { afterLastWords } from "../platform/program-answer";
 import { UserSelections } from "./acp/selections";
 import { AcpAgentSession, type WireTap } from "./acp/session";
+import { opensAt } from "../fence/open-level";
 import { ADMISSIONS, admissionFor, type SandboxAdmission } from "./sandbox/admission";
 import type { PluginParts } from "./placement";
 import type { StdioMcpServer } from "@waifucave/clover-agent-sdk/acp";
@@ -231,7 +232,9 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
 
   /** What a start at `level` differs by (`levelStartKey`): a session whose level changed to another key is opened again. */
   startKeyOf(level: Level): string {
-    return levelStartKey(this.#opts.levelModes, level);
+    const row = (this.#opts.admissions ?? ADMISSIONS)[this.id]?.[this.#opts.os ?? currentOs()];
+    // (Where MOSS draws the agent's sandbox, being without one is said at the start too.)
+    return levelStartKey(this.#opts.levelModes, level) + (row?.status === "protected" && opensAt(level, this.#opts.os) ? " open" : "");
   }
 
   get readOnlyMode(): { option: string; values: readonly string[] } | undefined {
@@ -479,10 +482,10 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     if (readOnly && !readOnlyMode) throw new ContractError("refused", `${this.id} acts without asking and has no read-only mode, so it can't start at read-only`);
     const cmd = this.command()!;
     const wire: AgentWire = spec.listing ? { setupDir: spec.setupDir } : this.#opts.wire?.(spec.sessionId) ?? {};
-    // The fenced set, in the backend's own format, where its sandbox is admitted.
+    // The fenced set, in the backend's own format, where its sandbox is admitted: none where the level opens this environment.
     const sandbox = this.admission(d.version);
     let setup: ReturnType<Extract<SandboxAdmission, { status: "protected" }>["writer"]> = {};
-    if (sandbox.status === "protected") {
+    if (sandbox.status === "protected" && !opensAt(spec.level, this.#opts.os)) {
       const dir = wire.setupDir ?? this.#opts.setupDir?.(spec.sessionId);
       if (!dir) throw new ContractError("refused", `${this.id}'s sandbox needs a setup folder`);
       mkdirSync(dir, { recursive: true, mode: 0o700 });

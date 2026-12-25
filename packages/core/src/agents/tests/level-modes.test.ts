@@ -57,22 +57,22 @@ describe("the agent's own mode follows the session's level", () => {
     const w = make({ level: "ask", script: [[{ say: "one" }], [{ say: "two" }], [{ say: "three" }]] });
     const r = await w.delegate();
     await ended(w);
-    w.changeLevel("automatic");
+    w.changeLevel("ask-risky");
     await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Two." });
     await ended(w, 2);
     w.changeLevel("accept-edits");
     await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Three." });
     await ended(w, 3);
-    expect(modesSet(w)).toEqual(["asks", "free", "edits"]);
+    expect(modesSet(w)).toEqual(["asks", "reviews", "edits"]);
   });
 
   test("the level goes down while it works: its mode goes down under the running turn", async () => {
-    const w = make({ level: "automatic", script: [[{ wait: true }]] });
+    const w = make({ level: "accept-edits", script: [[{ wait: true }]] });
     await w.delegate();
     await waitFor(() => w.report("prompt")[0], "the turn");
     w.changeLevel("ask");
-    await waitFor(() => modesSet(w)[0], "the mode");
-    expect(modesSet(w)).toEqual(["asks"]);
+    await waitFor(() => modesSet(w)[1], "the mode");
+    expect(modesSet(w)).toEqual(["edits", "asks"]);
   });
 
   test("an agent that lists other modes keeps its default, and the level's menu says that MOSS answers", async () => {
@@ -93,6 +93,13 @@ describe("the agent's own mode follows the session's level", () => {
     await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Two." });
     await ended(w, 2);
     expect(w.report("set-mode").map((m) => m["mode"])).toEqual(["free"]);
+  });
+
+  test.skipIf(process.platform === "win32")("an agent whose modes its sandbox's writer limits still gets its mode that asks nothing at fully automatic", async () => {
+    const w = make({ level: "automatic", modes: ["asks", "free"], modeFloor: () => ({ refused: ["free"], fallback: "asks" }), script: [[{ say: "one" }]] });
+    await w.delegate();
+    expect((await ended(w)).stopReason).toBe("end_turn");
+    expect(modesSet(w)).toEqual(["free"]);
   });
 
   const START: LevelModes = { start: { automatic: { env: { FAKE_ASKS_NOTHING: "1" } } } };

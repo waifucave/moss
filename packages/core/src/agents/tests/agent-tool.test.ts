@@ -884,7 +884,7 @@ describe("models and sessions", () => {
   });
 
   test("a code session the user opened and never typed into answers after a restart: its agent starts new in that turn", async () => {
-    const w = make({ script: [[{ say: "Hello after the restart." }]] });
+    const w = make({ warmStart: false, script: [[{ say: "Hello after the restart." }]] });
     const methods = agentMethods({ manager: w.manager, backends: () => [w.backend], computer: "Studio", localDevice: () => "a".repeat(32) });
     const { session } = (await methods["agent.start"]!({ backend: "fake", computer: "Studio", root: "home/Studio/project1" }, { caller: { kind: "user", client: "app" } })) as { session: string };
     const view = w.host.get(session)!;
@@ -1059,10 +1059,10 @@ describe("check 2's minors", () => {
 });
 
 describe("a level drop reaches every running agent at once (INT, #292 review)", () => {
-  test("S1: a routine agent started at automatic is judged at the environment's level once it drops: its write at read-only is refused", async () => {
-    const w = make({ level: "automatic", script: [[{ wait: true }, { tool: { kind: "edit", title: "Edit", paths: ["a.txt"] } }, { say: "edited" }]] });
+  test("S1: a routine agent started at accept edits is judged at the environment's level once it drops: its write at read-only is refused", async () => {
+    const w = make({ level: "accept-edits", script: [[{ wait: true }, { tool: { kind: "edit", title: "Edit", paths: ["a.txt"] } }, { say: "edited" }]] });
     await w.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "routine", level: "automatic" },
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "routine", level: "accept-edits" },
       backend: "fake", prompt: "Fix the tests.", root: "home/Studio/project1", title: "Fix the tests",
     });
     await waitFor(() => w.report("blocked").length > 0, "the agent to block");
@@ -1395,7 +1395,7 @@ describe("live tabs: the user drives a bot's agent directly", () => {
 
 describe("the agent's own sandbox, and the OK for one without", () => {
   test("a backend whose sandbox is admitted starts with the fenced set in its own format, written in the fenced run folder", async () => {
-    const w = make({ script: [[{ wait: true }]] });
+    const w = make({ level: "ask", script: [[{ wait: true }]] });
     const r = await w.delegate();
     await waitFor(() => w.report("blocked").length > 0, "the agent to block");
     const dir = join(w.mossHome, "run", "agents", r.sessionId);
@@ -1413,6 +1413,19 @@ describe("the agent's own sandbox, and the OK for one without", () => {
     expect(w.approvals.cards()).toEqual([]);
     await w.manager.stop(r.sessionId, { bot: "alpha" });
     expect(existsSync(dir)).toBe(false);
+  });
+
+  test.skipIf(process.platform === "win32")("at fully automatic it starts with no sandbox of MOSS's; a lower level ends its turn and opens it again with one", async () => {
+    const w = make({ level: "automatic", script: [[{ say: "one" }, { exec: { seconds: 2 } }, { say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => w.report("prompt").length > 0, "the turn");
+    const policy = join(w.mossHome, "run", "agents", r.sessionId, "policy.json");
+    expect([existsSync(policy), (w.report("started")[0]!["env"] as string[]).includes("FAKE_SANDBOX_POLICY")]).toEqual([false, false]);
+    w.changeLevel("ask");
+    expect((await waitFor(() => notification(w), "the notification")).stopReason).toBe("cancelled");
+    await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Go on." });
+    await waitFor(() => w.report("prompt").length > 1, "the next turn");
+    expect([existsSync(policy), (w.report("started")[1]!["env"] as string[]).includes("FAKE_SANDBOX_POLICY")]).toEqual([true, true]);
   });
 
   test("an agent with no sandbox MOSS counts on starts only after the person's OK, asked once per version and environment", async () => {

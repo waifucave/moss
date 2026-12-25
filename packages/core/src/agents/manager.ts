@@ -497,6 +497,8 @@ interface Entry extends ReadState {
   untold?: string[];
   /** Said to it in this turn already. */
   toldNow?: Set<string>;
+  /** What was said of those beside each message (`#newsFor`). */
+  news?: WeakMap<TurnInput, readonly string[]>;
   /** It was told that the person is there now. */
   toldHere?: true;
   /** Its permission requests that wait for the person, and whether its bot was told that it waits. */
@@ -2010,7 +2012,7 @@ export class AgentManager {
         if (input.from === "task" && input.task === LATE_RESULT_TASK) return asked;
         const prompt = entry.daemon.first === undefined ? asked : { ...asked, text: `${entry.daemon.first}\n\n${asked.text}` };
         // One of the agent's own commands goes as it is: it would take these for its words. They wait for the next message.
-        const more = [this.#skillLine(entry, input), ...(command ? [] : [this.#hereLine(entry), ...(entry.untold?.splice(0) ?? []), this.#rootLine(entry), this.#foldersLine(entry), this.#backLine(entry), this.#styleLine(entry)])].filter((l) => l !== undefined);
+        const more = [this.#skillLine(entry, input), ...(command ? [] : [...this.#newsFor(entry, input), this.#rootLine(entry), this.#foldersLine(entry), this.#backLine(entry), this.#styleLine(entry)])].filter((l) => l !== undefined);
         return more.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...more].join("\n\n") };
       },
       redact: (v) => transcript.redacted(v),
@@ -2949,6 +2951,16 @@ export class AgentManager {
   /** Whether the person is there to be asked: it is their own session, or they have written in this one a bot started. */
   #personThere(e: Entry): boolean {
     return e.peer === undefined && (e.bot === undefined || (this.#o.host as Partial<Pick<SessionHost, "personWrote">>).personWrote?.(e.id) === true);
+  }
+
+  /** What MOSS has to say to the agent beside this message, once: kept with it, for a message the running turn didn't take goes again. */
+  #newsFor(e: Entry, input: TurnInput): readonly string[] {
+    const had = (e.news ??= new WeakMap()).get(input);
+    if (had !== undefined) return had;
+    const here = this.#hereLine(e);
+    const news = [...(here === undefined ? [] : [here]), ...(e.untold?.splice(0) ?? [])];
+    e.news.set(input, news);
+    return news;
   }
 
   /** Said once to an agent a bot started, with the first message after the person wrote in its session themselves. */
