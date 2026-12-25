@@ -44,13 +44,14 @@ internal fun BotRoutines(bot: Bot, client: EngineClient, nav: @Composable () -> 
     val c = MossTheme.colors
     LaunchedEffect(model) { model.load() }
     var shown by remember(bot.id) { mutableStateOf(RoutineKind.Active) }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
     PlacePage("Routines", nav, actions = { RoundButton(MossIcon.Plus.vector, "Ask ${bot.name} for a routine", onClick = onChat) }) { pad ->
         val rows = model.routines
         when {
             model.failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { TextButton(onClick = { scope.launch { model.load() } }) { Text("Couldn’t load routines. Try again", color = c.text) } }
             rows == null -> Loading { model.load() }
             rows.isEmpty() -> EmptyPage(model.away ?: "Ask ${bot.name} to make one.")
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, top = pad.calculateTopPadding() + 4.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
+            else -> LazyColumn(Modifier.fillMaxSize().softFoot(LocalTabSpace.current) { list.canScrollForward }, list, contentPadding = PaddingValues(start = 20.dp, top = pad.calculateTopPadding() + 4.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

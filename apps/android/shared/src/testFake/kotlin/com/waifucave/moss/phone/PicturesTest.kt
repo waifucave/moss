@@ -709,7 +709,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "press-name" -> compose.onNodeWithTag("bot-top-title").performClick()
-                "hold-link" -> compose.onNodeWithText("has them.", substring = true, useUnmergedTree = true).performTouchInput { longClick(androidx.compose.ui.geometry.Offset(60.dp.toPx(), 10.dp.toPx())) }
+                "hold-link" -> {
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("has them.", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithText("has them.", substring = true, useUnmergedTree = true).performTouchInput { longClick(androidx.compose.ui.geometry.Offset(60.dp.toPx(), 10.dp.toPx())) }
+                }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
                 "About MOSS", "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments", "Chat", "Model, Kimi K3 Medium", "Approval level", "Agent, Claude Code" -> {
                     // The page is there once the environment has answered, which idle doesn't wait for.
@@ -733,6 +736,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
             compose.waitForIdle()
         }
+        if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }
         if (picture.name == "moss-search-typed") { compose.onNodeWithTag("panel-search").performTextInput("the"); compose.waitForIdle() }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
@@ -773,7 +777,7 @@ private fun chatPicture(name: String, fake: FakeEngineClient) {
                 item(6, "Shelf plan.png", "picture", "Fig", 8, 410_000), item(7, "Broken links.md", "document", "Wren", 12, 6_200))).sortedByDescending { it.at }
             fake.libraryPictures = fake.libraryItems.filter { it.kind == "picture" }.withIndex().associate { (n, it) ->
                 val b = android.graphics.Bitmap.createBitmap(240, 240, android.graphics.Bitmap.Config.ARGB_8888); val cv = android.graphics.Canvas(b); val p = android.graphics.Paint()
-                fun shade(s: Float, v: Float) = android.graphics.Color.HSVToColor(floatArrayOf(n * 95f + 200f, s, v))
+                fun shade(s: Float, v: Float) = android.graphics.Color.HSVToColor(floatArrayOf((n * 95f + 200f) % 360f, s, v))
                 cv.drawColor(shade(0.3f, 1f)); p.color = android.graphics.Color.WHITE; cv.drawCircle(180f, 60f, 22f, p)
                 p.color = shade(0.55f, 0.8f); cv.drawOval(-60f, 130f, 190f, 330f, p); p.color = shade(0.65f, 0.62f); cv.drawOval(80f, 160f, 330f, 360f, p)
                 it.id to java.io.ByteArrayOutputStream().also { o -> b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o) }.toByteArray()

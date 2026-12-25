@@ -186,6 +186,7 @@ fun SettingsScreen(
         Column(
             Modifier
                 .fillMaxSize()
+                .softFoot(maxOf(pad.calculateBottomPadding(), LocalTabSpace.current)) { scroll.canScrollForward }
                 .verticalScroll(scroll)
                 .padding(pad)
                 .padding(bottom = 28.dp + LocalTabSpace.current),

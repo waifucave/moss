@@ -90,10 +90,13 @@ internal fun Held(message: ChatMessage, name: String, words: String, modifier: M
     /** The link that was under the finger: then it is about the link. */
     var link by remember { mutableStateOf<String?>(null) }
     val links = remember { LinkPlaces() }
+    /** The room its place gives it: a bubble takes a part of that. */
+    val room = remember { arrayOf(Constraints()) }
     val current by rememberUpdatedState(message)
     Box(modifier.padding(bottom = if (own == null && theirs == null) 0.dp else 16.dp)) {
         // Lifted, it is drawn over the page; its place stays.
         Box((if (modifier === Modifier) Modifier else Modifier.fillMaxWidth())
+            .layout { m, given -> room[0] = given; val p = m.measure(given); layout(p.width, p.height) { p.place(0, 0) } }
             .alpha(if (held == null) 1f else 0f).onGloballyPositioned { place[0] = it }
             .pointerInput(message.id, name) {
                 awaitEachGesture {
@@ -115,7 +118,7 @@ internal fun Held(message: ChatMessage, name: String, words: String, modifier: M
         }
     }
     held?.let { (at, size) ->
-        HeldOver(at, size, outgoing, link == null && holding.model.keepsReplies(message.id), own, link,
+        HeldOver(at, size, room[0], outgoing, link == null && holding.model.keepsReplies(message.id), own, link,
             react = { e -> holding.react(current, name, e.takeIf { it != own }, words) },
             reply = { by -> holding.flight.lifted = message.id to by; holding.reply(current, words) },
             copy = { copyMessage(context, words, outgoing) }, gone = { held = null }, piece = content)
@@ -138,7 +141,7 @@ private val MORE = listOf("😀", "😄", "😅", "🥹", "😊", "😍", "😘"
 
 /** The page darkened, the piece over it where it stood (moved only as far as the rest needs room), the reactions over it and its menu under it. */
 @Composable
-private fun HeldOver(at: Offset, size: IntSize, outgoing: Boolean, kept: Boolean, chosen: String?, link: String?, react: (String) -> Unit, reply: (Float) -> Unit, copy: () -> Unit, gone: () -> Unit, piece: @Composable () -> Unit) {
+private fun HeldOver(at: Offset, size: IntSize, room: Constraints, outgoing: Boolean, kept: Boolean, chosen: String?, link: String?, react: (String) -> Unit, reply: (Float) -> Unit, copy: () -> Unit, gone: () -> Unit, piece: @Composable () -> Unit) {
     val c = MossTheme.colors
     val still = LocalStill.current || animationsOff()
     val scope = rememberCoroutineScope()
@@ -179,8 +182,8 @@ private fun HeldOver(at: Offset, size: IntSize, outgoing: Boolean, kept: Boolean
                 .clickable(quiet, null, onClick = ::close).semantics { contentDescription = "Close" })
             Box(Modifier.offset { IntOffset(lerp(from.x, x, u).roundToInt(), lerp(from.y, y, u).roundToInt()) }
                 .graphicsLayer { transformOrigin = TransformOrigin(0f, 0f); scaleX = lerp(1f, scale, u); scaleY = scaleX; alpha = if (over) 0f else 1f }
-                // As large as it was, taller than the page too; two pixels more in width, that rounding never breaks a line it had whole.
-                .layout { m, _ -> val p = m.measure(Constraints(size.width, size.width + 2, size.height, size.height)); layout(minOf(p.width, wide), minOf(p.height, high)) { p.place(0, 0) } }
+                // In the room it had, so that every line breaks where it did; taller than the page too.
+                .layout { m, _ -> val p = m.measure(room); layout(minOf(p.width, wide), minOf(p.height, high)) { p.place(0, 0) } }
                 .clearAndSetSemantics { }) {
                 CompositionLocalProvider(LocalHolding provides null) { piece() }
                 Box(Modifier.matchParentSize().clickable(quiet, null, onClick = ::close))

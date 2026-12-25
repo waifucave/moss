@@ -9,8 +9,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -18,7 +16,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
@@ -127,9 +127,9 @@ class BotPlacesTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("notifications").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("When a bot needs your answer, it shows up here.").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Notifications").assertIsDisplayed()
         compose.onNodeWithTag("conversation-list").assertExists()
-        compose.onNodeWithContentDescription("Close").performClick()
-        try { compose.waitUntil(10_000) { compose.onAllNodesWithText("Notifications").fetchSemanticsNodes().isEmpty() } }
-        catch (e: Throwable) { println("SEEN " + compose.onAllNodes(isRoot()).printToString(12)); throw e }
+        // (Pressed as a screen reader does: in a test the focus is on the sheet's handle, and the first touch only ends its tooltip.)
+        compose.onNodeWithContentDescription("Close").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Notifications").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("conversation-list").assertIsDisplayed()
     }
 

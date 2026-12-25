@@ -227,11 +227,10 @@ class ChatInteractionTest {
 
     @Test fun holdingAMessageShowsReplyAndCopyOnly() {
         chat()
-        compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick(Offset(width - 40f, height / 2f)) }
         // It comes over the page in a window of its own.
         compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
-        try { compose.onNodeWithText("Copy").assertIsDisplayed() }
-        catch (e: Throwable) { println("SEEN " + compose.onAllNodes(androidx.compose.ui.test.isRoot()).printToString(12)); throw e }
+        compose.onNodeWithText("Copy").assertIsDisplayed()
         compose.onNodeWithText("Reply").assertIsDisplayed()
         compose.onNodeWithTag("message-menu").onChildren().assertCountEquals(2)
         compose.onNodeWithText("Select text").assertDoesNotExist()

@@ -3,6 +3,7 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -79,6 +80,11 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         assertEquals(listOf("ember-2", "ember-4", "ember-5", "ember-9"), model.thread.messages.map { it.id })
         // What is written goes to the thread's last message.
         assertEquals("Reply", model.placeholder)
+        // The message box stands over the thread: a press on it writes, it doesn't close the thread.
+        compose.onNodeWithTag("composer-input").performClick()
+        settle()
+        assertEquals("ember-2", model.openThread)
+        compose.onNodeWithTag("composer-input").assertIsFocused()
         runBlocking { model.draft = "Which coach?"; assertTrue(model.send()) }
         settle()
         assertEquals("ember-9", model.messages.last().replyTo)

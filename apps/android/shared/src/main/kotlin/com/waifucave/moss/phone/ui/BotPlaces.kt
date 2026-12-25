@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -268,7 +269,8 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
             all.isEmpty() -> EmptyPage("When a bot hands work to a coding agent, you can follow it here.")
             else -> {
                 val places = all.flatMap { it.agents }.map { it.computer }.distinct().size > 1
-                LazyColumn(Modifier.fillMaxSize().testTag("agents"), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = pad.calculateTopPadding() + 8.dp, bottom = LocalTabSpace.current + 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                val list = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxSize().softFoot(LocalTabSpace.current) { list.canScrollForward }.testTag("agents"), list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = pad.calculateTopPadding() + 8.dp, bottom = LocalTabSpace.current + 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     items(all, key = { it.bot.id }) { group ->
                         val shown = shownAgents(group.agents, group.bot.id in whole)
                         RowsCard(Modifier.testTag("agents-" + group.bot.id)) {

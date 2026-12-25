@@ -81,7 +81,8 @@ internal fun LibraryPage(client: EngineClient, nav: @Composable () -> Unit) {
         }
     }) { pad ->
         if (!model.loaded) { Loading { model.load() }; return@PlacePage }
-        LazyColumn(Modifier.fillMaxSize().testTag("library"), contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 10.dp, bottom = pad.calculateBottomPadding() + 20.dp)) {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyColumn(Modifier.fillMaxSize().softFoot(pad.calculateBottomPadding()) { list.canScrollForward }.testTag("library"), list, contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = pad.calculateTopPadding() + 10.dp, bottom = pad.calculateBottomPadding() + 20.dp)) {
             model.error?.let { item { Text(it, Modifier.padding(bottom = 10.dp), color = c.destructive, style = MossType.footnote) } }
             if (kind != null || from != null) item("chips") {
                 Row(Modifier.padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

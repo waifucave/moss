@@ -616,6 +616,10 @@ fun ConversationScreen(
                     if (pickerOpen) {
                         Box(Modifier.fillMaxSize().clickable(MutableInteractionSource(), null) { pickerOpen = false }.clearAndSetSemantics {})
                     }
+                    // Over the messages, under the message box: that answers in it.
+                    if (model.openThread != null) key(model.openThread) {
+                        ThreadOver(model, flight, speaker, botAccent, if (writing && model.thread.messages.lastOrNull()?.role == MessageRole.user) model.stepLine ?: "Thinking" else null, top = headerHeight, bottom = composerH)
+                    }
                 }
             },
             composer = {
@@ -664,9 +668,6 @@ fun ConversationScreen(
                         val m = key?.let { k -> model.messages.lastOrNull { "m-" + it.rowId == k } }
                         com.waifucave.moss.phone.model.EarlierShown.seqOfMessage(m?.id ?: "")?.takeUnless(com.waifucave.moss.phone.model.EarlierShown::isShown)?.let(fresh::sees)
                     }
-                }
-                if (model.openThread != null) key(model.openThread) {
-                    ThreadOver(model, flight, speaker, botAccent, if (writing && model.thread.messages.lastOrNull()?.role == MessageRole.user) model.stepLine ?: "Thinking" else null, top = headerHeight, bottom = composerH)
                 }
                 if (model.openThread == null && positioned && endHidden && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
                     val kind = when {

@@ -131,6 +131,10 @@ internal fun Modifier.softEdges(back: () -> Boolean, forward: () -> Boolean, top
         drawLayer(clear)
     }
 }
+/** What passes under a page's foot (its search, the tabs) pales there, as under the chat's message box. */
+@Composable
+internal fun Modifier.softFoot(bottom: Dp, more: () -> Boolean) = softEdges({ false }, more, 0.dp, bottom)
+
 /** How far under the name what scrolls is whole again, and up to where of the way nothing sharp is left: a little under the name's foot. */
 private val EDGE_UNDER_NAME = 22.dp
 private const val EDGE_CLEAR = 0.8f
