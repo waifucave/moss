@@ -72,12 +72,16 @@ Cancel could not be read.
 `libs/patches/0012-signature-paper.patch` (PDF only), in `crates/review/src/ui/signature.rs`: in the dark a signature that is a picture
 lies on paper in its preview, as its ink is black.
 
+`libs/patches/0014-spot-plates-name.patch` (Photo only), in `crates/pdf/src/write/raster.rs`: the name of the description of spot colours
+in a written PDF is MOSS's own. The colours in the PDF are the same; a program that looks for the makers' name for them won't find it.
+
 `libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
 Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).
 
 ### PhotoCraft
 
-The Photo panel. Its shared patches are `0002-theme-name`, `0005-vector-control-names` and `0006-moss-disclosures`.
+The Photo panel. Its shared patches are `0002-theme-name`, `0005-vector-control-names`, `0006-moss-disclosures` and
+`0014-spot-plates-name`.
 
 `photocraft/patches/0001-the-page-keeps-the-documents.patch` adds `apps/photocraft-web/src/host.rs` and changes its `src/main.rs`,
 `src/web.rs` and `Cargo.toml`: a canvas with `data-host="page"` gets its files from the page (`photocraft:open`) and hands
@@ -96,6 +100,9 @@ page, its messages and the app's own name say Photo.
 `photocraft/patches/0005-moss-symbols.patch` (`apps/photocraft-web/src/main.rs`, `src/web.rs`): the hook for MOSS's symbols.
 
 `photocraft/patches/0006-quiet.patch`: the Quiet style (below).
+
+`photocraft/patches/0007-names-out.patch` (`crates/engine-core/src/shell_commands.rs`; `crates/ui-egui/src/links.rs`, `dialogs/credits.rs`,
+`canvas/start_screen.rs`): the help menu, the About box and the start screen link to no page of the makers and check for no updates.
 
 ### FigCraft
 
