@@ -28,6 +28,8 @@ export const TOOL_WORDS = {
   /** A connector's page before it is connected. */
   unconnected: "Its tools show here once it's connected.",
   help: "Ask shows you a card each time, unless this environment is set to Fully automatic. Always block refuses the tool, and whoever tried is told. New tools that only read start at Always allow, the others at Ask.",
+  /** A plugin that brings its own program: the level decides Ask, and no tool starts allowed. */
+  ownHelp: "Ask follows this environment's level. Always block refuses the tool, and whoever tried is told. New tools start at Ask.",
   groupFor: (group: string, name: string) => `${group}: what every tool of ${name} here may do`,
   toolFor: (tool: string) => `What ${tool} may do`,
   rule: (who: string, computers: readonly string[]) => `Always allowed for ${who}${computers.length > 0 ? `, on ${computers.join(", ")} only` : ""}`,
@@ -117,6 +119,10 @@ export interface ToolsOfPlugins {
 /** Whether a plugin has a tools part of its own to show: its tools, or the line of a connector that isn't connected yet. */
 export const hasToolGroups = (view: ToolsOfPlugins | undefined, pluginId: string): boolean =>
   view !== undefined && (view.plugins.some((p) => p.pluginId === pluginId) || view.unconnected?.some((p) => p.pluginId === pluginId) === true);
+
+/** What stands behind the question mark of that part: a connector's tools have a rule of their own. */
+export const toolGroupsHelp = (view: ToolsOfPlugins | undefined, pluginId: string): string =>
+  view?.plugins.some((p) => p.pluginId === pluginId && p.connector !== true) === true ? TOOL_WORDS.ownHelp : TOOL_WORDS.help;
 
 /** The tools part of one connector's or plugin's own page: its groups, service by service where it has several, and the line of what isn't connected. */
 export function PluginTools({ view, pluginId, onSet, onTakeBack }: {

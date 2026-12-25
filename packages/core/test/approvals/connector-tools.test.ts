@@ -1,7 +1,7 @@
 // A connector's tools: which servers are connectors, what each tool starts at by its server's mark, what the person set over it, and what a
 // call does with it at every level, for a bot and for a coding session's agent.
 import { describe, expect, test } from "bun:test";
-import type { Card } from "@waifucave/moss-protocol";
+import { type Card, MOSS_METHODS, paramsFor } from "@waifucave/moss-protocol";
 import { agentToolJudge } from "../../src/agents/plugin-reach";
 import type { AgentSessionFacts } from "../../src/agents/bridge/tools";
 import type { ConnectorPermissionSource } from "../../src/agent/mcp/connector-permissions";
@@ -108,6 +108,23 @@ describe("what a tool starts at, and what the person set", () => {
     expect(await w.values()).toEqual({ search: "allow", fetch: "allow", create_page: "deny", delete_page: "deny" });
     for (const p of [{ tools: ["search", "nope"] }, { tools: ["*"] }, { tools: ["search"], tool: "fetch" }]) await expect((async () => w.set({ ...p, permission: "deny" }))()).rejects.toThrow();
     expect((await w.values()).search).toBe("allow");
+  });
+
+  test("a phone's call for a group sets those tools and no other, and its rows say which only read", async () => {
+    const w = world(), spec = (name: string) => MOSS_METHODS.get(name)!;
+    const sent = paramsFor(spec("tool.setPermission"), "remote").parse({ server: NOTION, tools: ["create_page", "delete_page"], permission: "deny" });
+    await w.methods["tool.setPermission"]!(sent as never, USER);
+    expect(await w.values()).toEqual({ search: "allow", fetch: "allow", create_page: "deny", delete_page: "deny" });
+    expect(paramsFor(spec("tool.takeBackRule"), "remote").parse({ server: NOTION, tool: "search" })).toEqual({ server: NOTION, tool: "search" });
+    const answer = spec("tool.permissions").result.parse(await w.read()) as { plugins: { connector?: boolean; tools: { readOnly?: boolean }[] }[]; unconnected?: unknown[] };
+    expect([answer.plugins[0]!.connector, answer.plugins[0]!.tools.map((t) => t.readOnly), answer.unconnected]).toEqual([true, [true, true, false, false], [{ pluginId: "moss/slack", name: "Slack" }]]);
+  });
+
+  test("one that lists nothing for a while and then all its tools again marks none new", async () => {
+    const w = world();
+    w.put(noteFirstListing(w.settings(), w.listing())!);
+    expect(pruneDroppedTools(w.settings(), [{ server: NOTION, tools: [] }])).toBeUndefined();
+    expect((await w.row()).tools.some((t) => t.isNew)).toBe(false);
   });
 
   test("its first listing marks nothing new; a tool it adds is marked new and starts by the rule; the record goes with the plugin", async () => {

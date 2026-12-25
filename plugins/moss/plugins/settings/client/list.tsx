@@ -1,7 +1,7 @@
 // What Settings draws from the engine's settings list and its neighbours, for both apps: one row per entry with the control its
 // kind takes, the searchable pick for a long list, a plugin's own page, another environment's page, the private files and the
 // saved secrets. The entry gives the words, the choices and the value; places.ts says which page an entry is on.
-import { hasToolGroups, PluginTools, TOOL_WORDS } from "@waifucave/moss-plugin-sdk/tool-groups";
+import { hasToolGroups, toolGroupsHelp, PluginTools, TOOL_WORDS } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
@@ -273,7 +273,7 @@ export function PluginPage({ plugin, door, app, item, tools, onSetTool, onTakeBa
       ) : null}
       {tools !== undefined && hasToolGroups(tools, plugin.id) ? (
         <section className="cl-settings__plugin-tools" aria-label={TOOL_WORDS.title}>
-          <Subhead title={TOOL_WORDS.title} help={TOOL_WORDS.help} />
+          <Subhead title={TOOL_WORDS.title} help={toolGroupsHelp(tools, plugin.id)} />
           <PluginTools view={tools} pluginId={plugin.id} onSet={onSetTool} onTakeBack={onTakeBackRule} />
         </section>
       ) : null}

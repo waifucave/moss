@@ -3,7 +3,7 @@
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
 // signing out ask on a sealed card the core raises; the page says so.
 import { GUIDE_WORDS, GuideSteps } from "@waifucave/moss-plugin-sdk/guide-steps";
-import { hasToolGroups, PluginTools, TOOL_WORDS } from "@waifucave/moss-plugin-sdk/tool-groups";
+import { hasToolGroups, toolGroupsHelp, PluginTools, TOOL_WORDS } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { useEffect, useState, type ReactNode } from "react";
 import { HelpMark, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import { PageButton, PageHead, PageIconButton, PageRow, PageSearch } from "@waifucave/moss-plugin-sdk/page";
@@ -570,7 +570,7 @@ export function Detail(props: DetailProps) {
 
       {/* After its settings and its sign-in: there may be many, and a connector's sign-in comes first. */}
       {grouped && (
-        <Section title={TOOL_WORDS.title} help={TOOL_WORDS.help}>
+        <Section title={TOOL_WORDS.title} help={toolGroupsHelp(p.toolGroups, p.id)}>
           <PluginTools view={p.toolGroups!} pluginId={p.id} onSet={props.onSetTools} onTakeBack={props.onTakeBackRule} />
         </Section>
       )}

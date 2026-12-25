@@ -42,7 +42,7 @@ internal sealed class HostPage {
     }
 }
 
-private const val TOOLS_HELP = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask. An always-allowed tool also runs in routines, and after its plugin is updated."
+private const val TOOLS_HELP = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated."
 private const val OFFERED_HELP = "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start."
 
 /** A quiet line under a row: what became of its last change. */
