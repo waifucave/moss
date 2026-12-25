@@ -6538,7 +6538,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           commandsSandboxed: winSpawner === undefined || winSpawner.available,
           open: openSession,
           harmless: (ctx: BotSessionContext, command: string, cwd: string | undefined) =>
-            harmlessHere(command, { cwd, roots: [ctx.paths.scratch, ctx.paths.root], userHome: opts.parts?.userHome ?? homedir(), mossHome, os: hostOs() }),
+            harmlessHere(command, { cwd, roots: [ctx.paths.scratch, ctx.paths.root], userHome: opts.parts?.userHome ?? homedir(), mossHome, os: hostOs(), reads: personReads }),
           // Windows (lane WS9): a read-only command of the fenced Bash runs with no card once the fence is set up, as the
           // runtime's own Bash does on macOS and Linux; asked at each call, so a fence removed meanwhile stops it.
           ...(winSpawner === undefined ? {} : { fencedReadOnlyCommands: () => winSpawner.available }),
