@@ -1,43 +1,40 @@
 name: measure-windows-unpack
 
-# A measurement, on a branch that never joins: which step of MOSS Code's Windows installer takes the time a person waits.
+# A measurement, on a branch that never joins: why the installer's running-program check takes 9 to 13 s. The installer is a 32-bit
+# program, so the PowerShell it starts is the 32-bit one; here its three commands run in that one and in the 64-bit one.
 on:
   push:
     branches: [lane/ctl-windows-unpack]
 
 permissions:
   contents: read
-  actions: read
-
-env:
-  RUST_TOOLCHAIN: 1.99.1
-  CARGO_TERM_COLOR: never
 
 jobs:
-  installer:
-    name: the installer's steps · windows
+  check:
+    name: the running-program check · ${{ matrix.first }} first
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [SysWOW64, System32]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: The image's PowerShell toolkits off the module folders (this runner only)
-        shell: pwsh
+      - shell: pwsh
         run: scripts/ci/win-modules.ps1
-      - name: The watching works
-        shell: pwsh
-        run: scripts/ci/time-installer.ps1 -Try
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      # The unsigned installer the run before built and kept.
-      - name: The installer
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh run download 51739383442 --repo "$GITHUB_REPOSITORY" --name moss-code-setup-unsigned --dir apps/desktop/out/dist
-      - name: The installer's steps, timed
+      - name: The three commands, each kind of PowerShell
         shell: pwsh
         run: |
-          $folder = bun -e 'import { windowsInstallFolder } from "./scripts/release/install-check.ts"; console.log(windowsInstallFolder("code"))'
-          $setup = (Get-ChildItem apps/desktop/out/dist -Filter "MOSS-Code-Setup-*.exe" | Select-Object -First 1).FullName
-          scripts/ci/time-installer.ps1 -Setup $setup -Folder $folder
+          $dir = "$env:LOCALAPPDATA\Programs\none"
+          $commands = [ordered]@{
+            "is Get-CimInstance there" = "if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
+            "the execution policy" = "if ((Get-ExecutionPolicy -Scope Process) -eq 'Restricted') { exit 1 } else { exit 0 }"
+            "does a program run from the folder" = "if ((Get-CimInstance -ClassName Win32_Process | ? {`$_.Path -and `$_.Path.StartsWith('$dir', 'CurrentCultureIgnoreCase')}).Count -gt 0) { exit 0 } else { exit 1 }"
+          }
+          $second = if ("${{ matrix.first }}" -eq "System32") { "SysWOW64" } else { "System32" }
+          foreach ($kind in "${{ matrix.first }}", $second) {
+            foreach ($round in 1..4) { foreach ($name in $commands.Keys) {
+              $s = (Measure-Command { & "$env:SystemRoot\$kind\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -C $commands[$name] }).TotalSeconds
+              "RESULT {0,-9} round {1}  {2,-36} {3,6:N2} s" -f $kind, $round, $name, $s
+            } }
+          }
