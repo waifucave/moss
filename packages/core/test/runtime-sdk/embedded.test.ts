@@ -398,6 +398,21 @@ describe("WS-24: process groups a Worker leaves behind are killed when it closes
     await worker.proc.exited;
   });
 
+  test("a session's Worker is told where the engine keeps the sessions' temp folders, and nothing where that isn't set", async () => {
+    const seen: { spawn: { env: Record<string, string | undefined> } }[] = [], own = process.env.MOSS_TMPDIR;
+    const worker = fakeWorker(() => []);
+    const host = createEmbeddedSessionHost({ spawnWorker: (o) => (seen.push(o as never), worker.proc) });
+    try {
+      process.env.MOSS_TMPDIR = "/tmp/elsewhere";
+      host.spawn(spawnOptions("told"));
+      delete process.env.MOSS_TMPDIR;
+      host.spawn(spawnOptions("not-set"));
+    } finally { if (own === undefined) delete process.env.MOSS_TMPDIR; else process.env.MOSS_TMPDIR = own; }
+    expect(seen.map((s) => s.spawn.env.MOSS_TMPDIR)).toEqual(["/tmp/elsewhere", undefined]);
+    worker.close();
+    await worker.proc.exited;
+  });
+
   test("every reported group is attempted, even when one is already gone", async () => {
     const kills: number[] = [];
     const logged: string[] = [];

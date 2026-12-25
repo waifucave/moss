@@ -479,9 +479,8 @@ export interface MossOptionsInput {
  * on a machine with a real install — the exact thing CLAUDE.md's hard rule forbids. Passing
  * `MOSS_HOME` explicitly from `input.home` is what pins it to the temp home a test built.
  *
- * Only five ambient variables are forwarded, each for a concrete reason: `PATH` (the child spawns
- * tools), `HOME` (git and countless CLIs are broken without it), `TMPDIR`, `LANG` for encoding, and
- * `MOSS_TMPDIR` (where the runtime keeps the session's temp folder, which the engine names as well).
+ * Only four ambient variables are forwarded, each for a concrete reason: `PATH` (the child spawns
+ * tools), `HOME` (git and countless CLIs are broken without it), `TMPDIR`, and `LANG` for encoding.
  * Nothing else — no `ANTHROPIC_API_KEY`, no `OPENAI_API_KEY`, no proxy vars. Credentials reach the
  * child as a NAMED `CredentialRef` through `Options.provider`, never as environment material
  * (surface map §7.1: "an `ANTHROPIC_API_KEY` sitting in the environment does not become a
@@ -512,7 +511,7 @@ export const RUN_HOME_DECIDED_OPTIONS = ["plugins", "skills", "agents", "outputS
 export function buildChildEnv(input: MossOptionsInput): Record<string, string> {
   const base = input.baseEnv ?? process.env;
   const env: Record<string, string> = {};
-  for (const key of ["PATH", "HOME", "TMPDIR", "LANG", "MOSS_TMPDIR"] as const) {
+  for (const key of ["PATH", "HOME", "TMPDIR", "LANG"] as const) {
     const v = base[key];
     if (typeof v === "string" && v !== "") env[key] = v;
   }

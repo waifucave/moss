@@ -58,9 +58,8 @@ export function processHolderFor(deps: Pick<EmbeddedSessionDeps, "processHolder"
   return undefined;
 }
 
-/** The environment variables a session's runtime inherits from the daemon; nothing else does. `MOSS_TMPDIR`: where the runtime keeps the session's temp
- *  folder. The engine names that folder too (`runtimeSessionTemp`: its sandbox root, and what goes when the session is deleted), so both read the same. */
-export const EMBEDDED_ENV_ALLOW = ["PATH", "HOME", "TMPDIR", "LANG", "MOSS_TMPDIR"] as const;
+/** The environment variables a session's runtime inherits from the daemon; nothing else does. */
+export const EMBEDDED_ENV_ALLOW = ["PATH", "HOME", "TMPDIR", "LANG"] as const;
 
 /** The runtime's own second pair for messaging (`mcp__moss__send_message`, `mcp__moss__list_agents`) is not offered: a session has MOSS's `SendMessage` and
  *  `ListAgents`, held to MOSS's rule about who may be written to. The runtime takes each pair for one tool under two names, and a denial of one hides both
