@@ -71,6 +71,17 @@ describe("an allowed command's run", () => {
     expect(await runner.run(job("b_other"))).toMatchObject({ output: "fenced" });
   });
 
+  test.skipIf(process.platform === "win32")("a plugin it moves into the plugins folder is its bot's, as after the bot's own Bash", async () => {
+    const home = tempDir(), user = tempDir(), folder = join(home, "plugins"), drops: string[][] = [];
+    mkdirSync(join(folder, "there-before"), { recursive: true });
+    const runner = approvedRunner({
+      spawner: () => { throw new Error("not asked"); }, open: () => true, mossHome: home, userHome: user, os: process.platform === "darwin" ? "macos" : "linux",
+      caller: (j) => ({ kind: "session", sessionId: j.sessionId, sessionKind: "bot", bot: j.bot! }) as never, pluginDrops: { folder, dropped: (name, bot) => drops.push([name, bot]) },
+    });
+    await runner.run({ sessionId: "b_alpha", bot: "alpha", taskId: "apr_drop", callId: "call_1", tool: "Bash", command: `mkdir '${folder}/greeter' '${folder}/.half'`, cwd: user, timeoutMs: 5_000, signal: new AbortController().signal });
+    expect(drops).toEqual([["greeter", "alpha"]]);
+  });
+
   test("on Windows the PowerShell tool runs in PowerShell with the bot's own sandbox settings", async () => {
     const w = setup(() => exited(""), "windows");
     await w.runner.run(w.job({ tool: "PowerShell" }));
