@@ -593,13 +593,16 @@ const LONG_OPEN_CHECK = `(async () => {
   }
 })()`;
 /** The owner's points 3, 7 and 8, read off the drawn window (they throw, and the render fails, when one breaks). */
-// 3: every dividing line (a 1 px border on one to three sides, drawn in a colour that is not the ground's) is the line token.
-const POLISH_LINES = `(async () => {
+// 3: every dividing line (a 1 px border on one to three sides in a colour that is not the ground's, or a strip of 1 px drawn beside an element) is
+// the line token or the cards' rim, which parts a card's rows. A conversation has none: its bar and its panel lie on the page without one.
+const POLISH_LINES = (some: boolean): string => `(async () => {
   await new Promise((r) => setTimeout(r, 600));
   const probe = document.createElement("i");
   probe.style.cssText = "position:absolute;visibility:hidden;border-top:1px solid var(--line)";
   document.body.append(probe);
   const line = getComputedStyle(probe).borderTopColor;
+  probe.style.borderTopColor = "var(--card-rim)";
+  const rim = getComputedStyle(probe).borderTopColor;
   probe.remove();
   const ground = (e) => { for (let n = e; n; n = n.parentElement) { const b = getComputedStyle(n).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return getComputedStyle(document.body).backgroundColor; };
   const name = (e) => e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\\s+/).join(".") : "");
@@ -609,6 +612,12 @@ const POLISH_LINES = `(async () => {
     const r = e.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
     const cs = getComputedStyle(e);
+    for (const at of ["::before", "::after"]) {
+      const p = getComputedStyle(e, at);
+      if (p.content === "none" || p.display === "none" || (p.height !== "1px" && p.width !== "1px") || p.backgroundColor === "rgba(0, 0, 0, 0)") continue;
+      lines++;
+      if (p.backgroundColor !== line && p.backgroundColor !== rim) bad.push(name(e) + at + ": " + p.backgroundColor);
+    }
     const sides = ["Top", "Right", "Bottom", "Left"].filter((s) => cs["border" + s + "Style"] !== "none" && cs["border" + s + "Width"] !== "0px" && cs["border" + s + "Color"] !== "rgba(0, 0, 0, 0)");
     if (sides.length === 0 || sides.length === 4) continue;
     for (const s of sides) {
@@ -618,8 +627,9 @@ const POLISH_LINES = `(async () => {
       if (w !== "1px" || c !== line) bad.push(name(e) + " " + s.toLowerCase() + ": " + w + " " + c);
     }
   }
-  if (lines === 0) throw new Error("no dividing line drawn");
-  if (bad.length > 0) throw new Error("dividing lines that are not the one line (1px " + line + "): " + [...new Set(bad)].slice(0, 12).join("; "));
+  if (${some} && lines === 0) throw new Error("no dividing line drawn");
+  if (!${some} && lines > 0) throw new Error("the conversation has " + lines + " dividing lines, and none belongs there: " + [...new Set(bad)].join("; "));
+  if (bad.length > 0) throw new Error("dividing lines that are neither the line (1px " + line + ") nor a card's rim (" + rim + "): " + [...new Set(bad)].slice(0, 12).join("; "));
 })()`;
 // 7: every name or line the list cuts fades at its end (a mask, its overflow clipped), never an ellipsis; the search's links
 // have one that is cut.
@@ -884,8 +894,8 @@ export const SCENES: readonly Scene[] = [
   // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line
   // (a conversation with its panel and strip, and Settings); 4, the circle on the list's edge and the panel's, mid-drag; 7, a cut name
   // or line fades; 8, the list's default width.
-  { name: "polish-lines", go: { bot: "juniper", panel: true }, run: POLISH_LINES },
-  { name: "polish-lines-settings", go: { page: "settings", strip: false }, run: POLISH_LINES },
+  { name: "polish-lines", go: { bot: "juniper", panel: true }, run: POLISH_LINES(false) },
+  { name: "polish-lines-settings", go: { page: "settings", strip: false }, run: POLISH_LINES(true) },
   { name: "polish-names", go: { bot: "onyx", panel: false, strip: false }, run: POLISH_NAMES },
   { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
