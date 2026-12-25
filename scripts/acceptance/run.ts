@@ -79,7 +79,7 @@ import { createSocket } from "node:dgram";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync, closeSync, lstatSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { DEFAULT_LEVEL, MOSS_PROTOCOL_VERSION, cardAnswerSigningInput, programAnswerKeyRotateStatement, programAnswerKeyStatement, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
 import { answerKeyWords } from "../../packages/core/src/identity/sas";
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
@@ -672,6 +672,10 @@ function baseEnv(): Record<string, string> {
     ...(profile === "dev" ? { MOSS_PROFILE: "dev" } : {}),
     MOSS_KEYCHAIN_SERVICE: service,
     MOSS_TEST_KEYCHAIN: keychain,
+    // Windows and Linux: every engine of the run keeps its secrets in its own home's file, as a release does (test-isolation.ts
+    // `testHomeKeepsFile`). In the system's store they shared one place no release keeps them in, and Windows' loses a change now and then
+    // when two engines write to it (auth/in-turn.ts).
+    MOSS_TEST_SECRETS_FILE_IN: [root, ...(stateDir === undefined ? [] : [stateDir])].join(delimiter),
     // Linux: the display the run's apps draw on (xvfb) and the private Secret Service's bus (the env is a whitelist, so named).
     // The bus is the run's own (scripts/with-private-secret-service.sh); the engine takes the OS store only while the two
     // addresses are one (test-isolation.ts `privateBus`), so a developer's own session bus never counts.
