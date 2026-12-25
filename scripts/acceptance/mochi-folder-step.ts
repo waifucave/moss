@@ -17,6 +17,7 @@ import { join, relative } from "node:path";
 import { crc32 } from "node:zlib";
 import { UNIT_FILE_PICKS } from "./creative-step";
 import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, until, type ExampleCtx } from "./example-steps";
+import { inTreeHas, pressInTree } from "./editor-step";
 import { inEditor } from "./mochi-pictures";
 
 export const MOCHI_FOLDER_STEP = "Mochi Maker: with project A open, a new model, an imported model and a dropped .mochi.zip are each saved where the person picks, and A's files on disk stay as they were";
@@ -99,10 +100,13 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
   const pick = (folder: string | undefined) => writeFileSync(answers, folder === undefined ? "" : `folder=${folder}\n`);
   const holds = (folder: string, id: string) => existsSync(join(folder, "mochi-project.json")) && filesText(folder).includes(id);
   const filesText = (folder: string) => readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && f.name.endsWith(".json")).map((f) => readFileSync(join(f.parentPath, f.name), "utf8")).join("\n");
-  /** Home's own New model, pressed. */
+  /** Home's own New model, pressed once Home shows its recent projects: they come a moment after it opens, and Home's card, centred
+   *  in the panel, moves its buttons as it grows. Then the new model is there: no folder, and nothing of the one before. */
   const newModel = async () => {
     await choose("project-name", "New Model");
+    await until("Home with its recent projects", 20_000, async () => ((await editor<boolean>(`return ${button("home-new")} !== null && ((await e.desktop.api.recent()).length === 0 || ${button("home-recent")} !== null);`)) === true ? true : undefined));
     await press("Home's New model", button("home-new"));
+    await until("the new model", 20_000, async () => { const s = await state(); return s.dir === null && s.parameters.every((p) => !p.startsWith("ParamIn")) ? true : undefined; }, async () => JSON.stringify(await state()));
   };
   /** Save, answered with a folder: the folder holds the marked model, and the editor says it is saved there. */
   const saveTo = async (folder: string, id: string, what: string) => {
@@ -201,7 +205,12 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
 export async function mochiFolderStep(ctx: ExampleCtx): Promise<string> {
   await openOwnPanel(ctx.cdp, "Mochi Maker", 60_000);
   await until("the editor booted in the panel", 240_000, () => inEditor<boolean>(ctx, PLUGIN, "return e.desktop !== null && w.mochi !== undefined;"));
-  const said = await mochiFolders(ctx);
+  const said = await mochiFolders(ctx).catch(async (error) => {
+    // Unsaved work left open would have MOSS ask before every later row's switch of tab: closed as the person does.
+    await closeOwnPanel(ctx.cdp, "Mochi Maker", 30_000, "mochi-maker#mochi-maker").catch(() => undefined);
+    if (await until("the question", 5_000, async () => ((await inTreeHas(ctx, "[data-close-confirm]")) ? true : undefined)).catch(() => false)) await pressInTree(ctx, "Close anyway", "[data-close-confirm] button", "Close anyway", 10_000).catch(() => undefined);
+    throw error;
+  });
   await closeOwnPanel(ctx.cdp, "Mochi Maker", 30_000, "mochi-maker#mochi-maker");
   await until("the editor closed, with nothing unsaved to ask about", 30_000, async () => ((await layerDocs(ctx.cdp, PLUGIN)).length === 0 ? true : undefined));
   return said;
