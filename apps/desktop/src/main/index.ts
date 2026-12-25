@@ -839,6 +839,7 @@ async function ready(): Promise<void> {
     },
     // Settings' "Open the setup guide" (`app.openSetup`): the same page the app menu's item opens.
     openGuide: async () => { await openPage("welcome"); },
+    showSession: (session) => openFromAnywhere({ session }),
     news: updateNews,
     // Settings raising an environment's level to Fully automatic (`settings.set`, the settings list), or the composer its session's
     // (`session.setLevel`): main's own question, a
