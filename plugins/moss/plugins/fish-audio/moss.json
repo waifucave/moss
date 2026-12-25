@@ -16,7 +16,7 @@
     {
       "method": "api-key",
       "secret": "fish-api-key",
-      "help": "Your own Fish Audio API key, from your account on fish.audio. MOSS keeps it in your credential store and adds it to Fish Audio's requests itself; this plugin never sees it."
+      "help": "Your own Fish Audio API key, from your account on fish.audio. MOSS keeps it in your secret store and adds it to Fish Audio's requests itself; this plugin never sees it."
     }
   ],
   "contributes": {

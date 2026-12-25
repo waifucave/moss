@@ -4,7 +4,7 @@ export const S = {
   search: "Search old sessions",
   sessions: "Old sessions",
   loading: "Loading…",
-  none: (query: string) => (query ? `No old session matches “${query}”.` : "There are no sessions from before MOSS on this computer."),
+  none: (query: string) => (query ? `No old session matches “${query}”.` : "There are no sessions from before MOSS on this environment."),
   more: "Show older",
   mode: { code: "Code", chat: "Chat", dispatch: "Dispatch" } as const,
   messages: (n: number) => (n === 1 ? "1 message" : `${n} messages`),

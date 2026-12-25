@@ -245,11 +245,16 @@ enum AuditRunner {
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
     }
 
+    /// How far below the system's top bar its soft edge reaches over a list, measured on iOS 27 at the default size: of a word that began 1 point below
+    /// the bar, the letters' darkest line goes from 60 at 18 points to full black at 30. It can be read there, but the audit takes its pale tops for its colour.
+    static let topBarSoftEdge: CGFloat = 30
+
     /// The box to scroll for an element that isn't in plain view: the one that cuts it off, or the page's own when it lies behind the tabs or the top bar.
     static func hiding(_ element: XCUIElementSnapshot, within: [XCUIElementSnapshot], under bars: [XCUIElementSnapshot]) -> ScrollingBox? {
         if let box = boxCutting(element, within: within) { return box }
         guard bars.contains(where: { bar in
-            (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar) && bar.frame.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
+            let over = bar.elementType == .navigationBar ? CGRect(x: bar.frame.minX, y: bar.frame.minY, width: bar.frame.width, height: bar.frame.height + topBarSoftEdge) : bar.frame
+            return (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar) && over.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
         }),
               let box = within.first(where: { scrolls.contains($0.elementType) }) else { return nil }
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
@@ -259,7 +264,7 @@ enum AuditRunner {
     static func openPart(of box: CGRect, under bars: [XCUIElementSnapshot]) -> CGRect {
         var low = box.minY, high = box.maxY
         for bar in bars where bar.frame.intersects(box) && !bar.frame.insetBy(dx: -1, dy: -1).contains(box) {
-            if bar.frame.midY > box.midY { high = min(high, bar.frame.minY - (bar.identifier == "chrome-composer" ? composerFadeHeight : 0)) } else { low = max(low, bar.frame.maxY) }
+            if bar.frame.midY > box.midY { high = min(high, bar.frame.minY - (bar.identifier == "chrome-composer" ? composerFadeHeight : 0)) } else { low = max(low, bar.frame.maxY + (bar.elementType == .navigationBar ? topBarSoftEdge : 0)) }
         }
         return high > low ? CGRect(x: box.minX, y: low, width: box.width, height: high - low) : box
     }
@@ -322,18 +327,17 @@ enum AuditRunner {
         return nil
     }
 
-    /// Audits one screen. `next` is told when the screen stands, before its audit (nil), and after each audit, with the texts whose contrast failed under a
-    /// bar there: it goes to another place of the same screen and says true, and that is audited too. Returns the texts that were scrolled into view to be measured (`IW AUDIT SCROLLED` in the log).
+    /// Audits one screen. `next` is told when the screen stands, before its audit (nil), and after each audit, with what that found where the screen
+    /// stood: it goes to another place of the same screen and says true, and that is audited too. Returns the texts that were scrolled into view to be measured (`IW AUDIT SCROLLED` in the log).
     @discardableResult
     static func run(bundleID: String, screen: String, size: String?, in test: XCTestCase) throws -> [String] {
         try run(bundleID: bundleID, scene: XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen }), size: size, in: test)
     }
 
     @discardableResult
-    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Set<String>?) throws -> Bool)? = nil) throws -> [String] {
+    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Found?) throws -> Bool)? = nil) throws -> [String] {
         let screen = scene.0
-        // The texts whose contrast failed under a bar, where the audit only says so.
-        var underBars: Set<String> = []
+        var found = Found()
         var scrolled: [String] = []
         test.continueAfterFailure = true
         // Known entries this run matched; one that matched nothing is printed as AUDIT STALE (its fix may have worked:
@@ -393,7 +397,7 @@ enum AuditRunner {
                 let element = firstLine(snapshot?.label)
                 if let bar = underChrome(snapshot, in: elements) {
                     print("AUDIT UNDER CHROME \(bar) \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero))")
-                    underBars.insert(element)
+                    found.underBars.insert(element)
                     return nil
                 }
                 // Behind an open side panel the page is out of use: veiled, untouchable and not read out, so it isn't in the
@@ -486,6 +490,9 @@ enum AuditRunner {
                     for element in red.sorted() {
                         XCTFail("Contrast failed twice on \(name), \(size ?? "default"): \(element)")
                     }
+                    // What the scrolling below puts under a bar was not there where the screen stood.
+                    let stood = found
+                    defer { found.underBars = stood.underBars }
                     for (n, f) in cut.enumerated() {
                         guard let snapshot = f.snapshot else { continue }
                         scrolled.append(f.name)
@@ -506,6 +513,7 @@ enum AuditRunner {
                             return same(s, there) || hiding(found.element, within: found.within, under: bars(now)) == nil
                         }.map(\.name)).subtracting(red)
                         print("IW AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) from \(snapshot.frame) to \(there.frame): \(bad.isEmpty ? "readable there" : "failed there")")
+                        if bad.isEmpty { found.readable.insert(f.name) }
                         if !bad.isEmpty { printScreen("\(name)-\(wide)-scrolled\(n)", header: header) }
                         for element in bad.sorted() { XCTFail("Contrast failed on \(name), \(size ?? "default"), scrolled into view: \(element)") }
                     }
@@ -516,11 +524,11 @@ enum AuditRunner {
                         print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the first pass only)")
                     }
                 }
-                guard let next, try next(app, underBars) else { break }
-                underBars = []
-                // The text-size check runs through every size, and the page then stands where the shortest one left it. What it finds is counted nowhere
-                // (above), so it is asked for where the screen opens only.
-                types.remove(.dynamicType)
+                guard let next, try next(app, found) else { break }
+                found = Found()
+                // The checks of the text's size and of clipped text run through every size, and the page then stands where the shortest one left it: contrast
+                // was measured somewhere else. What the two find is counted nowhere (above), so they are asked for where the screen opens only.
+                types.subtract([.dynamicType, .textClipped])
                 settle(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
             }
@@ -539,6 +547,10 @@ enum AuditRunner {
         }
         return scrolled
     }
+
+    /// What an audit found where the screen stood, by first lines: the texts whose contrast failed under a bar (the audit only says so), and those it
+    /// scrolled into view and found readable there.
+    struct Found { var underBars: Set<String> = [], readable: Set<String> = [] }
 
     /// A contrast that failed: the element's first line, and the element.
     struct Failed {

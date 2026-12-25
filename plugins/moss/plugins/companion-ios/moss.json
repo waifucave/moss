@@ -2,7 +2,7 @@
   "manifest": 1,
   "name": { "en": "iPhone companion" },
   "description": {
-    "en": "Chat with your bots and answer their cards from the MOSS app on your iPhone. The phone pairs with this computer once, with a QR code and four words you check on both, and then reaches it directly over MOSS's own encrypted link."
+    "en": "Chat with your bots and answer their cards from the MOSS app on your iPhone. The phone pairs with this environment once, with a code and four words you check on both, and reaches it over MOSS's own encrypted link."
   },
   "engines": { "moss": "^1.0.0" },
   "availability": { "status": "not-yet", "reason": "pairing-registry" },

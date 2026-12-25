@@ -950,6 +950,18 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  plugins/moss/plugins/mac-connect:
+    devDependencies:
+      '@types/bun':
+        specifier: 1.4.4
+        version: 1.4.4
+      '@waifucave/moss-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../../../packages/plugin-sdk
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   plugins/moss/plugins/model-azure-openai:
     dependencies:
       '@waifucave/clover-provider-catalog':
@@ -999,6 +1011,25 @@ importers:
         version: 5.9.3
 
   plugins/moss/plugins/model-google:
+    dependencies:
+      '@waifucave/clover-provider-catalog':
+        specifier: 0.0.144
+        version: 0.0.144
+      '@waifucave/clover-provider-runtime':
+        specifier: 0.0.144
+        version: 0.0.144
+      '@waifucave/moss-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../../../packages/plugin-sdk
+    devDependencies:
+      '@types/bun':
+        specifier: 1.4.4
+        version: 1.4.4
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  plugins/moss/plugins/model-moss-cloud:
     dependencies:
       '@waifucave/clover-provider-catalog':
         specifier: 0.0.144
@@ -1963,6 +1994,30 @@ importers:
       '@waifucave/moss-test-harness':
         specifier: workspace:*
         version: link:../../packages/test-harness
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@25.9.3)(happy-dom@21.0.4)(vite@8.3.7(@types/node@25.9.3)(esbuild@0.28.2)(jiti@2.7.0))
+      wrangler:
+        specifier: 4.153.0
+        version: 4.153.0(@cloudflare/workers-types@5.20261023.1)(@types/node@25.9.3)
+
+  services/cloud:
+    devDependencies:
+      '@cloudflare/vitest-plugin':
+        specifier: 1.4.8
+        version: 1.4.8(@cloudflare/workers-types@5.20261023.1)(@types/node@25.9.3)(vitest@4.1.12(@types/node@25.9.3)(happy-dom@21.0.4)(vite@8.3.7(@types/node@25.9.3)(esbuild@0.28.2)(jiti@2.7.0)))
+      '@cloudflare/workers-types':
+        specifier: 5.20261023.1
+        version: 5.20261023.1
+      '@types/bun':
+        specifier: 1.4.4
+        version: 1.4.4
+      '@types/node':
+        specifier: 25.9.3
+        version: 25.9.3
       typescript:
         specifier: 5.9.3
         version: 5.9.3

@@ -37,7 +37,7 @@ test("listed and read with its last runs, at read only too", async () => {
   const list = (await w.call({ do: "list" })).text;
   for (const said of ['r_abcdef · "Morning tests" · on Studio · 0 8 * * 1-5', "Can't be reached now: Laptop."]) expect(list).toContain(said);
   const read = (await w.call({ do: "read", id: R.id })).text;
-  for (const said of ["Run the tests.", "done · session s_1", "All green."]) expect(read).toContain(said);
+  for (const said of ["Run the tests.", "completed · session s_1", "All green."]) expect(read).toContain(said);
   for (const input of [{ do: "create", name: "x", schedule: "every 1h", instructions: "x" }, { do: "pause", id: R.id }]) expect((await w.call(input)).isError).toBe(true);
   expect([w.wrote(), w.judged]).toEqual([[], []]);
 });

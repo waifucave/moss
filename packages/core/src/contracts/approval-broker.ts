@@ -226,6 +226,8 @@ export interface ApprovalDecision {
   level?: Level;
   cardId?: string;
   optionId?: string;
+  /** Answered on another of the person's devices, such as a phone. */
+  elsewhere?: true;
   /** The user picked an "always" option: MOSS saved its own rule. */
   remembered?: boolean;
   /** An approved bound card's binding, as the card sealed it (rule 9). */
@@ -318,7 +320,7 @@ export interface ApprovalBroker {
   /** Decides by rules 1–5, or shows a card and waits. Never rejects; an aborted signal decides `cancelled`. `onCard`
    *  hears this request's own card id when it shows one, before its `requested` event (INT, #353's nit: a requester
    *  never matches a card by its kind, which two requests at once share). */
-  request(req: ApprovalRequest, opts?: { signal?: AbortSignal; onCard?: (cardId: string) => void }): Promise<ApprovalDecision>;
+  request(req: ApprovalRequest, opts?: { signal?: AbortSignal; onCard?: (cardId: string) => void; /** The card outlives the turn it was raised in: nothing waits on it. */ held?: boolean }): Promise<ApprovalDecision>;
   /** Pending cards in full, for the app's main process and the native iOS app only (§5.5). */
   cards(): Card[];
   /** One card in full, pending or resolved, for the same two: the conversation keeps a resolved card in place, with

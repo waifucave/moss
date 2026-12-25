@@ -25,7 +25,7 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .ask: "Asks before it does anything"
         case .askRisky: "Asks only before actions that could do harm"
         case .acceptEdits: "Edits files freely, asks for the rest"
-        case .automatic: "Never asks; the fences still hold"
+        case .automatic: "Works without asking. MOSS's own agent can't open your secrets."
         }
     }
     /// The same levels in a chat, whose commands and changes stay in its own folder: they decide over its tools outside it
@@ -44,7 +44,7 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .readOnly: return "Reads what you send, never changes anything"
         case .ask: return "Connectors, plugins and other apps ask each time"
         case .askRisky, .acceptEdits: return "Connectors, plugins and other apps ask before anything risky"
-        case .automatic: return detail
+        case .automatic: return "Works without asking. Your secrets stay closed."
         }
     }
     /// The levels to choose from. "Edits allowed" is nothing of its own in a chat: it stands there only where it is the level.
@@ -83,13 +83,13 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
 enum ComposerControls {
     /// What the sheet says when the session carries no level it knows.
     static func followsLine(_ computer: String?) -> String {
-        guard let computer, !computer.isEmpty else { return "Follows your environment's level" }
-        return "Follows \(computer)'s level"
+        guard let computer, !computer.isEmpty else { return "Same as your environment" }
+        return "Same as \(computer)"
     }
     /// The approval sheet's question, and what its "Learn more" opens in place.
     static func permissionQuestion(chat: Bool = false) -> String { "What may this \(chat ? "chat" : "session") do without asking?" }
     static func permissionMore(chat: Bool = false) -> String {
-        "The level is this \(chat ? "chat" : "session")'s own: your other \(chat ? "chats and " : "")sessions keep theirs. Cards still come for what a level asks about."
+        "This is for this \(chat ? "chat" : "session") alone: your other \(chat ? "chats and " : "")sessions keep theirs. You still get a card for whatever it asks about."
     }
     /// The model and effort sheet's title (the desktop's own words for that menu).
     static let modelSheetTitle = "Advanced"
@@ -180,7 +180,7 @@ struct PermissionButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(level?.title(chat: chat) ?? ComposerControls.followsLine(computerName))
-        .accessibilityHint("Approval level")
+        .accessibilityHint("Permission mode")
         .accessibilityIdentifier("composer-permission")
     }
 }
@@ -616,8 +616,8 @@ struct AutomaticConfirmation: View {
         VStack(spacing: 16) {
             MossGlyph(.shieldAlert, size: 40, relativeTo: .title).foregroundStyle(Theme.waitingText).padding(.top, 24)
             Text("Switch to fully automatic?").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
-            Text(chat ? "This chat will use your connectors, plugins and other apps without asking; the fences around your folders and secrets still hold."
-                 : "This session will run commands and change files without asking; the fences around your folders and secrets still hold.")
+            Text(chat ? "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it."
+                 : "This session will run commands and change files without asking. MOSS's own agent can't open your secrets or private files; another maker's agent may.")
                 .font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.horizontal, 8)
             VStack(spacing: 10) {
                 Button(action: onConfirm) {

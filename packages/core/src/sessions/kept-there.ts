@@ -210,7 +210,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   const lives = carried(method), one = lives !== undefined && lives.all === undefined && (lives.of === "session" || lives.of === "project"), id = one ? params[lives.key!] : undefined;
   if (lives === undefined || (one && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
-  if (typeof id === "string" && lives.left !== true && lives.first === undefined && (!AGENTS.has(o.host.get(id)?.kind) || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
+  if (typeof id === "string" && lives.left !== true && lives.first === undefined && ((lives.chats === true ? o.host.get(id) === undefined : !AGENTS.has(o.host.get(id)?.kind)) || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on a computer.");
   if (lives.paired !== undefined) requirePairedPhone(as, (id) => mayStartSessions(o.record?.(id)), lives.paired);

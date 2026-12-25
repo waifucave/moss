@@ -67,7 +67,9 @@ import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-sel
 import { modelProviderKey } from "../model-plugins";
 import { sessionKept } from "../session-kept";
 import { MEMORY_GONE } from "../../agents/heard";
-import { earlyReason, RuntimeNeverUp } from "../../projector/errors";
+import type { ResultFrame } from "../../projector/conversation";
+import { classifyResult, earlyReason, RuntimeNeverUp } from "../../projector/errors";
+import { failureWords } from "../../projector/failure-words";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
@@ -2783,7 +2785,14 @@ export class BotSessionDriver implements SessionDriver {
       }
       const isError = msg.is_error === true || (typeof msg.subtype === "string" && msg.subtype.startsWith("error_"));
       if (terminal === "refusal") t.finish({ reason: "refusal", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
-      else if (isError) t.finish({ reason: "failed", failure: "error", usage: { ...t.usage }, text: typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})` });
+      else if (isError) {
+        const failed = classifyResult(msg as unknown as ResultFrame);
+        this.#log(`bot driver ${this.#ctx.sessionId}: a turn failed (${failed.code}): ${failed.message}`);
+        t.finish({
+          reason: "failed", failure: "error", usage: { ...t.usage }, text: typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})`,
+          said: failureWords(failed.code, msg.result, providerOfModel(this.#ctx.current().model)),
+        });
+      }
       else t.finish({ reason: "end_turn", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
     }
   }

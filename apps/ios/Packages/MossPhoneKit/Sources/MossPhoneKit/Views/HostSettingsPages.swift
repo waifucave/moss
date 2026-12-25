@@ -388,7 +388,9 @@ struct ProviderKeyPage: View {
     private var host: HostSettingsModel { model.host }
     var body: some View {
         PageList(title: provider?.name ?? "Provider") {
-            if let provider {
+            if let provider, provider.onComputer {
+                Section { HostNote(text: "Turn it on on a computer.") }
+            } else if let provider {
                 Section {
                     TypedOnce(label: "Paste a key", input: input)
                     PressRow(title: "Save", disabled: host.busy.contains("key"), id: "settings-key-save") {

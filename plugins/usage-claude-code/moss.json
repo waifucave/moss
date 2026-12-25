@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "usage-claude-code",
   "name": "Claude Code usage",
-  "description": "Your Claude Code plan windows and token counts for the Usage tab: it runs `claude` as you to ask Claude Code for its own plan windows and plan name, and reads the numbers in its session transcripts and its own `/stats` cache. It reads nothing of Claude Code's sign-in, and not ~/.claude.json.",
+  "description": "Shows your Claude Code plan limits and token counts under Usage. It asks Claude Code itself and reads the numbers in its session files, and nothing of its sign-in.",
   "engines": { "moss": "^1.0.0" },
   "host": {
     "entry": "host/index.ts",

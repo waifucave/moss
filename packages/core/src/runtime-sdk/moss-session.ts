@@ -1235,7 +1235,7 @@ class MossSessionImpl implements MossSession {
             const refusal = new Error(message);
             if (this.inFlight > 0) {
               const batch = inc.projector.acceptError(refusal);
-              const typed = (e: SessionEvent): SessionEvent => (e.type === "agent_error" ? { ...e, message, code: "tool_surface_unenforced" } : e);
+              const typed = (e: SessionEvent): SessionEvent => (e.type === "agent_error" ? { ...e, message, detail: undefined, code: "tool_surface_unenforced" } : e);
               this.emit({ persist: batch.persist.map(typed), broadcast: batch.broadcast.map(typed) });
             } else {
               this.safeAppend({ type: "agent_error", sessionId: this.sessionId, threadId: MAIN_THREAD, message, code: "tool_surface_unenforced" });

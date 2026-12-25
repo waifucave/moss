@@ -1,0 +1,24 @@
+{
+  "name": "@waifucave/moss-plugin-model-moss-cloud",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "moss/model-moss-cloud: MOSS Cloud, the model MOSS offers by itself, free with a daily allowance (services/cloud).",
+  "type": "module",
+  "exports": {
+    ".": "./host/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@waifucave/clover-provider-catalog": "0.0.144",
+    "@waifucave/clover-provider-runtime": "0.0.144",
+    "@waifucave/moss-plugin-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.3"
+  }
+}

@@ -57,9 +57,9 @@ import com.waifucave.moss.phone.model.ConversationKind
 import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.model.QuestionDraft
+import com.waifucave.moss.phone.vm.BoxPicture
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
 
 /** The rules the composer follows, kept out of the drawing so tests can hold them (the iPhone's `ComposerView`). */
 object ComposerRules {
@@ -192,6 +192,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         model.box?.let { b ->
             if (b.waiting.isNotEmpty()) WaitingMessages(b.waiting, b.joins, sendNow = { m -> scope.launch { model.sendNow(m) } }, takeBack = { m -> scope.launch { model.takeBack(m) } })
         }
+        LocalLanding.current?.let { landing -> if (landing.standsIn(model)) HandedStrip { dictation.end(); landing.choosing = true } }
         if (model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()) StagedStrip(model)
         if (model.commandRows.isNotEmpty()) CommandList(model.commandRows) { model.draft = "/${it.name} " }
         ComposerFrame(tall, field, { if (hasRows || twoRow) plus() else Spacer(Modifier.width(44.dp)) }, trailing) {
@@ -307,11 +308,8 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     val camera = remember { hasCamera(context) } || LocalStill.current
 
     fun stage(bmp: Bitmap) {
-        val full = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
-        val side = 168
-        val thumb = Bitmap.createScaledBitmap(bmp, side, (side * bmp.height / bmp.width.coerceAtLeast(1)).coerceAtLeast(1), true)
-        val small = ByteArrayOutputStream().also { thumb.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        scope.launch { model.stage(full, small) }
+        val picture = BoxPicture.of(bmp)
+        scope.launch { model.stage(picture.full, picture.small) }
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }?.let(::stage)

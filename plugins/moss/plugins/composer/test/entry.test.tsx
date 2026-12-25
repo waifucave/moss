@@ -1,5 +1,5 @@
 // The composer on the runtime: sends, stops, model and level changes through the core.
-import { card, computerView, fakeApi, fakeApprovals, fakeCore, fakeFiles, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { card, computerView, emitLayerMessage, fakeApi, fakeApprovals, fakeCore, fakeFiles, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -1264,6 +1264,29 @@ describe("the composer entry", () => {
         fireEvent.click(screen.getByRole("button", { name: "Send" }));
         await act(() => settle());
         expect(sends).toEqual([{ to: { session: "s_alpha" }, message: { text: "picked", images: [{ mediaType: "image/jpeg", data: new Uint8Array([255, 216, 255, 217]) }] } }]);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    });
+
+    test("a file dropped on the app's icon goes into the box of the session it is for, as it opens or when the app says so, and is not sent", async () => {
+      const grant = (n: number, name: string) => ({ token: `grant:12345678-1234-4234-8234-12345678901${n}`, name, kind: "file" as const, access: "read" as const, size: 4 });
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async () => ({ ok: true, arrayBuffer: async () => new Uint8Array([255, 216, 255, 217]).buffer })) as unknown as typeof fetch;
+      try {
+        const asked: string[] = [];
+        let waiting = [grant(1, "first.jpg")];
+        const handed = async (id: string) => { asked.push(id); return { grants: waiting.splice(0) }; };
+        const { sends } = await mount(session({}), { files: { handed, url: (t: string) => `/_g/${t.slice(6)}` } as never });
+        await act(() => settle());
+        expect(screen.getByRole("button", { name: "Remove first.jpg" })).toBeTruthy();
+        waiting = [grant(2, "second.jpg")];
+        await act(async () => { emitLayerMessage({ type: "command", name: "files-handed", args: { session: "s_other" } }); await settle(); });
+        expect(screen.queryByRole("button", { name: "Remove second.jpg" })).toBeNull();
+        await act(async () => { emitLayerMessage({ type: "command", name: "files-handed", args: { session: "s_alpha" } }); await settle(); });
+        expect(screen.getByRole("button", { name: "Remove second.jpg" })).toBeTruthy();
+        expect(asked).toEqual(["s_alpha", "s_alpha"]);
+        expect(sends).toEqual([]);
       } finally {
         globalThis.fetch = realFetch;
       }

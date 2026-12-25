@@ -1,0 +1,37 @@
+{
+  "manifest": 1,
+  "name": "Message history",
+  "description": "Lets your bots read the messages kept by Messages on this Mac.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "enabledByDefault": false,
+  "helper": {
+    "of": "moss/mac-connect",
+    "asks": "history"
+  },
+  "contributes": {
+    "mcpServers": {
+      "message-history": {
+        "type": "stdio",
+        "command": "bun",
+        "args": [
+          "${plugin}/server.ts"
+        ],
+        "env": {
+          "MOSS_CONNECT_SOCKET": "${helperSocket}"
+        },
+        "tools": {
+          "*": "on-demand"
+        },
+        "readOnly": [
+          "chats",
+          "read_messages"
+        ]
+      }
+    }
+  }
+}

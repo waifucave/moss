@@ -60,7 +60,8 @@ scripts/ci/lane rerun       # only the failed jobs, once
 - An own run also leaves some jobs to the merge queue and the all-day run, each said with its reason in its scope line (`scripts/ci-changes.ts`, above `QUIET_UNITS`):
   - the two standard-user suites on Windows, when of the sandbox's sources only the approval checks changed, or only CI's own files or a lockfile did (then the fence's guard too), unless what runs the suites changed;
   - the acceptance units `media`, `creative`, `acp` and `surface-copy-host`, when only files every unit shares changed;
-  - the Windows fence's arm64 job, when no Windows source changed.
+  - the Windows fence's arm64 job, when no Windows source changed;
+  - every Windows job for a changed `*.linux.test.ts` or `*.darwin.test.ts`, when nothing else in the change calls for Windows (no Windows job runs such a file).
 
   `--areas windows` and `--units <unit>` bring them back. A rule whose job goes red in the all-day run for a branch's own fault is taken out again.
 - A push ends the branch's older own runs and quick iPhone runs, in progress or not. A full iPhone run, a picture run or a Windows run goes on until a newer run of its workflow starts. What was started with `--keep` (`-f keep=true`) goes on whatever comes.
