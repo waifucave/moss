@@ -1577,13 +1577,13 @@ describe("following the bottom around a waiting card", () => {
     const told: (() => void)[] = [];
     globalThis.ResizeObserver = class {
       constructor(private readonly cb: () => void) {}
-      observe(el: Element) { if (el.classList.contains("cl-conv__column")) told.push(this.cb); }
+      observe(el: Element) { if (el.classList.contains("cl-conv__viewport")) told.push(this.cb); }
       unobserve() {}
       disconnect() {}
     } as unknown as typeof ResizeObserver;
     HTMLElement.prototype.scrollIntoView = function () {};
     try {
-      for (const quiet of [true, false]) {
+      for (const [quiet, shorter] of [[true, false], [true, true], [false, false]] as const) {
         told.length = 0;
         const items = [{ ...user(at(0, 1, 0), "one"), seq: 1 }, bot(at(0, 1, 1), "two")] as ConversationItem[];
         const { container, rerenderWith, unmount } = renderView({ items });
@@ -1592,15 +1592,15 @@ describe("following the bottom around a waiting card", () => {
         // Not at the end yet as it was looked at; it comes to stand there without a word (the box beside it got smaller).
         m.top = 1000;
         await act(() => new Promise((r) => setTimeout(r, 450)));
-        const column = container.querySelector(".cl-conv__column") as HTMLElement;
-        let height = 2000;
-        Object.defineProperty(column, "offsetHeight", { configurable: true, get: () => height });
+        // The column's height and the view's: the box takes its room from either.
+        let height = 2000, view = 400;
+        Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => height });
+        Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => view });
+        Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, height - view); } });
         for (const tell of told) tell();
         m.top = 1600;
         if (quiet) await new Promise((r) => setTimeout(r, 450));
-        height = 2130;
-        Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 2130 });
-        Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, 1730); } });
+        if (shorter) view = 270; else height = 2130;
         for (const tell of told) tell();
         expect(m.top).toBe(quiet ? 1730 : 1600);
         // One who reads further up isn't taken to the end by what comes in above them.
