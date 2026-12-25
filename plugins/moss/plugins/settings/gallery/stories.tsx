@@ -7,7 +7,7 @@ import { SettingsModal } from "../client/SettingsModal";
 import type { SettingsDevice, SettingsPairing, SettingsSection, ToolsView } from "../client/types";
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
 import { OwnCardPicture, PairCardFrame } from "./pair-card";
-import { connectorAnswer } from "./connector";
+import { connectorAnswer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Story } from "./story";
 import { keysStories } from "./keys-stories";
 

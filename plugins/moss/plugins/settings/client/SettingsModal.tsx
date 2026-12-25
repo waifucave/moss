@@ -23,7 +23,7 @@ import { VersionRow } from "./VersionRow";
 import { CodingPage } from "./CodingPage";
 import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
-import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsPlugin, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
+import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsPlugin, SettingsSection, ToolAvailability, ToolsView } from "./types";
 
 export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", "opensky", "privacy", "levels"];
 

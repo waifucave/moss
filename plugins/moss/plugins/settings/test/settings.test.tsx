@@ -6,7 +6,7 @@ import { LanguageChooser } from "../client/LanguageChooser";
 import { SECTIONS, SettingsModal, sectionsMatching } from "../client/SettingsModal";
 import { type SettingsDoor, toolsView } from "../client/door";
 import type { SettingsModalProps } from "../client/types";
-import { connectorAnswer } from "../gallery/connector";
+import { connectorAnswer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { LANGUAGES, VALUES } from "../gallery/fixtures";
 import { S } from "../client/strings";
 

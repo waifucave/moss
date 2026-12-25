@@ -1,4 +1,4 @@
-import { connectorAnswer } from "../../../plugins/moss/plugins/settings/gallery/connector";
+import { connectorAnswer } from "../../../packages/plugin-sdk/src/ui/tool-groups/sample";
 import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples";
 // The renders for the owner's approval: MOSS's window drawn offscreen against the fake engine, scene by scene (a
 // conversation with an attachment and a card, the side panel with a live picture and routines, the strip with another

@@ -260,7 +260,7 @@ private struct GroupChoice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text("All \(part.tools.count)").foregroundStyle(Color.primary)
+                Text("All \(part.tools.count) tools").foregroundStyle(Color.primary)
                 Spacer(minLength: 8)
                 PermissionMenu(label: "\(part.title ?? ""): all \(part.tools.count) tools", permission: part.permission) { await host.setTools(server: server, part: part, permission: $0) }
             }

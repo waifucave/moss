@@ -336,7 +336,7 @@ private fun PluginToolsPage(server: String, model: SettingsModel, open: (HostPag
 @Composable
 private fun GroupChoice(model: SettingsModel, server: String, part: HostToolPart) {
     val scope = rememberCoroutineScope()
-    if (part.tools.size > 1) MenuRow("All ${part.tools.size}", part.permission?.title ?: "Mixed", ToolPermission.entries.map { it to it.title }, part.permission, "settings-tools-${part.id}") { scope.launch { model.host.setTools(server, part, it) } }
+    if (part.tools.size > 1) MenuRow("All ${part.tools.size} tools", part.permission?.title ?: "Mixed", ToolPermission.entries.map { it to it.title }, part.permission, "settings-tools-${part.id}") { scope.launch { model.host.setTools(server, part, it) } }
     HostNote(model.host.partNote(server, part))
 }
 

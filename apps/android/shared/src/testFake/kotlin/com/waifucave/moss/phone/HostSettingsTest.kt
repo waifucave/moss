@@ -315,7 +315,8 @@ class HostSettingsTest {
         press("settings-tab-plugins", "settings-plugin-mcp-notes")
         compose.onNodeWithTag("settings-tools-read-only").performScrollTo()
         compose.onAllNodesWithText("Mixed")[0].performClick()
-        compose.onNodeWithText("Always block").performClick()
+        // (Two tools of it are blocked already: the menu's own item is the last.)
+        compose.onAllNodesWithText("Always block").onLast().performClick()
         compose.waitForIdle()
         assertTrue(client.hostCalls.last { it.first == "tool.setPermission" }.second.contains("\"tools\":[\"search\","))
     }

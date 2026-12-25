@@ -51,6 +51,8 @@ shown.push(...["tabs-one", "tabs-five", "tabs-many", "tabs-many-rest", "tabs-man
 // added, another main environment, a plugin removed, the longest question in the narrowest window, and a device that is off removed;
 // beside them a conversation's card with labelled rows.
 shown.push(...["settings--tools", "settings--levels", "settings--appearance", "settings--pairing-card-short", "settings--card-main", "settings--card-plugin", "settings--card-long", "settings--pairing-card-long", "conversation--approval-rows", "screen--settings-device-away-1440"].flatMap((story) => ["light", "dark"].map((theme) => ({ name: `${theme}_${story}.png`, path: join(out, "png", theme, `${story}.png`) }))).filter((f) => existsSync(f.path)));
+// A connector's tools in their two groups (stories): on its page among the plugins and in Settings, on the Tools tab, narrow, with nothing set, and not connected yet.
+shown.push(...["settings--connector", "settings--connector-narrow", "settings--connector-tools", "plugin-index--detail-connector", "plugin-index--detail-connector-start", "plugin-index--detail-connector-narrow", "plugin-index--detail-connector-waiting"].flatMap((story) => ["light", "dark"].map((theme) => ({ name: `${theme}_${story}.png`, path: join(out, "png", theme, `${story}.png`) }))).filter((f) => existsSync(f.path)));
 // The conversation's delivery marks (a story): Queued, Not delivered, Not run.
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--delivery.png`, path: join(out, "png", theme, "conversation--delivery.png") })).filter((f) => existsSync(f.path)));
 // A reply with a link (a story): the text colour and an underline.

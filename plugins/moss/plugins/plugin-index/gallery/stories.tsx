@@ -9,7 +9,7 @@ import { PluginIndex } from "../client/PluginIndex";
 import { S } from "../client/strings";
 import type { AddWay, InstallState, PopularPlugin } from "../client/types";
 import { CHOICE_SETTINGS, CONNECTORS, ENTRIES, INDEXES, INSTALLED, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW, OWN_PICTURE } from "./fixtures";
-import { connectorAnswer } from "../../settings/gallery/connector";
+import { connectorAnswer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Story } from "./story";
 
 const noop = () => undefined;

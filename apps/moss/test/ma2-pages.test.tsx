@@ -18,7 +18,7 @@ import { mossHello } from "../src/main/connection";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 import type { BotSetting, MossBridge } from "../src/shared/view";
 import type { ToolsAnswer } from "../../../plugins/moss/plugins/settings/client/door";
-import { connectorAnswer } from "../../../plugins/moss/plugins/settings/gallery/connector";
+import { connectorAnswer } from "../../../packages/plugin-sdk/src/ui/tool-groups/sample";
 
 GlobalRegistrator.register();
 const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
