@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// A bubble that can be held: which one it is (`ChatMessage.reactions`), what of it is quoted and copied, and the reactions to it.
@@ -115,12 +116,49 @@ private struct HoldPress: UIGestureRecognizerRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { !(other is UIPanGestureRecognizer) }
     }
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
-        let r = UILongPressGestureRecognizer()
-        r.minimumPressDuration = 0.35; r.allowableMovement = 8; r.delegate = context.coordinator
+    func makeUIGestureRecognizer(context: Context) -> StillPress {
+        let r = StillPress()
+        r.delegate = context.coordinator
         return r
     }
-    func handleUIGestureRecognizerAction(_ r: UILongPressGestureRecognizer, context: Context) { if r.state == .began { began(context.converter.localLocation) } }
+    func handleUIGestureRecognizerAction(_ r: StillPress, context: Context) { if r.state == .began { began(context.converter.localLocation) } }
+}
+
+/// A finger that lies still for the time of a hold. The system's own long press asks the app's clock: when the app was busy just after the finger went
+/// down, the time was up before what the finger did meanwhile had come in, and a quick swipe or scroll opened the menu. This one looks once more then.
+final class StillPress: UIGestureRecognizer {
+    static let time: TimeInterval = 0.35
+    static let reach: CGFloat = 8
+    private var down = CGPoint.zero
+    private var look: DispatchWorkItem?
+
+    private func look(after wait: TimeInterval, again: Bool) {
+        let due = CACurrentMediaTime() + wait
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.state == .possible else { return }
+            if again, CACurrentMediaTime() - due > 0.05 { self.look(after: 0.05, again: false) } else { self.state = .began }
+        }
+        look = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: item)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard look == nil, touches.count == 1, let touch = touches.first else {
+            // A second finger: it is no hold, and a hold goes on without it.
+            if state == .possible { state = .failed } else { touches.forEach { ignore($0, for: event) } }
+            return
+        }
+        down = touch.location(in: nil)
+        look(after: Self.time, again: true)
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard state == .possible else { state = .changed; return }
+        let now = location(in: nil)
+        if hypot(now.x - down.x, now.y - down.y) > Self.reach { state = .failed }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = state == .possible ? .failed : .ended }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = state == .possible ? .failed : .cancelled }
+    override func reset() { super.reset(); look?.cancel(); look = nil }
 }
 
 /// The reaction a message has, on its lower outer corner.

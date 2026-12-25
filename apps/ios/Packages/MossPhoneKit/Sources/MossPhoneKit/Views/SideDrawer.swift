@@ -30,6 +30,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         var leftward = false
         var enabled = true
         var past = false
+        /// When it went down, by the finger's own time. The app's is behind when it was busy just then, and a quick swipe looked like a slow one.
         var began: TimeInterval = 0
         /// Where the finger went down, in the window: what it lies on may move.
         var down: CGFloat = 0
@@ -46,10 +47,9 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard enabled else { return false }
-            began = ProcessInfo.processInfo.systemUptime
-            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x; self.touch = touch }
+            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x; began = touch.timestamp; self.touch = touch }
             #if DEBUG
-            if leftward { TouchHold.shared.hold() }
+            DispatchQueue.main.async { TouchHold.shared.hold() }
             #endif
             var ancestor = touch.view
             while let view = ancestor {
@@ -70,8 +70,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
-                  ProcessInfo.processInfo.systemUptime - began < 0.35 else { return false }
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let touch, touch.timestamp - began < StillPress.time else { return false }
             let v = pan.velocity(in: pan.view)
             return (leftward ? -v.x : v.x) > abs(v.y) * 1.4
         }
