@@ -114,7 +114,7 @@ final class CodeLayoutPictures: XCTestCase {
         more.tap()
         try ready(item("Display, 1920 × 1080"))
         try capture("screen-watch-more", when: item("Direct touch"))
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Direct")).count > 0)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "· Direct")).firstMatch.exists, "how the watch runs")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         try ready(clipboard)
         clipboard.tap()
@@ -133,6 +133,25 @@ final class CodeLayoutPictures: XCTestCase {
         let pasted = app.staticTexts["Pasted there: The numbers from the sheet"]
         XCTAssertTrue(pasted.waitForExistence(timeout: 15), app.debugDescription)
         try capture("screen-watch-pasted", when: pasted)
+        XCTAssertEqual(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count, 0)
+    }
+
+    /// ⌘V on a keyboard attached to the phone pastes what is on the phone, and iOS asks nothing.
+    func testScreenPasteKeys() throws {
+        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion"]
+        app.launch()
+        let display = identified("screen-display-1")
+        try ready(display)
+        display.tap()
+        let clipboard = app.buttons["Clipboard"], copy = app.buttons["Copy"].firstMatch
+        try ready(clipboard)
+        clipboard.tap()
+        try ready(copy)
+        copy.tap()
+        XCTAssertTrue(app.buttons["Paste"].firstMatch.waitForNonExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 1)
+        app.typeKey("v", modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts["Pasted there: The numbers from the sheet"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count, 0)
     }
 

@@ -88,15 +88,11 @@ struct ScreenMoreMenu<Face: View>: View {
                 }
                 .pickerStyle(.inline)
             }
-            Section { Toggle("Direct touch", isOn: $model.directTouch).accessibilityIdentifier("screen-direct-touch") }
-            if let n = model.numbers {
-                Section {
-                    Button {} label: {
-                        Text(n.line)
-                        if let why = n.why { Text(why) }
-                    }
-                    .disabled(true).accessibilityIdentifier("screen-numbers")
-                }
+            Section {
+                Toggle("Direct touch", isOn: $model.directTouch).accessibilityIdentifier("screen-direct-touch")
+            } header: {
+                // A menu's heading: to be read, not pressed, and never as faint as an item that can't be.
+                if let n = model.numbers { Text([n.line, n.why].compactMap(\.self).joined(separator: "\n")).accessibilityIdentifier("screen-numbers") }
             }
         } label: { face }
     }
