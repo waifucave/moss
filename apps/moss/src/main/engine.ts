@@ -10,7 +10,7 @@
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
-import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
+import { AccessIcons, pairJoinNotice, type LibraryItem } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
@@ -20,13 +20,16 @@ import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
 import { sessionMotion } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
+import { cardQuestion, sealedEscape } from "./sealed-pages";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName, type OpenedReplyFile } from "../shared/view";
+import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
+import type { FileName } from "./shown-files";
 import type {
-  Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, LibraryPage, LibraryRow, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -112,10 +115,13 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
   return out.length === 0 ? undefined : out;
 }
 
+/** The picture of a file the person sent, where the engine made one, as a reply's files have it. */
+const sentPreview = (p: unknown): { preview?: string } => (typeof p === "string" && p !== "" ? { preview: `data:image/jpeg;base64,${p}` } : {});
+
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
-    const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
-    const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown; width?: unknown; height?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...(typeof f.n === "number" ? { sent: f.n } : {}), ...(typeof f.width === "number" && typeof f.height === "number" ? { width: f.width, height: f.height } : {}) }] : []) : [];
+    const files = Array.isArray(e.files) ? (e.files as { path?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const, ...sentPreview(f.preview) }] : []) : [];
+    const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown; width?: unknown; height?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...(typeof f.n === "number" ? { sent: f.n } : {}), ...(typeof f.width === "number" && typeof f.height === "number" ? { width: f.width, height: f.height } : {}), ...sentPreview(f.preview) }] : []) : [];
     const all = [...files, ...images];
     // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
     const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;
@@ -170,12 +176,12 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     // A plugin wrote it: plain text, as a plugin's note is.
     return { id, from: "report", text: body, at, report: { title: `From ${plugin}`, tone: "quiet", markdown: false } };
   }
-  // A bot's agent start MOSS refused before anything began: one note, "<Backend> wasn't started: <reason>".
-  if (e.type === "agent_start_refused" && typeof e.backend === "string" && typeof e.reason === "string") {
-    const backend = agentName(e.backend);
-    const reason = e.reason.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 500);
-    if (reason === "") return undefined;
-    return { id, from: "note", text: `${backend.charAt(0).toUpperCase()}${backend.slice(1)} wasn't started: ${reason}`, at };
+  // A coding agent the bot started is up: its session's block, as the bot's own, where it stands in the chat. One that wasn't started
+  // (`agent_start_refused`) is for the bot, which says itself what the person should know (the owner, 2026-12-24).
+  if (e.type === "agent_opened") {
+    if (!sessionKey(e.agent)) return undefined;
+    const title = typeof e.title === "string" ? e.title.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 120) : "";
+    return { id, from: "bot", text: `\`\`\`moss-bot\n${JSON.stringify({ type: "session", id: e.agent, title: title !== "" ? title : agentName(e.backend).replace(/^./, (c) => c.toUpperCase()) })}\n\`\`\``, at, opened: e.agent };
   }
   if (e.type === "note") {
     // A bot's command that waited for the person: the engine's structured outcome, read in the person's own words.
@@ -581,8 +587,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      const title = this.sealed.get(c.id)?.say?.title;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(title !== undefined ? { title } : {}), ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), title: sealedEscape(cardQuestion(this.sealed.get(c.id) ?? { fields: {} })), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: this.saidOfTalk } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
@@ -1928,12 +1933,15 @@ export class MossEngine {
   /** Each coding agent's mark, read once on a connection (reading them looks at this computer's programs). */
   private agentLooks: { client: EngineClient; looks: Promise<Map<string, CodingSessionNow["agent"]>> } | undefined;
   /** Those of these coding sessions the engine lists, as they are now (`session.list`); undefined when it doesn't answer. */
-  async codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> {
+  codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => ids.includes(s.id)); }
+  /** The coding agents a bot started (every bot, without one) that are still kept, the one that moved last first; undefined when the engine doesn't answer. */
+  botAgents(bot?: string): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => (bot === undefined ? s.bot !== undefined : s.bot === bot)); }
+  private async sessionsNow(wanted: (s: SessionView) => boolean): Promise<CodingSessionNow[] | undefined> {
     const client = this.client;
     if (client === undefined) return undefined;
     try {
       const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding"] }, 10_000);
-      const found = sessions.filter((s) => ids.includes(s.id));
+      const found = sessions.filter(wanted).sort((a, b) => b.updatedAt - a.updatedAt);
       if (found.length > 0 && this.agentLooks?.client !== client) {
         const looks = client.request<{ backends: AgentBackendView[] }>("agent.backends", {}, 15_000).then(({ backends }) => new Map(backends.map((b) => [b.id, {
           id: b.id, name: textOf(b.name), ...(b.icon !== undefined ? { icon: b.icon } : {}), ...(b.iconDark !== undefined ? { iconDark: b.iconDark } : {}),
@@ -1945,7 +1953,7 @@ export class MossEngine {
       const looks = await this.agentLooks?.looks.catch(() => undefined);
       return found.map((s) => {
         const state = sessionWord(s), agent = s.backend === undefined ? undefined : looks?.get(s.backend) ?? { id: s.backend, name: s.backend };
-        return { id: s.id, computer: s.computer, ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
+        return { id: s.id, computer: s.computer, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
       });
     } catch { return undefined; }
   }
@@ -1971,6 +1979,34 @@ export class MossEngine {
     } catch {
       return { ok: false };
     }
+  }
+
+  /** Where a file the window shows is on this disk (`bot.file`); `near`: only when no other environment has to be asked for it. */
+  async placeOf(bot: string, file: FileName, near = false): Promise<{ path?: string; why?: string }> {
+    // (One on another environment is got from there first.)
+    const r = await this.act<{ path?: string; why?: string }>("bot.file", { bot, file, action: near ? "near" : "place" }, "Getting a file", near ? 5_000 : 30 * 60_000);
+    return r.ok ? r.value : { why: r.why };
+  }
+
+  /** Opens a file the window shows in its usual app, or shows it in its folder. */
+  async openShown(bot: string, file: FileName, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }> {
+    const r = await this.act<{ why?: string }>("bot.file", { bot, file, action }, "Opening a file", 30 * 60_000), why = r.ok ? r.value.why : r.why;
+    return why === undefined ? { ok: true } : { ok: false, why };
+  }
+
+  /** The library's list (`library.list`), a page at a time, newest first. */
+  async library(query: string, cursor?: string): Promise<LibraryPage> {
+    const r = await this.act<{ items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean }>("library.list", { limit: 60, ...(query === "" ? {} : { query }), ...(cursor === undefined ? {} : { cursor }) }, "Reading the library");
+    if (!r.ok) return { why: r.why };
+    const items = r.value.items.map((i): LibraryRow => {
+      const of = i.kept?.bot ?? i.title;
+      return { id: i.id, name: i.name, kind: i.kind, at: i.at, ...(i.size !== undefined ? { size: i.size } : {}), ...(of !== undefined ? { of } : {}), ...(i.kept?.attached === true ? { attached: true as const } : {}), ...(i.own !== undefined ? { own: true as const } : {}), ...(i.off === true ? { away: i.computer } : {}) };
+    });
+    return { items, asking: r.value.asking, ...(r.value.more && r.value.cursor !== undefined ? { next: r.value.cursor } : {}) };
+  }
+  async libraryPreview(id: string): Promise<{ picture?: string; text?: string }> {
+    const r = await this.act<{ picture?: string; text?: string }>("library.preview", { id }, "Reading a file", 30_000);
+    return !r.ok ? {} : r.value.picture !== undefined ? { picture: `data:image/jpeg;base64,${r.value.picture}` } : r.value;
   }
 
   /** Stops the bot's turn now (`session.interrupt`): the one step ends, background tasks keep running. */

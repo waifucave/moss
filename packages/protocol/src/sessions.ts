@@ -1525,13 +1525,27 @@ export const SESSIONS_METHODS = {
     result: z.union([z.object({ entries: z.array(z.object({ name: z.string(), folder: z.boolean() })) }), z.object({ text: z.string() })]),
     doc: "List one folder or read one text file in the local bot's home. An empty path lists the root.",
   }),
+  botFile: defineMethod({
+    name: "bot.file", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: "reads",
+    params: z.object({
+      bot: BotId,
+      /** A file a reply listed, by its event's `seq` and its entry's `n`, one in the bot's own folder, by its path there (`reveal` shows the folder itself, and any in it), or one of the library, by its id in `library.list`. */
+      file: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: utf16(1024) }), z.object({ library: utf16(700, 1) })]),
+      /** `place`: where it is here (one on another environment is got from there first); `near`: the same, only when no other environment has to be asked;
+       *  `open` and `reveal`: in its usual app, or in its folder. */
+      action: z.enum(["place", "near", "open", "reveal"]),
+    }),
+    result: z.object({ /** For `place` and `near`: the file on this environment's disk. */ path: utf16(4096, 1).optional(), /** Why not, a sentence for the person. */ why: utf16(500, 1).optional() }),
+    doc: "A file MOSS's own window shows, for its main process: attached to a message, dragged out of the window, opened or shown in its folder. The same files and the same read rules as `bot.home` and `session.replyFileOpen`.",
+  }),
   memoryList: defineMethod({
-    name: "memory.list", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
+    name: "memory.list", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId }), result: z.object({ entries: z.array(MemoryEntry) }),
     doc: "A bot's memory files: `MEMORY.md` and the files it links to (§6.5).",
   }),
   memoryRead: defineMethod({
-    name: "memory.read", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
+    name: "memory.read", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId, path: utf16(1024, 1) }), result: z.object({ text: z.string() }),
     doc: "One memory file.",
   }),

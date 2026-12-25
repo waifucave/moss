@@ -72,7 +72,7 @@ export const LIBRARY_METHODS = {
     doc: "What the person's coding sessions made, newest first unless `sort` says otherwise: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
   }),
   libraryPreview: defineMethod({
-    name: "library.preview", ...only, chat: NOT_A_SETTING.session,
+    name: "library.preview", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
     params: z.object({ id: LibraryId }),
     result: z.object({ picture: z.string().max(400_000).optional(), text: utf16(2_000).optional() }),
     doc: "A small preview of one file of the library: a small picture (base64 JPEG), or a text's first lines. Neither when there is none.",

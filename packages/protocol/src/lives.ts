@@ -100,8 +100,8 @@ const LINES: Lines = [
   [{ of: "session", key: "id", first: "press", older: "put", writes: true }, "session.stageImage"],
   [{ of: "session", key: "id", first: "press", older: "put", writes: true, paired: "send a file" }, "session.stageFile"],
   [{ of: "session", key: "id", first: "press", older: "put", writes: true, paired: "send a picture" }, "session.stagePicture"],
-  [{ of: "session", key: "id", by: "files" }, "session.replyFile library.preview"],
-  [{ of: "session", key: "id", by: "files", paired: "look at the library" }, "library.read"],
+  [{ of: "session", key: "id", by: "files" }, "session.replyFile"],
+  [{ of: "session", key: "id", by: "files", paired: "look at the library" }, "library.read library.preview"],
   // (The list of what was made is kept here, and so is the last one known of a session whose environment is away.)
   [{ of: "session", by: "copy" }, "session.outputs"],
   [{ of: "session", by: "copy", paired: "look at the library" }, "library.list"],
@@ -150,7 +150,8 @@ const LINES: Lines = [
   [{ of: "routine", key: "id", paired: "edit a routine", writes: true }, "routine.edit"],
   // ---- bots ----
   [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
-  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.move.status memory.list memory.read"],
+  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
+  [{ of: "bot", key: "bot", by: "told", paired: "read a bot's memory" }, "memory.list memory.read"],
   [{ of: "bot", key: "id", by: "copy" }, "bot.conversation"],
   [{ of: "bot", by: "told" }, "bots.pause"],
   // ---- cards ----

@@ -84,7 +84,7 @@ describe("the conversation stylesheet", () => {
     expect([...listed].filter((v) => !used.has(v))).toEqual([]);
   });
 
-  test("hovering a link changes only its underline: no colour, size or direction (those belong to the host label alone)", () => {
+  test("hovering a link changes only its underline: no colour, size or direction", () => {
     const rules = parseCss(css);
     const hover = rules.filter((r) => /:hover/.test(r.prelude) && /\.cl-conv-md/.test(r.prelude));
     expect(hover.length).toBeGreaterThan(0);
@@ -92,8 +92,6 @@ describe("the conversation stylesheet", () => {
       for (const d of r.declarations) expect(["color", "font-size", "direction", "unicode-bidi"]).not.toContain(d.property);
     }
     expect(hover.some((r) => /\.cl-conv-md a:hover/.test(r.prelude) && r.declarations.some((d) => d.property === "text-decoration"))).toBe(true);
-    const host = rules.find((r) => r.prelude.trim() === ".cl-conv-md__host")!;
-    expect(host.declarations.map((d) => d.property)).toEqual(expect.arrayContaining(["unicode-bidi", "direction", "color", "font-size"]));
   });
 
   test("a link in a reply is the text colour with an underline, not a chip", () => {

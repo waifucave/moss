@@ -22,7 +22,6 @@ const PIECES = [replyPieces];
 /** The answer as it is drawn: each bubble's words, and its tables. */
 function drawn(text: string) {
   const r = render(h(MarkdownText, { text: wholeTable(text), rehypePlugins: PIECES }));
-  r.container.querySelectorAll("[data-link-host]").forEach((host) => host.remove());
   const cells = (row: Element) => [...row.children].map((c) => c.textContent!.trim());
   const tables = [...r.container.querySelectorAll<HTMLElement>(".bubble--table")].map((bubble) => ({
     head: cells(bubble.querySelector("thead tr")!), rows: [...bubble.querySelectorAll("tbody tr")].map(cells),

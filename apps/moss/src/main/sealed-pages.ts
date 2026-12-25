@@ -15,9 +15,10 @@
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "@waifucave/moss-plugin-sdk/scroll-bars";
-import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
+import type { AnswerColours } from "./card-colours";
 import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from "./card-summary";
 
 /** What a sealed page says of a press, one word each: taken, or why not (the app logs it with the card's id). */
@@ -471,6 +472,11 @@ export function ownCardPage(input: {
   /** A card MOSS can't answer from here (the engine's card about MOSS's own new key: answer-key.ts `isOwnKeyCard`): no button is
    *  offered, and this one line says where it can be answered, before any press. */
   notHere?: string;
+  /** Where the page stands: in the message box, which has become the card, or behind the bell under a line that has its title. It has no ground of
+   *  its own there, says how high it is, and keeps everything but what is asked and what it is done to behind "Details". Left out: the page of its own. */
+  stands?: "box" | "bell";
+  /** What every answer that says yes is filled with (card-colours.ts); left out, the page's own look (the comparison of a new device). */
+  answers?: AnswerColours;
 }): string {
   // The fields in the core's own order (§5.5), read at once.
   const fields = [...CARD_FIELD_ORDER.filter((name) => input.fields[name] !== undefined), ...cardFieldNames(input.fields).filter((name) => !(CARD_FIELD_ORDER as readonly string[]).includes(name))];
@@ -501,7 +507,7 @@ export function ownCardPage(input: {
   const offered = kids.drawn ? input.options : input.options.filter((o) => o.kind === "deny");
   // With more than one plain approve, the protocol's one order (`orderCardOptions`: the primary, the narrow answer, last); else deny, an "always", the plain one.
   const several = offered.filter((o) => o.kind === "approve" && o.remember !== "always").length > 1;
-  const ordered = several ? orderCardOptions(offered) : [
+  const ordered = input.stands !== undefined ? [...offered.filter((o) => o.kind !== "deny"), ...offered.filter((o) => o.kind === "deny")] : several ? orderCardOptions(offered) : [
     ...offered.filter((o) => o.kind === "deny"),
     // An answer of a kind this build doesn't know keeps its own label and answers with its own id.
     ...offered.filter((o) => o.kind !== "deny" && o.kind !== "approve"),
@@ -525,7 +531,14 @@ export function ownCardPage(input: {
   const title = titleField?.type === "text" ? titleField.text : undefined;
   const said = input.sentence === true ? textOfField(input.fields.what) : undefined;
   const sub = (input.summary?.ask !== undefined ? [] : [title, input.computer ?? undefined]).filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
-  const head = input.summary !== undefined
+  // In the message box and behind the bell: the short question, then the one sentence in the messages' own size.
+  const say = input.say;
+  const question = cardQuestion({ ...(say !== undefined ? { say } : {}), fields: input.fields });
+  const sentence = say?.line !== undefined ? esc(sealedEscape(say.line)) : input.summary !== undefined ? askHtml(input.summary)
+    : say?.ask !== undefined && say.ask !== question ? esc(sealedEscape(say.ask)) : said !== undefined ? esc(sealedEscape(said)) : undefined;
+  const head = input.stands !== undefined
+    ? `${input.stands === "box" ? `<h1 class="ask">${esc(sealedEscape(question))}</h1>` : ""}${sentence !== undefined && sentence !== esc(sealedEscape(question)) ? `<p class="line-said">${sentence}</p>` : ""}`
+    : input.summary !== undefined
     ? `<p class="ask">${askHtml(input.summary)}</p>${sub === "" ? "" : `<p class="sub">${sub}</p>`}`
     : `<p class="ask">${title !== undefined ? esc(sealedEscape(title)) : esc(sealedEscape(input.say?.ask ?? "A request"))}</p>${said !== undefined ? `<p class="sub">${esc(sealedEscape(said))}</p>` : ""}${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
   // A summarised card keeps its fields behind one control. Any other card shows its title, the ONE thing it asks about
@@ -534,25 +547,37 @@ export function ownCardPage(input: {
   // head, so a card with nothing else has no control.
   const present = new Set<string>(fields);
   if (said !== undefined) present.delete("what");
-  const mains = input.summary !== undefined ? [] : [...mainFieldNames((name) => present.has(name)), ...unknown];
+  const mains = say?.acts !== undefined && input.stands !== undefined ? say.acts.filter((name) => present.has(name)) : input.summary !== undefined ? [] : [...mainFieldNames((name) => present.has(name)), ...unknown];
+  // A command, a file or folder says what it is; any other open field keeps its heading (a `command` may be a model, or a bot's instructions).
+  const saysItself = (name: string): boolean => (name === "command" || name === "paths") && ["Command", "Files", "Folder", "File"].includes(headingOf(name, at(name)));
   const views = new Map(mains.map((name) => [name, unknown.includes(name) ? { value: at(name), cut: false } : mainView(name, at(name))] as const));
   const anyCut = [...views.values()].some((v) => v.cut);
   const behind = fields.filter((name) => !views.has(name) || views.get(name)!.cut);
   // The title and the place the head already says whole are not a reason for a control of their own.
   const saidInHead = (name: string): boolean => (name === "title" && titleField?.type === "text") || (name === "what" && said !== undefined) || (name === "computer" && input.computer != null && textOfField(input.fields.computer) === input.computer);
   const worthOpening = behind.some((name) => !saidInHead(name) || views.has(name));
-  const shortenedNote = anyCut ? `<p class="more shortened">Shortened here. Show everything to see all of it before you decide.</p>` : "";
-  const main = mains.length === 0 ? "" : `${shortenedNote}<div class="mainitem">${mains.map((name) => bit(name, views.get(name)!.value, " main")).join("\n")}</div>`;
-  const all = input.summary !== undefined
+  const shortenedNote = anyCut && input.stands === undefined ? `<p class="more shortened">Shortened here. Show everything to see all of it before you decide.</p>` : "";
+  const main = mains.length === 0 ? "" : `${shortenedNote}<div class="mainitem">${mains.map((name) => bit(name, views.get(name)!.value, ` main${input.stands !== undefined && saysItself(name) ? " bare" : ""}`)).join("\n")}</div>`;
+  // Something cut short has to be read before the card is allowed: its details stand open from the start.
+  const cutNow = anyCut || (input.summary?.shortened === true && say?.acts === undefined);
+  const always = input.say?.always ?? input.always;
+  const rest = input.stands === undefined ? [] : behind.filter((name) => !(name === "title" && (title === question || title === say?.ask || say?.line === undefined)) && !(name === "what" && say?.line === undefined && said !== undefined));
+  const all = input.stands !== undefined
+    ? rest.length === 0 && always === undefined && say?.words === undefined ? "" : `<details class="all"${cutNow ? " open" : ""}><summary>${esc(DETAILS_TEXT)}</summary><div class="all-of-it">
+${rest.map((name) => bit(name, at(name))).join("\n")}
+${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}</p>` : ""}${alwaysHtml(always)}</div></details>`
+    : input.summary !== undefined
     ? `<details class="all"><summary>Show everything this approves</summary>\n${bits}\n</details>`
     : !worthOpening ? "" : `<details class="all"><summary>Show everything this approves</summary>\n${behind.map((name) => bit(name, at(name))).join("\n")}\n</details>`;
-  const preview = input.summary !== undefined ? previewHtml(input.summary) : main;
+  const preview = input.summary !== undefined && !(input.stands !== undefined && say?.acts !== undefined) ? previewHtml(input.summary) : main;
   // A device's add card (the engine's own sentence and rows, `pairCardOf`): the four words large and numbered, one to a line, with the other
   // device's name and kind in view; nothing behind a control. Any other card keeps the page above.
   const pairHtml = pair === undefined ? undefined : `<style>${PAIR_WORDS_CSS}</style>\n${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`;
   const review = input.reviewable === true
     ? `<section class="review" data-review="idle"><div class="review-row"><button type="button" class="review-button">${esc(REVIEW_BUTTON_TEXT)}</button><span class="review-note">${esc(REVIEW_NOTE_TEXT)}</span></div><h3 class="review-head" hidden>${esc(REVIEW_HEAD_TEXT)}</h3><pre class="review-report" role="status" aria-live="polite"></pre></section>`
     : "";
+  const where = input.stands === undefined ? "seal-own" : `seal-own stands-${input.stands}`;
+  const look = `${input.stands !== undefined ? `<style>${STANDS_CSS}${input.stands === "bell" ? ".access-ask { display: none }" : ""}</style>` : ""}${input.answers !== undefined && pair === undefined ? `<style>${answersCss(input.answers)}</style>` : ""}`;
   const script = `(() => {
   const b = window.mossSealed;
   if (b === undefined) return;
@@ -572,8 +597,8 @@ export function ownCardPage(input: {
   // The page's own height, for the window that holds it (numbers only). A reading made while the frame has no width is no reading (the frame
   // starts at nothing and every word wraps: it read 3082 px, and a frame only grows, so it stayed that tall): nothing is said until the frame has
   // a width, and it is said when it does (the observer fires as the body takes its width).
-  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(document.documentElement.scrollHeight)); } catch (e) { /* no window to tell */ } };
-  addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(document.body); size(); });
+  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(${input.stands !== undefined ? `document.querySelector(".own").getBoundingClientRect().height` : `document.documentElement.scrollHeight`})); } catch (e) { /* no window to tell */ } };
+  addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(${input.stands !== undefined ? `document.querySelector(".own")` : `document.body`}); size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
   const isReady = () => pointerEntered && Date.now() - openedAt >= 1000;
@@ -714,23 +739,69 @@ export function ownCardPage(input: {
   // "More options" (another answer in view is outlined; a closed `details`: opening it starts the page's wait over, as "show everything" does).
   if (input.access !== undefined && input.notHere === undefined) {
     const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="button" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(labelOf(o.label)))}</span>`}</button>`;
-    const { shown, more } = splitOptions(offered);
-    return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}</style>
+    const { shown, more } = splitOptions(offered), behind = accessBehindHtml(input.access, { escape: sealedEscape, esc });
+    return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}</style>${look}
 <main class="own own-access">
 <header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
-<div class="own-foot"><div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
+<div class="own-foot"><div class="access-answers">${more.length === 0 && behind === "" ? "" : `<details class="access-more"><summary>${esc(more.length === 0 ? DETAILS_TEXT : MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${behind}${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
 <p class="state" data-state="waiting" role="status"></p></div>
-</main>`, "seal-own", true, script);
+</main>`, where, true, script);
   }
-  return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<main class="own">
-<header class="own-head">${pair === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
+  return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `${look}<main class="own">
+<header class="own-head">${pair === undefined && input.stands === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
 ${pairHtml ?? `${preview}\n${all}`}
 ${kidsHtml(kids)}
 ${review}
-${input.notHere !== undefined ? `<div class="own-foot" data-not-here="yes"><p class="state not-here" data-state="not-here" role="status">${esc(input.notHere).replace(/\u0060([^\u0060]+)\u0060/g, "<code>$1</code>")}</p>${footnote}</div>` : `<div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons">${buttons}</div>
+${input.notHere !== undefined ? `<div class="own-foot" data-not-here="yes"><p class="state not-here" data-state="not-here" role="status">${esc(input.notHere).replace(/\u0060([^\u0060]+)\u0060/g, "<code>$1</code>")}</p>${footnote}</div>` : `<div class="own-foot">${input.stands === undefined && input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons"${ordered.length === 2 ? ' data-two="yes"' : ""}>${buttons}</div>
 <p class="state" data-state="waiting" role="status"></p>${footnote}</div>`}
-</main>`, "seal-own", true, script);
+</main>`, where, true, script);
 }
+
+/** The control over what a card knows beside its question. */
+export const DETAILS_TEXT = "Details";
+
+/** The answers' colours, over whatever the page gives them otherwise. A Deny stays grey, and an answer that has to wait for something to be read is too. */
+const answersCss = (a: AnswerColours): string => {
+  const of = (f: { fill: string; ink: string }): string => `.own .seal-button[data-kind="approve"]:not(:disabled) { background: ${f.fill}; color: ${f.ink}; border-color: transparent }`;
+  return `${of(a.light)}\n@media (prefers-color-scheme: dark) { ${of(a.dark)} }`;
+};
+
+/** In the message box (16 inside, the box's own) and behind the bell: no ground, the messages' size, answers as pills as wide as the card. */
+/** A card's question in a few words: the engine's own, else its title. Over the card in the message box; on its line behind the bell. */
+export function cardQuestion(card: { say?: { title?: string; ask?: string }; fields: Readonly<Record<string, unknown>> }): string {
+  const title = card.fields.title as { type?: unknown; text?: unknown } | undefined;
+  return card.say?.title ?? (title?.type === "text" && typeof title.text === "string" && title.text !== "" ? title.text : undefined) ?? card.say?.ask ?? "A request";
+}
+
+const STANDS_CSS = `
+.own, .own-access { min-height: 0; gap: 12px; padding: 0 1px 1px; background: transparent; border: 0; border-radius: 0; overflow: visible; font-size: 15px; line-height: 1.4 }
+.own-head { -webkit-app-region: no-drag }
+.own-words { flex: 1 }
+.own .ask { font-size: 15px; font-weight: 600 }
+.line-said { margin: 4px 0 0 }
+.line-said:first-child { margin-top: 0 }
+.own .code, .own .codeblock, .own .diff, .own .mainitem .list { box-sizing: border-box; padding: 9px 12px; border-radius: 12px; background: color-mix(in srgb, var(--seal-text) 6%, transparent); font-size: 13px; line-height: 1.5 }
+.own .mainitem .bare .fname { display: none }
+.own .mainitem .field { margin: 0 }
+.own details.all { border: 0; padding: 0 }
+.own details.all > summary { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 28px; margin: 0; padding: 0 10px 0 12px; border-radius: 14px; list-style: none; background: color-mix(in srgb, var(--seal-text) 8%, transparent); color: var(--seal-muted); font-size: 13px }
+.own details.all > summary:hover { background: color-mix(in srgb, var(--seal-text) 14%, transparent) }
+.own details.all > summary::-webkit-details-marker { display: none }
+.own details.all > summary::after { content: ""; width: 5px; height: 5px; margin: -3px 2px 0; border: solid currentColor; border-width: 0 1.4px 1.4px 0; transform: rotate(45deg) }
+.own details.all[open] > summary::after { margin-top: 3px; transform: rotate(225deg) }
+.all-of-it { display: grid; gap: 10px; padding-top: 12px }
+.own .field { margin: 0 }
+.own .fname { font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none }
+.always { margin: 0; font-size: 13px }
+.own-foot, .own-access .own-foot { position: static; margin: 0; padding: 0; border: 0; background: transparent }
+.own .buttons { display: grid; gap: 6px }
+.own .buttons[data-two] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
+.own .seal-button { min-height: 36px; border-radius: 18px; padding: 6px 16px; font-weight: 400 }
+.own .seal-button[data-kind="deny"] { background: color-mix(in srgb, var(--seal-text) 10%, transparent); color: var(--seal-muted) }
+.own .state { margin-top: 6px }
+.own .state:empty { display: none }
+.own .who { display: none }
+`;
 
 /** The card's boxes: one checkbox per child, one line each, with the engine's own ticks. More than a few are a cut list, shut until it is
  *  opened (the page's script holds Approve until its end has been seen). Boxes that can't be drawn whole say so in the core's words. */
