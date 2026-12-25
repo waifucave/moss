@@ -77,12 +77,34 @@ const ink = {
   warn: "color.attention", error: "color.danger", ok: "color.success",
 } as const;
 
+// The panel layout's own colours (Mochi Maker's packages/editor/src/panel.css), by the same rule as the other Quiet editors
+// (vendor/craft/quiet/moss_quiet.rs, `Palette::of`): the quieter surface is behind, and the cards are lighter than it in both.
+const quiet = (dark: boolean) => ({
+  ground: dark ? "color.surface" : "color.canvas", card: dark ? "color.raised" : "color.surface", field: "color.control",
+  hover: "state.hover.background", on: "state.selected.background", line: "color.hairline.raised", text: "color.text",
+  dim: "color.text.muted", faint: "color.text.placeholder", main: "color.accent.fill", "main-ink": "color.accent.contrast",
+});
+
+/** What the editor's panel layout asks of its host: its presence (the editor lays itself out for a panel) and MOSS's drawings. */
+export const panelHost = (frame: unknown) => ({
+  icon: (name: string, size: number): Element | null => {
+    const drawing = iconElement(name as MossIconName, size, (frame as HTMLIFrameElement).contentDocument ?? document);
+    // A name MOSS has no drawing for: the editor keeps its own sign.
+    return drawing.firstElementChild?.getAttribute("d") === "undefined" ? null : drawing;
+  },
+});
+
 export function editorLook(doc: Document, tokens: Tokens) {
   const root = doc.documentElement;
   const appearance = appearanceOf(tokens);
   root.dataset.mossAppearance = appearance;
+  root.dataset.appearance = appearance;
   root.style.colorScheme = appearance;
-  for (const [variable, key] of Object.entries(ink)) {
+  const inPanel = root.classList.contains("in-panel");
+  const names: Record<string, string> = inPanel
+    ? Object.fromEntries(Object.entries(quiet(appearance === "dark")).map(([name, key]) => [`q-${name}`, key]))
+    : ink;
+  for (const [variable, key] of Object.entries(names)) {
     const value = hexColor(tokens[key]);
     if (value && !isBlue(value)) root.style.setProperty("--" + variable, value);
     else root.style.removeProperty("--" + variable);
@@ -124,7 +146,8 @@ const styles = `
 
 export function mountControls(doc: Document) {
   const style = doc.createElement("style");
-  style.textContent = styles;
+  // The panel layout brings its own styles; what is here is for a build without it.
+  if (!doc.documentElement.classList.contains("in-panel")) style.textContent = styles;
   doc.head.append(style);
   const mark = (el: Element) => {
     if (el.matches(slots)) paint(el as HTMLElement);

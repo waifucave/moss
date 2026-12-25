@@ -11,7 +11,7 @@ import type { PanelChannel } from "./channel";
 import { canvasScaler } from "./images";
 import { exporters, type EditorHandle } from "./run-glue";
 import { runPanelTool, type MochiLike } from "./run-tool";
-import { editorLook, mountControls } from "./controls";
+import { editorLook, mountControls, panelHost } from "./controls";
 
 export interface MochiPanelProps { session?: string }
 
@@ -72,7 +72,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
         // The host half reads the editor's page (its build comes with MOSS) and says where its files are and which to load.
         const entry = await link.request<EditorEntry>("editorEntry", undefined, { timeoutMs: 60_000 });
         if (stopped || holder.current === null) return;
-        booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => scriptInFrame(`${entry.base.endsWith("/") ? entry.base : `${entry.base}/`}${path}`, frame));
+        booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => scriptInFrame(`${entry.base.endsWith("/") ? entry.base : `${entry.base}/`}${path}`, frame), panelHost);
         if (stopped) { booted.stop(); return; }
         setPage(holder.current?.querySelector("iframe")?.contentDocument ?? undefined);
         for (let waited = 0; booted.mochi() === undefined; waited += 100) {
