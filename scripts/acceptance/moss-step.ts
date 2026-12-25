@@ -44,13 +44,14 @@ export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine
 export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory folder's files listed as the engine serves them (memory.list), and a file opened shows its text as text (memory.read), read only";
 export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) tells her it failed and why as a notification she writes up in her conversation, with no raw result drawn";
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
+export const MOSS_SET_UP_STEP = "MOSS: her bot proposes a service the person sets up by hand (Suggest): a small card asks \"Set up Google?\"; a press on Set up opens Google's own page in MOSS's Settings, with its steps, its two fields and Turn on, and turns nothing on";
 export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
 export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through neither the strip of bots nor the conversation, in light and dark, each on its own solid ground; a message scrolled half under the conversation's bar passes beneath it and can't be read through it (the bar changes by at most 8 of 255 over it, light and dark); the first message and the newest keep clear of the bar; where the window has none, the strip is the same solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -153,6 +154,7 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_PANEL_STEP, () => panelRow(s));
     await row(MOSS_TICKS_STEP, () => ticksRow(s));
     await row(MOSS_TOOLS_STEP, () => toolsRow(s));
+    await row(MOSS_SET_UP_STEP, () => setUpRow(s));
     await row(MOSS_INSTRUCTIONS_STEP, () => instructionsRow(s));
     await row(MOSS_MAKE_STEP, () => makeRow(s));
     await row(MOSS_EDITOR_STEP, () => editorRow(s));
@@ -676,6 +678,27 @@ async function cardRow(s: UnitState): Promise<string> {
     return v !== undefined && ["idle", "ready"].includes(v.session.status) ? true : undefined;
   }, 500);
   return `the ${card.kind} card placed ${placeWords(place)} and drawn in her conversation; the frame's own script answering with no press: MOSS refused it (${refusedLine.replace(/^sealed: answer refused /, "").slice(0, 80)}) and said "${saidBeside.slice(0, 60)}" beside the card; signed as MOSS Code with MOSS's key: refused (${asCode.reason ?? "no reason"}); a real press on Approve accepted (${overlap?.replace(/^overlap: /, "") ?? "no overlap check off macOS"}), MOSS's key the engine's moss key for this device${landed ? "; the Write's turn went on and ended" : ""}`;
+}
+
+/** A service set up by hand, from her bot's card to its page in Settings. Nothing is asked of Google: no app id is there, and none is given. */
+async function setUpRow(s: UnitState): Promise<string> {
+  const a = await alpha(s.c);
+  await openBot(s, "alpha", "MOSS");
+  await s.w.waitFor("her earlier turn ended (no Stop on the composer)", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 150_000);
+  await turnInMoss(s, "MOSS", a.mainSession, callText("Glossary", { load: "Suggest" }), "ACCEPTANCE-DONE");
+  const before = await cardIds(s.c);
+  await sendInMoss(s, "MOSS", callText("Suggest", { id: "google", why: "read your calendar for tomorrow" }));
+  const card = await newCard(s, before, "the card that asks to set Google up", (k) => k.session === a.mainSession && k.kind === "plugin-ok");
+  const title = ((card.fields as { title?: { text?: string } } | undefined)?.title?.text) ?? "";
+  if (title !== "Set up Google?") s.x.fail(`the card asks "${title}"`);
+  await s.w.pressApprove(card.id);
+  const page = await s.w.waitFor<string>("Google's page in Settings with its steps", `(() => { const l = document.querySelector("[data-settings-layer]:not([hidden])"); return l?.querySelector("[data-guide]") ? l.innerText : null; })()`, 60_000);
+  const missing = ["Before it works", "Client ID", "App id", "App secret", "Turn on"].filter((w) => !page.includes(w));
+  if (missing.length > 0) s.x.fail(`the page lacks ${missing.join(", ")}: ${page.replace(/\s+/g, " ").slice(0, 400)}`);
+  const { plugin } = await s.c.request<{ plugin: { enabled: boolean } }>("plugin.get", { id: "moss/google" });
+  if (plugin.enabled) s.x.fail("the press turned Google on");
+  await closeDialogs(s);
+  return "her card asked to set Google up; the press opened Google's page in MOSS's Settings with its steps and fields, and Google is still off";
 }
 
 /** The raw 32 bytes of an Ed25519 private key's public half. */
