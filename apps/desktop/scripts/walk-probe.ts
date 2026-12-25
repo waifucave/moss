@@ -167,8 +167,22 @@ export async function run(ctx: Ctx): Promise<void> {
     } catch (e) { failed = e; }
     if (failed !== undefined) { await picture(`${id}-failed`).catch(() => undefined); say(`${id}: NOT DONE: ${why(failed)}`); say(`  buttons: ${await page<string>("[...document.querySelectorAll('button, [role=menuitem], [role=menuitemradio]')].filter((b) => b.getBoundingClientRect().width > 0).slice(0, 70).map((b) => (b.getAttribute('aria-label') || (b.innerText || '').trim()).slice(0, 34)).join(' | ')").catch(() => "?")}`); throw failed; }
   };
+  // How long a program takes to start on this machine by itself (Windows, 2026-12-25: each of the engine's git reads took seconds there), with everything a person's
+  // shell has and with the few variables the engine gives its reads.
+  const programs = (): string => {
+    const few = Object.fromEntries(["PATH", "HOME", "USER", "TMPDIR", "SYSTEMROOT"].flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]])));
+    const quiet = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+    const time = (what: string, cmd: string, args: string[], env: Record<string, string | undefined>, cwd?: string) => { const t = performance.now(); const r = spawnSync(cmd, args, { env: env as NodeJS.ProcessEnv, ...(cwd === undefined ? {} : { cwd }), timeout: 30_000 }); return `${what} ${Math.round(performance.now() - t)} ms${r.status === 0 ? "" : ` (ended ${r.status})`}`; };
+    return [
+      time("cmd", "cmd.exe", ["/c", "exit", "0"], process.env),
+      time("git --version", "git", ["--version"], process.env),
+      time("git rev-parse", "git", ["rev-parse", "HEAD"], { ...process.env, ...quiet }, web),
+      time("the same with few variables", "git", ["rev-parse", "HEAD"], { ...few, ...quiet }, web),
+    ].join(", ");
+  };
   const station = async (name: string, ms: number, fn: () => Promise<void>): Promise<void> => {
     say(`== ${name}`);
+    if (process.platform === "win32") say(`programs started here, outside the engine: ${programs()}`);
     const t0 = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try { await Promise.race([fn(), new Promise<never>((_, bad) => { timer = setTimeout(() => bad(new Error(`not done within ${ms / 1000} s`)), ms); })]); say(`== ${name}: walked in ${Math.round((Date.now() - t0) / 1000)} s`); }
@@ -582,7 +596,8 @@ export async function run(ctx: Ctx): Promise<void> {
       for (; k < WANT && Date.now() - t0 < 12 * 60_000; k++) { await rpc.request("session.send", { id, message: { text: `Note number ${k + 1}: ${k === 40 ? "the lamp with the green shade is sold out" : "the page after it is as we left it"}`, clientMessageId: randomUUID() } }, 30_000); await sleep(40); await ended(id, 60_000); }
       say(`the long conversation has ${k} exchanges (${k * 4} pieces) after ${Math.round((Date.now() - t0) / 1000)} s`);
       await step("The long conversation opened", () => openRow(id), { moves: true, film: 8, settle: 250 });
-      await step("Read up, turn by turn of the wheel", async () => { for (let i = 0; i < 40; i++) { await wheel(-500); await sleep(30); } }, { film: 4, settle: 300, quiet: true });
+      await step("Read up, turn by turn of the wheel", async () => { for (let i = 0; i < 40; i++) { await wheel(-500); await sleep(30); } }, { film: 4, settle: 300, quiet: true, moves: true });
+      // (The browser's own count of what moved by itself mixes the wheel in: while reading up, the row followed below is what counts.)
       // At the speed of a hand, over more than one page's edge: here a jump would be seen.
       // One row in view is followed frame by frame: read upwards it only ever goes down.
       // Its place is taken as each frame is painted (an observer's first word on a row is that): asked for in between, it can be one the browser hasn't put right yet, which nobody sees.
@@ -600,11 +615,11 @@ export async function run(ctx: Ctx): Promise<void> {
         const f = () => { if (!r.on) return io.disconnect(); if (!el || !el.isConnected) choose(); io.disconnect(); if (el) io.observe(el); requestAnimationFrame(f); };
         f(); return true;
       })()`);
-      await step("Read up at the speed of a hand", async () => { for (let i = 0; i < 110; i++) { await wheel(-120); await sleep(50); } }, { settle: 300, quiet: true });
+      await step("Read up at the speed of a hand", async () => { for (let i = 0; i < 110; i++) { await wheel(-120); await sleep(50); } }, { settle: 300, quiet: true, moves: true });
       const read = await page<{ back: number[]; frames: number }>("(() => { const r = window.__readUp; r.on = false; return { back: r.back, frames: r.frames }; })()");
       say(`read up by hand: ${read.frames} frames, the text went back ${read.back.length} times (${read.back.slice(0, 20).join(", ")})`);
       if (read.back.length > 0) finding("C reading up", `the text went back under the reader ${read.back.length} times, by up to ${Math.max(...read.back)} points`);
-      await step("A long way up", async () => { for (let i = 0; i < 80; i++) { await wheel(-3000); await sleep(20); } }, { film: 4, settle: 500, quiet: true });
+      await step("A long way up", async () => { for (let i = 0; i < 80; i++) { await wheel(-3000); await sleep(20); } }, { film: 4, settle: 500, quiet: true, moves: true });
       say(`far up: ${await page<string>("(() => { const v = document.querySelector('.cl-conv__viewport'); return v.scrollTop + ' of ' + v.scrollHeight + ', units ' + document.querySelectorAll('.cl-conv__unit').length + ', first ' + (document.querySelector('.cl-conv__unit')?.innerText || '').slice(0, 60); })()")}`);
       if (await has(".cl-conv__jump")) await step("Down to the end", () => press(".cl-conv__jump"), { film: 4, settle: 250 });
       await step("Written in it", async () => { await press(".cl-composer__field"); await type("Try it once more now", 30); }, { settle: 200 });
