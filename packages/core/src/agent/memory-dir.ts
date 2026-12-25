@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { realpathSync } from "node:fs";
 import { storeHomeFor } from "./paths";
 import { gitProgram } from "../platform/git-program";
+import { programAnswer } from "../platform/program-answer";
 
 /**
  * File-based memory (MEMDIR, T1) — project-key derivation + the per-project memory directory
@@ -98,9 +99,9 @@ export function repoRootFor(cwd: string): string {
 
   let root = key;
   try {
-    const p = Bun.spawnSync([gitProgram(), "-C", key, "rev-parse", "--git-common-dir"]);
-    if (p.exitCode === 0) {
-      const raw = p.stdout.toString("utf8").trim();
+    const p = askGit(["-C", key, "rev-parse", "--git-common-dir"]);
+    if (p.code === 0) {
+      const raw = p.stdout.trim();
       if (raw) {
         const commonDir = canon(isAbsolute(raw) ? raw : resolve(key, raw));
         const candidate = dirname(commonDir);
@@ -126,6 +127,9 @@ export function repoRootFor(cwd: string): string {
   return root;
 }
 
+/** One question to git, that always comes back (`program-answer.ts`), with the limit `git-top.ts` has. */
+const askGit = (args: readonly string[]) => programAnswer(gitProgram(), args, { limitMs: 20_000 });
+
 /** `path` is `dir` or lies beneath it (both canonical). */
 function within(path: string, dir: string): boolean {
   return path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep);
@@ -133,26 +137,26 @@ function within(path: string, dir: string): boolean {
 
 /** The cwd's own worktree top (`git rev-parse --show-toplevel`), canonical; `null` when git refuses. */
 function showToplevel(cwd: string): string | null {
-  const p = Bun.spawnSync([gitProgram(), "-C", cwd, "rev-parse", "--show-toplevel"]);
-  if (p.exitCode !== 0) return null;
-  const raw = p.stdout.toString("utf8").trim();
+  const p = askGit(["-C", cwd, "rev-parse", "--show-toplevel"]);
+  if (p.code !== 0) return null;
+  const raw = p.stdout.trim();
   return raw ? canon(raw) : null;
 }
 
 /** `core.worktree` from `commonDir`'s OWN config (a submodule's checkout), canonical — relative
  *  values resolve against the git dir, as git resolves them; `null` when unset. */
 function configuredWorktree(commonDir: string): string | null {
-  const p = Bun.spawnSync([gitProgram(), "--git-dir", commonDir, "config", "--get", "core.worktree"]);
-  if (p.exitCode !== 0) return null;
-  const raw = p.stdout.toString("utf8").trim();
+  const p = askGit(["--git-dir", commonDir, "config", "--get", "core.worktree"]);
+  if (p.code !== 0) return null;
+  const raw = p.stdout.trim();
   return raw ? canon(isAbsolute(raw) ? raw : resolve(commonDir, raw)) : null;
 }
 
 /** The worktrees `commonDir` registers (the main one included), canonical; `[]` when git refuses. */
 function registeredWorktrees(commonDir: string): string[] {
-  const p = Bun.spawnSync([gitProgram(), "--git-dir", commonDir, "worktree", "list", "--porcelain"]);
-  if (p.exitCode !== 0) return [];
-  return p.stdout.toString("utf8").split("\n")
+  const p = askGit(["--git-dir", commonDir, "worktree", "list", "--porcelain"]);
+  if (p.code !== 0) return [];
+  return p.stdout.split("\n")
     .filter((line) => line.startsWith("worktree "))
     .map((line) => canon(line.slice("worktree ".length)));
 }
