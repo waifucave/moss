@@ -322,7 +322,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .found__text > *, .found__name { min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .found__head { display: flex; justify-content: space-between; gap: 8px; }
 .found__head b { font-weight: 600; }
-.found__text > .found__said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; color: var(--muted); font-size: 15px; line-height: 1.35; }
+/* Two lines; what goes on past them fades at the second one's end. */
+.found__text > .found__said { display: block; max-height: 2lh; overflow: hidden; white-space: normal; color: var(--muted); font-size: 15px; line-height: 1.35; mask: linear-gradient(black 0 0) 0 0 / 100% 1lh no-repeat, linear-gradient(to left, transparent, black 32px) 0 1lh / 100% 1lh no-repeat; }
 .found__said mark { background: none; color: var(--text); font-weight: 600; }
 .found__icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--field); color: var(--muted); }
 .finder__list--grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); align-content: start; gap: 6px; padding: 6px 10px 12px; }
