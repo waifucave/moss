@@ -186,7 +186,7 @@ describe("exec_command here", () => {
 
 const wrap = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
 
-describe.if(process.platform !== "win32")("a session with no sandbox at its level", () => {
+describe.skipIf(process.platform === "win32")("a session with no sandbox at its level", () => {
   test("its command runs in any folder and takes input, and its patch lands there too", async () => {
     const folder = dir(), elsewhere = dir(), home = dir();
     const t = mossExecToolsFor({ mossHome: home, userHome: home, sandboxOf: () => openSandbox(), rootsOf: () => [folder] });
