@@ -659,11 +659,13 @@ export function ConversationView(props: ConversationViewProps) {
     const el = viewport.current;
     const inner = column.current;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
-    let height = inner.offsetHeight, changed = performance.now();
+    // How far it can be scrolled: more, when the column grows or the view gets shorter (the message box takes its room in one layout, and lies over it in another).
+    const farOf = () => el.scrollHeight - el.clientHeight;
+    let far = farOf(), changed = performance.now();
     const observer = new ResizeObserver(() => {
       // Exactly what it grew by lies between it and the end now: it stood at the end, at rest, and goes on there. (More than that, and it grew above: an earlier page came in.)
-      const now = performance.now(), grew = inner.offsetHeight - height, quiet = now - changed >= REST_MS;
-      height = inner.offsetHeight;
+      const now = performance.now(), grew = farOf() - far, quiet = now - changed >= REST_MS;
+      far += grew;
       changed = now;
       if (goneTo.current !== undefined) standAt(el, { key: goneTo.current.key, ...(goneTo.current.top === undefined ? {} : { top: goneTo.current.top }) });
       else {
@@ -676,6 +678,7 @@ export function ConversationView(props: ConversationViewProps) {
     });
     // Its edge with its padding: the message box's height is in that, and a box that grows (pictures put in it) covered the end without a word of it.
     observer.observe(inner, { box: "border-box" });
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
   // A card that starts waiting comes into view at the view's lower edge, even when the reader had scrolled away.
