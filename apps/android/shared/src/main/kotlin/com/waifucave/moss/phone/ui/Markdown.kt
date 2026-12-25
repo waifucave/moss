@@ -546,10 +546,14 @@ object MarkdownParser {
     }
 }
 
+/** The iPhone's quiet grey: a command inside a sentence in MOSS Code. */
+internal fun quietGrey(dark: Boolean) = if (dark) androidx.compose.ui.graphics.Color(0xFFADADAD) else androidx.compose.ui.graphics.Color(0xFF5C5C5C)
+
 /** The runs as one string: styled, links through [LinkAnnotation] in the text colour, underlined (as on the desktop). */
 @Composable
 fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graphics.Color = MossTheme.colors.code,
-                 link: androidx.compose.ui.graphics.Color = MossTheme.colors.link, underline: Boolean = true): AnnotatedString {
+                 link: androidx.compose.ui.graphics.Color = MossTheme.colors.link, underline: Boolean = true,
+                 quietCode: androidx.compose.ui.graphics.Color? = null): AnnotatedString {
     val muted = MossTheme.colors.secondary
     return buildAnnotatedString {
         for (r in runs) {
@@ -558,8 +562,10 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
                 fontStyle = if (r.italic) FontStyle.Italic else null,
                 textDecoration = if (r.strike) TextDecoration.LineThrough else null,
                 fontFamily = if (r.code) FontFamily.Monospace else null,
-                background = if (r.code) codeBackground else androidx.compose.ui.graphics.Color.Unspecified,
-                fontSize = if (r.code) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                // In MOSS Code a command inside a sentence is quiet letters of the text's own size, with no ground.
+                color = if (r.code) quietCode ?: androidx.compose.ui.graphics.Color.Unspecified else androidx.compose.ui.graphics.Color.Unspecified,
+                background = if (r.code && quietCode == null) codeBackground else androidx.compose.ui.graphics.Color.Unspecified,
+                fontSize = if (r.code && quietCode == null) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
             )
             val target = r.link
             if (r.muted) {
@@ -638,7 +644,7 @@ internal fun readableOn(colour: androidx.compose.ui.graphics.Color, ground: andr
 internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false, across: Boolean = false) {
     val c = MossTheme.colors
     when (block) {
-        is MdBlock.Paragraph -> if (across) Text(markdownText(block.inlines, link = codeLink(), underline = false), style = MossType.body.copy(color = c.text, lineHeight = 24.sp))
+        is MdBlock.Paragraph -> if (across) Text(markdownText(block.inlines, link = codeLink(), underline = false, quietCode = quietGrey(c.dark)), style = MossType.body.copy(color = c.text, lineHeight = 24.sp))
             else Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text))
         // In a bubble a heading doesn't shout: the words' own size, bold, whatever its level.
         is MdBlock.Heading -> if (bubble) Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text, fontWeight = FontWeight.Bold)) else {
