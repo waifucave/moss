@@ -1,6 +1,7 @@
 import type { ProjectedEvent } from "./types";
 import type { ResultFrame } from "./conversation";
 import { classifyResult } from "./errors";
+import { failureWords } from "./failure-words";
 
 /**
  * The terminal `result` → `turn_completed` (and, on an error, `agent_error` FIRST).
@@ -330,6 +331,8 @@ export interface TerminalInput {
   rounds: number;
   /** How to find the session's own ledger row (`MainModelKey`), when a `system/init` has been seen. */
   mainModel?: MainModelKey;
+  /** The provider the runtime runs on, by the id its first frame names: the person's sentence for a failure says who it was. */
+  provider?: string;
   /**
    * 0.0.17 (P-B1 item 3): did anything OTHER than the main loop accrue into the main row since the
    * previous terminal — a subagent (at any depth, foreground or background), or a `WebSearch` /
@@ -423,7 +426,7 @@ export function projectTerminal(input: TerminalInput): TerminalOutput {
     // `terminal_reason`, `api_error_status` and the 11-member provider taxonomy, in that order of
     // specificity, and composes a message that can never carry opaque provider state.
     const classified = classifyResult(result);
-    events.push({ type: "agent_error", sessionId, threadId, message: classified.message, code: classified.code });
+    events.push({ type: "agent_error", sessionId, threadId, message: failureWords(classified.code, result.result, input.provider), detail: classified.message, code: classified.code });
   }
   events.push({ type: "turn_completed", sessionId, threadId, stopReason, inputTokens, outputTokens, ...contextTokens });
   return { events, totals, stopReason };

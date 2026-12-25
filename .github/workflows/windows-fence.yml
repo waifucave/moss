@@ -13,6 +13,13 @@ on:
       skip_e2e:
         type: boolean
         default: false
+      # A lane's own run (scripts/ci-changes.ts, what it leaves to the merge queue and the all-day run): the two standard-user suites, and the arm64 job.
+      skip_users:
+        type: boolean
+        default: false
+      skip_arm64:
+        type: boolean
+        default: false
   push:
     branches: ["lane/ws-*"]
 
@@ -213,7 +220,7 @@ jobs:
   # PowerShell to look through the image's own toolkits (win-modules.ps1).
   standard-user:
     name: windows fence · a standard user's startup task (Session 0) · ${{ matrix.part }}
-    if: ${{ inputs.only != 'e2e' && inputs.only != 'unit' }}
+    if: ${{ inputs.skip_users != true && inputs.only != 'e2e' && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:
@@ -240,7 +247,7 @@ jobs:
 
   standard-user-interactive:
     name: windows fence · a standard user's own session (fails closed) · ${{ matrix.part }}
-    if: ${{ inputs.only != 'e2e' && inputs.only != 'unit' }}
+    if: ${{ inputs.skip_users != true && inputs.only != 'e2e' && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:
@@ -270,7 +277,7 @@ jobs:
   # has no arm64 Windows target yet); the fence's unit tests run.
   arm64:
     name: windows fence · arm64 (launcher, Bun, unit)
-    if: ${{ inputs.only != 'e2e' }}
+    if: ${{ inputs.skip_arm64 != true && inputs.only != 'e2e' }}
     runs-on: windows-11-arm
     timeout-minutes: 60
     defaults:
@@ -336,7 +343,7 @@ jobs:
         # own rename and flush; pairing: a device removed while its pairing is being written down.
         run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/deletion/tests/held-folder.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts test/secrets/private-file-flush.test.ts src/links/tests/pairing.test.ts
 
-      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.143)
+      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.144)
         working-directory: packages/core
         run: |
           $env:MOSS_WIN_RUNTIME_E2E = "1"
@@ -348,7 +355,7 @@ jobs:
           # Lane WS8: MOSS's coding agent's real turn on Windows, its Bash MOSS's.
           bun test --timeout 300000 src/agents/tests/moss-code.test.ts -t "a real agent turn on Windows"
 
-      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.143)
+      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.144)
         # Read whatever the steps before it gave: the real-git rows are the pin's condition.
         if: ${{ !cancelled() }}
         working-directory: packages/core

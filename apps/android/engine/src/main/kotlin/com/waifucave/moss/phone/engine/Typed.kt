@@ -132,7 +132,7 @@ object Typed {
                 val words = listOfNotNull(k.label?.takeIf { it.isNotBlank() }, k.text).joinToString(": ")
                 k.approval?.let { ChatMessage(i.id, MessageRole.note, words, i.at, approval = approval(it)) } ?: note(words)
             }
-            is ItemKind.TurnError -> note("Something went wrong: ${k.text}")
+            is ItemKind.TurnError -> note(k.text)
             is ItemKind.TurnEnded -> if (k.reason == "aborted") note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
             is ItemKind.AgentStartRefused -> note(DeliveryWords.agentNotStarted(com.waifucave.moss.phone.ui.AgentLook.of(k.backend).name, k.reason))
@@ -160,6 +160,7 @@ object Typed {
     fun replyFile(f: CReplyFile) = ChatReplyFile(
         n = f.n.toInt(), name = f.name, picture = f.picture, state = f.state,
         size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview, file = f.file,
+        shown = f.width?.let { w -> f.height?.let { h -> ChatReplyFile.Shown(w.toInt(), h.toInt()) } },
     )
 
     /** A command's approval note as the screens' model: the outcome, the exit code, who stopped it and the command's first line. */

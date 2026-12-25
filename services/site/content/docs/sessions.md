@@ -51,11 +51,12 @@ You started something on your laptop and want the server to finish it. A move ta
 3. Look at the list of files that go along with the folder, change it if you like, and press **Move to** and the environment's name.
 
 - The folder here stays as it is. If you stop the move, nothing is left on the other side.
-- For now this works with MOSS's own agent. Others, such as Claude Code and Codex, keep their memory in their own program's folders.
+- This works with MOSS's own agent, Claude Code and Codex. Claude Code or Codex has to be installed and signed in on the other environment too; if it isn't, MOSS says so before anything moves. What the agent saved of the conversation goes along, and stays here as well. Sessions of other agents can't be moved yet.
+- Close the session in the terminal first if you have it open there too. MOSS doesn't move one that is being written to outside it.
 - A project moves with its sessions, and a [chat](/docs/moss-code/#chats) with every file in its folder.
 
 ## Sessions from outside MOSS
 
 You may have talked with a coding agent in a terminal before. **Find other sessions**, at the end of the list, looks for such conversations. Pick one, and it goes on in MOSS Code. It is there for agents that can list their earlier conversations, and the list says which ones couldn't be asked.
 
-To bring over what you set up in Claude Code, Codex or OpenCode, open **Settings**, **Coding agent**, **From other agents**. MOSS looks once for your instructions, connectors, read rules and skills there. You tick what it takes over, and nothing changes in the other agent.
+To bring over what you set up in Claude Code, Codex or OpenCode, open **Settings**, **Coding agent**, **From other agents**. MOSS looks once for your instructions, connectors, read rules and skills there, and for the commands and agents you made in Claude Code and Codex. You tick what it takes over, and nothing changes in the other agent. What is held back there and wouldn't be here, such as an agent that may only read, isn't taken over, and the page says why.

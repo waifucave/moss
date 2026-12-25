@@ -147,7 +147,11 @@ data class ChatReplyFile(
     val preview: String? = null,
     /** Its id in the library, when the library keeps it ([KeptFile]). */
     val file: String? = null,
-)
+    /** How large a picture the person sent is shown: its place has that shape before its small picture is here. */
+    val shown: Shown? = null,
+) {
+    data class Shown(val width: Int, val height: Int)
+}
 
 /** Whether a file of a conversation can be opened now (`library.files`). */
 data class KeptFile(val id: String, val state: State, /** Where it lies; an older MOSS says it only of one that is away. */ val on: String? = null, val size: Long? = null) {
@@ -395,6 +399,8 @@ data class CardSay(
     val always: String? = null,
     /** The fields those sentences already say in full: kept behind "Show everything". */
     val said: Set<String> = emptySet(),
+    /** Who asks and what for, in one sentence; null from an older engine. */
+    val line: String? = null,
 )
 
 /**

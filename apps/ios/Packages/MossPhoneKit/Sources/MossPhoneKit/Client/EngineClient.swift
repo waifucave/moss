@@ -108,6 +108,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
     /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
+    /// The small picture of one the person sent (`library.small`), by the id its message carries; nil: there is none now.
+    func smallPicture(_ id: String) async throws -> Data?
     /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.
     func library(_ query: String, cursor: String?) async throws -> LibraryPage
     /// What the kept files take, and where.
@@ -316,6 +318,7 @@ public extension EngineClient {
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
+    func smallPicture(_ id: String) async throws -> Data? { nil }
     func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
     func librarySpace() async throws -> LibrarySpace { throw NoEngineClient.NoEngine() }
     func removeFromLibrary(_ files: [String]) async throws { throw NoEngineClient.NoEngine() }

@@ -6,7 +6,7 @@
     "id": "card_engine0000",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_4g_NWURE3hPZ",
+    "session": "agent_EAA2QV0sw7BG",
     "bot": "alpha",
     "ownedBy": [
      "alpha"
@@ -54,7 +54,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-d2xJFe/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-FlQyQy/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -166,7 +166,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-d2xJFe/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-FlQyQy/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -204,7 +204,7 @@
     "id": "card_engine0001",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_fgMuNeleOIgS",
+    "session": "agent_scft-KJsVUkK",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
@@ -429,7 +429,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.answerKey.rotate",
-     "params": "2632853b014addb2ae8ce56e1a279d341c7156fcbf5825a4a45554c08db384c1"
+     "params": "f20a5943d92491151f53abd720284154f90282493b57eb39e69cb4927fa0eb4d"
     },
     "fields": {
      "title": {
@@ -445,11 +445,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "f174 e1ba f965 a55d 7897 b6e5 616f fe42"
+        "value": "728d 1766 4062 9579 9565 2314 827c fdc9"
        },
        {
         "label": "New key",
-        "value": "4962 aab6 9b6a 4521 8240 85aa 537e 457e"
+        "value": "a026 f257 8e9d a6d5 0591 ca30 ae8d 9b38"
        },
        {
         "label": "Kept in",
@@ -497,11 +497,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "f174 e1ba f965 a55d 7897 b6e5 616f fe42"
+        "value": "728d 1766 4062 9579 9565 2314 827c fdc9"
        },
        {
         "label": "New key",
-        "value": "4962 aab6 9b6a 4521 8240 85aa 537e 457e"
+        "value": "a026 f257 8e9d a6d5 0591 ca30 ae8d 9b38"
        },
        {
         "label": "Kept in",
@@ -877,7 +877,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-TmAKYj"
+        "value": "/tmp/run/lane-c-escape-3eZ8AR"
        }
       ]
      },
@@ -1005,7 +1005,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-TmAKYj"
+        "value": "/tmp/run/lane-c-escape-3eZ8AR"
        }
       ]
      }
@@ -3152,7 +3152,7 @@
      },
      "paths": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-wzRg7L/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-U6xUM5/x/y.txt"
      },
      "computer": {
       "type": "code",
@@ -3160,7 +3160,7 @@
      },
      "reason": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-wzRg7L/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-U6xUM5/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     "options": [
@@ -3172,7 +3172,7 @@
      {
       "id": "folder",
       "kind": "approve",
-      "label": "Any file in …/accept-edits-elsewhere-wzRg7L/x"
+      "label": "Any file in …/accept-edits-elsewhere-U6xUM5/x"
      },
      {
       "id": "deny",
@@ -3232,7 +3232,7 @@
      "label": "Why",
      "value": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-wzRg7L/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-U6xUM5/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     {
@@ -3240,7 +3240,7 @@
      "label": "Files",
      "value": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-wzRg7L/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-U6xUM5/x/y.txt"
      }
     }
    ]
@@ -4110,7 +4110,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-iChXpo/scratch/alpha"
+        "value": "/tmp/run/moss-d-g5kAlC/scratch/alpha"
        }
       ]
      },
@@ -4230,7 +4230,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-iChXpo/scratch/alpha"
+        "value": "/tmp/run/moss-d-g5kAlC/scratch/alpha"
        }
       ]
      }
@@ -5968,7 +5968,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-QfYFoo/luna"
+        "value": "/tmp/run/moss-b2-dev-GNWLpk/luna"
        }
       ]
      },
@@ -6026,7 +6026,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-QfYFoo/luna"
+        "value": "/tmp/run/moss-b2-dev-GNWLpk/luna"
        }
       ]
      }
@@ -6061,7 +6061,7 @@
      "detail": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-C3UdYX/luna",
+       "/tmp/run/moss-b2-dev-Sokwr1/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6110,7 +6110,7 @@
      "value": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-C3UdYX/luna",
+       "/tmp/run/moss-b2-dev-Sokwr1/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6576,7 +6576,7 @@
        },
        {
         "label": "Key",
-        "value": "spew trial mocha chain",
+        "value": "squad elf donut april",
         "name": true
        }
       ]
@@ -6642,7 +6642,7 @@
        },
        {
         "label": "Key",
-        "value": "spew trial mocha chain",
+        "value": "squad elf donut april",
         "name": true
        }
       ]
@@ -7261,9 +7261,111 @@
    ]
   },
   {
-   "site": "plugin-host/registry-methods.ts",
+   "site": "plugin-host/part-connect.ts",
    "card": {
     "id": "card_engine0060",
+    "kind": "plugin-ok",
+    "computer": "Beta",
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "access": "app",
+    "accessRow": "connector:apple-calendar",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Connect Apple Calendar?"
+     },
+     "reason": {
+      "type": "text",
+      "text": "macOS asks next. Choose Allow Full Access."
+     },
+     "detail": {
+      "type": "text",
+      "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."
+     },
+     "computer": {
+      "type": "text",
+      "text": "Beta"
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Connect"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "say": {
+     "ask": "Connect Apple Calendar?",
+     "labels": {
+      "title": "Request",
+      "reason": "Next",
+      "detail": "What it does",
+      "computer": "Environment"
+     },
+     "said": [
+      "computer",
+      "title"
+     ],
+     "title": "Connect Apple Calendar?",
+     "line": "Cook wants to find an evening when you are free.",
+     "acts": [
+      "reason"
+     ],
+     "words": "Cook wrote the reason above."
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Connect Apple Calendar?"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "text",
+      "text": "Beta"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Next",
+     "value": {
+      "type": "text",
+      "text": "macOS asks next. Choose Allow Full Access."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "What it does",
+     "value": {
+      "type": "text",
+      "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."
+     }
+    }
+   ]
+  },
+  {
+   "site": "plugin-host/registry-methods.ts",
+   "card": {
+    "id": "card_engine0061",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -7335,7 +7437,7 @@
   {
    "site": "plugin-host/registry-methods.ts",
    "card": {
-    "id": "card_engine0061",
+    "id": "card_engine0062",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -7443,7 +7545,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0062",
+    "id": "card_engine0063",
     "kind": "plugin-ok",
     "computer": null,
     "origin": "user",
@@ -7452,14 +7554,15 @@
     "fields": {
      "title": {
       "type": "text",
-      "text": "Connect Linear?"
+      "text": "Connect this service?"
      },
      "what": {
       "type": "list",
       "items": [
-       "Linear's own service. Finds, writes and updates your Linear issues, projects and comments.",
-       "If you say yes, all your bots and sessions can use its tools. You sign in at Linear next.",
-       "Its tools talk to mcp.linear.app and to no other address. Nothing of it runs on your environments."
+       "Its address: mcp.tracker.example",
+       "MOSS hasn't checked this one. The official MCP registry lists it, published by the domain tracker.example.",
+       "If you say yes, all your bots and sessions can use its tools. If it needs a sign-in, that comes next.",
+       "Its tools talk to mcp.tracker.example and to no other address. Nothing of it runs on your environments."
       ]
      },
      "source": {
@@ -7484,9 +7587,9 @@
      "detail": {
       "type": "list",
       "items": [
-       "mcp-linear is data only: files, no code.",
+       "mcp-tracker-example is data only: files, no code.",
        "It adds: mcpServers.",
-       "Its components reach only mcp.linear.app.",
+       "Its components reach only mcp.tracker.example.",
        "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."
       ]
      }
@@ -7500,11 +7603,11 @@
      {
       "id": "deny",
       "kind": "deny",
-      "label": "Don't"
+      "label": "Not now"
      }
     ],
     "say": {
-     "ask": "Connect Linear?",
+     "ask": "Connect this service?",
      "labels": {
       "title": "Request",
       "what": "What it is",
@@ -7517,9 +7620,11 @@
       "source",
       "title"
      ],
-     "title": "Connect Linear?",
-     "line": "The session Fix the login wants to connect Linear, so all your bots and sessions can use its tools.",
-     "acts": []
+     "title": "Connect a service?",
+     "line": "The session Fix the login wants to connect this service, so all your bots and sessions can use its tools.",
+     "acts": [
+      "what"
+     ]
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -7529,7 +7634,7 @@
      "label": "Request",
      "value": {
       "type": "text",
-      "text": "Connect Linear?"
+      "text": "Connect this service?"
      }
     },
     {
@@ -7538,9 +7643,10 @@
      "value": {
       "type": "list",
       "items": [
-       "Linear's own service. Finds, writes and updates your Linear issues, projects and comments.",
-       "If you say yes, all your bots and sessions can use its tools. You sign in at Linear next.",
-       "Its tools talk to mcp.linear.app and to no other address. Nothing of it runs on your environments."
+       "Its address: mcp.tracker.example",
+       "MOSS hasn't checked this one. The official MCP registry lists it, published by the domain tracker.example.",
+       "If you say yes, all your bots and sessions can use its tools. If it needs a sign-in, that comes next.",
+       "Its tools talk to mcp.tracker.example and to no other address. Nothing of it runs on your environments."
       ]
      }
     },
@@ -7577,9 +7683,9 @@
      "value": {
       "type": "list",
       "items": [
-       "mcp-linear is data only: files, no code.",
+       "mcp-tracker-example is data only: files, no code.",
        "It adds: mcpServers.",
-       "Its components reach only mcp.linear.app.",
+       "Its components reach only mcp.tracker.example.",
        "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."
       ]
      }
@@ -7589,36 +7695,34 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0063",
+    "id": "card_engine0064",
     "kind": "plugin-ok",
     "computer": null,
+    "pluginId": "deck",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
     "fields": {
      "title": {
       "type": "text",
-      "text": "Connect Linear?"
+      "text": "Add this plugin?"
      },
      "what": {
       "type": "list",
       "items": [
-       "Linear's own service. Finds, writes and updates your Linear issues, projects and comments.",
-       "If you say yes, all your bots and sessions can use its tools. You sign in at Linear next.",
-       "Its tools talk to mcp.linear.app and to no other address. Nothing of it runs on your environments."
+       "Its name: Deck",
+       "It is files only and runs no code.",
+       "It was found on disk."
       ]
      },
      "source": {
       "type": "text",
-      "text": "You added it in the app."
+      "text": "It was found on disk."
      },
      "detail": {
       "type": "list",
       "items": [
-       "mcp-linear is data only: files, no code.",
-       "It adds: mcpServers.",
-       "Its components reach only mcp.linear.app.",
-       "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."
+       "deck is data only: files, no code."
       ]
      }
     },
@@ -7626,7 +7730,7 @@
      {
       "id": "approve",
       "kind": "approve",
-      "label": "Connect"
+      "label": "Turn on"
      },
      {
       "id": "deny",
@@ -7635,7 +7739,7 @@
      }
     ],
     "say": {
-     "ask": "Connect Linear?",
+     "ask": "Add this plugin?",
      "labels": {
       "title": "Request",
       "what": "What it is",
@@ -7647,9 +7751,106 @@
       "source",
       "title"
      ],
-     "title": "Connect Linear?",
-     "line": "This will connect Linear, so all your bots and sessions can use its tools.",
+     "title": "Turn on a plugin?",
+     "line": "This will turn on Deck.",
      "acts": []
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Add this plugin?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it is",
+     "value": {
+      "type": "list",
+      "items": [
+       "Its name: Deck",
+       "It is files only and runs no code.",
+       "It was found on disk."
+      ]
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "text",
+      "text": "It was found on disk."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "In technical words",
+     "value": {
+      "type": "list",
+      "items": [
+       "deck is data only: files, no code."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "registry/ok-cards.ts",
+   "card": {
+    "id": "card_engine0065",
+    "kind": "plugin-ok",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "access": "app",
+    "accessRow": "connector:linear",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Connect Linear?"
+     },
+     "reason": {
+      "type": "text",
+      "text": "You sign in at Linear next."
+     },
+     "detail": {
+      "type": "text",
+      "text": "Finds, writes and updates your Linear issues, projects and comments."
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Connect"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "say": {
+     "ask": "Connect Linear?",
+     "labels": {
+      "title": "Request",
+      "reason": "Next",
+      "detail": "What it does"
+     },
+     "said": [
+      "title"
+     ],
+     "title": "Connect Linear?",
+     "line": "The session Fix the login wants to read the issue you named.",
+     "acts": [
+      "reason"
+     ],
+     "words": "The session Fix the login wrote the reason above."
     },
     "hash": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -7663,36 +7864,19 @@
      }
     },
     {
-     "name": "what",
-     "label": "What it is",
-     "value": {
-      "type": "list",
-      "items": [
-       "Linear's own service. Finds, writes and updates your Linear issues, projects and comments.",
-       "If you say yes, all your bots and sessions can use its tools. You sign in at Linear next.",
-       "Its tools talk to mcp.linear.app and to no other address. Nothing of it runs on your environments."
-      ]
-     }
-    },
-    {
-     "name": "source",
-     "label": "From",
+     "name": "reason",
+     "label": "Next",
      "value": {
       "type": "text",
-      "text": "You added it in the app."
+      "text": "You sign in at Linear next."
      }
     },
     {
      "name": "detail",
-     "label": "In technical words",
+     "label": "What it does",
      "value": {
-      "type": "list",
-      "items": [
-       "mcp-linear is data only: files, no code.",
-       "It adds: mcpServers.",
-       "Its components reach only mcp.linear.app.",
-       "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."
-      ]
+      "type": "text",
+      "text": "Finds, writes and updates your Linear issues, projects and comments."
      }
     }
    ]
@@ -7700,7 +7884,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0064",
+    "id": "card_engine0066",
     "kind": "plugin-ok",
     "computer": null,
     "pluginId": "pack",
@@ -7797,7 +7981,7 @@
   {
    "site": "routines/engine.ts",
    "card": {
-    "id": "card_engine0065",
+    "id": "card_engine0067",
     "kind": "change",
     "computer": "Beta",
     "bot": "cook",
@@ -7920,7 +8104,7 @@
   {
    "site": "runtime-sdk/plugin-auth.ts",
    "card": {
-    "id": "card_engine0066",
+    "id": "card_engine0068",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -8015,7 +8199,7 @@
   {
    "site": "runtime-sdk/turn-loop/connector-tasks.ts",
    "card": {
-    "id": "card_engine0067",
+    "id": "card_engine0069",
     "kind": "elicitation",
     "computer": null,
     "session": "s_cook",
@@ -8133,7 +8317,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0068",
+    "id": "card_engine0070",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -8271,7 +8455,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0069",
+    "id": "card_engine0071",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -8366,7 +8550,7 @@
   {
    "site": "settings-list/secrets-tool.ts",
    "card": {
-    "id": "card_engine0070",
+    "id": "card_engine0072",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -8461,7 +8645,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0071",
+    "id": "card_engine0073",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8471,7 +8655,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.lost",
-     "params": "669e5b3dd67b5c5b589c23d62a8e98fe507e2cca0bfad9686aee69cd84919e9b"
+     "params": "f196d01fa0e5b7f7320d5715b2217de56429d4b53a1e3309dbac1fce0201214c"
     },
     "fields": {
      "title": {
@@ -8492,7 +8676,7 @@
        },
        {
         "label": "New key",
-        "value": "stand clerk hut frost"
+        "value": "rice pouch panty copy"
        }
       ]
      }
@@ -8541,7 +8725,7 @@
        },
        {
         "label": "New key",
-        "value": "stand clerk hut frost"
+        "value": "rice pouch panty copy"
        }
       ]
      }
@@ -8551,7 +8735,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0072",
+    "id": "card_engine0074",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8577,7 +8761,7 @@
        },
        {
         "label": "New key",
-        "value": "churn slurp grew aloha"
+        "value": "yard ashen stamp grant"
        }
       ]
      }
@@ -8638,7 +8822,7 @@
        },
        {
         "label": "New key",
-        "value": "churn slurp grew aloha"
+        "value": "yard ashen stamp grant"
        }
       ]
      }
@@ -8648,7 +8832,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0073",
+    "id": "card_engine0075",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8658,7 +8842,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.rotate",
-     "params": "ab8d0fd9ce634cd71a62edc652821108c25c848ff90cb1eaca0748f51b9a4549"
+     "params": "0c9f422fa39ae94740e8931e1552b50060b5d0ddafab0d19f105fecb326ca295"
     },
     "fields": {
      "title": {
@@ -8674,11 +8858,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "01b4 d43e 2bfc 1adb 9939 c4f5 d81d d6ff"
+        "value": "ea4f 8006 28b9 f526 2dbf 266c d954 c813"
        },
        {
         "label": "New key",
-        "value": "7365 891b e5c7 721e 7b7b 7ad4 cf4c 7ec6"
+        "value": "be2f f027 3bf5 f2e7 0837 0857 db59 4ea6"
        },
        {
         "label": "Kept in",
@@ -8726,11 +8910,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "01b4 d43e 2bfc 1adb 9939 c4f5 d81d d6ff"
+        "value": "ea4f 8006 28b9 f526 2dbf 266c d954 c813"
        },
        {
         "label": "New key",
-        "value": "7365 891b e5c7 721e 7b7b 7ad4 cf4c 7ec6"
+        "value": "be2f f027 3bf5 f2e7 0837 0857 db59 4ea6"
        },
        {
         "label": "Kept in",

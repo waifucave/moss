@@ -41,6 +41,7 @@ import { CODE_VOICE_STEP } from "./code-voice-step";
 import { SESSION_FILES_STEP } from "./session-files-step";
 import { AGENT_TERMINAL_STEP } from "./agent-terminal-step";
 import { CARD_WHILE_HELD_STEP } from "./card-while-held-step";
+import { RUN_LINE_STEP } from "./run-line-step";
 import { CHAT_STEP } from "./chat-step";
 import { CODE_SETTINGS_STEP } from "./code-settings-step";
 import { SESSION_LEVEL_STEP } from "./session-level-step";
@@ -235,6 +236,8 @@ export const FULL_STEPS = [
   AGENT_TERMINAL_STEP,
   // A card that comes while they hold something in a full panel (card-while-held-step.ts; the `plugin-app` unit): likewise.
   CARD_WHILE_HELD_STEP,
+  // A command of a reply the person runs (run-line-step.ts; the `plugin-app` unit): likewise.
+  RUN_LINE_STEP,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
   // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.
   ...KEEP_STEPS,

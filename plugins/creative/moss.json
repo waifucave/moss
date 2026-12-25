@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "creative",
   "name": "Creative",
-  "description": "Vector, PDF, Design and Photo library panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, a PDF editor for .pdf files, a design editor for .figcraft files (a .fig opens as a copy, a REST .json read-only), and a photo library for .jpg, .png, .webp and .tif photos (each is added as a copy inside the library, whose files on disk are never changed; Export writes a new file; the library is kept inside MOSS and comes back after a restart). All four editors are bundled with MOSS, in MOSS's own builds of them. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing, PDF or design with its tools. Bots can also edit and convert pictures (.png, .jpg, .psd and more) with no panel, using PhotoCraft's command-line program, which is downloaded the first time they edit one, after you say yes.",
+  "description": "Vector, PDF, Design and Photo library panels beside a session. They open .svg, .ai, .eps and .pdf drawings, .pdf files, .figcraft designs (a .fig as a copy) and .jpg, .png, .webp and .tif photos; the library copies photos in and never changes the originals. Open files from the Files panel or with Open…; bots can read and edit the open file. Bots can also edit pictures with PhotoCraft, which is downloaded the first time, after you say yes.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"

@@ -10,7 +10,7 @@
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
-import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
+import { AccessIcons, pairJoinNotice, type LibraryItem } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
@@ -18,15 +18,18 @@ import {
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
-import { sessionMotion } from "@waifucave/moss-protocol";
+import { sessionMotion, type AtWork } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
+import { cardQuestion, sealedEscape } from "./sealed-pages";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName, type OpenedReplyFile } from "../shared/view";
+import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
+import type { FileName } from "./shown-files";
 import type {
-  Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, LibraryPage, LibraryRow, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -112,10 +115,13 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
   return out.length === 0 ? undefined : out;
 }
 
+/** The picture of a file the person sent, where the engine made one, as a reply's files have it. */
+const sentPreview = (p: unknown): { preview?: string } => (typeof p === "string" && p !== "" ? { preview: `data:image/jpeg;base64,${p}` } : {});
+
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
-    const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
-    const images = Array.isArray(e.images) ? (e.images as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const }] : []) : [];
+    const files = Array.isArray(e.files) ? (e.files as { path?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const, ...sentPreview(f.preview) }] : []) : [];
+    const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown; width?: unknown; height?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...(typeof f.n === "number" ? { sent: f.n } : {}), ...(typeof f.width === "number" && typeof f.height === "number" ? { width: f.width, height: f.height } : {}), ...sentPreview(f.preview) }] : []) : [];
     const all = [...files, ...images];
     // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
     const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;
@@ -133,9 +139,9 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const caption = typeof e.caption === "string" && e.caption.trim() !== "" ? e.caption.trim().slice(0, 500) : undefined;
     return { id, from: "bot", text: "", at, files, ...(caption !== undefined ? { replyCaption: caption } : {}) };
   }
-  if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
+  if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at, why: true };
   // No internet: the model MOSS runs itself answered, or the message waits.
-  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
   // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
@@ -170,12 +176,12 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     // A plugin wrote it: plain text, as a plugin's note is.
     return { id, from: "report", text: body, at, report: { title: `From ${plugin}`, tone: "quiet", markdown: false } };
   }
-  // A bot's agent start MOSS refused before anything began: one note, "<Backend> wasn't started: <reason>".
-  if (e.type === "agent_start_refused" && typeof e.backend === "string" && typeof e.reason === "string") {
-    const backend = agentName(e.backend);
-    const reason = e.reason.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 500);
-    if (reason === "") return undefined;
-    return { id, from: "note", text: `${backend.charAt(0).toUpperCase()}${backend.slice(1)} wasn't started: ${reason}`, at };
+  // A coding agent the bot started is up: its session's block, as the bot's own, where it stands in the chat. One that wasn't started
+  // (`agent_start_refused`) is for the bot, which says itself what the person should know (the owner, 2026-12-24).
+  if (e.type === "agent_opened") {
+    if (!sessionKey(e.agent)) return undefined;
+    const title = typeof e.title === "string" ? e.title.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 120) : "";
+    return { id, from: "bot", text: `\`\`\`moss-bot\n${JSON.stringify({ type: "session", id: e.agent, title: title !== "" ? title : agentName(e.backend).replace(/^./, (c) => c.toUpperCase()) })}\n\`\`\``, at, opened: e.agent };
   }
   if (e.type === "note") {
     // A bot's command that waited for the person: the engine's structured outcome, read in the person's own words.
@@ -223,12 +229,24 @@ function seqsOf(v: unknown): number[] {
  *  a `message_delivery` of `taken` clear its Queued mark, `waiting` puts it back, `not_delivered` says why. The latest event
  *  (by its own seq) wins, whichever page of the log it was read with. */
 export class DeliveryLog {
+  /** The small pictures of what the person sent (`picture_preview`), by their message; made after it, so a message shown before them comes again. */
+  private pictures = new Map<number, Map<number, string>>();
   private said = new Map<number, { at: number; delivery: MessageDelivery | null }>();
   private shown = new Map<number, Message>();
 
   /** An event that may change how messages stand; the messages already shown whose mark changed, as they now read. */
   change(e: Record<string, unknown>): Message[] {
     const at = typeof e.seq === "number" ? e.seq : 0;
+    if (e.type === "picture_preview") {
+      if (typeof e.message !== "number" || typeof e.n !== "number" || typeof e.preview !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(e.preview)) return [];
+      const of = this.pictures.get(e.message) ?? new Map<number, string>();
+      of.set(e.n, `data:image/jpeg;base64,${e.preview}`);
+      this.pictures.delete(e.message);
+      this.pictures.set(e.message, of);
+      if (this.pictures.size > 200) this.pictures.delete(this.pictures.keys().next().value!);
+      const m = this.shown.get(e.message);
+      return m === undefined ? [] : [this.apply(m)];
+    }
     const state = e.state as Extract<MossSessionEvent, { type: "message_delivery" }>["state"] | undefined;
     let delivery: MessageDelivery | null;
     if (e.type === "turn_started") delivery = null;
@@ -258,7 +276,10 @@ export class DeliveryLog {
     if (m.seq === undefined) return m;
     const said = this.said.get(m.seq);
     const { delivery: _first, ...rest } = m;
-    const next: Message = said === undefined ? m : said.delivery === null ? rest : { ...rest, delivery: said.delivery };
+    const stands: Message = said === undefined ? m : said.delivery === null ? rest : { ...rest, delivery: said.delivery };
+    const small = this.pictures.get(m.seq);
+    const next: Message = small === undefined || m.from !== "user" || m.files === undefined ? stands
+      : { ...stands, files: m.files.map((f) => { const p = f.sent === undefined ? undefined : small.get(f.sent); return p === undefined ? f : { ...f, preview: p }; }) };
     this.shown.delete(m.seq);
     this.shown.set(m.seq, next);
     if (this.shown.size > 1_000) this.shown.delete(this.shown.keys().next().value!);
@@ -566,13 +587,13 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), title: sealedEscape(cardQuestion(this.sealed.get(c.id) ?? { fields: {} })), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: this.saidOfTalk } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -725,6 +746,7 @@ export class MossEngine {
       const had = this.client !== undefined;
       this.client = undefined;
       this.secretPrompts = [];
+      this.atWork = [];
       this.stopSetupTries();
       if (had) for (const l of [...this.connectionLostListeners]) l();
     }
@@ -796,6 +818,7 @@ export class MossEngine {
     this.stopSetupTries();
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
     void this.refreshPrompts();
+    void this.loadAtWork(client);
     this.deviceRows.clear();
     if (this.connectedOnce) this.devicesRev++;
     this.connectedOnce = true;
@@ -1097,6 +1120,9 @@ export class MossEngine {
           this.placements.delete(e.id);
           MossEngine.remember(this.resolvedCards, e.id);
         }
+        break;
+      case "computers_at_work_changed":
+        if (Array.isArray(e.list)) { this.atWork = e.list as AtWork[]; this.heardAtWork = true; }
         break;
       case "secret_prompts_changed": void this.refreshPrompts(); break;
       case "pairing_changed":
@@ -1534,11 +1560,11 @@ export class MossEngine {
     if (plugins !== undefined) {
       const rows: Exclude<SettingsView["signIns"], "waiting"> = [];
       for (const p of plugins.plugins.filter((x) => x.enabled)) {
-        const r = await this.client?.request<{ auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] }>("plugin.auth.list", { id: p.id }, 5_000).catch(() => undefined);
+        const r = await this.client?.request<{ auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; reason?: string; secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] }>("plugin.auth.list", { id: p.id }, 5_000).catch(() => undefined);
         // A plugin with several sign-ins (Conversation's live-source keys) names each row by its
         // secret, or every row would read alike and none could be found by its source's name.
         const several = (r?.auth ?? []).length > 1;
-        for (const a of r?.auth ?? []) rows.push({ pluginId: p.id, name: several && a.secret ? `${textOf(p.name)} · ${a.secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase())}` : textOf(p.name), index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(several && a.secret ? { secret: a.secret } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}) });
+        for (const a of r?.auth ?? []) rows.push({ pluginId: p.id, name: several && a.secret ? `${textOf(p.name)} · ${a.secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase())}` : textOf(p.name), index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(several && a.secret ? { secret: a.secret } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}) });
       }
       signIns = rows;
     }
@@ -1565,12 +1591,14 @@ export class MossEngine {
 
   /** One of Settings' own calls (settings-calls.ts names them all; main has already asked for the person's press where it is a
    *  change). The engine's own words for a refusal stay in the log: the page says plainly that nothing changed. */
-  async settingsCall(method: string, params: Record<string, unknown>): Promise<{ ok: true; value: unknown } | { ok: false }> {
+  async settingsCall(method: string, params: Record<string, unknown>): Promise<{ ok: true; value: unknown } | { ok: false; why?: string }> {
     const client = this.client;
     if (client === undefined || !Object.hasOwn(SETTINGS_CALLS, method)) return { ok: false };
     try {
       return { ok: true, value: await client.request(method, params, 30_000) };
-    } catch {
+    } catch (err) {
+      // What is missing before a plugin can go on is for the person ("Fill in App id first …").
+      if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: err.message.slice(0, 300) };
       return { ok: false };
     }
   }
@@ -1748,7 +1776,10 @@ export class MossEngine {
     try {
       return await client.request<{ state: string; authorizeUrl?: string }>("plugin.auth.signIn", { id: pluginId, index, ...(key !== undefined ? { key } : {}) }, 30_000);
     } catch (err) {
-      return { ok: false, why: notServed(err) ? "Signing in isn't served by this engine yet." : "The engine didn't take the sign-in." };
+      if (notServed(err)) return { ok: false, why: "Signing in isn't served by this engine yet." };
+      // A refusal in the engine's own words ("MOSS Cloud isn't open to this account yet."); never one that comes with a key typed.
+      const said = key === undefined && err instanceof RpcCallError && err.code !== CLIENT_ERR.TIMEOUT && err.code !== CLIENT_ERR.CLOSED ? err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").trim().slice(0, 300) : "";
+      return { ok: false, why: said === "" ? "The engine didn't take the sign-in." : said };
     }
   }
 
@@ -1912,12 +1943,15 @@ export class MossEngine {
   /** Each coding agent's mark, read once on a connection (reading them looks at this computer's programs). */
   private agentLooks: { client: EngineClient; looks: Promise<Map<string, CodingSessionNow["agent"]>> } | undefined;
   /** Those of these coding sessions the engine lists, as they are now (`session.list`); undefined when it doesn't answer. */
-  async codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> {
+  codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => ids.includes(s.id)); }
+  /** The coding agents a bot started (every bot, without one) that are still kept, the one that moved last first; undefined when the engine doesn't answer. */
+  botAgents(bot?: string): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => (bot === undefined ? s.bot !== undefined : s.bot === bot)); }
+  private async sessionsNow(wanted: (s: SessionView) => boolean): Promise<CodingSessionNow[] | undefined> {
     const client = this.client;
     if (client === undefined) return undefined;
     try {
       const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding"] }, 10_000);
-      const found = sessions.filter((s) => ids.includes(s.id));
+      const found = sessions.filter(wanted).sort((a, b) => b.updatedAt - a.updatedAt);
       if (found.length > 0 && this.agentLooks?.client !== client) {
         const looks = client.request<{ backends: AgentBackendView[] }>("agent.backends", {}, 15_000).then(({ backends }) => new Map(backends.map((b) => [b.id, {
           id: b.id, name: textOf(b.name), ...(b.icon !== undefined ? { icon: b.icon } : {}), ...(b.iconDark !== undefined ? { iconDark: b.iconDark } : {}),
@@ -1929,7 +1963,7 @@ export class MossEngine {
       const looks = await this.agentLooks?.looks.catch(() => undefined);
       return found.map((s) => {
         const state = sessionWord(s), agent = s.backend === undefined ? undefined : looks?.get(s.backend) ?? { id: s.backend, name: s.backend };
-        return { id: s.id, computer: s.computer, ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
+        return { id: s.id, computer: s.computer, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
       });
     } catch { return undefined; }
   }
@@ -1955,6 +1989,51 @@ export class MossEngine {
     } catch {
       return { ok: false };
     }
+  }
+
+  /** Where a file the window shows is on this disk (`bot.file`); `near`: only when no other environment has to be asked for it. */
+  async placeOf(bot: string, file: FileName, near = false): Promise<{ path?: string; why?: string }> {
+    // (One on another environment is got from there first.)
+    const r = await this.act<{ path?: string; why?: string }>("bot.file", { bot, file, action: near ? "near" : "place" }, "Getting a file", near ? 5_000 : 30 * 60_000);
+    return r.ok ? r.value : { why: r.why };
+  }
+
+  /** Opens a file the window shows in its usual app, or shows it in its folder. */
+  async openShown(bot: string, file: FileName, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }> {
+    const r = await this.act<{ why?: string }>("bot.file", { bot, file, action }, "Opening a file", 30 * 60_000), why = r.ok ? r.value.why : r.why;
+    return why === undefined ? { ok: true } : { ok: false, why };
+  }
+
+  /** The library's list (`library.list`), a page at a time, newest first. */
+  async library(query: string, cursor?: string): Promise<LibraryPage> {
+    const r = await this.act<{ items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean }>("library.list", { limit: 60, ...(query === "" ? {} : { query }), ...(cursor === undefined ? {} : { cursor }) }, "Reading the library");
+    if (!r.ok) return { why: r.why };
+    const items = r.value.items.map((i): LibraryRow => {
+      const of = i.kept?.bot ?? i.title;
+      return { id: i.id, name: i.name, kind: i.kind, at: i.at, ...(i.size !== undefined ? { size: i.size } : {}), ...(of !== undefined ? { of } : {}), ...(i.kept?.attached === true ? { attached: true as const } : {}), ...(i.own !== undefined ? { own: true as const } : {}), ...(i.off === true ? { away: i.computer } : {}) };
+    });
+    return { items, asking: r.value.asking, ...(r.value.more && r.value.cursor !== undefined ? { next: r.value.cursor } : {}) };
+  }
+  async libraryPreview(id: string): Promise<{ picture?: string; text?: string }> {
+    const r = await this.act<{ picture?: string; text?: string }>("library.preview", { id }, "Reading a file", 30_000);
+    return !r.ok ? {} : r.value.picture !== undefined ? { picture: `data:image/jpeg;base64,${r.value.picture}` } : r.value;
+  }
+
+  /** Who uses this computer now; an event that came first is newer. An older engine has no such list. */
+  private atWork: AtWork[] = [];
+  private heardAtWork = false;
+  private async loadAtWork(client: EngineClient): Promise<void> {
+    this.heardAtWork = false;
+    const r = await client.request<{ list: AtWork[] }>("computers.atWork", {}, 10_000).catch(() => undefined);
+    if (client !== this.client || this.heardAtWork || !Array.isArray(r?.list)) return;
+    this.atWork = r.list;
+    this.changed();
+  }
+
+  /** Stops the turn of one that uses this computer, wherever it runs. When it can't be reached, the engine's list says so. */
+  async stopWork(session: string): Promise<void> {
+    if (!this.atWork.some((w) => w.session === session)) return;
+    await this.client?.request("session.interrupt", { id: session }, 15_000).catch((err: unknown) => this.log(`engine: session.interrupt failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
   }
 
   /** Stops the bot's turn now (`session.interrupt`): the one step ends, background tasks keep running. */
@@ -2097,7 +2176,7 @@ export class MossEngine {
         ...(providers.length > 0 ? { providers } : {}),
         ...(auth?.local !== undefined ? { local: { running: auth.local.running === true, models: Number(auth.local.models) || 0 } } : {}),
         ...(terms !== undefined ? { terms } : {}),
-        auth: (auth?.auth ?? []).map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
+        auth: (auth?.auth ?? []).map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
       };
     }));
     // The order both apps' guides share: added first, then the sign-ins and the big API-key providers, then by name.

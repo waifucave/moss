@@ -53,6 +53,16 @@ describe("a notice's approval field and an older environment", () => {
     expect(sent[0]!.params["input"]).toEqual({ from: "task-notification", agent: "a_1", backend: "x", stopReason: "end_turn", text: "Done.", transcript: "t" });
   });
 
+  test("a failure's own words for the person stay on this environment, on a report and on a routine's result", async () => {
+    const { sender, sent } = peer([LINK_FEATURE_APPROVAL_NOTE]);
+    await sender.deliver("Laptop", "b_alpha", { from: "task-notification", agent: "a_1", backend: "x", stopReason: "error", text: "No.", said: "It failed.", transcript: "t" }, { deliveryId: "r2" });
+    await sender.deliver("Laptop", "b_alpha", { from: "routine", routine: "r", name: "R", sideThread: "t_1", text: "No.", said: "It failed.", failed: true, notify: true }, { deliveryId: "r3" });
+    expect(sent.map((s) => s.params["input"])).toEqual([
+      { from: "task-notification", agent: "a_1", backend: "x", stopReason: "error", text: "No.", transcript: "t" },
+      { from: "routine", routine: "r", name: "R", sideThread: "t_1", text: "No.", failed: true, notify: true },
+    ]);
+  });
+
   test("anything but a notice with the field goes as it is", () => {
     const plain: DeliveredInput = { from: "notice", label: "Not delivered", text: "x" };
     expect(inputForPeer(plain, [])).toBe(plain);

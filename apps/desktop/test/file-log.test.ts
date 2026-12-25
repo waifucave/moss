@@ -345,6 +345,7 @@ const REDUCED: [string, string][] = [
   [`surface: ${BOT}-plugin's settings couldn't be read (${SECRET}); its surfaces that need one stay closed`, "surface: a plugin's settings couldn't be read; its surfaces that need one stay closed"],
   [`surface: a request visible=true,${SECRET} visible=true`, "surface: a request"],
   [`tray: moss/pill#main's command didn't run (${SECRET})`, "tray: a command didn't run"],
+  [`tray: a stop wasn't done (${SECRET})`, "tray: a stop wasn't done"],
   [`tray: none here (${SECRET})`, "tray: none here"],
   [`touches: four-finger tap off (${SECRET})`, "touches: four-finger tap off"],
   [`touches: no add-on (${SECRET}); no four-finger tap`, "touches: no add-on; no four-finger tap"],
@@ -356,6 +357,9 @@ const REDUCED: [string, string][] = [
   [`keys: reading the commands' keys failed: ${SECRET}`, "keys: reading the commands' keys failed"],
   [`keys: moss/shell:new failed: ${SECRET}`, "keys: a command failed"],
   [`keys: a new session didn't open: ${SECRET}`, "keys: a new session didn't open"],
+  [`icon menu: not set (${SECRET})`, "icon menu: not set"],
+  [`icon menu: it didn't open: ${SECRET}`, "icon menu: it didn't open"],
+  [`opened: ${SECRET}`, "opened: what was dropped on the icon or opened with the app didn't reach a message box"],
   [`keys: the engine wasn't told about the key: ${SECRET}`, "keys: the engine wasn't told about the key"],
   [`overlap: no window list (${SECRET}); the in-page check stands alone`, "overlap: no window list; the in-page check stands alone"],
   [`overlap: the OS window list couldn't be read for a press (${SECRET}); the in-page check stands alone`, "overlap: the OS window list couldn't be read for a press; the in-page check stands alone"],
@@ -488,13 +492,13 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 213, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 218, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
-    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 10, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
+    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 11, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
   });
 
   // The release and updater code is shared with MOSS (packages/app-release) and logs through the app's `log`, so its lines are classed here too.
@@ -505,7 +509,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
+    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

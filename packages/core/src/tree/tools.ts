@@ -27,6 +27,7 @@ import { notText, strictText, type LocalHolder } from "./holder";
 import { offlineAs } from "./remote";
 import { incompleteCdMessage, movesFolder, parseLeadingCd, withWorkdir } from "./leading-cd";
 import { runKey, type ToolExecutor } from "./service";
+import { bytesText } from "../computers/copy-room";
 import { withAnswer, type AnswerAsker, type CardNotice } from "./judge";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { CoreTree, TreeDirectory } from "./tree";
@@ -744,7 +745,7 @@ export class TreeTools {
 
   /** `mv` or `cp` between computers by the direct path, answering the way the shell would: a pattern expanded on the
    *  computer that holds it, several sources into a folder, an existing file kept unless `-f` (skipped with `-n`). */
-  async #transfer(d: Transfer, ctx: TreeToolContext, as: Caller, computer: string, cwd: string, reportSpeed = false): Promise<TreeToolResult> {
+  async #transfer(d: Transfer, ctx: TreeToolContext, as: Caller, computer: string, cwd: string, tellPlaces = false): Promise<TreeToolResult> {
     const tree = this.#o.tree;
     const opts = {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
@@ -860,15 +861,7 @@ export class TreeTools {
     const done: string[] = [];
     // A remote holder can ask after the local checks. Leave time spent answering out of the rate.
     let bytes = 0;
-    let askedAt = 0;
-    let waiting = 0;
-    const cardNotice: CardNotice = (notice) => {
-      if (notice.state === "up") askedAt = performance.now();
-      else waiting += performance.now() - askedAt;
-      ctx.cardNotice?.(notice);
-    };
-    const transferOpts = reportSpeed ? { ...opts, cardNotice, transferred: (count: number) => { bytes += count; } } : opts;
-    const start = performance.now();
+    const transferOpts = tellPlaces ? { ...opts, transferred: (count: number) => { bytes += count; } } : opts;
     for (const x of plan) {
       try {
         if (d.move) await tree.move(x.from, x.to, transferOpts);
@@ -882,9 +875,9 @@ export class TreeTools {
       done.push(x.from);
       if (d.verbose) said.push(`${x.from} -> ${x.to}`);
     }
-    if (reportSpeed) {
-      const seconds = Math.max(0.001, (performance.now() - start - waiting) / 1000);
-      said.push(`Transferred ${bytes} bytes in ${seconds.toFixed(3)} seconds (${(bytes / 1e6 / seconds).toFixed(2)} MB/s).`);
+    if (tellPlaces) {
+      // Where each one is now: into a folder that was there, it keeps its own name.
+      said.push(`${d.move ? "Moved" : "Copied"} (${bytesText(bytes)}):`, ...plan.map((x) => x.to));
     }
     return { output: said.join("\n"), isError: false, computer, cwd };
   }

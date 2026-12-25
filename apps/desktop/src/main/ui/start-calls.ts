@@ -89,11 +89,14 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
       if (typeof raw.backend !== "string") throw r.refuse("which agent?");
       try { return await r.request("agent.options", { backend: raw.backend, computer }); } catch (err) { return refusedOf(err, "agent", `${computer} didn't answer.`); }
     case "agent.folders": {
-      keys("at", "for", "library");
+      keys("at", "for", "library", "handed");
       // The folder of the person's own library files, which only this environment names.
       const own = raw.library === true ? obj(await r.request("library.own", {})).root : undefined;
       if (raw.library === true && typeof own !== "string") return { refused: { about: "folder", why: "The library has no folder here yet." } };
-      const at = typeof own === "string" ? await redeem(tokens.issue(part, own, "agent.start")) : raw.at === undefined ? undefined : await redeem(raw.at);
+      // A folder the person dropped on the app's icon, or opened with the app: main has it, the page only names which.
+      const given = typeof raw.handed === "string" ? r.handedFolder?.(raw.handed) : undefined;
+      if (raw.handed !== undefined && given === undefined) return { folders: [], more: false };
+      const at = given !== undefined ? await redeem(tokens.issue(part, given, "agent.start")) : typeof own === "string" ? await redeem(tokens.issue(part, own, "agent.start")) : raw.at === undefined ? undefined : await redeem(raw.at);
       if (at !== undefined && "refused" in at) return at;
       try {
         const got = obj(await r.request("agent.folders", { computer, ...(at === undefined ? {} : { root: at.root }) }));

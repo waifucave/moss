@@ -59,6 +59,8 @@ export interface Lives {
   elseHere?: true;
   /** It may be asked of an environment that keeps the session no longer. */
   left?: true;
+  /** A bot's own conversation too, on the environment that runs it. */
+  chats?: true;
   /** Its handler here comes first, and goes through the door by itself. `copy`: it shows what that environment listed last, which the engine reads there as it
    *  changes. `press`: a press is held here to the window and the program it was made in, and what they signed goes there as it is. */
   first?: "copy" | "press";
@@ -67,12 +69,17 @@ export interface Lives {
 type Lines = readonly (readonly [Lives, string])[];
 const LINES: Lines = [
   // ---- a coding session: done where it is kept, through the one door ----
-  [{ of: "session", key: "id" }, "session.interrupt session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.unlinkPr session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
+  [{ of: "session", key: "id", chats: true }, "session.interrupt"],
+  [{ of: "session", key: "id" }, "session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.unlinkPr session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
   [{ of: "session", key: "id", paired: "change a session's mode" }, "session.setConfig"],
   [{ of: "session", key: "id", paired: "change a session's folders" }, "session.addFolder session.removeFolder session.changeFolder"],
   [{ of: "session", key: "id", paired: "start a session", writes: true }, "session.answerProposal"],
   [{ of: "session", key: "session", paired: "send a message again" }, "session.resend"],
-  [{ of: "session", key: "session" }, "terminal.join"],
+  // (Its terminals that hold a command. The one here that the window looks at comes first: what it says is told to that window, computers/shared-terminals.ts.
+  // The shells the person opens themselves are found by their place, and name no session here.)
+  [{ of: "session", key: "session", first: "copy" }, "terminal.join"],
+  [{ of: "session", key: "session", first: "press", writes: true }, "terminal.write terminal.close"],
+  [{ of: "session", key: "session", writes: true }, "terminal.runLine"],
   [{ of: "session", key: "session", elseHere: true }, "models.list"],
   [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context"],
   [{ of: "session", key: "id", by: "copy" }, "session.get session.attach session.detach session.history session.openQuestions session.nextMessages"],
@@ -96,15 +103,15 @@ const LINES: Lines = [
   [{ of: "session", key: "id", first: "press", older: "put", writes: true }, "session.stageImage"],
   [{ of: "session", key: "id", first: "press", older: "put", writes: true, paired: "send a file" }, "session.stageFile"],
   [{ of: "session", key: "id", first: "press", older: "put", writes: true, paired: "send a picture" }, "session.stagePicture"],
-  [{ of: "session", key: "id", by: "files" }, "session.replyFile library.preview"],
-  [{ of: "session", key: "id", by: "files", paired: "look at the library" }, "library.read"],
+  [{ of: "session", key: "id", by: "files" }, "session.replyFile"],
+  [{ of: "session", key: "id", by: "files", paired: "look at the library" }, "library.read library.preview"],
   // (The list of what was made is kept here, and so is the last one known of a session whose environment is away.)
   [{ of: "session", by: "copy" }, "session.outputs"],
   [{ of: "session", by: "copy", paired: "look at the library" }, "library.list"],
   // (Opened on this screen, and the person's own folder here.)
   [{ of: "here" }, "session.outputOpen session.replyFileOpen library.open library.place library.own"],
   // (While the main environment is away, what is known here answers, and says that it is.)
-  [{ of: "library", elseHere: true }, "library.files"],
+  [{ of: "library", elseHere: true }, "library.files library.small"],
   [{ of: "library", elseHere: true, paired: "look at the library" }, "library.space"],
   [{ of: "library", writes: true, paired: "delete a file" }, "library.remove"],
   // (How a move stands is asked of the environment that moves it, which keeps the session no longer once it is done.)
@@ -146,7 +153,8 @@ const LINES: Lines = [
   [{ of: "routine", key: "id", paired: "edit a routine", writes: true }, "routine.edit"],
   // ---- bots ----
   [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
-  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.move.status memory.list memory.read"],
+  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
+  [{ of: "bot", key: "bot", by: "told", paired: "read a bot's memory" }, "memory.list memory.read"],
   [{ of: "bot", key: "id", by: "copy" }, "bot.conversation"],
   [{ of: "bot", by: "told" }, "bots.pause"],
   // ---- cards ----
@@ -174,7 +182,7 @@ const LINES: Lines = [
   [{ of: "environment", key: "computer" }, "usage.rows usage.summary usage.plans plugin.logs"],
   // (Whether an agent moves the pointer of the screen this window is on.)
   [{ of: "here" }, "computer.acting"],
-  [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch terminal.open terminal.write terminal.resize terminal.close"],
+  [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch terminal.open terminal.resize"],
   // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one for its own window, links/as-person.ts,
   // and carries a phone's call there; the picture and the input are link streams, passed on to the phone by links/through-here.ts.)
   [{ of: "environment", key: "computer", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
@@ -184,7 +192,7 @@ const LINES: Lines = [
   // ---- the same on every environment, by a copy of it ----
   [{ of: "environment", by: "told" }, "plugin.list plugin.get plugin.setEnabled plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.list plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
   // ---- this device's own: its windows, its programs, its links ----
-  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit ui.keyTaken settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computers.mountStatus"],
+  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit ui.keyTaken computers.atWork settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computers.mountStatus"],
   [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.index.list plugin.index.add plugin.index.remove plugin.index.search plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],
   [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.replacesPhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.status account.signIn account.signOut account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
   [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set mcpApp.open mcpApp.request home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],

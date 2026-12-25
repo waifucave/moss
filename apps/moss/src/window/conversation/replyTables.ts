@@ -1,6 +1,6 @@
 // A table in a bot's answer: Markdown, drawn in a bubble of its own below the words that lead to it. The columns are as wide as
 // what is in them; numbers stand at the end of theirs, so they can be compared; when it is wider than the conversation its first
-// column, which says what a row is about, stays while the others move under it, and its heads stay while its rows pass (parts.css).
+// column, which says what a row is about, stays while the others move under it, and a long one's heads stay while its rows pass (parts.css).
 // The phones hold the same rules (`BotTable`), and bubble-cases.json is the table all three are read against.
 
 interface Node {
@@ -73,12 +73,16 @@ export function setColumns(table: Node): Node {
   return table;
 }
 
-/** A table that is scrolled past keeps its heads in sight: the style moves them by the table's own height, which only the page
+/** From this many rows on a table keeps its heads in sight (the iPhone's `BotTable.long`). */
+const LONG = 9;
+export const isLong = (table: Node): boolean => elements(table, "tbody").reduce((n, body) => n + elements(body, "tr").length, 0) >= LONG;
+
+/** A long table that is scrolled past keeps its heads in sight: the style moves them by the table's own height, which only the page
  *  knows. Returns what stops it. */
 export function followTables(): () => void {
   const measure = (e: Event): void => {
     if (!(e.target instanceof HTMLElement) || !e.target.classList.contains("messages")) return;
-    for (const table of e.target.querySelectorAll<HTMLElement>(".bubble--table")) {
+    for (const table of e.target.querySelectorAll<HTMLElement>(".bubble--long")) {
       const height = `${table.offsetHeight}px`, head = `${table.querySelector("thead")?.offsetHeight ?? 0}px`;
       if (table.style.getPropertyValue("--table") !== height) table.style.setProperty("--table", height);
       if (table.style.getPropertyValue("--heads") !== head) table.style.setProperty("--heads", head);

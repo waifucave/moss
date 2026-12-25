@@ -16,7 +16,7 @@ export const S = {
     tablet: "Tablet",
     rotate: "Rotate",
     size: (width: number, height: number) => `${width} × ${height}`,
-    sizeHint: "The page's size in CSS pixels",
+    sizeHint: "The page's size",
   },
   /** Pointing at a part of the page: what is chosen goes into the message box. */
   point: {
@@ -84,10 +84,10 @@ export const S = {
     other: "The browser couldn't open it.",
   },
   /** A tab the user holds in the view: the bot's commands on it wait. */
-  held: "You are using this tab. The bot can see this page, and is paused from clicking and typing in it until you let go.",
+  held: "You are using this tab. The bot can see it, but can't click or type until you give it back.",
   /** The explicit release of a held tab: the bot is told in its conversation and goes on. */
   giveBack: "Give back",
-  giveBackHint: "Give the tab back to the bot; it is told and goes on",
+  giveBackHint: "The bot goes on with the tab",
   noTab: "No tab open",
   /** The live view went to another panel the person used since (R8). */
   paused: "Paused: the live page is in another panel. Click the picture to bring it here.",

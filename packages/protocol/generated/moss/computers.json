@@ -1577,7 +1577,9 @@
                           "instructions",
                           "connector",
                           "rule",
-                          "skill"
+                          "skill",
+                          "command",
+                          "agent"
                         ]
                       },
                       "name": {
@@ -1680,7 +1682,7 @@
       }
     },
     "others.take": {
-      "doc": "Takes over the things with these ids, as `others.look` gave them. A connector and a skill each wait for a yes on a card of their own.",
+      "doc": "Takes over the things with these ids, as `others.look` gave them. A connector, a skill, a command and an agent each wait for a yes on a card of their own.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -3711,6 +3713,88 @@
         },
         "required": [
           "cleared"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "computers.atWork": {
+      "doc": "Which bots, sessions and agents use an app or the screen of this environment now, for the menu bar's sign.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "list": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "sessions",
+                    "bots"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "on": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "app": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "looks": {
+                  "type": "boolean"
+                },
+                "unreached": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "since": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "session",
+                "kind",
+                "name",
+                "looks",
+                "since"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "list"
         ],
         "additionalProperties": false
       }
@@ -19230,6 +19314,64 @@
         "additionalProperties": false
       }
     },
+    "terminal.runLine": {
+      "doc": "Runs a shell command an agent wrote in a block of its own, at the person's press: in a terminal tab beside the session (`SessionView.terminals`, `line`), in the person's shell and the session's folder. Pressed again once it has ended, it runs in the same tab.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "line": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "session",
+          "seq",
+          "at",
+          "line"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "terminalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "terminalId"
+        ],
+        "additionalProperties": false
+      }
+    },
     "terminal.write": {
       "doc": "What lane E's runtime derived from the user's key presses or a paste in the terminal panel.",
       "owner": "J",
@@ -19887,6 +20029,92 @@
           "computer",
           "holds",
           "userWorking"
+        ]
+      }
+    },
+    "computers_at_work_changed": {
+      "doc": "A bot, a session or an agent began or ended using an app or the screen of this environment, or went to another app: the whole list.",
+      "owner": "J",
+      "scope": "core",
+      "roles": [
+        "app"
+      ],
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "computers_at_work_changed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "list": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "sessions",
+                    "bots"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "on": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "app": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "looks": {
+                  "type": "boolean"
+                },
+                "unreached": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "since": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "session",
+                "kind",
+                "name",
+                "looks",
+                "since"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "type",
+          "ts",
+          "list"
         ]
       }
     },

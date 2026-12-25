@@ -91,6 +91,7 @@ const REDUCED: [string, string][] = [
   [`connection: started the engine through the OS (${SECRET}): failed, 1, no answer in time`, "connection: started the engine through the OS: failed, 1, no answer in time"],
   [`connection: the endpoint isn't this user's engine (${SECRET}); MOSS sent it nothing`, "connection: the endpoint isn't this user's engine; MOSS sent it nothing"],
   [`engine: user.send failed (${SECRET} for ${BOT})`, "engine: user.send failed (error)"],
+  [`engine: session.interrupt failed (${SECRET})`, "engine: session.interrupt failed (error)"],
   [`engine: events.subscribe failed (${SECRET})`, "engine: events.subscribe failed (error)"],
   [`voice: the talk command is ${SECRET} (${BOT})`, "voice: a talk command is set"],
   [`voice: no talk command (${SECRET})`, "voice: no talk command"],
@@ -154,7 +155,7 @@ describe("what MOSS writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(^|[^A-Za-z0-9_.])(?:this\.|d\.|o\.|deps\.)?log\(\s*[`"]/gm)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 6, "index.ts": 24, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 11, "voice.ts": 2 });
+    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 7, "index.ts": 24, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 11, "voice.ts": 2 });
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line", () => {

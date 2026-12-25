@@ -227,14 +227,14 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
 }
 
 /** The window as it is now, light and dark, printed into the log for a person to look at (the form `pictures.yml` prints; the first page alone holds the window). */
-export async function picture(ctx: ExampleCtx, what: string): Promise<void> {
+export async function picture(ctx: ExampleCtx, what: string, part?: { x: number; y: number; width: number; height: number }): Promise<void> {
   const page = ctx.cdp.mainPage();
   if (page === undefined) return;
   try {
     for (const scheme of ctx.setAppearance !== undefined ? (["light", "dark"] as const) : (["light"] as const)) {
       ctx.setAppearance?.(scheme);
       await sleep(1_500);
-      const bytes = Buffer.from((await ctx.cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 85 }, page)).data, "base64");
+      const bytes = Buffer.from((await ctx.cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 85, ...(part === undefined ? {} : { clip: { ...part, scale: 2 } }) }, page)).data, "base64");
       const name = `${what}-${scheme}.jpg`;
       console.error([`@@BEGIN code-voice ${name} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`, ...(bytes.toString("base64").match(/.{1,3000}/g) ?? []).map((l) => `@@D ${l}`), "", `@@END code-voice ${name}`].join("\n"));
     }

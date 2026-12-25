@@ -1291,6 +1291,8 @@ function knownEffect(
 ): Known | Promise<Known> {
   if (hostTools.has(tool)) {
     if (tool === "SendMessage") return messageKnown(ctx, input, opts);
+    // Looking at its routines changes nothing.
+    if (tool === "Routine" && (input.do === "list" || input.do === "read")) return { effect: "read" };
     const rule = CORE_TOOL_RULES.get(tool);
     return rule === "read" ? { effect: "read" } : rule === "contained" ? { contained: true } : {};
   }

@@ -10,7 +10,7 @@ import { PickTokens, routeCall, type TreeRoute } from "../src/main/ui/tree-calls
 const PART = "moss/canvas";
 type Answer = (params: any) => unknown;
 
-function page(answers: Record<string, Answer> = {}, o: { caps?: string[]; part?: string; gesture?: boolean } = {}) {
+function page(answers: Record<string, Answer> = {}, o: { caps?: string[]; part?: string; gesture?: boolean; handed?: Record<string, string> } = {}) {
   let at = 1_000;
   const tokens = new PickTokens(() => at);
   const sent: [string, any][] = [];
@@ -20,6 +20,7 @@ function page(answers: Record<string, Answer> = {}, o: { caps?: string[]; part?:
       caller: { windowId: 1, pluginId: o.part ?? PART, capabilities: new Set(o.caps ?? ["sessions.start", "sessions.read", "user.send"]) },
       method, params, tokens, takeGesture: () => o.gesture !== false, layer: async () => "layer", log: () => {}, refuse: (why: string) => new Error(why),
       openSession: (_w: number, id: string) => void shown.push(id),
+      handedFolder: (name: string) => o.handed?.[name],
       request: async (m: string, p: unknown) => {
         sent.push([m, p]);
         if (m === "computer.list") return { computers: [{ name: "Studio", link: "self" }, { name: "Laptop", link: "lan" }] };
@@ -194,4 +195,12 @@ test("the library's own folder is a start folder like any other; without one it 
   expect((await p.call("agent.folders", { computer: "Laptop", library: true })).refused.why).toBe("That folder isn't on Laptop.");
   root = undefined;
   expect((await p.call("agent.folders", { computer: "Studio", library: true })).refused.why).toBe("The library has no folder here yet.");
+});
+
+test("a folder dropped on the app's icon is a start folder by the app's name for it, no path reaches the page; one it doesn't hold is none, one outside the home is said", async () => {
+  const p = page({ "agent.folders": () => ({ ...APP, root: "home/Studio/code/app" }) }, { handed: { "1": join(homedir(), "code", "app"), "2": "/opt/x" } });
+  const got = await p.call("agent.folders", { computer: "Studio", handed: "1" });
+  expect([got.folder.name, JSON.stringify(got).includes("home/"), p.of("agent.folders")]).toEqual(["app", false, [{ computer: "Studio", root: "home/Studio/code/app" }]]);
+  expect(await p.call("agent.folders", { computer: "Studio", handed: "7" })).toEqual({ folders: [], more: false });
+  expect((await p.call("agent.folders", { computer: "Studio", handed: "2" })).refused.about).toBe("folder");
 });

@@ -372,6 +372,12 @@ for AP in light dark; do
   if [ "$LABEL" = after ]; then
     shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
     shoot $AP moss $MOSS card-start-model -screen conversation -scenario startAgentModel
+    shoot $AP moss $MOSS card-connect -screen conversation -scenario connect
+    shoot $AP moss $MOSS card-connect-history -screen conversation -scenario connectHistory
+    shoot $AP moss $MOSS card-connect-service -screen conversation -scenario connectService
+    shoot $AP moss $MOSS card-connect-set-up -screen conversation -scenario connectSetUp
+    shoot $AP moss $MOSS card-connect-more -screen conversation -scenario connectHistory -moreOptions
+    shoot $AP moss $MOSS card-connect-all -screen cards -scenario connectAll
     shoot $AP moss $MOSS card-app -screen conversation -scenario appAccess
     shoot $AP moss $MOSS card-app-more -screen conversation -scenario appAccess -moreOptions
     shoot $AP moss $MOSS card-app-all -screen cards -scenario appAccessAll
@@ -396,6 +402,10 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
+  # The local model's download, its one line in Settings, Models.
+  for STATE in waiting coming paused no-room; do
+    shoot $AP moss $MOSS "settings-local-$STATE" -screen settings -scenario quiet -settingsTab models -localModel "$STATE"
+  done
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices

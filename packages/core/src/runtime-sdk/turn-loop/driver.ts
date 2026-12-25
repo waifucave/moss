@@ -67,7 +67,9 @@ import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-sel
 import { modelProviderKey } from "../model-plugins";
 import { sessionKept } from "../session-kept";
 import { MEMORY_GONE } from "../../agents/heard";
-import { earlyReason, RuntimeNeverUp } from "../../projector/errors";
+import type { ResultFrame } from "../../projector/conversation";
+import { classifyResult, earlyReason, RuntimeNeverUp } from "../../projector/errors";
+import { failureWords } from "../../projector/failure-words";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
@@ -78,7 +80,7 @@ import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
-import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "./input";
+import { formatTurnInput, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage } from "../../bots/basic-replies";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
 import { embeddedSessionOptions, fillProvider } from "./embedded-session";
@@ -361,6 +363,8 @@ export interface BotDriverDeps {
   canUseTool(ctx: BotSessionContext, origin: () => TurnOrigin | undefined): CanUseTool;
   /** The device line due before a user's message (`sessions/device-line.ts`); undefined when none is due. */
   deviceLine?(ctx: BotSessionContext, input: TurnInput): string | undefined;
+  /** What is known of an agent whose message or report comes in: its title and environment. */
+  aboutAgent?(session: string): AgentAbout | undefined;
   /** The session's conversation as MOSS keeps it (`agents/heard.ts`), for a runtime that begins without a record of its own. Undefined: nothing
    *  was said in it yet. */
   kept?(ctx: BotSessionContext): string | undefined;
@@ -2317,7 +2321,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#builtMcp = mcpFingerprint(promptServers);
     const glossary = glossaryTool({
       modelName: names.model,
-      tools: () => [...ON_DEMAND_BUILTINS, ...others(), ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => ({ name: names.model(`mcp__${s.server}__${t.name}`), ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema })))],
+      tools: () => [...ON_DEMAND_BUILTINS.map((t) => ({ ...t, held: true })), ...others().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, held: ON_DEMAND_CORE_TOOLS.has(t.name) })), ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => ({ name: names.model(`mcp__${s.server}__${t.name}`), ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema, held: t.load === "on-demand" })))],
       ...(this.#d.registry === undefined ? {} : { registry: this.#d.registry }),
       // A plugin's skills and agent definitions reach the session its `scope` serves (`servesScope`: an `agents` plugin's
       // no bot's, an `own-bot` one's only its own bot's) and, for an agent's or a coding session, only from plugins whose
@@ -2781,7 +2785,14 @@ export class BotSessionDriver implements SessionDriver {
       }
       const isError = msg.is_error === true || (typeof msg.subtype === "string" && msg.subtype.startsWith("error_"));
       if (terminal === "refusal") t.finish({ reason: "refusal", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
-      else if (isError) t.finish({ reason: "failed", failure: "error", usage: { ...t.usage }, text: typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})` });
+      else if (isError) {
+        const failed = classifyResult(msg as unknown as ResultFrame);
+        this.#log(`bot driver ${this.#ctx.sessionId}: a turn failed (${failed.code}): ${failed.message}`);
+        t.finish({
+          reason: "failed", failure: "error", usage: { ...t.usage }, text: typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})`,
+          said: failureWords(failed.code, msg.result, providerOfModel(this.#ctx.current().model)),
+        });
+      }
       else t.finish({ reason: "end_turn", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
     }
   }
@@ -3289,7 +3300,7 @@ export class BotSessionDriver implements SessionDriver {
   #inputText(input: TurnInput): string {
     const small = this.#d.small;
     const line = this.#deviceLine(input);
-    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line);
+    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, (id) => { try { return this.#d.aboutAgent?.(id); } catch { return undefined; } });
     const { images, ...rest } = input;
     return [formatTurnInput(rest, this.#ctx.kind, line), ...images.map((img) => small.picture(img.n, img.path))].join("\n");
   }

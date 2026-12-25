@@ -8,6 +8,8 @@ import { downImage, menuImage } from "./menu-flight";
 import { trayAnchor } from "../../../../packages/app-release/src/menu-motion";
 import { shardPixels } from "../code-menu";
 import type { CodePanel } from "./code-panel";
+import { workPixels } from "../../../../packages/app-release/src/menu-work";
+import { workSign } from "./work-sign";
 import { join } from "node:path";
 import { Menu, Tray, nativeImage, nativeTheme, screen } from "electron";
 import { trayIconFile } from "./icons";
@@ -27,6 +29,7 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
   private tray: Tray | undefined;
   private panel?: CodePanel;
   private opened = false;
+  private working = false;
   private context?: Menu;
 
   withPanel(panel: CodePanel) {
@@ -40,6 +43,8 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
     this.retint();
   }
 
+  private readonly sign = workSign(() => this.retint());
+
   private readonly retint = () => this.tray?.setImage(this.image());
 
   /** `icons` is the folder of the app's own icons (out/main/icons). */
@@ -47,6 +52,8 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
     private readonly menu: TrayMenuBuilder<A> = trayMenu as unknown as TrayMenuBuilder<A>, private readonly tooltip = "MOSS Code") {}
 
   show(state: TrayState): void {
+    this.working = (state.atWork?.length ?? 0) > 0;
+    this.sign.show(this.working && !this.opened);
     try {
       if (this.tray === undefined) {
         this.tray = new Tray(this.image());
@@ -55,6 +62,7 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
         if (this.panel) {
           this.tray.on("click", () => { if (this.tray) this.panel?.toggle(trayAnchor(this.tray, screen), open => {
             this.opened = open;
+            this.sign.show(this.working && !open);
             this.retint();
           }); });
           this.tray.on("right-click", () => this.tray?.popUpContextMenu(this.context));
@@ -70,6 +78,7 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
 
   private image(): Electron.NativeImage {
     if (this.opened) return downImage();
+    if (this.sign.on) return menuImage((white, scale) => workPixels(shardPixels(white, this.panel?.design, scale), white, scale, this.sign.press));
     if (this.panel) {
       return menuImage((white, scale) => shardPixels(white, this.panel?.design, scale));
     }
@@ -80,6 +89,7 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
   }
 
   destroy(): void {
+    this.sign.show(false);
     nativeTheme.off("updated", this.retint);
     this.panel?.destroy();
     this.tray?.destroy();

@@ -1,6 +1,6 @@
 // The drawing every surface shares for a card that asks whether an app may be used (access-card.ts), and the icons an app holds for it.
 import { describe, expect, test } from "bun:test";
-import { ACCESS_MARKS, AccessIcons, accessCardHtml, accessCardOf, sealedEscape, splitOptions } from "../src";
+import { ACCESS_MARKS, AccessIcons, accessBehindHtml, accessCardHtml, accessCardOf, sealedEscape, shortAccessCardOf, splitOptions } from "../src";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const esc = (t: string): string => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
@@ -27,6 +27,7 @@ describe("the access card's drawing", () => {
     expect(other).toMatchObject({ mark: "app", letter: "" });
     expect(accessCardHtml(other, { escape: (t) => t, esc: (t) => t })).toContain(ACCESS_MARKS.browser);
     expect(accessCardOf(card({}, { title: { type: "text", text: "Allow Bot to use 写真?" } }))!.letter).toBe("写");
+    expect(["Connect Linear?", "Set up Google?"].map((text) => accessCardOf(card({}, { title: { type: "text", text } }))!.letter)).toEqual(["L", "G"]);
   });
 
   test("the marks are the ones of MOSS's icon set", async () => {
@@ -38,6 +39,20 @@ describe("the access card's drawing", () => {
     const both = html(card({ say: { ask: "", labels: {}, always: "Counts for <all>.", said: [] } }, { reason: { type: "text", text: "This app can run commands." } }));
     expect(both).toContain('<p class="access-note">This app can run commands.</p><p class="access-note">Counts for &lt;all>.</p>');
     expect(html(card())).not.toContain("access-note");
+  });
+
+  test("in the engine's two short lines: what it wants read stays in view, all else stands behind the control", () => {
+    const text = (t: string) => ({ type: "text", text: t });
+    const say = { ask: "Connect Apple Calendar for Juniper?", labels: { reads: "Reads" }, always: "Always: for all bots.", said: ["title", "computer"], title: "Connect Apple Calendar?", line: "Juniper wants to find a free evening." };
+    const fields = { reason: text("macOS asks next."), reads: text("Your events"), computer: text("Studio") };
+    const open = shortAccessCardOf(card({ say: { ...say, acts: ["reason"] } }, fields))!;
+    expect(open).toMatchObject({ title: say.title, short: { line: say.line, open: ["macOS asks next."], behind: ["Reads: Your events", "Always: for all bots."] } });
+    expect(accessCardHtml(open, { escape: sealedEscape, esc })).toContain('<p class="access-line">Juniper wants to find a free evening.</p><p class="access-note">macOS asks next.</p></div>');
+    expect(accessBehindHtml(open, { escape: sealedEscape, esc })).toBe('<p class="access-note">Reads: Your events</p><p class="access-note">Always: for all bots.</p>');
+    expect(shortAccessCardOf(card({ say }, fields))!.short).toEqual({ line: say.line, open: [], behind: ["macOS asks next.", "Reads: Your events", "Always: for all bots."] });
+    // An older engine sends neither line: the card is as it was, with nothing behind.
+    expect(shortAccessCardOf(card({}, fields))).toEqual(accessCardOf(card({}, fields))!);
+    expect(accessBehindHtml(accessCardOf(card({}, fields))!, { escape: sealedEscape, esc })).toBe("");
   });
 
   test("a name in the question stays text", () => {

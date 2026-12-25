@@ -67,7 +67,7 @@ function connecting() {
       settings(devices) {
         afterConnection = devices ? "day-devices" : "day-settings";
         const detail = host.querySelector("p");
-        if (detail) detail.textContent = devices ? "Environments need the local engine. Devices will open when it connects." : "Settings will open when the local engine connects.";
+        if (detail) detail.textContent = devices ? "Devices opens as soon as MOSS Code has started." : "Settings opens as soon as MOSS Code has started.";
       },
     });
   }
@@ -283,7 +283,7 @@ async function render(): Promise<void> {
         connecting();
         const engine = state as { down?: boolean; unverified?: boolean; environment?: string } | undefined;
         localName = engine?.environment;
-        if (engine?.down) dawn?.fail(engine.unverified ? "MOSS Code can’t verify the local engine." : undefined);
+        if (engine?.down) dawn?.fail(engine.unverified ? "MOSS Code can’t connect safely. Quit it and open it again." : undefined);
         syncDrag();
         return;
       }
