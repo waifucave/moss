@@ -64,10 +64,12 @@ describe("a bot's panel by tabs (its scenes)", () => {
   });
 });
 
-test("every picture waits until MOSS's opening page has left the window, before the scene's own wait", () => {
+test("every picture after a load waits until a frame shows MOSS without its opening page, before the scene's own wait", () => {
   const runs = readFileSync(join(import.meta.dir, "..", "src", "main", "test-runs.ts"), "utf8");
   const go = runs.indexOf("window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})"), left = runs.indexOf("if (!(await opened()))"), taken = runs.indexOf("capturePage()", go);
   expect([go > 0, left > go, taken > left]).toEqual([true, true, true]);
+  // Each load of the window says so.
+  expect(runs.match(/webContents\.reload\(\);\s*loaded = true;/g)).toHaveLength(runs.match(/webContents\.reload\(\);/g)!.length);
 });
 
 describe("a bot panel with a very long model name (its scene)", () => {
