@@ -7054,7 +7054,7 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     const ctxOver = (): ExampleCtx => exampleCtxFor(cdp!, rpc!, proc!.log, pickFile, unitAppearance, frontFile, press, join(root, "unit-main-window"));
     const ctx = ctxOver();
     // The app quit as the owner's quit does and started again on the same engine: the ctx's handles (window, engine link, log) are renewed in place.
-    const restartApp = async (): Promise<void> => {
+    const restartApp = async (closed?: () => Promise<void>): Promise<void> => {
       rpc?.close();
       cdp?.close();
       // The app's quit stops the engine with it (as the owner's quit does), and a new app finds no engine: it is started again first, as the reopen steps do.
@@ -7063,6 +7063,7 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
         await endChild(proc!.proc);
         if (lastDaemon !== undefined && alive(lastDaemon.proc)) await endChild(lastDaemon.proc, 20_000);
       } finally { stoppingDaemon = false; }
+      await closed?.();
       try {
         await startDaemonProc();
         await openApp();
