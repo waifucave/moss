@@ -21,7 +21,9 @@ describe("the connectors MOSS knows", () => {
     expect(CONNECTORS).toHaveLength(47);
     const offered = connectorList([]).map((c) => c.id);
     expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["calendly", "zapier", "dropbox", "paypal"]);
-    expect(JSON.stringify(connectorList([]))).not.toMatch(/heldBack|registers/);
+    expect(JSON.stringify(connectorList([]))).not.toMatch(/heldBack|registers|finds/);
+    expect(JSON.stringify(setUpList([{ id: "moss/meta", state: "off", enabled: false } as never]))).not.toContain("finds");
+    for (const c of CONNECTORS) if (c.finds !== undefined) expect([c.id, /^[a-z0-9-]+( [a-z0-9-]+)*$/.test(c.finds), c.finds.split(" ").includes(c.name.toLowerCase())]).toEqual([c.id, true, false]);
   });
 
   test("what works with money, starts something that is paid for, or publishes says so on its card", () => {
