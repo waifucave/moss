@@ -21,7 +21,7 @@ const full: SettingsSources = {
   keyTaken: () => true,
   toolType: () => "normal", setToolType: async () => {}, agentsPerBot: () => 6, setAgentsPerBot: async () => {}, talks: () => false, setTalks: async () => {},
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
-  coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {} },
+  coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => "standard", setTranscript: async () => {} },
   defaultModel: () => "anthropic/claude-x",
   localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, offline: () => ({ when: "ask", routines: "wait" }), setOffline: async () => {},
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],

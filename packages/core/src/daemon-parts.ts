@@ -456,6 +456,7 @@ export interface DaemonAgentsInput {
   closedSite?: NonNullable<AgentsOptions["panel"]>["closedSite"];
   suggest?: AgentsOptions["suggest"];
   memoryFolder?: AgentsOptions["memoryFolder"];
+  transcript?: AgentsOptions["transcript"];
   /** What the branches MOSS names start with (`agents/places.ts`). */
   branchPrefix?: () => string;
   /** How the plugins reach the agents (spec §9.3, agents/plugin-reach.ts): their tools on the bridge, their skills and
@@ -967,6 +968,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             },
             ...(a.backends ? { backends: a.backends } : {}),
             ...(a.adapterDownload ? { adapterDownload: a.adapterDownload } : {}),
+            ...(a.transcript ? { transcript: a.transcript } : {}),
             ...(a.botWriteRoots ? { botWriteRoots: a.botWriteRoots } : {}),
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),

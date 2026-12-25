@@ -253,6 +253,8 @@ export interface AgentManagerOptions {
   startUnsandboxedForTests?: boolean;
   /** Start a coding session's agent when the person opens it, before their first message (`AgentDriver.warm`). Default on. */
   warmStart?: boolean;
+  /** How much of its work a coding session shows from its start, as the person set it; none: the usual. A chat is always short. */
+  transcript?(): "short" | "all" | undefined;
   /** Whether the bot holds its child's root (a RequestAccess grant covering it, the conversation's or a kept one, or
    *  inside the bot's own shell write roots as drawn now at the child's level; agents/bot-child.ts): then the child's
    *  commands run in its bot-built sandbox with no card, as the bot's own.
@@ -1207,6 +1209,7 @@ export class AgentManager {
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     // Only a coding session has its own level; a bot's agent follows its bot and its computer, as ever.
     const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by?.atMost ?? req.atMost) : undefined;
+    const shows = this.#o.transcript?.();
     const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(project ? { project } : {}),
@@ -1217,6 +1220,7 @@ export class AgentManager {
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
       ...(shellMode === undefined ? {} : { shellMode }), ...(attachedComputer === undefined ? {} : { attachedComputer }),
+      ...(bot !== undefined || req.chat === true || shows === undefined ? {} : { transcript: shows }),
       ...(startLevel === undefined ? {} : { level: startLevel }), ...(req.chat === true ? { chat: {}, ...(req.private === true ? { private: true as const } : {}) } : {}),
     };
     if (outside && req.caller.kind === "user") {

@@ -81,6 +81,8 @@ export interface WorldOptions {
   bundledPlugin?: (pluginId: string) => boolean;
   /** The manager's `warmStart` (default on). */
   warmStart?: boolean;
+  /** The manager's `transcript`. */
+  transcript?: () => "short" | "all" | undefined;
   /** Each session's turn as it starts (`AgentManagerOptions.turnStarted`). */
   turnStarted?: AgentManagerOptions["turnStarted"];
   trash?: AgentManagerOptions["trash"];
@@ -276,6 +278,7 @@ export class World {
       ...(o.log ? { log: o.log } : {}),
       ...(o.plans ? { plans: o.plans } : {}),
       ...(o.warmStart === undefined ? {} : { warmStart: o.warmStart }),
+      ...(o.transcript === undefined ? {} : { transcript: o.transcript }),
       ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
       ...(o.trash ? { trash: o.trash } : {}),
       ...(o.hooks ? { hooks: o.hooks } : {}),

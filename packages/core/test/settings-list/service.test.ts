@@ -444,6 +444,17 @@ describe("settings.set on this environment", () => {
     }
   });
 
+  test("New sessions show: standard until changed, one of three, from the desktop and a phone alike", async () => {
+    const w = world();
+    let view: "short" | "standard" | "all" = "standard";
+    w.sources.coding = { instructions: async () => "", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => view, setTranscript: async (v) => { view = v; } };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.transcript");
+    expect(await read()).toMatchObject({ section: "coding", kind: "choice", value: "standard", apps: ["moss-code"], change: "yes" });
+    await w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "all" });
+    expect([(await read())?.value, view]).toEqual(["all", "all"]);
+    await expect(w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "none" })).rejects.toThrow();
+  });
+
   test("Agents per bot: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {
     const w = world();
     let settings = Settings.parse({ schemaVersion: 3 });

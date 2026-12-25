@@ -184,6 +184,8 @@ export interface SessionSpec {
   level?: string;
   /** A chat (`SessionView.chat`), recorded when the session is first made. */
   chat?: SessionView["chat"];
+  /** How much of its work it shows at first (`SessionView.transcript`), recorded when a coding session is first made; `organize` changes it. */
+  transcript?: "short" | "all";
   /** A private one (`SessionView.private`). */
   private?: true;
 }
