@@ -127,6 +127,7 @@ import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
+import { onceQuiet } from "./quiet-end";
 import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
@@ -2845,7 +2846,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
-  if (gate.apply && engineAway.takeBack()) runtime.engineBack();
+  if (gate.apply && engineAway.takeBack()) { engineBackAt = Date.now(); runtime.engineBack(); }
   if (settings.success) {
     // An engine that has just come up hears again what was said before it.
     if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
@@ -2977,6 +2978,8 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
 }
 
 /** The engine went while a window was showing: said over it once it lasts, and the windows are drawn anew by the next one (`loadRegistry`). */
+/** When the windows were last drawn anew for an engine that came back. */
+let engineBackAt = 0;
 const engineAway = new EngineAway({
   later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
   changed: () => { for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" }); },
@@ -3106,7 +3109,11 @@ async function restart(safe: boolean): Promise<void> {
 
 function exitApp(): void {
   leaveApp();
-  app.exit(0);
+  // (`quiet-end.ts`. Any other quit ends at once, as ever.)
+  const loading = () => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.isLoading());
+  if (process.platform !== "win32" || (Date.now() - engineBackAt > 10_000 && !loading())) return app.exit(0);
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.hide();
+  onceQuiet({ loading, now: Date.now, later: (fn, ms) => void setTimeout(fn, ms) }, () => app.exit(0));
 }
 
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */
