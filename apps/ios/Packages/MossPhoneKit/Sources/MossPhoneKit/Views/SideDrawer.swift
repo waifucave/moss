@@ -12,10 +12,6 @@ extension EnvironmentValues {
     @Entry var windowControls = CGSize.zero
 }
 
-func panLog(_ f: String, _ a: CVarArg...) {
-    let line = String(format: f, arguments: a) + "\n"
-    if let h = FileHandle(forWritingAtPath: "/tmp/iwpan.log") { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
-}
 /// Decide once, before the page starts moving. A horizontal scroller with room to
 /// travel in this direction, an editor, or an active text selection keeps its pan.
 /// With `past` one keeps it at its end too: who swipes through photos and goes on once more means the photos.
@@ -34,9 +30,8 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         var leftward = false
         var enabled = true
         var past = false
+        /// When it went down, by the finger's own time. The app's is behind when it was busy just then, and a quick swipe looked like a slow one.
         var began: TimeInterval = 0
-        var app: TimeInterval = 0
-        static let old = UserDefaults.standard.bool(forKey: "oldSwipeClock")
         /// Where the finger went down, in the window: what it lies on may move.
         var down: CGFloat = 0
         private weak var touch: UITouch?
@@ -52,10 +47,10 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard enabled else { return false }
-            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x; self.touch = touch; began = touch.timestamp }
-            app = ProcessInfo.processInfo.systemUptime
-            panLog("IWPAN down left=%d late=%.3f", leftward ? 1 : 0, app - began)
+            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x; began = touch.timestamp; self.touch = touch }
+            #if DEBUG
             DispatchQueue.main.async { TouchHold.shared.hold() }
+            #endif
             var ancestor = touch.view
             while let view = ancestor {
                 if view is UISegmentedControl || view is PhoneTabStrip { return false }
@@ -75,10 +70,8 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let v = pan.velocity(in: pan.view), own = (touch?.timestamp ?? -1) - began, mine = ProcessInfo.processInfo.systemUptime - app
-            panLog("IWPAN begin left=%d finger=%.3f app=%.3f v=%.0f,%.0f", leftward ? 1 : 0, own, mine, v.x, v.y)
-            guard (Self.old ? mine : own) < 0.35 else { return false }
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let touch, touch.timestamp - began < StillPress.time else { return false }
+            let v = pan.velocity(in: pan.view)
             return (leftward ? -v.x : v.x) > abs(v.y) * 1.4
         }
 
@@ -110,9 +103,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
             context.coordinator.pressNothing(but: recognizer)
             changed(recognizer.translation(in: recognizer.view).x, gone)
         case .changed: changed(recognizer.translation(in: recognizer.view).x, gone)
-        case .ended:
-            panLog("IWPAN ended gone=%.0f", gone)
-            ended(gone, gone + recognizer.velocity(in: recognizer.view).x * 0.15)
+        case .ended: ended(gone, gone + recognizer.velocity(in: recognizer.view).x * 0.15)
         case .cancelled, .failed: ended(0, 0)
         default: break
         }

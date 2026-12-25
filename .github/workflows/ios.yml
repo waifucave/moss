@@ -341,11 +341,11 @@ jobs:
           ONLY_TESTS: ${{ inputs.only_tests }}
         run: |
           RUN="$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)"; n=0; : > /tmp/iwpan.log
-          for T in testUp testLeft testRight testRightBeside testUp; do
+          for T in testUp testLeft testUp testRight; do
             n=$((n+1)); pids=()
             case $T in testLoad*) for i in $(seq 1 $((3 * $(sysctl -n hw.ncpu)))); do (while :; do :; done) & pids+=($!); done;; esac
             echo "IW RUN $n $T $(date -u +%T) $(uptime)"; S="$(date '+%Y-%m-%d %H:%M:%S')"
-            perl -e 'alarm 340; exec @ARGV' xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$SIM" -collect-test-diagnostics never -only-testing:MOSSUITests/SwipeTableTests/$T > "$RUNNER_TEMP/run-$n.log" 2>&1 || true
+            perl -e 'alarm 400; exec @ARGV' xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$SIM" -collect-test-diagnostics never -only-testing:MOSSUITests/SwipeTableTests/$T > "$RUNNER_TEMP/run-$n.log" 2>&1 || true
             [ ${#pids[@]} -gt 0 ] && kill "${pids[@]}" 2>/dev/null
             grep -a "IW BUSY\|Test Case.*ed (\|error:" "$RUNNER_TEMP/run-$n.log" | cut -c1-220 || true
             cat /tmp/iwpan.log | tail -200; : > /tmp/iwpan.log

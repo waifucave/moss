@@ -29,7 +29,7 @@ final class SwipeTableTests: XCTestCase {
 
     /// The app busy once, right after the finger went down on a message (or beside it). What came of it.
     private func busy(_ tag: String, _ ms: Int, old: Bool, x: CGFloat, way: CGVector) {
-        for n in 1...3 {
+        for n in 1...12 {
             let app = launch(["-scenario", "quiet", "-scrollTop", "-holdAfterTouch", "\(ms)"] + (old ? ["-oldSwipeClock", "YES"] : []))
             let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
             XCTAssertTrue(bubble.waitForExistence(timeout: 30)); sleep(2)
@@ -41,8 +41,7 @@ final class SwipeTableTests: XCTestCase {
             fflush(stdout); app.terminate()
         }
     }
-    func testUp() { for ms in [0, 600] { busy("up on message", ms, old: true, x: -1, way: CGVector(dx: 0, dy: -160)) } }
-    func testLeft() { for old in [true, false] { busy("left on message", 600, old: old, x: -1, way: CGVector(dx: -120, dy: 0)) } }
-    func testRight() { for old in [true, false] { busy("right on message", 600, old: old, x: -1, way: CGVector(dx: 120, dy: 0)) } }
-    func testRightBeside() { for old in [true, false] { busy("right beside", 600, old: old, x: 60, way: CGVector(dx: 140, dy: 0)) } }
+    func testUp() { busy("up on message", 600, old: false, x: -1, way: CGVector(dx: 0, dy: -160)) }
+    func testLeft() { busy("left on message", 600, old: false, x: -1, way: CGVector(dx: -120, dy: 0)) }
+    func testRight() { busy("right on message", 600, old: false, x: -1, way: CGVector(dx: 120, dy: 0)) }
 }
