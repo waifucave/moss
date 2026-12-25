@@ -393,6 +393,7 @@ private fun PluginToolsPage(server: String, model: SettingsModel, open: (HostPag
     group.parts.forEach { part ->
         SettingsSectionHeader(part.title ?: "Each tool")
         SettingsGroup {
+            HostNote(group.unmarkedLine, Modifier.padding(top = 10.dp))
             if (part.title != null) GroupChoice(model, server, part)
             part.tools.forEach { t ->
                 val offered = when (t.availability) { null -> ""; ToolAvailability.Off -> "Not offered"; else -> t.availability.title }
@@ -437,6 +438,7 @@ private fun ToolsOfPlugin(model: SettingsModel, plugin: String) {
         g.parts.forEach { part ->
             HelpHeader(listOfNotNull(g.name.takeIf { several }, part.title ?: "Tools").joinToString(": "), TOOLS_HELP)
             SettingsGroup {
+                HostNote(g.unmarkedLine, Modifier.padding(top = 10.dp))
                 if (part.title != null) GroupChoice(model, g.server, part)
                 part.tools.forEach { t ->
                     key(t.name) {

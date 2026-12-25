@@ -413,6 +413,7 @@ private struct ToolsOfPlugin: View {
         ForEach(groups) { g in
             ForEach(g.parts) { part in
                 Section {
+                    HostNote(text: g.unmarkedLine)
                     if part.title != nil, part.tools.count > 1 { GroupChoice(host: host, server: g.server, part: part) }
                     ForEach(part.tools) { t in ToolChoiceRow(host: host, server: g.server, tool: t) }
                 } header: { HelpHeader(title: (several ? [g.name, part.title] : [part.title ?? "Tools"]).compactMap(\.self).joined(separator: ": "), help: toolsHelp) }
@@ -436,6 +437,7 @@ struct PluginToolsPage: View {
                 } header: { FormHeader("All tools") }
                 ForEach(group.parts) { part in
                     Section {
+                        HostNote(text: group.unmarkedLine)
                         if part.title != nil, part.tools.count > 1 { GroupChoice(host: model.host, server: server, part: part) }
                         ForEach(part.tools) { t in
                             PageRow(page: .tool(server: server, name: t.name), title: t.title, line: t.isNew ? "New" : t.availability.map { $0 == .off ? "Not offered" : $0.title } ?? "",

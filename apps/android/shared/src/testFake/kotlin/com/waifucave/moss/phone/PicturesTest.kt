@@ -99,6 +99,7 @@ val PICTURES = listOf(
     host("connector", "tab-plugins", "plugin-mcp-notes"), host("connector", "tab-plugins", "plugin-mcp-notes", code = true),
     host("connector-changes", "tab-plugins", "plugin-mcp-notes", "tool-row-move_page").copy(show = true), host("connector-changes", "tab-plugins", "plugin-mcp-notes", "tool-row-move_page", code = true).copy(show = true),
     host("connector-end", "tab-plugins", "plugin-mcp-notes", "tool-row-create_view").copy(show = true),
+    host("connector-unmarked", "tab-plugins", "plugin-mcp-billing"),
     host("connector-waiting", "tab-plugins", "plugin-moss/slack"),
     // A connector set up by hand: nothing entered yet, from the start and at its field; its key kept; what is left for the environment; Settings before that has answered, and when it is off.
     setUp("empty", "plugin-moss/github"), setUp("empty-field", "plugin-moss/github", "key-plugin:moss/github.token").copy(show = true),

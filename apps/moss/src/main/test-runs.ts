@@ -940,6 +940,8 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     const all: Scene[] = [
       { name: "connector-plugins", go: plugins, run: at("[data-plugin=mcp-notes]") },
       { name: "connector-plugins-changes", go: plugins, run: at("[data-plugin=mcp-notes] [data-group=can-change]") },
+      { name: "connector-plugins-unmarked", go: plugins, run: at("[data-plugin=mcp-billing]") },
+      { name: "connector-settings-unmarked", go: { ...settings, item: "plugin:mcp-billing." }, run: at(".cl-settings__plugin-tools") },
       { name: "connector-plugins-waiting", go: plugins, run: at("[data-plugin='moss/slack']") },
       { name: "connector-settings", go: settings, run: at(".cl-settings__plugin-tools") },
       { name: "connector-settings-changes", go: settings, run: at(".cl-settings__plugin-tools [data-group=can-change]") },

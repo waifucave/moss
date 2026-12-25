@@ -148,7 +148,7 @@ class CardsModel(
                 }
             }
             is EngineEvent.CardResolved -> {
-                if (event.id in answeredHere) show(cards.filter { it.id != event.id })
+                if (event.id in answeredHere) { wantSetUp(event.id); show(cards.filter { it.id != event.id }) }
                 else if (cards.any { it.id == event.id }) notes = notes + (event.id to CardNote.answeredElsewhere)
             }
             else -> {}
@@ -209,34 +209,43 @@ class CardsModel(
         answering = answering + card.id
         try {
             answeredHere.add(card.id)
+            setUpAnswered = card.takeIf { option.kind != CardOption.Kind.deny && it.connector != null }
             client.answer(card, option, childrenFor(card, option))
+            wantSetUp(card.id)
             // The card answered goes; one re-issued under its id while the answer was in flight stays.
             show(cards.filter { !(it.id == card.id && it.hash == card.hash) })
             notes = notes - card.id
-            if (option.kind != CardOption.Kind.deny) findSetUp(card)
         } catch (e: CardAnswerException) {
-            answeredHere.remove(card.id)
+            answeredHere.remove(card.id); setUpAnswered = null
             notes = notes + (card.id to if (e.error == CardAnswerError.expired) CardNote.expired else CardNote.answeredElsewhere)
         } catch (e: CancellationException) {
             answeredHere.remove(card.id); throw e
         } catch (e: Exception) {
-            answeredHere.remove(card.id)
+            answeredHere.remove(card.id); setUpAnswered = null
             notes = notes + (card.id to CardNote.failed)
         } finally {
             answering = answering - card.id
         }
     }
 
-    /** The plugin a yes given on this phone wants to set up: its page in Settings opens, and this is empty again. */
-    var setUpAsked by mutableStateOf<String?>(null); private set
-    fun setUpOpened() { setUpAsked = null }
-    /** "Set up GitHub?" leads to that connector's page. Not where the card came from another environment than this phone is with: the card says where the steps are. */
-    private suspend fun findSetUp(card: Card) {
-        val connector = card.accessRow?.takeIf { it.startsWith("connector:") }?.removePrefix("connector:") ?: return
+    private val Card.connector: String? get() = accessRow?.takeIf { it.startsWith("connector:") }?.removePrefix("connector:")
+    /** A connector's card with a yes on its way. */
+    private var setUpAnswered: Card? = null
+    /**
+     * The card of a yes given on this phone that wants a connector set up: its page in Settings is to open ([setUpPage]). The app looks it up, not
+     * the card: the card leaves the screen with its answer, and with it whatever it had begun.
+     */
+    var setUpWanted by mutableStateOf<Card?>(null); private set
+    /** The yes arrived: the answer came back, or the engine said that the card is settled, whichever is first. */
+    private fun wantSetUp(id: String) { if (setUpAnswered?.id == id) { setUpWanted = setUpAnswered; setUpAnswered = null } }
+    /** The plugin whose page opens, once. None where the card came from another environment than this phone is with: the card says where the steps are. */
+    suspend fun setUpPage(): String? {
+        val card = setUpWanted ?: return null
         try {
-            if (card.computer != null && client.hosts().any { !it.isActive && it.name == card.computer }) return
-            setUpAsked = client.host(HostCalls.plugins).firstOrNull { it.setUp?.connector == connector }?.id
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* The card said where the steps are. */ }
+            if (card.computer != null && client.hosts().any { !it.isActive && it.name == card.computer }) return null
+            return client.host(HostCalls.plugins).firstOrNull { it.setUp?.connector == card.connector }?.id
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { return null /* The card said where the steps are. */ }
+        finally { setUpWanted = null }
     }
 
     /** Takes a settled card off the screen. */

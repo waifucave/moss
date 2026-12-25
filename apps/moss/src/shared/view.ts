@@ -431,6 +431,8 @@ export interface PluginRow {
   /** Its services by the names the person knows them by, when it has several, and those that list no tools until they are connected. */
   services?: { server: string; name: string }[];
   unconnected?: string[];
+  /** The servers of its connectors that say of none of their tools whether it only reads. */
+  unmarked?: string[];
 }
 
 /** MOSS's own Settings (spec §6.10, R8): each section is the engine's data, or "waiting" while its piece isn't served. */

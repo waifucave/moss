@@ -53,6 +53,7 @@ A **connector** is a service MOSS reaches over MCP: a server at an address, one 
 - **Start values.** A tool its server marks `readOnlyHint: true` starts at Always allow, any other at Ask. Until the person sets a tool, it follows its mark, so a tool whose mark changes changes with it.
 - **Ask is a card** at every level below `automatic`. The safety reviewer doesn't decide in its place (`asksPerson`, the broker). For a plugin's own tool, Ask leaves it to the level.
 - **New.** A tool that appears after a connector's first listing is marked until the person sets something. What a connector first listed is kept per environment (`mcp.toolsListed`) and never synced.
+- **No marks.** Many servers mark none of their tools. MOSS guesses nothing from a name: all of them start at Ask, the row says `unmarked`, and the page says why in one line, beside the choice for the whole group.
 - **Two groups.** Each row carries `readOnly`, so a page draws "Read only" and "Can change things" without working anything out.
 
 An agent changes these only with the person's yes on a card, whatever the value (`settings-list/tool-change.ts`): the default bot through `SettingsAction`, a coding session through its `Settings` tool.

@@ -116,7 +116,11 @@ public struct HostToolGroup: Identifiable, Hashable, Sendable {
     public var server: String
     public var tools: [HostTool]
     public var waits: Bool
-    public init(plugin: String, name: String, server: String, tools: [HostTool], waits: Bool = false) { self.plugin = plugin; self.name = name; self.server = server; self.tools = tools; self.waits = waits }
+    /// Its server says of none of its tools whether it only reads.
+    public var unmarked: Bool
+    public init(plugin: String, name: String, server: String, tools: [HostTool], waits: Bool = false, unmarked: Bool = false) { self.unmarked = unmarked; self.plugin = plugin; self.name = name; self.server = server; self.tools = tools; self.waits = waits }
+    /// Why every tool stands in one group, under a connector that marks none.
+    public var unmarkedLine: String? { unmarked ? "\(name) doesn't say which of its tools only read, so all of them start at Ask." : nil }
     /// The engine's own two groups, the empty one left out.
     public var parts: [HostToolPart] {
         guard tools.allSatisfy({ $0.readOnly != nil }) else { return [HostToolPart(id: "all", title: nil, tools: tools)] }
@@ -283,7 +287,7 @@ private enum Wire {
     struct SignInList: Decodable { let auth: Lossy<SignInRow> }
     struct RuleRow: Decodable { let bot: String?; let computers: [String] }
     struct ToolRow: Decodable { let name: String; let title: String?; let permission: String; let availability: String?; let declared: String?; let isNew: Bool?; let readOnly: Bool?; let cardRules: Lossy<RuleRow> }
-    struct GroupRow: Decodable { let pluginId: String; let name: String; let server: String; let tools: Lossy<ToolRow> }
+    struct GroupRow: Decodable { let pluginId: String; let name: String; let server: String; let unmarked: Bool?; let tools: Lossy<ToolRow> }
     struct WaitingRow: Decodable { let pluginId: String; let name: String }
     struct GroupList: Decodable { let plugins: Lossy<GroupRow>; let unconnected: Lossy<WaitingRow>? }
     struct MutedList: Decodable { let muted: [String] }
@@ -421,7 +425,7 @@ public extension HostRequest where Answer == [HostToolGroup] {
                                     declared: t.declared.map { $0 == "preload" ? .always : .onDemand }, isNew: t.isNew == true, readOnly: t.readOnly,
                                     rules: t.cardRules.rows.filter { visible($0.bot ?? "") == $0.bot ?? "" }.map { HostToolRule(bot: $0.bot ?? "", environments: $0.computers.map(visible)) })
                 }
-                return tools.isEmpty ? nil : HostToolGroup(plugin: g.pluginId, name: visible(g.name), server: g.server, tools: tools)
+                return tools.isEmpty ? nil : HostToolGroup(plugin: g.pluginId, name: visible(g.name), server: g.server, tools: tools, unmarked: g.unmarked == true)
             } + waiting
         }
     }

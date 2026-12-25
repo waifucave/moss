@@ -5,6 +5,7 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -169,6 +170,11 @@ class HostSettingsTest {
         fun notes() = host.tools!!.first { it.server == "notes" }
         assertEquals(listOf("Read only" to 11, "Can change things" to 14), notes().parts.map { it.title to it.tools.size })
         assertEquals("a connector that isn't connected yet has no tools to show", listOf("moss/slack"), host.waitingTools.map { it.plugin })
+        // One that marks none of its tools: one group, all at Ask, and a line that says why.
+        val billing = host.tools!!.first { it.server == "billing" }
+        assertEquals(listOf("Can change things" to ToolPermission.ask), billing.parts.map { it.title to it.permission })
+        assertEquals("Billing doesn't say which of its tools only read, so all of them start at Ask.", billing.unmarkedLine)
+        assertNull(notes().unmarkedLine)
         host.setTools("notes", notes().parts[1], ToolPermission.deny)
         assertEquals(ToolPermission.deny, notes().parts[1].permission)
         assertNull("the other group stays as it was", notes().parts[0].permission)
@@ -422,7 +428,14 @@ class HostSettingsTest {
         compose.mainClock.advanceTimeBy(2_000)
         compose.waitUntil(10_000) { (System.nanoTime() - shown) / 1_000_000 >= 2 * com.waifucave.moss.phone.vm.ARM_MS }
         compose.onNodeWithText("Set up").assertIsEnabled().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() }
+        try { compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() } }
+        catch (e: ComposeTimeoutException) {
+            val words = compose.onAllNodes(isRoot()).fetchSemanticsNodes().flatMap { root ->
+                fun all(n: androidx.compose.ui.semantics.SemanticsNode): List<String> = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text } + n.children.flatMap(::all)
+                all(root)
+            }
+            throw AssertionError("the page didn't open; answered ${client.answered}; asked ${client.hostCalls.map { it.first }}; on screen: ${words.takeLast(14)}", e)
+        }
         compose.onNodeWithTag("settings-set-up-page").assertExists()
         compose.onNodeWithTag("settings-key-plugin:moss/github.token").performScrollTo()
         val value = "made-up-" + UUID.randomUUID()

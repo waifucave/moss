@@ -1909,6 +1909,9 @@
                 "connector": {
                   "type": "boolean"
                 },
+                "unmarked": {
+                  "type": "boolean"
+                },
                 "tools": {
                   "maxItems": 1024,
                   "type": "array",

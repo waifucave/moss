@@ -12,6 +12,7 @@ import com.waifucave.moss.phone.vm.BotsListModel
 import com.waifucave.moss.phone.vm.ARM_MS
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.MemoryPinStore
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -187,6 +188,21 @@ class RulesTest {
         assertEquals(0L, m.waitLeft(b))
         m.answerShown(b, b.options.first())
         assertFalse("now it is answered", m.cards.any { it.id == b.id })
+    }
+
+    /** The card leaves the screen as it is answered, and what it had begun ends with it: the connector's page is still found, once. A no opens none. */
+    @Test fun aYesToSetUpFindsItsPageThoughTheCardWentAway() = runTest {
+        for (yes in listOf(true, false)) {
+            val c = FakeEngineClient(FakeEngineClient.Scenario.connectToken)
+            val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, steppingClock())
+            m.load()
+            val card = m.cards.single()
+            val screen = kotlinx.coroutines.Job()
+            c.beforeAnswer = { m.apply(EngineEvent.CardResolved(card.id)); screen.cancel(); kotlinx.coroutines.yield() }
+            kotlinx.coroutines.CoroutineScope(coroutineContext + screen).launch { m.answerShown(card, card.options.first { (it.kind == CardOption.Kind.deny) != yes }) }.join()
+            assertEquals(if (yes) "moss/github" else null, m.setUpPage())
+            assertNull("only once", m.setUpPage())
+        }
     }
 
     /** A card re-issued under its id while an answer to it is in flight stays on screen, as re-issued; a cut one waits. */

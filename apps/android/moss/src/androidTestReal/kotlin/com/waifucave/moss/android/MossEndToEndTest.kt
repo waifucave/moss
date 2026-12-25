@@ -235,15 +235,14 @@ class MossEndToEndTest {
             val madeUp = "made-up-" + java.util.UUID.randomUUID()
             assertTrue("no such field", runCatching { client.saveSettingKey(here, "plugin:moss/none.token", madeUp) }.exceptionOrNull() is com.waifucave.moss.phone.model.NotSaved)
             fun token(all: List<com.waifucave.moss.phone.model.SettingsComputerList>) = all.first { it.isSelf }.entries.firstOrNull { it.id == "plugin:moss/github.token" }
-            if (hostPages.plugins.any { it.setUp?.connector == "github" }) {
-                assertEquals(false, token(client.settingsList(null))?.set)
-                assertEquals(true, client.saveSettingKey(here, "plugin:moss/github.token", madeUp).set)
-                val kept = client.settingsList(null)
-                assertEquals(true to null, token(kept)?.let { it.set to it.value })
-                assertFalse("never given back", madeUp in kept.toString())
-                assertEquals(false, client.saveSettingKey(here, "plugin:moss/github.token", null).set)
-                Log.i(TAG, "a made-up GitHub token was kept and removed")
-            } else Log.i(TAG, "this engine has no GitHub: its token wasn't tried")
+            eventually("GitHub and its field, while it is off") { hostPages.refresh(); hostPages.plugins.any { it.setUp?.connector == "github" && !it.enabled } && token(client.settingsList(null)) != null }
+            assertEquals(false, token(client.settingsList(null))?.set)
+            assertEquals(true, client.saveSettingKey(here, "plugin:moss/github.token", madeUp).set)
+            val kept = client.settingsList(null)
+            assertEquals(true to null, token(kept)?.let { it.set to it.value })
+            assertFalse("never given back", madeUp in kept.toString())
+            assertEquals(false, client.saveSettingKey(here, "plugin:moss/github.token", null).set)
+            Log.i(TAG, "a made-up GitHub token was kept and removed")
             Log.i(TAG, "settings read and changed")
 
             // The bots.

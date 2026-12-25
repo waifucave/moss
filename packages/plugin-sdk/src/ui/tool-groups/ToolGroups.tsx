@@ -27,6 +27,8 @@ export const TOOL_WORDS = {
   codingSessions: "coding sessions",
   /** A connector's page before it is connected. */
   unconnected: "Its tools show here once it's connected.",
+  /** Under the heading of a connector whose server marks none of its tools. */
+  unmarked: (name: string) => `${name} doesn't say which of its tools only read, so all of them start at Ask.`,
   help: "Ask shows you a card each time, unless this environment is set to Fully automatic. Always block refuses the tool, and whoever tried is told. New tools that only read start at Always allow, the others at Ask.",
   /** A plugin that brings its own program: the level decides Ask, and no tool starts allowed. */
   ownHelp: "Ask follows this environment's level. Always block refuses the tool, and whoever tried is told. New tools start at Ask.",
@@ -56,6 +58,8 @@ export interface ToolGroupsProps {
   /** The connector's or plugin's name, for what a screen reader says of each control. */
   name: string;
   tools: readonly GroupedTool[];
+  /** Its server says of none of them whether it only reads: a line says why they all stand in one group. */
+  unmarked?: boolean | undefined;
   /** One tool, or each tool of a group. */
   onSet?: ((tools: readonly string[], permission: ToolPermission) => void) | undefined;
   onTakeBack?: ((tool: string, bot: string | undefined) => void) | undefined;
@@ -65,7 +69,7 @@ export interface ToolGroupsProps {
   mark?: (tool: GroupedTool) => ReactNode;
 }
 
-export function ToolGroups({ name, tools, onSet, onTakeBack, before, mark }: ToolGroupsProps) {
+export function ToolGroups({ name, tools, unmarked, onSet, onTakeBack, before, mark }: ToolGroupsProps) {
   const marked = tools.every((t) => t.readOnly !== undefined);
   const groups = marked
     ? [{ id: "read-only", title: TOOL_WORDS.readOnly, tools: tools.filter((t) => t.readOnly) }, { id: "can-change", title: TOOL_WORDS.changes, tools: tools.filter((t) => !t.readOnly) }]
@@ -80,6 +84,7 @@ export function ToolGroups({ name, tools, onSet, onTakeBack, before, mark }: Too
               <PermissionChoice label={TOOL_WORDS.groupFor(g.title, name)} value={shared(g.tools)} onPick={onSet && ((v) => onSet(g.tools.map((t) => t.name), v))} />
             </div>
           )}
+          {unmarked === true && g.id === "can-change" && <p className="cl-tools__unmarked">{TOOL_WORDS.unmarked(name)}</p>}
           <ul className="cl-tools__list">
             {g.tools.map((t) => (
               <li key={t.name} className="cl-tools__tool" data-tool={t.name}>
@@ -111,7 +116,7 @@ export function ToolGroups({ name, tools, onSet, onTakeBack, before, mark }: Too
 
 /** What `tool.permissions` says, with each kept rule's bot named. */
 export interface ToolsOfPlugins {
-  plugins: readonly { pluginId: string; name: string; server: string; connector?: boolean; tools: readonly GroupedTool[] }[];
+  plugins: readonly { pluginId: string; name: string; server: string; connector?: boolean; unmarked?: boolean; tools: readonly GroupedTool[] }[];
   /** The connectors that list no tools yet. */
   unconnected?: readonly { pluginId: string; name: string }[];
 }
@@ -138,7 +143,7 @@ export function PluginTools({ view, pluginId, onSet, onTakeBack }: {
       {servers.map((p) => (
         <section key={p.server} className="cl-tools__service" aria-label={p.name}>
           {several && <h3 className="cl-tools__service-name">{p.name}</h3>}
-          <ToolGroups name={p.name} tools={p.tools} onSet={onSet && ((tools, v) => onSet(p.server, tools, v))} onTakeBack={onTakeBack && ((tool, bot) => onTakeBack(p.server, tool, bot))} />
+          <ToolGroups name={p.name} tools={p.tools} unmarked={p.unmarked} onSet={onSet && ((tools, v) => onSet(p.server, tools, v))} onTakeBack={onTakeBack && ((tool, bot) => onTakeBack(p.server, tool, bot))} />
         </section>
       ))}
       {waiting.map((p) => (

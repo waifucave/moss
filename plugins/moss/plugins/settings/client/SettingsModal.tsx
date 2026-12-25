@@ -164,7 +164,7 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
                   </Row>
                 )}
                 <ToolGroups
-                  name={p.name} tools={p.tools}
+                  name={p.name} tools={p.tools} unmarked={p.unmarked}
                   onSet={onSet && ((names, v) => onSet(p.server, names.length === 1 ? names[0] : names, v))}
                   onTakeBack={onTakeBack && ((tool, bot) => onTakeBack(p.server, tool, bot))}
                   mark={(g) => (p.tools.find((t) => t.name === g.name)?.availability === "on-demand" ? <HelpMark text={S.toolOnDemandRunning} /> : null)}

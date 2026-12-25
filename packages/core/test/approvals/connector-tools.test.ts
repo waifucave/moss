@@ -23,9 +23,9 @@ type Listed = { name: string; title?: string; readOnly?: boolean };
 const PAGES: Listed[] = [{ name: "search", title: "Search", readOnly: true }, { name: "fetch", readOnly: true }, { name: "create_page" }, { name: "delete_page" }];
 
 function world(rules: StoredRule[] = [], start: Settings = {} as Settings) {
-  let settings = start, tools = PAGES;
+  let settings = start, tools = PAGES, unmarked = false;
   const listing = () => [
-    { server: NOTION, plugin: "mcp-notion", name: "notion", connector: true, tools },
+    { server: NOTION, plugin: "mcp-notion", name: "notion", connector: true, ...(unmarked ? { unmarked } : {}), tools },
     { server: EDITOR, plugin: "office", name: "office", tools: [{ name: "OfficeStatus", readOnly: true }, { name: "OfficeExecute" }] },
   ];
   const save = (next: Settings) => { settings = next; };
@@ -40,7 +40,7 @@ function world(rules: StoredRule[] = [], start: Settings = {} as Settings) {
   const row = async (server = NOTION) => (await read()).plugins.find((p) => p.server === server)!;
   return {
     methods, listing, read, row, rules,
-    settings: () => settings, put: save, list: (t: Listed[]) => { tools = t; },
+    settings: () => settings, put: save, list: (t: Listed[], none = false) => { tools = t; unmarked = none; },
     set: (p: Record<string, unknown>) => methods["tool.setPermission"]!({ server: NOTION, ...p }, USER),
     values: async (server = NOTION) => Object.fromEntries((await row(server)).tools.map((t) => [t.name, t.permission])),
     setting: (tool: string) => toolSettingFor(source, listing(), tool),
@@ -118,6 +118,17 @@ describe("what a tool starts at, and what the person set", () => {
     expect(paramsFor(spec("tool.takeBackRule"), "remote").parse({ server: NOTION, tool: "search" })).toEqual({ server: NOTION, tool: "search" });
     const answer = spec("tool.permissions").result.parse(await w.read()) as { plugins: { connector?: boolean; tools: { readOnly?: boolean }[] }[]; unconnected?: unknown[] };
     expect([answer.plugins[0]!.connector, answer.plugins[0]!.tools.map((t) => t.readOnly), answer.unconnected]).toEqual([true, [true, true, false, false], [{ pluginId: "moss/slack", name: "Slack" }]]);
+  });
+
+  test("one that marks none of its tools has them all at Ask, and its row says that it marks none", async () => {
+    const w = world();
+    expect((await w.row() as { unmarked?: boolean }).unmarked).toBeUndefined();
+    w.list(PAGES.map(({ readOnly: _said, ...t }) => t), true);
+    expect(await w.values()).toEqual({ search: "ask", fetch: "ask", create_page: "ask", delete_page: "ask" });
+    const answer = MOSS_METHODS.get("tool.permissions")!.result.parse(await w.read()) as { plugins: { unmarked?: boolean }[] };
+    expect(answer.plugins.map((p) => p.unmarked)).toEqual([true, undefined]);
+    await w.set({ tools: PAGES.map((t) => t.name), permission: "allow" });
+    expect(new Set(Object.values(await w.values()))).toEqual(new Set(["allow"]));
   });
 
   test("one that lists nothing for a while and then all its tools again marks none new", async () => {

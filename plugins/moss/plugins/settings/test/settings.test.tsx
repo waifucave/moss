@@ -623,6 +623,15 @@ describe("a connector's own page", () => {
     expect(screen.getByText("Always allowed for coding sessions, on Studio only")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Take back coding sessions' Always allow for Add a row" }));
     expect(onTakeBackRule).toHaveBeenLastCalledWith("notes", "add_row", undefined);
+    expect(screen.queryByText(/doesn't say which/)).toBeNull();
+    cleanup();
+    // One whose server marks none of its tools: one group, a line that says why, and one press for all of them.
+    const onSetTool = mock((_s: string, _t: string | readonly string[] | undefined, _p: string) => undefined);
+    setup({ ...props, onSetTool, tools: toolsView(connectorAnswer({ unmarked: true }), () => ""), item: "plugin:mcp-notes.", values: { ...VALUES, plugins: [plugin("mcp-notes", "Notes")] } });
+    expect(screen.getByText("Notes doesn't say which of its tools only read, so all of them start at Ask.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Read only" })).toBeNull();
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Can change things: what every tool of Notes here may do" })).getByRole("radio", { name: "Always allow" }));
+    expect((onSetTool.mock.calls[0]![1] as readonly string[]).length).toBe(25);
     cleanup();
     setup({ ...props, item: "plugin:moss/slack.", values: { ...VALUES, plugins: [plugin("moss/slack", "Slack")] } });
     expect(screen.getByText("Its tools show here once it's connected.")).toBeTruthy();

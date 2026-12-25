@@ -37,6 +37,7 @@ import { join, resolve } from "node:path";
 const repo = resolve(import.meta.dir, "../../../..");
 const core = join(repo, "packages/core");
 const { startDaemon } = await import(join(core, "src/daemon"));
+const { buildDevBundledPlugins } = await import(join(core, "src/registry/bundled-stage"));
 const { FileSecretStore } = await import(join(core, "src/auth/secret-store"));
 const { MossSecretStore, KeychainValues, memoryVault } = await import(join(core, "src/secrets/moss-secret-store"));
 const { FakePluginRegistry } = await import(join(core, "src/contracts/fakes/plugin-registry"));
@@ -337,6 +338,8 @@ async function restart(): Promise<void> {
   log("restarted");
 }
 
+// MOSS's own plugins, as a run from source has them: a phone sets one of its connectors up (GitHub's made-up token).
+await buildDevBundledPlugins({ sources: join(repo, "plugins"), ids: ["moss"], mossHome: home });
 await boot();
 await bot();
 await coding();

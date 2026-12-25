@@ -58,7 +58,10 @@ data class HostToolPart(val id: String, val title: String?, val tools: List<Host
     val permission get() = tools.map { it.permission }.distinct().singleOrNull()
 }
 /** One plugin's tools (`tool.permissions`), or a connector that lists none until it is connected (`waits`). */
-data class HostToolGroup(val plugin: String, val name: String, val server: String, val tools: List<HostTool>, val waits: Boolean = false) {
+data class HostToolGroup(val plugin: String, val name: String, val server: String, val tools: List<HostTool>, val waits: Boolean = false,
+                         /** Its server says of none of its tools whether it only reads. */ val unmarked: Boolean = false) {
+    /** Why every tool stands in one group, under a connector that marks none. */
+    val unmarkedLine get() = if (unmarked) "$name doesn't say which of its tools only read, so all of them start at Ask." else null
     /** The engine's own two groups, the empty one left out. */
     val parts: List<HostToolPart> get() = if (tools.any { it.readOnly == null }) listOf(HostToolPart("all", null, tools)) else
         listOf(HostToolPart("read-only", "Read only", tools.filter { it.readOnly == true }), HostToolPart("can-change", "Can change things", tools.filter { it.readOnly != true })).filter { it.tools.isNotEmpty() }
@@ -207,7 +210,7 @@ object HostCalls {
                     t.rows("cardRules").mapNotNull { r -> r.text("bot").orEmpty().takeIf { visible(it) == it }?.let { HostToolRule(it, r.optJSONArray("computers").words().map(visible)) } },
                     if (t.has("readOnly")) t.optBoolean("readOnly") else null)
             }
-            if (tools.isEmpty()) null else HostToolGroup(g.text("pluginId").orEmpty(), visible(g.text("name") ?: server), server, tools)
+            if (tools.isEmpty()) null else HostToolGroup(g.text("pluginId").orEmpty(), visible(g.text("name") ?: server), server, tools, unmarked = g.optBoolean("unmarked"))
         } + waiting
     }
     fun setTool(server: String, tool: String?, permission: ToolPermission) = change("tool.setPermission", of("server" to server, "tool" to tool, "permission" to permission.name))

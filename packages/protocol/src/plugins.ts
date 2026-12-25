@@ -593,6 +593,8 @@ export const PLUGINS_METHODS = {
         /** A connector (a service on the web, a server the person brought, one of their own apps): its read-only tools start at Always allow, the
          *  rest at Ask, and Ask is a card at every level below fully automatic. Absent: a plugin's own tools, where the level decides Ask. */
         connector: z.boolean().optional(),
+        /** A connector whose server says of none of its tools whether it only reads: all of them start at Ask, and its page says why. */
+        unmarked: z.boolean().optional(),
         tools: z.array(z.object({
           /** The tool's own name (`Export`), never `mcp__<server>__Export`. */
           name: utf16(256, 1),

@@ -215,6 +215,7 @@ describe("the Plugins page", () => {
     await until(() => r.container.querySelector("[data-plugin=mcp-notes] [data-group=can-change]") !== null);
     const notes = r.container.querySelector("[data-plugin=mcp-notes]")!;
     expect([...notes.querySelectorAll("[data-group] h3")].map((x) => x.textContent)).toEqual(["Read only11", "Can change things14"]);
+    expect(notes.querySelector("[data-unmarked]")).toBeNull();
     expect(r.container.querySelector("[data-plugin='moss/slack'] [data-unconnected]")?.textContent).toBe("Its tools show here once it's connected.");
     await act(async () => { fireEvent.click(notes.querySelector("[data-group=can-change] [data-value=deny]")!); });
     await until(() => callsOf(e, "tool.setPermission").length === 1);
@@ -222,6 +223,15 @@ describe("the Plugins page", () => {
     expect([sent.server, sent.tools.length, sent.permission]).toEqual(["notes", 14, "deny"]);
     await until(() => notes.querySelector("[data-tool=create_page] [data-setting=permission] [aria-checked=true]")?.getAttribute("data-value") === "deny");
     expect(notes.querySelector("[data-tool=search] [data-setting=permission] [aria-checked=true]")?.getAttribute("data-value")).toBe("allow");
+  });
+
+  test("a connector that marks none of its tools says so in one line, over one group", async () => {
+    await setup({ connector: connectorAnswer({ unmarked: true }) });
+    const r = render(h(PluginsPage, {}));
+    await until(() => r.container.querySelector("[data-plugin=mcp-notes] [data-unmarked]") !== null);
+    const notes = r.container.querySelector("[data-plugin=mcp-notes]")!;
+    expect(notes.querySelector("[data-unmarked]")?.textContent).toBe("Notes doesn't say which of its tools only read, so all of them start at Ask.");
+    expect([...notes.querySelectorAll("[data-group] h3")].map((x) => x.textContent)).toEqual(["Can change things25"]);
   });
 
   test("each tool's two settings: availability with its declared default, and permission, each calling its own method", async () => {

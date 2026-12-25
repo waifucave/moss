@@ -71,7 +71,7 @@ struct FakeHostSettings {
             plugins: [
                 Plugin(id: "moss/web", name: "Web"), Plugin(id: "moss/voice", name: "Voice"), Plugin(id: "moss/memory", name: "Memory"),
                 Plugin(id: "weather", name: "Weather", source: "index"),
-                Plugin(id: "mcp-notes", name: "Notes", source: "wrapped"), Plugin(id: "moss/slack", name: "Slack"),
+                Plugin(id: "mcp-notes", name: "Notes", source: "wrapped"), Plugin(id: "mcp-billing", name: "Billing", source: "wrapped"), Plugin(id: "moss/slack", name: "Slack"),
                 Plugin(id: "reading-list", name: "Reading list", source: "npm", enabled: false, state: "off"),
                 Plugin(id: "moss/maps", name: "Maps", enabled: false, state: "off", reason: "not available in this build yet"),
                 Plugin(id: "moss/model-anthropic", name: "Anthropic", labels: ["Model"], keys: [("API key", true)]),
@@ -85,6 +85,8 @@ struct FakeHostSettings {
                                             Tool(name: "WebFetch", title: "Read a page", readOnly: true, rules: [("alpha", [name])])]),
                 ("weather", "Weather", "weather", [Tool(name: "Forecast", title: "Forecast", isNew: true), Tool(name: "Alerts", title: "Weather alerts")]),
                 ("mcp-notes", "Notes", "notes", connectorTools(name)),
+                // One whose server says of none of its tools whether it only reads.
+                ("mcp-billing", "Billing", "billing", ["List customers", "Find a payment", "Create an invoice", "Refund a payment"].map { Tool(name: $0.lowercased().replacingOccurrences(of: " ", with: "_"), title: $0) }),
             ],
             devices: [
                 Device(id: "studio0000000001", name: name, kind: "desktop", isThis: true, isMain: true, online: true),
@@ -148,7 +150,7 @@ struct FakeHostSettings {
             return .json(ok)
         case "tool.permissions":
             return .json(json(["unconnected": waiting.map { ["pluginId": $0.0, "name": $0.1] }, "plugins": tools.map { g -> [String: Any] in
-                ["pluginId": g.plugin, "name": g.name, "server": g.server, "tools": g.tools.map { t -> [String: Any] in
+                ["pluginId": g.plugin, "name": g.name, "server": g.server, "unmarked": g.plugin == "mcp-billing", "tools": g.tools.map { t -> [String: Any] in
                     ["name": t.name, "title": t.title, "permission": t.permission, "availability": t.availability, "declared": t.declared, "isNew": t.isNew, "readOnly": t.readOnly,
                      "cardRules": t.rules.map { ($0.bot.isEmpty ? ["computers": $0.computers] : ["bot": $0.bot, "computers": $0.computers]) as [String: Any] }]
                 }]

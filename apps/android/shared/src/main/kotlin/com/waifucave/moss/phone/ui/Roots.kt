@@ -475,7 +475,7 @@ fun MossApp(
                             MossDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
                         }
                     }
-                    LaunchedEffect(cards.setUpAsked) { cards.setUpAsked?.let { bell = false; cards.setUpOpened(); stack.add(MossDest.SetUp(it)) } }
+                    LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { bell = false; stack.add(MossDest.SetUp(it)) } }
                     if (bell) NotificationsSheet(cards, notices, { card -> card.bot?.let { id -> bots.rows.firstOrNull { it.id == id }?.bot } }, owners::of, owners::accent,
                         opens = launch.screen == AppLaunch.Screen.cards) { bell = false }
                     if (showNewBot) NewBotSheet(newBot, computerName, onCreated = { bot ->
@@ -900,7 +900,7 @@ fun MossCodeApp(
                             onDefault = { iconRow = null; scope.launch { bar.setIcon(row.id, null) } },
                             onDone = { iconRow = null })
                     }
-                    LaunchedEffect(cards.setUpAsked) { cards.setUpAsked?.let { cards.setUpOpened(); stack.add(CodeDest.SetUp(it)) } }
+                    LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { stack.add(CodeDest.SetUp(it)) } }
                     if (landing.choosing) PlaceSheet("Share with", listed.take(40).map { DoorPlace(it.id, it.title ?: it.untitled, "${it.place} · ${it.computer}") },
                         none = "No sessions yet. Start one, then share again.", here = landing.aim, close = landing::closeChoice) { id ->
                         listed.firstOrNull { it.id == id }?.let { row -> scope.launch { landing.move(id); openRow(row) } }
