@@ -18,6 +18,8 @@
 
 ; electron-builder includes these itself only when customCheckAppRunning is not defined; its own check (_CHECK_APP_RUNNING) needs them.
 !include "getProcessInfo.nsh"
+; The folder of this file, for unpack-and-move.nsh.
+!define MOSS_NSH_DIR "${__FILEDIR__}"
 Var pid
 
 ; The hook's paths are its own variables, never a $R register: electron-builder's flag tests (${isUpdated} writes $R9 "true"/"false")
@@ -51,7 +53,7 @@ Var mossCoreSelf
 ; after the engine was asked to stop, and is then ended, so nothing of the engine outlives it.
 !macro mossEngineGone
   System::Call 'kernel32::SetEnvironmentVariable(t "MOSS_HOOK_BIN", t "$PROFILE\.moss\bin\")i.r0'
-  nsExec::ExecToStack `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$b = $$env:MOSS_HOOK_BIN; $$left = { @(Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$b, [StringComparison]::OrdinalIgnoreCase) }) }; $$t = [Diagnostics.Stopwatch]::StartNew(); while ((& $$left).Count -gt 0 -and $$t.Elapsed.TotalSeconds -lt 20) { Start-Sleep -Milliseconds 500 }; $$n = (& $$left).Count; & $$left | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; Write-Output ('still running after 20 s, ended: ' + $$n)"`
+  nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -Command "$$b = $$env:MOSS_HOOK_BIN; $$left = { @(Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$b, [StringComparison]::OrdinalIgnoreCase) }) }; $$t = [Diagnostics.Stopwatch]::StartNew(); while ((& $$left).Count -gt 0 -and $$t.Elapsed.TotalSeconds -lt 20) { Start-Sleep -Milliseconds 500 }; $$n = (& $$left).Count; & $$left | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; Write-Output ('still running after 20 s, ended: ' + $$n)"`
   Pop $0
   Pop $1
   !insertmacro mossHookLog "$INSTDIR: the engine's processes: exit $0: $1"
@@ -60,17 +62,30 @@ Var mossCoreSelf
 ; "Open with" for any file (it goes into a message, unsent): listed there beside the others, and never made the program a file opens with
 ; by itself, which electron-builder's own fileAssociations would do.
 !macro customInstall
+  !ifndef MOSS_UNPACKS_BESIDE
+    !error "packaging/windows/unpack-and-move.nsh wasn't used: electron-builder unpacked and copied the program its own way"
+  !endif
   WriteRegStr HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
   WriteRegStr HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}" "FriendlyAppName" "${PRODUCT_NAME}"
   WriteRegStr HKCU "Software\Classes\*\OpenWithList\${APP_EXECUTABLE_FILENAME}" "" ""
 !macroend
 
 !macro customUnInstall
+  ; What an install that was ended midway left beside the program's folder.
+  RMDir /r "$INSTDIR.unpacking"
   DeleteRegKey HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}"
   DeleteRegKey HKCU "Software\Classes\*\OpenWithList\${APP_EXECUTABLE_FILENAME}"
 !macroend
 
 !macro customCheckAppRunning
+  ; The installer is a 32-bit program, and $SYSDIR is Windows' 32-bit folder for it. The PowerShell there takes 10 to 14 s for its
+  ; first start on a computer, the 64-bit one 1 s: that one runs the checks, and the 32-bit one only where there is no other.
+  ${If} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    StrCpy $PowerShellPath "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+  !ifndef BUILD_UNINSTALLER
+    !include "${MOSS_NSH_DIR}\unpack-and-move.nsh"
+  !endif
   ${If} ${FileExists} "$INSTDIR\resources\daemon\moss-core.exe"
     StrCpy $mossCoreSelf "$PROFILE\.moss\bin\daemon\moss-core.exe"
     ${IfNot} ${FileExists} "$mossCoreSelf"
