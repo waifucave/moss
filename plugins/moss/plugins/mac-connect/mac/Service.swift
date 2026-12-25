@@ -6,14 +6,15 @@ import EventKit
 enum Allowed: String { case yes, no, unasked }
 
 enum Service: String {
-    case calendar, reminders, contacts, notes, mail, messages, history
+    case calendar, reminders, contacts, notes, mail, messages, music, history
 
-    /// The app macOS's Automation list names, for the three that are reached by scripting.
+    /// The app macOS's Automation list names, for the four that are reached by scripting.
     var app: (name: String, bundle: String)? {
         switch self {
         case .notes: ("Notes", "com.apple.Notes")
         case .mail: ("Mail", "com.apple.mail")
         case .messages: ("Messages", "com.apple.MobileSMS")
+        case .music: ("Music", "com.apple.Music")
         default: nil
         }
     }
@@ -23,7 +24,7 @@ enum Service: String {
         case .calendar: ("Calendars", "Privacy_Calendars")
         case .reminders: ("Reminders", "Privacy_Reminders")
         case .contacts: ("Contacts", "Privacy_Contacts")
-        case .notes, .mail, .messages: ("Automation", "Privacy_Automation")
+        case .notes, .mail, .messages, .music: ("Automation", "Privacy_Automation")
         case .history: ("Full Disk Access", "Privacy_AllFiles")
         }
     }
@@ -42,7 +43,7 @@ enum Service: String {
             case .notDetermined: return .unasked
             default: return .no
             }
-        case .notes, .mail, .messages: return automation(ask: false)
+        case .notes, .mail, .messages, .music: return automation(ask: false)
         case .history: return historyAllowed() ? .yes : .no
         }
     }
@@ -62,7 +63,7 @@ enum Service: String {
             case .calendar: store.requestFullAccessToEvents { _, _ in done.signal() }; done.wait()
             case .reminders: store.requestFullAccessToReminders { _, _ in done.signal() }; done.wait()
             case .contacts: people.requestAccess(for: .contacts) { _, _ in done.signal() }; done.wait()
-            case .notes, .mail, .messages: _ = automation(ask: true)
+            case .notes, .mail, .messages, .music: _ = automation(ask: true)
             case .history: break
             }
             now = state()

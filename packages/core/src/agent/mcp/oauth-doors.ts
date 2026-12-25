@@ -30,6 +30,7 @@ import { sdkLocalMcpServers, sdkUserMcpServers } from "../../settings";
 import { cliCommandName } from "../../profile";
 import { localScopeKeyFor, projectScopeRootFor, projectScopeTrusted } from "../../runtime-sdk/run-home-input";
 import { parseProjectMcpServers, readRawProjectMcpConfig, type McpOAuthSetting } from "./project-file";
+import { connectorAt } from "../../registry/connector-list";
 import { MOSS_MCP_CLIENT_METADATA_URL } from "./client-document";
 import { describeReconnectError } from "./reconnect";
 
@@ -272,7 +273,8 @@ export class McpOAuthDoors {
           serverUrl: server.url,
           ...(server.oauth !== undefined ? { oauth: server.oauth as McpOAuthConfig } : {}),
           store,
-          clientMetadataUrl: this.deps.clientMetadataUrl ?? MOSS_MCP_CLIENT_METADATA_URL,
+          // Without the address the runtime registers MOSS there, for a maker that takes nothing else.
+          clientMetadataUrl: connectorAt(server.url)?.registers === true ? "" : this.deps.clientMetadataUrl ?? MOSS_MCP_CLIENT_METADATA_URL,
           ...(this.deps.fetch !== undefined ? { fetch: this.deps.fetch } : {}),
           ...(this.deps.now !== undefined ? { now: this.deps.now } : {}),
           timeoutMs: this.deps.loginTtlMs ?? MCP_OAUTH_LOGIN_TIMEOUT_MS,
