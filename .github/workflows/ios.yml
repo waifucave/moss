@@ -342,12 +342,15 @@ jobs:
                       n = f.GetFunctionName() or ""
                       if "_topColorsForImageData" in n or "contrastResultForInput" in n:
                           print("LOOK thread %d frame %d %s pc %#x" % (t.GetIndexID(), f.GetFrameID(), n, f.GetPC()))
-                          for group in f.GetRegisters():
-                              for r in group:
-                                  print("LOOK   %s = %s" % (r.GetName(), r.GetValue()))
-                          if not shown and "_topColors" in n:
-                              shown = True
-                              print(f.Disassemble())
+                          o = lldb.SBExpressionOptions()
+                          o.SetLanguage(lldb.eLanguageTypeObjC); o.SetTimeoutInMicroSeconds(20000000); o.SetTryAllThreads(False)
+                          for k in ("x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28"):
+                              v = f.FindRegister(k).GetValueAsUnsigned()
+                              print("LOOK   %s = %#x" % (k, v))
+                              if v > 0x100000000:
+                                  for e in ("(id)[(id)%#x description]" % v, "(id)[(id)%#x debugDescription]" % v, "(id)[(id)%#x _ivarDescription]" % v):
+                                      d = f.EvaluateExpression(e, o)
+                                      print("LOOK      %s" % (d.GetObjectDescription() or d.GetError().GetCString() or "")[:2500])
           def __lldb_init_module(debugger, d):
               debugger.HandleCommand("command script add -o -f look.look look")
           PY
@@ -359,13 +362,13 @@ jobs:
             done ) &
           W=$!
           for n in 1 2 3 4; do
-            xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)" -destination "id=$SIM" -run-tests-until-failure -test-iterations 12 -collect-test-diagnostics never -only-testing:MOSSUITests/MOSSAudits/testLargestAccessibilitySize_composer 2>&1 | awk '/Test Case .*(passed|failed)|error:|IW audit time/ { print substr($0, 1, 300); fflush() }' || true
+            xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)" -destination "id=$SIM" -run-tests-until-failure -test-iterations 12 -collect-test-diagnostics never -only-testing:MOSSUITests/MOSSAudits/testLargestAccessibilitySize_composer 2>&1 | awk '/Test Case .*(passed|failed)|error:|IW audit time|IW EL / { print substr($0, 1, 300); fflush() }' || true
             [ -f "$RUNNER_TEMP/heap-1.txt" ] && break
             xcrun simctl shutdown "$SIM" || true; xcrun simctl bootstatus "$SIM" -b | tail -1 || true
           done
           for n in $(seq 1 60); do grep -q '(lldb) quit' "$RUNNER_TEMP/heap-1.txt" 2>/dev/null && break; [ -f "$RUNNER_TEMP/heap-1.txt" ] || break; sleep 10; done
           kill $W || true; pkill -x lldb || true
-          for f in "$RUNNER_TEMP"/heap-*.txt; do [ -f "$f" ] || continue; echo "=== $(basename "$f")"; grep -v '^$' "$f" | head -700 | cut -c1-200; done
+          for f in "$RUNNER_TEMP"/heap-*.txt; do [ -f "$f" ] || continue; echo "=== $(basename "$f")"; grep -v '^$' "$f" | head -900 | cut -c1-400; done
           for f in "$RUNNER_TEMP"/pic-*.bin; do [ -f "$f" ] || continue; echo "=== $(basename "$f") $(stat -f %z "$f") $(shasum "$f" | cut -c1-12)"; done
           [ -f "$RUNNER_TEMP/pic-0.bin" ] && { echo "IW PIC"; gzip -9 -c "$RUNNER_TEMP/pic-0.bin" | base64 | fold -w 900 | head -400 | sed 's/^/IW @@P /'; }
           exit 0

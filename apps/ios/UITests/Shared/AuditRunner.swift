@@ -380,6 +380,7 @@ enum AuditRunner {
             for b in unlabelledButtons {
                 print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
             }
+            for e in elements where !e.label.isEmpty || e.frame.height < 3 { print("IW EL \(e.elementType.rawValue) \(e.frame.width)x\(e.frame.height) at \(e.frame.minX),\(e.frame.minY) \(e.identifier) :: \(firstLine(e.label).prefix(40))") }
             print("IW AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
             // Dynamic type is checked at the large size; contrast and the rest at both.
