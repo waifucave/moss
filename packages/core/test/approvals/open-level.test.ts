@@ -9,6 +9,7 @@ import { botApprovalCheck } from "../../src/approvals/bot-check";
 import type { BotSessionContext } from "../../src/bots/service";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import { FakeClock } from "../../src/contracts/fakes/clock";
+import { openEnv } from "../../src/fence/open-env";
 import { judgesAt, opensAt } from "../../src/fence/open-level";
 
 const HOME = "/home-of-the-person", MOSS = join(HOME, ".moss");
@@ -101,6 +102,11 @@ test("ask if risky, accept edits and fully automatic open an environment, none o
   }
   expect(LEVELS.filter((l) => opensAt(l, "windows"))).toEqual([]);
   expect(opensAt(undefined, "macos")).toBe(false);
+});
+
+test("a command with no sandbox finds the person's signed-in tools and gets nothing else the engine was started with", () => {
+  expect(openEnv({ PATH: "/bin", USER: "k", SSH_AUTH_SOCK: "/a/agent", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus", LC_ALL: "C", MOSS_HOME: "/m", SOME_API_KEY: "dummy", LANG: "" }))
+    .toEqual({ PATH: "/bin", USER: "k", SSH_AUTH_SOCK: "/a/agent", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus", LC_ALL: "C" });
 });
 
 test("at ask a person's key place and a start-up file are refused to the file tools as before", async () => {
