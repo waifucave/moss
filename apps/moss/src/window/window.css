@@ -1205,3 +1205,5 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 :root[data-opaque] :is(.conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box) { background: var(--surface); backdrop-filter: none; will-change: auto; }
 :root[data-opaque] .composer__box[data-asking]::before { background: var(--surface); backdrop-filter: none; }
 :root[data-opaque] .soft-edge > i { backdrop-filter: none; }
+:root[data-opaque] .thread__ground { background: var(--bg); backdrop-filter: none; }
+:root[data-opaque] :is(.held__bar, .held__menu) { background: var(--surface); backdrop-filter: none; }
