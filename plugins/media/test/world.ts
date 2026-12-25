@@ -183,7 +183,8 @@ export interface World {
   fs: ReturnType<typeof disk>;
   frames: Frames;
   reloads: number;
-  picks: { save?: FilePickResult };
+  /** `late`: the press came too late for MOSS's picker. */
+  picks: { save?: FilePickResult; late?: boolean };
   tool(name: string, args: Record<string, unknown>): Promise<{ text: string; error: boolean }>;
   /** With `holdReady`: lets the editor start (it says ready a moment later) and waits until the panel's frame is ready. */
   release(): Promise<void>;
@@ -209,7 +210,7 @@ export async function world(files: Record<string, Uint8Array>, o: { holdReady?: 
     pluginId: "media",
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
-    files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => ({ cancelled: true }) as never, url: (t) => `https://files.test/${t}` }),
+    files: fakeSdkFiles({ pickSave: async () => { if (picks.late === true) throw new Error("files.pickSave goes only right after the user's own key press or click"); return picks.save ?? { cancelled: true }; }, pickOpen: async () => ({ cancelled: true }) as never, url: (t) => `https://files.test/${t}` }),
   });
   const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, bundle: async () => ({
     base: "http://localhost/_p/media/editors/filmcraft-web/", version: app.version, files: { glue: app.glue, wasm: app.wasm },

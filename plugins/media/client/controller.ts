@@ -17,7 +17,7 @@ import { guardPlan, looksLike, planSave, relocateMedia, targetName, type LoadedM
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel, type WriteAnswer } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
 import type { Bundled } from "../../../vendor/craft/bundle";
-import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
+import { onSaveKey, pickRefused, savesInPage } from "../../../vendor/craft/save-key";
 import { renamedPath } from "../../creative/shared/rename";
 
 export interface MissingMedia { name: string; recorded: string; why: string }
@@ -653,7 +653,12 @@ export class PanelController {
     };
     if (files?.pickSave === undefined) return no("Save as… isn't available here.");
     const name = suggested ?? `${baseName(this.view.name ?? a.untitled).replace(/\.[^.]*$/, "")}.${a.copies[0]}`;
-    const picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...a.copies] }] });
+    let picked;
+    try {
+      picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...a.copies] }] });
+    } catch (e) {
+      return no(pickRefused(e));
+    }
     if ("cancelled" in picked) return no("cancelled", false);
     const g: FileGrant | undefined = picked.grants[0];
     if (g === undefined) return no("nothing was picked", false);
@@ -693,7 +698,12 @@ export class PanelController {
     if (held === undefined) return;
     if (files?.pickSave === undefined) return this.#update({ note: { text: "Save as… isn't available here.", error: true } });
     const ext = held.name.slice(held.name.lastIndexOf(".") + 1).toLowerCase();
-    const picked = await files.pickSave({ suggestedName: held.name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    let picked;
+    try {
+      picked = await files.pickSave({ suggestedName: held.name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    } catch (e) {
+      return this.#update({ note: { text: pickRefused(e), error: true } });
+    }
     if ("cancelled" in picked) return;
     const g = picked.grants[0];
     if (g === undefined) return;

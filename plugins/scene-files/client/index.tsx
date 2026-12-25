@@ -61,7 +61,9 @@ export function SceneFileButtons({ props }: { props?: SceneFileButtonsProps }) {
     const s = scopeRef.current;
     const pickSave = api.files?.pickSave;
     if (pickSave === undefined || s === undefined) return;
-    const r = await pickSave({ suggestedName: `scene.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    // The picker opens only just after the press: on a busy computer it can be refused, and that is said.
+    const r = await pickSave({ suggestedName: `scene.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] }).catch(() => undefined);
+    if (r === undefined) return setMessage(S.saveFailed);
     if (!("grants" in r) || r.grants[0] === undefined) return;
     const grant = r.grants[0];
     try {
