@@ -292,6 +292,19 @@ enum AuditRunner {
         return nil
     }
 
+    /// After an audit without an end: every element whose start or end is within 12 points of an edge it can be cut off at.
+    static func edges(_ root: XCUIElementSnapshot, name: String, size: String?) {
+        var stack: [(XCUIElementSnapshot, [XCUIElementSnapshot])] = [(root, [])]
+        while let (node, within) = stack.popLast() {
+            for child in node.children { stack.append((child, within + [node])) }
+            for edge in within where scrolls.contains(edge.elementType) || edge === root {
+                if [node.frame.minY, node.frame.maxY].contains(where: { y in abs(y - edge.frame.minY) < 12 || abs(y - edge.frame.maxY) < 12 }) {
+                    print("IW AUDIT EDGE \(name) \(size ?? "default"): type \(node.elementType.rawValue) \(firstLine(node.label).prefix(40)) (frame \(node.frame)) at \(edge.frame)")
+                }
+            }
+        }
+    }
+
     /// The point nearest to the middle of a box that isn't in a box inside it.
     static func middle(of box: ScrollingBox) -> CGPoint? {
         let points = stride(from: box.frame.minY + 12, through: box.frame.maxY - 12, by: 8).flatMap { y in stride(from: box.frame.minX + 12, through: box.frame.maxX - 12, by: 24).map { CGPoint(x: $0, y: y) } }
@@ -313,8 +326,14 @@ enum AuditRunner {
             guard let from = middle(of: ScrollingBox(frame: openPart(of: box.frame, under: bars(root)), inner: box.inner)) else { return }
             let corner = app.coordinate(withNormalizedOffset: .zero)
             corner.withOffset(CGVector(dx: from.x, dy: from.y))
-                .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: from.x, dy: from.y + (atStart != turned ? 24 : -24))), withVelocity: .slow, thenHoldForDuration: 0.3)
+                .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: from.x, dy: from.y + (atStart != turned ? 24 : -24))),
+                       withVelocity: XCUIGestureVelocity(rawValue: 60), thenHoldForDuration: 0.3)
             settle(app, name: name, size: size)
+            // A few points, no more: carried further the audit would look at another place than the one it is for. (The `.slow` preset once took the chat
+            // 1,400 points along, run 51731657243.)
+            let now = find(element, near: element.frame, in: try app.snapshot())?.element.frame.minY
+            print("IW AUDIT SLIVER \(name) \(size ?? "default"): moved by \(now.map { "\($0 - element.frame.minY)" } ?? "more than the screen shows")")
+            if now.map({ abs($0 - element.frame.minY) > 40 }) ?? true { XCTFail("\(name): the page was moved further than a few points before its audit"); return }
         }
     }
 
@@ -490,14 +509,8 @@ enum AuditRunner {
                     return false
                 } } catch {
                     took()
-                    // Which check doesn't finish: each alone, timed. The audit still fails with its own error.
-                    let each: [(String, XCUIAccessibilityAuditType)] = [("description", .sufficientElementDescription), ("hit area", .hitRegion), ("contrast", .contrast), ("clipped text", .textClipped), ("traits", .trait), ("text size", .dynamicType)]
-                    for (word, type) in each where checks.contains(type) {
-                        let start = Date()
-                        var found = 0
-                        let ended: Void? = try? app.performAccessibilityAudit(for: type) { _ in found += 1; return true }
-                        print("IW audit alone \(name) \(size ?? "default"): \(word) \(String(format: "%.1f", Date().timeIntervalSince(start))) s, \(found) found, \(ended == nil ? "not finished" : "finished")")
-                    }
+                    // Not asked again: the contrast check that was given up on goes on in the simulator, a core for each. What stands at an edge is named instead.
+                    if let root = try? app.snapshot() { edges(root, name: name, size: size) }
                     throw error
                 }
                 took()
