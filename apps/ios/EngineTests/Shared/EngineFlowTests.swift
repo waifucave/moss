@@ -159,8 +159,22 @@ class EngineFlowTests: XCTestCase {
         try await eventually("the new session in the list") { await row(branch)?.branchOf == id }
         let kept = await said(branch)
         XCTAssertEqual(kept.map(\.text), ["First question", answer.text])
-        try await say("On from there", in: branch)
-        print("IW branch: a new session from an earlier answer, answered")
+        // The same from an answer as it is heard, not read from the log: its place is the one the mark under it names.
+        let found = await row(branch)
+        let open = ConversationModel(source: .session(try XCTUnwrap(found)), client: client)
+        open.start()
+        try await eventually("the new session loaded") { open.offers != nil }
+        open.draft = "On from there"
+        let went = await open.send()
+        XCTAssertTrue(went)
+        try await eventually("its answer, live", seconds: 60) { !open.isRunning && open.messages.filter { $0.role == .agent }.count == 2 }
+        let heard = try XCTUnwrap(open.messages.last { $0.role == .agent })
+        try await eventually("at rest", seconds: 60) { await row(branch)?.status == .idle }
+        let onceMore = try await client.act(session: branch, .branch(XCTUnwrap(EarlierShown.seq(ofMessage: heard.id)), .folder))
+        open.stopListening()
+        let third = await said(try XCTUnwrap(onceMore))
+        XCTAssertEqual(third.map(\.text), ["First question", answer.text, "On from there", heard.text])
+        print("IW branch: a new session from an earlier answer, answered, and one from an answer heard live")
 
         _ = try await harness.run("laptop")
         try await eventually("Laptop among the environments", seconds: 60) { (try? await client.environmentStates())?.contains { $0.name == "Laptop" && $0.state == "online" } == true }

@@ -75,6 +75,16 @@ final class BranchesTests: XCTestCase {
         XCTAssertEqual(SessionNest.upper(of: made, in: rows)?.id, "c2")
     }
 
+    /// A version of a chat names the one it goes on from too: the lists show the two as one chat, and nothing under it.
+    func testAVersionOfAChatStandsWhereTheChatStood() async throws {
+        let rows = try await FakeEngineClient(scenario: .chatVersions).sessions()
+        XCTAssertEqual(rows.first { $0.id == "chat1b" }?.branchOf, "chat1")
+        for shown in ["chat1", "chat1b"] {
+            let listed = ChatVersions.oneOfEach(rows, shown: shown), nest = SessionNest(listed)
+            XCTAssertEqual(nest.tops.count, listed.count); XCTAssertEqual(listed.filter(\.chat).map(\.id).sorted(), [shown, "chat2"].sorted())
+        }
+    }
+
     func testARefusalIsSaidInTheEnvironmentsWordsAndCanBeTriedAgain() async throws {
         let c = FakeEngineClient(scenario: .branches)
         await c.refuseStarts("A new session from an answer is made at one of your computers.")

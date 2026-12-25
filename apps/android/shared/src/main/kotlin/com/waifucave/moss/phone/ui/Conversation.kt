@@ -582,7 +582,7 @@ fun ConversationScreen(
                                     }
                                 }
                             } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null, if (model.canBranch(item.m)) ({ model.branch(item.m) }) else null) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), branches = model.branches != null, onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
@@ -914,8 +914,7 @@ internal fun MessageRow(
     onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
     accent: String? = null,
     answerActions: Boolean = false,
-    /** The session's agent goes on from an answer in a new session, and so from this one, now. */
-    branches: Boolean = false,
+    /** A new session can go on from this answer, now. */
     onBranch: (() -> Unit)? = null,
 ) {
     val c = MossTheme.colors
@@ -1011,7 +1010,7 @@ internal fun MessageRow(
                         IconButton(onClick = {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message.text)
                             context.startActivity(Intent.createChooser(send, "Share answer"))
-                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.offset(x = if (branches) 0.dp else (-10.5).dp).size(20.dp)) }
+                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.offset(x = if (onBranch != null) 0.dp else (-10.5).dp).size(20.dp)) }
                         if (onBranch != null) IconButton(onClick = onBranch, modifier = Modifier.testTag("branch-answer")) { Icon(MossIcon.Branch.vector, Branches.TITLE, tint = ink, modifier = Modifier.offset(x = (-10.5).dp).size(20.dp)) }
                         Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.offset(x = (-13).dp))
                     }

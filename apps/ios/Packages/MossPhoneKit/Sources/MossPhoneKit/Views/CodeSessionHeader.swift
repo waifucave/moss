@@ -196,7 +196,7 @@ struct CodeAnswerActions: View {
     var body: some View {
         // The two drawings stand 27 points apart, and each still takes the touch on a 44-point square of its own: Copy's reaches out to
         // the page's edge, Share's over the time. With a third they stand evenly, Share's in the middle of its own.
-        let third = model.branches != nil
+        let third = model.canBranch(message)
         HStack(spacing: 0) {
             Button { UIPasteboard.general.string = message.text } label: {
                 MossGlyph(.copy, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.trailing, 3)
@@ -206,7 +206,7 @@ struct CodeAnswerActions: View {
                 MossGlyph(.share, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, third ? 0 : 3)
                     .frame(width: 44, height: 44, alignment: third ? .center : .leading).contentShape(.rect)
             }.accessibilityLabel("Share answer")
-            if model.canBranch(message) {
+            if third {
                 Button { model.branch(from: message) } label: {
                     MossGlyph(.branch, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 3)
                         .frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)

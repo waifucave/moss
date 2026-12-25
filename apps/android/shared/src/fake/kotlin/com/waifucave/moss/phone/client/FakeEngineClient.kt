@@ -1106,7 +1106,7 @@ class FakeEngineClient(
             is BoxAct.Anew -> {
                 val row = sessionList.first { it.id == session }
                 if (!row.chat || statusLines[session] != null) throw Failure("only in a chat at rest")
-                val made = row.copy(id = "version${++nextSeq}", title = null, startedAt = clock(), updatedAt = clock(), version = ChatVersion(row.chatRoot, session, act.seq))
+                val made = row.copy(id = "version${++nextSeq}", title = null, startedAt = clock(), updatedAt = clock(), version = ChatVersion(row.chatRoot, session, act.seq), branchOf = session)
                 conversations[made.id] = conversations[session].orEmpty().mapNotNull { m ->
                     m.id.substringAfter('#', "").toLongOrNull()?.takeIf { it < act.seq }?.let { m.copy(id = "${made.id}#$it") }
                 }.toMutableList()

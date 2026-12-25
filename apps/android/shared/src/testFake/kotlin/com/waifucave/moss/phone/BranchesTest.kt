@@ -85,6 +85,16 @@ class BranchesTest {
         assertEquals("c2", SessionNest.upper(made, rows)?.id)
     }
 
+    /** A version of a chat names the one it goes on from too: the lists show the two as one chat, and nothing under it. */
+    @Test fun aVersionOfAChatStandsWhereTheChatStood() = runTest {
+        val rows = FakeEngineClient(Scenario.chatVersions).sessions()
+        assertEquals("chat1", rows.first { it.id == "chat1b" }.branchOf)
+        for (shown in listOf("chat1", "chat1b")) {
+            val listed = ChatVersions.oneOfEach(rows, shown)
+            assertEquals(listed.size, SessionNest(listed).tops.size); assertEquals(setOf(shown, "chat2"), listed.filter { it.chat }.map { it.id }.toSet())
+        }
+    }
+
     @Test fun aRefusalIsSaidInTheEnvironmentsWordsAndCanBeTriedAgain() = runTest {
         val c = FakeEngineClient(Scenario.branches)
         c.startRefusal = "A new session from an answer is made at one of your computers."

@@ -1300,7 +1300,7 @@ public actor FakeEngineClient: EngineClient {
             guard var row = sessionList.first(where: { $0.id == session }), row.chat, statusLines[session] == nil else { throw Failure("only in a chat at rest") }
             nextSeq += 1
             let from = conversations[session] ?? []
-            row.version = ChatVersion(root: row.chatRoot, from: session, at: seq)
+            row.version = ChatVersion(root: row.chatRoot, from: session, at: seq); row.branchOf = session
             row.id = "version\(nextSeq)"; row.title = nil; row.startedAt = clock(); row.updatedAt = clock()
             conversations[row.id] = from.compactMap { m in
                 guard let at = EarlierShown.seq(ofMessage: m.id), at < seq else { return nil }

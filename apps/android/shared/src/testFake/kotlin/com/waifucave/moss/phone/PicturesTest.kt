@@ -743,6 +743,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     if (it == "branch-made") {
                         compose.onNodeWithTag("branch-worktree").performClick()
                         compose.waitUntil(10_000) { compose.onAllNodesWithText("(branch)", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                        // In the list it stands under the session it goes on from.
+                        compose.onNodeWithContentDescription("Open the side panel").performClick()
                     }
                 }
                 "nest-menu", "nest-under" -> {

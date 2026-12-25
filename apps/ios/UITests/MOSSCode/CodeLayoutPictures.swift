@@ -198,7 +198,10 @@ final class CodeLayoutPictures: XCTestCase {
         item("Branch off").tap()
         try capture("branch-where", when: app.buttons["branch-worktree"])
         app.buttons["branch-worktree"].tap()
-        try capture("branch-made", when: item("Move the settings page to the new form (branch)"))
+        try ready(item("Move the settings page to the new form (branch)"))
+        // In the list it stands under the session it goes on from.
+        identified("sidebar-open").tap()
+        try capture("branch-made", when: identified("list-row"))
         try launch("session", session: "c2", scenario: "branches")
         let earlier = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Starting with profile'")).firstMatch
         try ready(earlier)
