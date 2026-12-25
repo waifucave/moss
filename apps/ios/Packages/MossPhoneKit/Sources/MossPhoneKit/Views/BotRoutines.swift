@@ -56,6 +56,7 @@ struct BotRoutines: View {
         .navigationTitle("Routines")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
+        .containerBackground(plain ? Color.clear : Color.cardsPage, for: .navigation)
         .toolbar { if !plain { ToolbarItem(placement: .topBarTrailing) { Button(action: onChat) { MossGlyph(.plus, size: 22) }.accessibilityLabel("Ask \(bot.name) for a routine") } } }
         .task {
             await load()

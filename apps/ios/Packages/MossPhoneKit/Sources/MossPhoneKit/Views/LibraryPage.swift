@@ -154,9 +154,9 @@ struct LibraryPage: View {
         .accessibilityLabel("\(item.file.name), from \(item.bot.name)").accessibilityIdentifier("library-file")
     }
 
-    /// The older ones, each a block of its own: two beside each other, on a phone's page one.
+    /// The older ones, each a block of its own: two beside each other, one on a phone's page and in the narrow strip.
     private func blocks(_ rows: [Item]) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous), many = strip || columns > 3 ? 2 : 1
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous), many = columns > 3 ? 2 : 1
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: many), spacing: strip ? 8 : 10) {
             ForEach(rows) { item in
                 Button { open(item) } label: {
@@ -180,8 +180,6 @@ struct LibraryPage: View {
     }
     private func line(_ item: Item) -> String {
         let day = Date(timeIntervalSince1970: Double(item.message.at) / 1000).formatted(.dateTime.day().month(.abbreviated))
-        // Two in a sidebar leave room for the bot and the day alone.
-        if strip, columns == 3 { return "\(item.bot.name) · \(day)" }
         return [item.bot.name, FileSign.kind(item.file.name), strip ? nil : item.file.size.map { $0.formatted(.byteCount(style: .file)) }, day].compactMap { $0 }.joined(separator: " · ")
     }
 

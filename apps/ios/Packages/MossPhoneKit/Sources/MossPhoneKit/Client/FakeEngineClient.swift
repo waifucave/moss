@@ -764,9 +764,17 @@ public actor FakeEngineClient: EngineClient {
     public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
     public func routines(bot: String) async throws -> [PhoneRoutine] {
         try await maybeFail()
-        if scenario == .everything, bot != "alpha" { return SampleData.routines(for: bot) }
+        if scenario == .everything, bot != "alpha" {
+            // Kept with the others once they were asked for, so that what is changed on them stays changed.
+            return withHost { host in
+                if !host.routines.contains(where: { $0.bot == bot }) {
+                    host.routines += SampleData.routines(for: bot).map { .init(id: $0.id, name: $0.name, state: $0.state, schedule: $0.schedule ?? "", text: "Do it, then tell me in one line how it went.", bot: bot) }
+                }
+                return host.routines.filter { $0.bot == bot }.map(\.view)
+            }
+        }
         guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return [] }
-        return withHost { $0.routines.map(\.view) }
+        return withHost { $0.routines.filter { $0.bot == bot }.map(\.view) }
     }
 
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }

@@ -19,9 +19,10 @@ struct FakeHostSettings {
         var id: String, name: String, state: String, schedule: String, text: String
         var model: String?
         var effort: String?
-        var view: PhoneRoutine { PhoneRoutine(id: id, bot: "alpha", name: name, state: state, triggers: [.init(summary: schedule)], model: model, effort: effort) }
+        var bot = "alpha"
+        var view: PhoneRoutine { PhoneRoutine(id: id, bot: bot, name: name, state: state, triggers: [.init(summary: schedule)], model: model, effort: effort) }
         var wire: [String: Any] {
-            var o: [String: Any] = ["id": id, "bot": "alpha", "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]
+            var o: [String: Any] = ["id": id, "bot": bot, "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]
             o["model"] = model; o["effort"] = effort
             return o
         }
@@ -118,7 +119,7 @@ struct FakeHostSettings {
             guard routines.contains(where: { $0.id == id && $0.state == "active" }) else { throw Refused(words: "the routine is paused") }
             return .json(json(["session": "s_side_1"]))
         case "routine.get", "routine.edit":
-            guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == "alpha" else { throw Refused(words: "no routine \(id) of this bot on this environment") }
+            guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == routines[i].bot else { throw Refused(words: "no routine \(id) of this bot on this environment") }
             if let patch = p["patch"] as? [String: Any] {
                 if let s = patch["schedule"] as? String, case .written = RoutineSchedule(s) { throw Refused(words: "the schedule \u{201C}\(s)\u{201D} doesn't read") }
                 if let v = patch["name"] as? String { routines[i].name = v }
