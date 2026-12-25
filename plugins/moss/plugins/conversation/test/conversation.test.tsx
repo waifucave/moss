@@ -1571,6 +1571,26 @@ describe("following the bottom around a waiting card", () => {
     }
   });
 
+  test("opened at a message a search found, a view that comes to rest at its end follows it again; one that rests further up doesn't", async () => {
+    HTMLElement.prototype.scrollIntoView = function () {};
+    try {
+      for (const [stands, ends] of [[1600, 1600], [700, 700]] as const) {
+        const items = [{ ...user(at(0, 1, 0), "one"), seq: 1 }, bot(at(0, 1, 1), "two")] as ConversationItem[];
+        const { container, rerenderWith, unmount } = renderView({ items });
+        const { viewport, m } = scrolled(container);
+        rerenderWith({ items, goTo: { seq: 1, ask: 1 } });
+        m.top = stands;
+        await act(() => new Promise((r) => setTimeout(r, 450)));
+        // What is sent next is drawn below: 200 points more.
+        Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 2200 });
+        Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, 1800); } });
+        rerenderWith({ items: [...items, user(at(0, 1, 2), "What is on these pictures")], goTo: { seq: 1, ask: 1 } });
+        expect(m.top).toBe(stands === 1600 ? 1800 : ends);
+        unmount();
+      }
+    } finally { HTMLElement.prototype.scrollIntoView = original; }
+  });
+
   test("the message box growing over the view (pictures put in it) keeps the end in sight for who was there, so what they send next is seen", () => {
     const original = globalThis.ResizeObserver;
     // As the browser's: what is watched by its content alone isn't told of a padding that grew, and the box's height is the column's padding.

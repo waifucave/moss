@@ -15,6 +15,9 @@ import { liveAgents, type AgentStatus } from "./agents";
 import { KeepPlace, nearTop } from "./earlier";
 import { useCardHold } from "./card-hold";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
+
+/** How long a view stands still before it counts as resting where it is. */
+const REST_MS = 400;
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { formatTokens } from "./format";
 import { Elapsed, RunningDots } from "./Running";
@@ -526,6 +529,24 @@ export function ConversationView(props: ConversationViewProps) {
     hold.drop();
     if (following.current) toBottom(el);
   };
+  // A view that rests at its end follows it, however it came there: opened at a message found by a search, or put back where the reader was, it can stand at the end with
+  // no scroll of the reader's to say so. Looked at only once it rests: rows drawn for the first time still change their height, and would take it away from that message.
+  const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const more = useRef(false);
+  more.current = hasLater === true;
+  const rests = () => {
+    clearTimeout(resting.current);
+    if (following.current) return;
+    resting.current = setTimeout(() => {
+      const el = viewport.current;
+      if (!el || el.clientHeight === 0 || more.current || hold.holds() || !isAtBottom(el)) return;
+      following.current = true;
+      pinnedTop.current = el.scrollTop;
+      setShowJump(false);
+      freshLook.current?.();
+    }, REST_MS);
+  };
+  useEffect(() => () => clearTimeout(resting.current), []);
   // At the end only while nothing is held back below: what came meanwhile is counted, not taken as read.
   const atEnd = useRef({ get current() { return following.current && !hold.holds(); } }).current;
   // Another view changes the height of everything: the reader keeps the row they were at (measured while the old rows still stand), or,
@@ -600,6 +621,7 @@ export function ConversationView(props: ConversationViewProps) {
     pinnedTop.current = -1;
     row.scrollIntoView({ block: "start" });
     if (goTo.top !== undefined) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - goTo.top;
+    rests();
   }, [props.goTo, units, keys]); // eslint-disable-line react-hooks/exhaustive-deps
   // Content can also grow inside an item already drawn (a code block's last line, a tool run opening, an
   // app page sizing itself): while following, any growth of the column keeps the bottom in view.
@@ -610,6 +632,7 @@ export function ConversationView(props: ConversationViewProps) {
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (!held(el) && following.current) toBottom(el);
+      else rests();
       // A tab that had no size when its first page came has one now.
       readBackNow.current();
     });
