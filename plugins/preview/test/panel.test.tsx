@@ -5,10 +5,10 @@ import { afterEach, beforeEach, jest, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fitScreen } from "../client/screen";
+import { fitScreen, picturePoint, seenPart } from "../client/screen";
 import { PreviewPanel, screenDecoders } from "../client";
 import { AVCC_TAG } from "../shared/avcc";
-import { ENDED_EVENT, FRAMES_STREAM, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
+import { AGENT_EVENT, ENDED_EVENT, FRAMES_STREAM, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
 import { bytes, chunk, UDID } from "./fake-tool";
 
 const en = JSON.parse(readFileSync(join(import.meta.dir, "../locales/en.json"), "utf8")) as { strings: Record<string, string> };
@@ -382,6 +382,52 @@ describe("touch and typing", () => {
     fireEvent.pointerUp(canvas, { ...event, clientY: 257 });
     await flush();
     expect(f.calls.filter((c) => c.name === "touch").map((c) => [c.args.phase, c.args.x, c.args.y])).toEqual([["down", 603, 1311], ["move", 603, 1011], ["up", 603, 711]]);
+  });
+
+  test("an agent's touch is marked where it is on the shown simulator, and goes after it is up", async () => {
+    const f = await ready();
+    const marks = () => [...document.querySelectorAll<HTMLElement>('[data-preview="agent-touch"]')].map((e) => [e.style.left, e.style.top, e.dataset.up]);
+    await f.emit(AGENT_EVENT, { udid: "another", touch: { points: [{ x: 0.5, y: 0.5 }], up: false } });
+    expect(marks()).toEqual([]);
+    await f.emit(AGENT_EVENT, { udid: UDID, turn: "portrait", touch: { points: [{ x: 0.5, y: 0.25 }, { x: 0.75, y: 0.25 }], up: false } });
+    expect(marks()).toEqual([["50%", "25%", "false"], ["75%", "25%", "false"]]);
+    await f.emit(AGENT_EVENT, { udid: UDID, turn: "portrait", touch: { points: [{ x: 0.5, y: 0.25 }], up: true } });
+    expect(marks()).toEqual([["50%", "25%", "true"]]);
+    await act(async () => void (await Bun.sleep(700)));
+    expect(marks()).toEqual([]);
+  });
+
+  test("the picture turns with the simulator's screen: its size, a mark and a person's tap go with it", async () => {
+    const f = await ready();
+    const canvas = document.querySelector("canvas")!;
+    const glass = document.querySelector<HTMLElement>(".pv__glass")!;
+    expect([glass.style.width, glass.style.height, canvas.style.transform]).toEqual(["402px", "874px", ""]);
+    await f.emit(AGENT_EVENT, { udid: UDID, turn: "landscape-left", touch: { points: [{ x: 0.25, y: 0.1 }], up: false } });
+    expect([glass.style.width, glass.style.height]).toEqual(["874px", "402px"]);
+    expect(canvas.style.transform).toContain("rotate(90deg)");
+    const mark = document.querySelector<HTMLElement>('[data-preview="agent-touch"]')!;
+    expect([mark.style.left, mark.style.top]).toEqual(["90%", "25%"]);
+    // Where the mark is seen is the same part of the picture for a click.
+    canvas.getBoundingClientRect = () => new DOMRect(10, 20, 874, 402);
+    const event = { clientX: 10 + 874 * 0.9, clientY: 20 + 402 * 0.25 };
+    fireEvent.mouseDown(canvas, event);
+    fireEvent.mouseUp(canvas, event);
+    await flush();
+    const tap = f.calls.find((c) => c.name === "tap")!.args;
+    expect(tap.x / 1206).toBeCloseTo(0.25, 2);
+    expect(tap.y / 2622).toBeCloseTo(0.1, 2);
+    await f.emit(AGENT_EVENT, { udid: UDID, turn: "portrait" });
+    expect([glass.style.width, canvas.style.transform]).toEqual(["402px", ""]);
+  });
+
+  test("a click on a turned picture and a mark on it are each other's way back", () => {
+    const size = { width: 1206, height: 2622 };
+    for (const [degrees, width, height] of [[0, 402, 874], [90, 874, 402], [180, 402, 874], [270, 874, 402]] as const) {
+      const seen = seenPart({ x: 0.2, y: 0.7 }, degrees);
+      const p = picturePoint({ left: 5, top: 7, width, height }, size, degrees, 5 + seen.x * width, 7 + seen.y * height)!;
+      expect(p.x / size.width).toBeCloseTo(0.2, 2);
+      expect(p.y / size.height).toBeCloseTo(0.7, 2);
+    }
   });
 
   test("a drag is a swipe from where it began to where it ended", async () => {

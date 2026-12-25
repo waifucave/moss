@@ -373,6 +373,30 @@ test("the bot is told, once, at its next turn after MOSS stopped, of the backgro
   expect(existsSync(statePath(home))).toBe(true);
 });
 
+test("the bot is told in the very next turn, with why, when a change of what its commands may use ended its background command", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  let folders = [join(home, "Documents")];
+  const d = bot(home, rt, undefined, "b_luna", { deps: { sandbox: () => ({ enabled: true, filesystem: { allowWrite: folders, denyWrite: [], denyRead: [] } }) } });
+  const turn = d.turn(user("start the dev server in the background"), control());
+  await until("the turn starts", () => rt.seen.length === 1);
+  rt.taskStarted("bash_1", "npm run dev");
+  rt.finish();
+  await turn;
+  expect(rt.opened).toBe(1);
+  folders = [...folders, join(home, "Projects")];
+  const second = d.turn(user("is it up?"), control());
+  await until("the next turn starts", () => rt.seen.length === 2);
+  rt.finish();
+  await second;
+  expect(rt.opened).toBe(2);
+  expect(rt.seen[1]).toContain("bash_1: npm run dev");
+  expect(rt.seen[1]).toContain("MOSS also starts your runtime anew when what your commands may use changes: a folder or a plugin added or removed, or a setting.");
+  expect(rt.seen[1]).toContain("start it again if you still need it");
+  expect(rt.seen[1]).toContain("is it up?");
+  await d.stop();
+});
+
 const times = (seen: readonly string[], text: string) => seen.filter((s) => s.includes(text)).length;
 
 /** The host's next turn for what it put back in line: the first such input starts it, the rest fold in as it starts. */

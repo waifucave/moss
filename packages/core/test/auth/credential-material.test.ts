@@ -322,7 +322,15 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.145 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.145 → 0.0.147 (a command leaves the project as it was on Linux; the lease on Windows): checked 2026-12-25 with
     // `git diff v0.0.132 v0.0.147 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.147");
+    // 0.0.147 → 0.0.148 (memory notes and protected folders on Windows): checked 2026-12-25 with
+    // `git diff v0.0.132 v0.0.148 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.148 → 0.0.149 (a session's thread loads one model catalog, and a refused call counts as failed): checked 2026-12-25 with
+    // `git diff v0.0.132 v0.0.149 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.149 → 0.0.150 (a video's captions in the language spoken, and the person's sign-in once after a refusal): checked 2026-12-25 with
+    // `git diff v0.0.132 v0.0.150 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.150 → 0.0.151 (a session's first message never waits for ever on a git question): checked 2026-12-25 with
+    // `git diff v0.0.132 v0.0.151 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.151");
   });
 
 

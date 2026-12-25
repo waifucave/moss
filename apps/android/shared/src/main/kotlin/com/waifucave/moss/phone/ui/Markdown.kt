@@ -3,6 +3,7 @@ package com.waifucave.moss.phone.ui
 import com.waifucave.moss.phone.ui.openui.VisualLibrary
 import com.waifucave.moss.phone.ui.openui.VisualLinks
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -57,8 +58,6 @@ data class MdInline(
     val strike: Boolean = false,
     val code: Boolean = false,
     val link: String? = null,
-    /** A note beside a link (its real host), drawn small and muted. */
-    val muted: Boolean = false,
 )
 
 object MarkdownParser {
@@ -68,7 +67,7 @@ object MarkdownParser {
      *  in lower case, the one form the system opens for every app. */
     fun safeLink(target: String): String? = VisualLinks.safe(target)
 
-    /** Where a link goes, for the note beside it: a web link's host (a port other than the scheme's own after it, any `user@`
+    /** Where a link goes, for whoever asks: a web link's host (a port other than the scheme's own after it, any `user@`
      *  before it left out), a mailto's address. */
     fun hostOf(link: String): String {
         VisualLinks.targetOf(link)?.let { return it }
@@ -404,13 +403,6 @@ object MarkdownParser {
                         // An unsafe target keeps its label as plain text.
                         val linked = safe != null && style.link == null
                         inline(link.label, if (linked) style.copy(link = safe) else style, out, depth + 1)
-                        if (linked) {
-                            val label = link.label.trim().lowercase()
-                            val host = hostOf(safe!!)
-                            val shown = label == safe.lowercase() || label == host
-                            // A link's words may not be where it goes: the real host is drawn beside them.
-                            if (host.isNotEmpty() && !shown) out.add(style.copy(text = " ($host)", muted = true))
-                        }
                         i = link.end
                     }
                 }
@@ -553,8 +545,9 @@ internal fun quietGrey(dark: Boolean) = if (dark) androidx.compose.ui.graphics.C
 @Composable
 fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graphics.Color = MossTheme.colors.code,
                  link: androidx.compose.ui.graphics.Color = MossTheme.colors.link, underline: Boolean = true,
-                 quietCode: androidx.compose.ui.graphics.Color? = null): AnnotatedString {
-    val muted = MossTheme.colors.secondary
+                 quietCode: androidx.compose.ui.graphics.Color? = null,
+                 /** The text it goes into draws the known sites' signs ([LinkedWords]); else their names stand alone. */ signs: Boolean = false,
+                 /** A bare address of a known site is said by its name; MOSS Code's answers keep the address, as on the iPhone. */ sites: Boolean = true): AnnotatedString {
     return buildAnnotatedString {
         for (r in runs) {
             val style = SpanStyle(
@@ -568,11 +561,14 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
                 fontSize = if (r.code && quietCode == null) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
             )
             val target = r.link
-            if (r.muted) {
-                withStyle(SpanStyle(color = muted, fontSize = 13.sp)) { append(r.text) }
-            } else if (target != null) {
+            if (target != null) {
                 pushLink(LinkAnnotation.Url(target, TextLinkStyles(style.merge(SpanStyle(color = link, textDecoration = if (underline) TextDecoration.Underline else null)))))
-                append(r.text); pop()
+                val known = if (sites && KnownSite.bare(r.text, target)) KnownSite.of(target) else null
+                if (known == null) append(r.text) else {
+                    if (signs) { appendInlineContent("site-" + known.site.name, known.site.name); append("\u00A0") }
+                    append(known.name)
+                }
+                pop()
             } else {
                 withStyle(style) { append(r.text) }
             }
@@ -582,8 +578,8 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
 
 /** A reply's Markdown, drawn block by block. Colours come from [MossTheme]. */
 @Composable
-fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null, tables: Boolean = false, across: Boolean = false) =
-    MarkdownBlocks(androidx.compose.runtime.remember(text, tables) { MarkdownParser.parse(if (tables) MarkdownTables.whole(text) else text, tables) }, modifier, speaker, bubble = tables, across = across)
+fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null, tables: Boolean = false, across: Boolean = false, bubble: Boolean = tables) =
+    MarkdownBlocks(androidx.compose.runtime.remember(text, tables) { MarkdownParser.parse(if (tables) MarkdownTables.whole(text) else text, tables) }, modifier, speaker, bubble = bubble, across = across)
 
 @Composable
 internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, speaker: String? = null, /** In a bot's bubble: a heading is as large as the words. */ bubble: Boolean = false,
@@ -643,13 +639,14 @@ internal fun readableOn(colour: androidx.compose.ui.graphics.Color, ground: andr
 @Composable
 internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false, across: Boolean = false) {
     val c = MossTheme.colors
+    val words = if (bubble) MossType.chat else MossType.body
     when (block) {
-        is MdBlock.Paragraph -> if (across) Text(markdownText(block.inlines, link = codeLink(), underline = false, quietCode = quietGrey(c.dark)), style = MossType.body.copy(color = c.text, lineHeight = 24.sp))
-            else Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text))
+        is MdBlock.Paragraph -> if (across) Text(markdownText(block.inlines, link = codeLink(), underline = false, quietCode = quietGrey(c.dark), sites = false), style = MossType.body.copy(color = c.text, lineHeight = 24.sp))
+            else LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text))
         // In a bubble a heading doesn't shout: the words' own size, bold, whatever its level.
-        is MdBlock.Heading -> if (bubble) Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text, fontWeight = FontWeight.Bold)) else {
+        is MdBlock.Heading -> if (bubble) LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text, fontWeight = FontWeight.Bold)) else {
             val size = when (block.level) { 1 -> 22.sp; 2 -> 20.sp; 3 -> 18.sp; else -> 16.sp }
-            Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text, fontSize = size, lineHeight = size * 1.25f, fontWeight = FontWeight.SemiBold))
+            LinkedWords(markdownText(block.inlines, signs = !across, sites = !across), style = MossType.body.copy(color = c.text, fontSize = size, lineHeight = size * 1.25f, fontWeight = FontWeight.SemiBold))
         }
         is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(c.tertiary, RoundedCornerShape(2.dp)))
@@ -673,7 +670,7 @@ internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false, across: 
                     Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(AnswerRhythm.POINT.dp)) { item.forEach { MarkdownBlockView(it, bubble, true) } }
                 } else Row {
                     val bullet = block.start?.let { "${it + n}." } ?: "\u2022"
-                    Text(bullet, style = MossType.body.copy(color = c.secondary), modifier = Modifier.widthIn(min = 22.dp).padding(end = 6.dp))
+                    Text(bullet, style = words.copy(color = if (bubble) c.quiet else c.secondary), modifier = Modifier.widthIn(min = 22.dp).padding(end = 6.dp))
                     Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) { item.forEach { MarkdownBlockView(it, bubble) } }
                 }
             }

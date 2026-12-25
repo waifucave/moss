@@ -224,7 +224,6 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // `files` too); a file is opened at the press.
   "library.list": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
   "library.preview": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
-  "library.small": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
   "library.read": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
   "library.own": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
   "library.place": { ...read(SESSIONS_WORK), needsAll: ["files"], chat: NOT_A_SETTING.session },

@@ -40,7 +40,7 @@ import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
-import { DragsOut, fileNameOf } from "./shown-files";
+import { canShow, DragsOut, fileNameOf, lookAt } from "./shown-files";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import { IconMenu, MOSS_ICON_FLAGS, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
@@ -1082,12 +1082,23 @@ function wireBridge(): void {
       const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
       if (picture !== undefined) images.push(picture); else if (paper !== undefined) files.push(paper);
     }
-    const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })));
+    const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })), str(a.replyTo, 200));
     if (r.ok) {
       attachments.release([...ids, ...fileIds]);
       if (drafts.get(bot)?.trim() === text) drafts.delete(bot);
     }
     return r;
+  });
+  handle("moss:react", async (w, a) => {
+    const bot = str(a.bot, 64), message = str(a.message, 200), piece = a.piece === undefined ? "0" : str(a.piece, 4), emoji = a.emoji === null ? null : str(a.emoji, 32);
+    if (bot === undefined || message === undefined || piece === undefined || emoji === undefined) return { ok: false, why: "Nothing to react to." };
+    const pressed = pressOf(w, "react");
+    if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
+    return engine.react(bot, message, emoji, piece, typeof a.words === "string" ? a.words : undefined);
+  });
+  handle("moss:reply-thread", (_w, a) => {
+    const bot = str(a.bot, 64), message = str(a.message, 200);
+    return bot === undefined || message === undefined ? undefined : engine.replyThread(bot, message);
   });
   // A file the window shows, for the message to a bot: got here if it lies elsewhere, then kept as a picked one is.
   handle("moss:hand-file", async (_w, a) => {
@@ -1105,6 +1116,17 @@ function wireBridge(): void {
   });
   handle("moss:library", (_w, a) => engine.library(typeof a.query === "string" ? a.query.trim().slice(0, 200) : "", str(a.cursor, 800)));
   handle("moss:library-preview", (_w, a) => { const id = str(a.id, 700); return id === undefined ? {} : engine.libraryPreview(id); });
+  handle("moss:file-look", async (_w, a) => {
+    const f = fileNameOf(a.file);
+    if (f === undefined || !canShow(f.name)) return {};
+    const { path } = await engine.placeOf(f.bot, f.file);
+    if (path === undefined) return {};
+    // (Linux draws no document: there a picture alone.)
+    return lookAt(path, async (p) => {
+      const image = process.platform === "linux" ? nativeImage.createFromPath(p) : await nativeImage.createThumbnailFromPath(p, { width: 1520, height: 2200 });
+      return image.isEmpty() ? undefined : image.toDataURL();
+    }).catch(() => ({}));
+  });
   handle("moss:drag-out", (w, a) => {
     if (headless) return false;
     if (a.start !== true) return dragsOut.ready(a.file);

@@ -1,6 +1,11 @@
-// Windows: Electron crashes (exit code 0xC0000005) when the app ends while a window's page is being loaded, 24 times in 100 on GitHub's machines (0 in 60 with this wait). It happens to a person who
-// quits just as the engine came back after a crash, when every window loads its page anew, unseen (`UiRuntime.engineBack`). By then everything is saved and the engine
-// told, so the app waits, its windows hidden, until no page has been loading for a moment, and never long.
+// Electron crashes when the app ends while a window's page is being loaded (a memory fault: 0xC0000005 on Windows, SIGBUS on the Mac). It happens to a person who quits
+// just as the engine came back after a crash, when every window loads its page anew, unseen (`UiRuntime.engineBack`). By then everything is saved and the engine told, so
+// the app waits, its windows hidden, until no page has been loading for a moment, and never long. Every other quit ends at once.
+
+/** So long after the engine came back a quit still looks whether a page loads. */
+const ENGINE_BACK_MS = 10_000;
+/** Whether the app's end waits at all: `engineBackAt`, when the windows were last drawn anew for an engine that came back (0: never). */
+export const mayLoad = (engineBackAt: number, now: number): boolean => engineBackAt > 0 && now - engineBackAt <= ENGINE_BACK_MS;
 
 /** No page loads for so long: a loading that was asked for a moment ago has begun by then. */
 export const QUIET_MS = 400;

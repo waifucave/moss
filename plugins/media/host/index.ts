@@ -12,8 +12,9 @@ import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPlugin
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { appById, appForFile, baseName, extOf, kindOf } from "../shared/apps";
 import { beside } from "../shared/fence";
-import { CHANNEL, type ToHost } from "../shared/wire";
-import { readWhole, writeDocument, type FileCalls } from "./files";
+import { CHANNEL, type ToHost, type WriteAnswer } from "../shared/wire";
+import { changedSince, readWhole, writeDocument, type FileCalls } from "./files";
+import { hashOf } from "../../office/shared/last-saved";
 import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
@@ -46,8 +47,10 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: () =>
     if (m?.op === "write") {
       if (bytes === undefined) return void reply.fail("no bytes to write");
       const to = m.to.kind === "path" ? m.to.path : m.to.token;
+      const changed = m.replace === true ? undefined : await changedSince(files(), to, m.was);
+      if (changed !== undefined) return void (await reply({ ok: false, changed } satisfies WriteAnswer));
       await writeDocument(files(), to, bytes);
-      await reply({ ok: true, bytes: bytes.length });
+      await reply({ ok: true, bytes: bytes.length, was: hashOf(bytes) } satisfies WriteAnswer);
       return;
     }
     if (m?.op === "media" && typeof m.project === "string" && typeof m.recorded === "string") {
@@ -126,6 +129,6 @@ export const mcp = {
       name: "media",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads, ...(a.tools !== undefined ? { caller: async () => (await a.tools!.currentCaller()).sessionId } : {}) }, name, args),
     }),
 };

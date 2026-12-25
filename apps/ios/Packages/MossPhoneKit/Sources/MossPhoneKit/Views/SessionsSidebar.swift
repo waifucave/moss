@@ -27,6 +27,8 @@ struct SessionsSidebar: View {
     @State private var selected: String?
     @Environment(\.searchOpensAtLaunch) private var searchOpens
     @State private var archived = false
+    /// The sessions whose own ones are folded away.
+    @State private var folded: Set<String> = []
     @State private var restoreFailed = false
     @State private var query = ""
     @State private var searching = false
@@ -45,8 +47,36 @@ struct SessionsSidebar: View {
 
     private var matching: [SessionRow] {
         let old = model.rows.filter { $0.archived == true && $0.isListed }
-        return Self.filter(archived ? [SessionGroup(project: "", sessions: old)] : model.groups, query).flatMap(\.sessions)
+        // A search finds the ones another session started too, each on its own.
+        let below = query.isEmpty || archived ? [] : Dictionary(grouping: model.started.values.flatMap { $0 }, by: \.project).map { SessionGroup(project: $0.key, sessions: $0.value) }
+        return Self.filter(archived ? [SessionGroup(project: "", sessions: old)] : model.groups + below, query).flatMap(\.sessions)
             .filter { selected == nil || $0.computer == selected }
+    }
+
+    private struct Nested: Identifiable {
+        let row: SessionRow
+        let depth: Int
+        let parent: Bool
+        /// Folded away under it, one needs the person: the row says so in its place.
+        var needsYouBelow = false
+        var id: String { row.id }
+    }
+    /// The rows with what stands under each of them, a step in for each step down: the sessions it started, and the ones the person put there.
+    private func nested(_ rows: [SessionRow], _ nest: SessionNest) -> [Nested] {
+        guard !archived else { return rows.map { Nested(row: $0, depth: 0, parent: false) } }
+        var out: [Nested] = []
+        func place(_ row: SessionRow, _ depth: Int) {
+            // A project's members stand in their project, outside the nest, with what each of them started.
+            let own = row.codingProject == nil ? nest.under(row) : query.isEmpty ? model.started[row.id]?.filter { $0.placed != true } ?? [] : [], at = out.count
+            out.append(Nested(row: row, depth: depth, parent: !own.isEmpty))
+            for child in own { place(child, depth + 1) }
+            if folded.contains(row.id) {
+                out[at].needsYouBelow = out[(at + 1)...].contains { waiting.contains($0.id) || $0.row.badge == .needsYou || $0.needsYouBelow }
+                out.removeSubrange((at + 1)...)
+            }
+        }
+        for row in rows { place(row, 0) }
+        return out
     }
 
     private func groups(_ rows: [SessionRow]) -> [Project] {
@@ -157,8 +187,10 @@ struct SessionsSidebar: View {
         let waiting = waiting
         let rows = order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
         let projects = archived ? [] : CodingProject.groups(rows)
-        let nest = SessionNest(rows.filter { $0.codingProject == nil })
-        let ordinary = nest.tops
+        // What a session started is no row of its own: it is seen under that one, or found by a search.
+        let whole = archived || !query.isEmpty, listed = rows.filter { $0.codingProject == nil }
+        let nest = SessionNest(listed + (whole ? [] : model.started.values.flatMap { $0 }.filter { $0.placed != true }))
+        let ordinary = whole ? nest.tops : nest.tops.filter(\.isListed)
         let chats = order == .project ? ordinary.filter { $0.chat && $0.pinned != true } : []
         let visible = order == .project ? groups(ordinary.filter { $0.pinned != true && !$0.chat }) : []
         let counts = Dictionary(grouping: visible, by: \.project)
@@ -176,8 +208,8 @@ struct SessionsSidebar: View {
                     if !query.isEmpty { ContentUnavailableView.search(text: query) }
                     else { ContentUnavailableView { Label("No sessions", moss: .terminal, size: 48) } }
                 } else if order != .project {
-                    ForEach(archived ? rows : rows.filter { $0.codingProject != nil || nest.depth($0) == 0 }.flatMap { $0.codingProject != nil ? [$0] : nest.opened([$0]) }) { row in
-                        sessionButton(row, waiting: waiting.contains(row.id), depth: archived ? 0 : nest.depth(row))
+                    ForEach(nested(archived ? rows : rows.filter { $0.codingProject != nil || nest.depth($0) == 0 }, nest)) { n in
+                        sessionButton(n, waiting: waiting.contains(n.id))
                     }
                 } else {
                     if query.isEmpty {
@@ -193,8 +225,8 @@ struct SessionsSidebar: View {
                     }
                     if ordinary.first?.pinned == true {
                         Text("Pinned").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 24)
-                        ForEach(nest.opened(ordinary.filter { $0.pinned == true })) { row in
-                            sessionButton(row, waiting: waiting.contains(row.id), depth: nest.depth(row))
+                        ForEach(nested(ordinary.filter { $0.pinned == true }, nest)) { n in
+                            sessionButton(n, waiting: waiting.contains(n.id))
                         }
                     }
                     if !projects.isEmpty {
@@ -211,7 +243,7 @@ struct SessionsSidebar: View {
                             } else {
                                 Text(group.project.name).font(.headline).padding(.horizontal, 24)
                             }
-                            ForEach(group.rows) { row in sessionButton(row, waiting: waiting.contains(row.id)) }
+                            ForEach(nested(group.rows, nest)) { n in sessionButton(n, waiting: waiting.contains(n.id)) }
                         }
                     }
                     if !chats.isEmpty {
@@ -222,7 +254,7 @@ struct SessionsSidebar: View {
                                 MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect)
                             }.buttonStyle(.plain).accessibilityLabel("New chat")
                         }.padding(.leading, 24).padding(.trailing, 17)
-                        ForEach(chats) { row in sessionButton(row, waiting: waiting.contains(row.id)) }
+                        ForEach(nested(chats, nest)) { n in sessionButton(n, waiting: waiting.contains(n.id)) }
                     }
                     if !visible.isEmpty {
                         Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
@@ -230,8 +262,8 @@ struct SessionsSidebar: View {
                     }
                     ForEach(visible) { group in
                         project(group, duplicate: (counts[group.project]?.count ?? 0) > 1, first: group.id == visible.first?.id)
-                        ForEach(nest.opened(group.sessions)) { row in
-                            sessionButton(row, waiting: waiting.contains(row.id), depth: nest.depth(row))
+                        ForEach(nested(group.sessions, nest)) { n in
+                            sessionButton(n, waiting: waiting.contains(n.id))
                         }
                     }
                     // The last row stands clear of the message field, as a conversation's end does.
@@ -251,8 +283,9 @@ struct SessionsSidebar: View {
         .launchScroll()
     }
 
-    private func sessionButton(_ row: SessionRow, waiting: Bool, depth: Int = 0) -> some View {
-        Button {
+    private func sessionButton(_ nested: Nested, waiting: Bool) -> some View {
+        let row = nested.row, open = !folded.contains(row.id)
+        return Button {
             if archived {
                 Task {
                     do {
@@ -263,12 +296,13 @@ struct SessionsSidebar: View {
             } else { onPick(row) }
         } label: {
             HStack {
-                SessionListRow(session: row, waiting: waiting, grouped: order == .project && row.pinned != true && !row.chat)
+                SessionListRow(session: row, waiting: waiting || nested.needsYouBelow, grouped: order == .project && row.pinned != true && !row.chat, depth: nested.depth,
+                               folds: nested.parent ? open : nil) { withAnimation(.snappy(duration: 0.22)) { if open { folded.insert(row.id) } else { folded.remove(row.id) } } }
                 if archived { Label("Restore", moss: .restore).font(.callout) }
                 else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
             }
         }
-        .buttonStyle(.plain).padding(.leading, CGFloat(min(depth, 4)) * 20).padding(.horizontal, 24)
+        .buttonStyle(.plain).padding(.horizontal, 24)
         .accessibilityAddTraits(row.id == current ? .isSelected : [])
         .accessibilityIdentifier("list-row")
         .id(row.id)

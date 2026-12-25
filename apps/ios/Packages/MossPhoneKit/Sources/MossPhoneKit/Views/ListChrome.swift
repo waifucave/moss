@@ -4,7 +4,8 @@ import SwiftUI
 struct RoundButton: View {
     let icon: MossIcon
     let label: String
-    var badge: Int = 0
+    /// Something waits behind it.
+    var dot = false
     var size: CGFloat = 22
     let action: () -> Void
     var body: some View {
@@ -12,22 +13,10 @@ struct RoundButton: View {
             MossGlyph(icon, size: size)
                 .dynamicTypeSize(...DynamicTypeSize.large)
                 .foregroundStyle(.primary)
+                .modifier(NewDot(shown: dot, size: size))
                 .frame(width: 44, height: 44)
                 .glassEffect(.regular.interactive(), in: .circle)
-                .overlay(alignment: .topTrailing) {
-                    if badge > 0 {
-                        // One picture, including the count, so its label is announced only once by the button.
-                        Canvas { context, size in
-                            context.fill(Path(ellipseIn: CGRect(origin: .zero, size: size)), with: .color(Theme.waitingFill))
-                            let number = Text(badge > 50 ? "+" : String(badge))
-                                .font(.system(size: badge > 9 ? 10 : 12, weight: .bold, design: .rounded)).foregroundColor(.white)
-                            context.draw(number, at: CGPoint(x: size.width / 2, y: size.height / 2))
-                        }
-                            .frame(width: 18, height: 18)
-                            .offset(x: 6, y: -4)
-                            .accessibilityHidden(true)
-                    }
-                }
+                .contentShape(.hoverEffect, .circle).hoverEffect(.highlight)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -108,15 +97,15 @@ struct NewBotSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardList {
                 Section {
-                    TextField("Name", text: $model.name).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
-                } footer: { Text("The bot is made on \(computer ?? "your computer") and its conversation opens here.") }
+                    TextField("Name", text: $model.name, prompt: Text("Name").foregroundStyle(Theme.subtle)).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
+                } footer: { Text("The bot is made on \(computer ?? "your computer") and its conversation opens here.").foregroundStyle(Theme.subtle).cardNote() }
                 Section {
-                    TextField("What should it do?", text: $model.task, axis: .vertical).lineLimit(3...8)
+                    TextField("What should it do?", text: $model.task, prompt: Text("What should it do?").foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(3...8).padding(.vertical, 8)
                         .accessibilityLabel("What should it do?").accessibilityIdentifier("new-bot-task")
-                } footer: { Text("Optional. You can change it later in its settings.") }
-                Section("Model") {
+                } footer: { Text("Optional. You can change it later in its settings.").foregroundStyle(Theme.subtle).cardNote() }
+                Section {
                     if model.loading { DaybreakConnecting(loading: "Loading models", compact: true, retry: { await model.load() }) }
                     else if let o = model.options, !o.models.isEmpty {
                         // Each model once; a model with faster modes offers them in a Speed choice under it.
@@ -134,9 +123,9 @@ struct NewBotSheet: View {
                             .pickerStyle(.segmented)
                         }
                     }
-                }
+                } header: { FormHeader("Model") }
                 if let e = model.errorText {
-                    Section { Label(e, moss: .alert).font(.footnote).foregroundStyle(.secondary) }
+                    Section { Label(e, moss: .alert).foregroundStyle(Theme.subtle).cardNote() }
                 }
             }
             .navigationTitle("New bot")
@@ -164,13 +153,15 @@ struct NeedsYouSheet: View {
         NavigationStack {
             CardsScreen(model: cards, who: who, only: only, accent: accent)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(action: onDone) { MossGlyph(.close, size: 22) }.accessibilityLabel("Close") } }
         }
     }
 }
 
 /// Shared settings and picker rows. List retains system search, swipe actions and VoiceOver navigation.
 struct PhoneList<Content: View>: View {
+    /// Shows what lies under it (a list in the strip beside the page).
+    var clear = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -185,9 +176,25 @@ struct PhoneList<Content: View>: View {
         .environment(\.defaultMinListRowHeight, 48)
         .environment(\.headingStays, true)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemBackground))
+        .background(clear ? Color.clear : Color(uiColor: .systemBackground))
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .toolbarBackground(.hidden, for: .navigationBar)
         .tint(Theme.accent)
+    }
+}
+
+/// A dot at a sign's upper right, never a number; the sign is cut out round it, so the ground shows as its rim.
+struct NewDot: ViewModifier {
+    let shown: Bool
+    let size: CGFloat
+    func body(content: Content) -> some View {
+        if shown {
+            content
+                .mask { Rectangle().overlay { spot(size * 0.55).blendMode(.destinationOut) }.compositingGroup() }
+                .overlay { spot(size * 0.36).foregroundStyle(Theme.waiting) }
+        } else { content }
+    }
+    private func spot(_ side: CGFloat) -> some View {
+        Circle().frame(width: side, height: side).offset(x: size * 0.36, y: -size * 0.33).accessibilityHidden(true)
     }
 }

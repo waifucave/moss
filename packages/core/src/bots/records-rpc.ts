@@ -16,7 +16,7 @@ import type { BotService } from "./service";
 
 export interface BotRecordMethodsDeps {
   bots: BotService;
-  host: Pick<DurableSessionHost, "history" | "length"> & Partial<Pick<DurableSessionHost, "shownEarlier">>;
+  host: Pick<DurableSessionHost, "history" | "length"> & Partial<Pick<DurableSessionHost, "shownEarlier" | "standing">>;
   /** Every plugin's bot-scoped settings for one bot, with their schema (`bot.pluginSettings`); without it, not served. */
   pluginSettingViews?: PluginBotSettings["views"];
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of it).
@@ -105,7 +105,7 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
       // A bot listed before its conversation's copy is here: nothing to show yet.
       if (bots.awaitingBot(id)) return { session: mainSessionIdFor(id), events: [], hasMore: false };
       const session = bots.mainSession(id);
-      const opts = { kind: "bot" as const, sealed: !readsSealed(ctx.caller) };
+      const stands = host.standing?.(session), opts = { kind: "bot" as const, sealed: !readsSealed(ctx.caller), ...(stands === undefined ? {} : { stands }) };
       // What this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
       const { events: page, hasMore } = conversationPage(host, session, { ...(before === undefined ? {} : { before }), limit }, opts, SCAN_STEP);
       return { session, events: page as Record<string, unknown>[], hasMore };

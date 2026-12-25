@@ -34,8 +34,8 @@ export const FAKE_DEVICE = "devstudio0000000001";
 
 const SCREEN = { id: 1, x: 0, y: 0, width: 1710, height: 1028, pixelWidth: 3420, pixelHeight: 2056, scale: 2, main: true };
 /** What a session's downlink begins with: its config, a picture, and the pointer in points of the display (the frames of `screen.ts`). */
-/** The library's picture, small: a drawn sun over water. */
-export const HARBOUR = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAAYABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD0moL25+x2jz7N+zHy5xnJxWd/wleiBipveVGT+6fj9Kjm8TeH7mHypbsskn8PlSZPPsM9a8t0KttIv7jujXo3V5K3qXtN1L+0PM/c+X5eP4s5zn29qKzrbX/DdmJDBdBAcbjskIPp1H1ooVCtbWL+4c69By9ySt6nnvG0AKSpPyr3c+p9v/1eppe7EsM9HcdB/sj/AD+lFFfTHy4d1AUZ6oh6D/aP+f0ooooA/9k=";
+/** The library's picture, small: a drawn one of the mockup's. */
+export const HARBOUR = readFileSync(join(import.meta.dir, "../../mock/pictures/harbour.jpg")).toString("base64");
 
 function screenFrames(picture: Buffer): Buffer {
   const frame = (kind: number, flags: number, payload: Buffer): Buffer => {
@@ -180,6 +180,8 @@ export interface FakeEngine {
   /** Replaces what a bot's conversation reads as (`bot.conversation`'s pages), as the engine's does when its log was set back on
    *  this computer: the events as given, with their own seqs; nothing is sent live. */
   setTalk(bot: string, events: Record<string, unknown>[]): void;
+  /** What a bot's conversation holds now, as `setTalk` takes it. */
+  talkOf(bot: string): Record<string, unknown>[];
   /** The coding sessions `session.list` lists, and the agents `agent.backends` serves: none until they are set. */
   coding: { sessions: readonly unknown[]; backends: readonly unknown[] };
   /** What `session.replyFileOpen` answers for a reply's file, by its number: there, until it is set. */
@@ -658,11 +660,24 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const files = params.files as { path: string }[] | undefined;
         if (files !== undefined && files.length > 10) throw new RpcError(-32602, `A message can carry at most 10 files; you picked ${files.length}.`, { code: "file_reference_invalid" });
         const events = talk.get(v.id) ?? [];
-        const e = { type: "user_message", seq: events.length + 1, sessionId: v.mainSession, ts: Date.now(), threadId: "main", text: String(params.text), clientName: "MOSS" };
+        const e = { type: "user_message", seq: events.length + 1, sessionId: v.mainSession, ts: Date.now(), threadId: "main", text: String(params.text), clientName: "MOSS", message: `m${events.length + 1}-aaaaa`, ...(typeof params.replyTo === "string" ? { replyTo: { message: params.replyTo, thread: params.replyTo } } : {}) };
         events.push(e);
         talk.set(v.id, events);
         for (const k of conns.values()) if (k.attached.has(v.mainSession)) write(k, { jsonrpc: "2.0", method: "event", params: e });
         return { seq: e.seq };
+      }
+      case "session.react": {
+        const bot = [...talk.keys()].find((b) => bots.get(b)?.mainSession === params.id), on = bot === undefined ? undefined : (talk.get(bot) ?? []).find((x) => x.message === params.message);
+        if (bot === undefined || on === undefined) throw new RpcError(-32004, "no such message");
+        say(bot, { type: "message_reaction", message: params.message, of: on.seq, by: "person", ...(params.piece !== undefined && params.piece !== "0" ? { piece: params.piece } : {}), emoji: params.emoji });
+        return { seq: (talk.get(bot) ?? []).length };
+      }
+      case "session.thread": {
+        const events = [...talk.entries()].find(([b]) => bots.get(b)?.mainSession === params.id)?.[1] ?? [];
+        const rootOf = (x: Record<string, unknown> | undefined): unknown => (x?.replyTo as { thread?: string } | undefined)?.thread ?? x?.message;
+        const thread = rootOf(events.find((x) => x.message === params.message));
+        if (thread === undefined) throw new RpcError(-32004, "no such message");
+        return { thread, events: events.filter((x) => rootOf(x) === thread), more: false };
       }
       case "session.answer": {
         // A question waits when its `question_asked` has no `question_resolved` yet; the first answer wins.
@@ -1016,7 +1031,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
-    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, coding, files, hear,
+    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, talkOf: (bot) => [...(talk.get(bot) ?? [])], coding, files, hear,
     calls: () => [...log],
     answered: () => [...answered],
     placements: () => router.list(),

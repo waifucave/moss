@@ -91,6 +91,8 @@ export class PanelController {
   #channel?: Channel;
   /** The session whose tab holds this panel: it may come after the panel (the shell knows its sessions a moment later). */
   #session?: string;
+  /** What the document's own file held when it was opened or last saved here, as the host half said it: handed back with a save. */
+  #was: string | undefined;
   #disposed = false;
   #activeAt: number;
   // A tab behind another can still have a visible iframe document.
@@ -312,7 +314,7 @@ export class PanelController {
           // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it was asked for.
           if (this.view.dirty && m.discard !== true) return { opened: false, reason: `${this.view.name ?? "the open document"} has unsaved changes`, unsaved: true };
           if (m.at !== undefined && this.#openedAt > m.at) return { opened: false, reason: `${this.view.name ?? "another document"} was opened since` };
-          return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true, { notes: m.notes, blocked: m.blocked, openId: m.openId });
+          return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true, { notes: m.notes, blocked: m.blocked, openId: m.openId, was: m.was });
         }));
       }
       case "call": {
@@ -324,7 +326,7 @@ export class PanelController {
         return reply({ result });
       }
       case "save":
-        return reply(await this.save(false));
+        return reply(await this.save(false, m.replace === true));
       case "copy": {
         const r = await this.#whileChecking(() => this.#serial(async () => {
           // A copy made before the round trip of the opened document has been made is made after it.
@@ -335,6 +337,7 @@ export class PanelController {
       }
       case "adopt":
         await this.#serial(async () => {
+          this.#was = m.was;
           this.#update({ target: { kind: "path", path: m.path }, name: baseName(m.path) });
           this.#o.editor.saved(baseName(m.path));
           await this.#o.editor.bindActive(baseName(m.path));
@@ -351,7 +354,7 @@ export class PanelController {
     return this.#serial(() => this.#openBytes(name, bytes, target, false, { notes, blocked, openId }));
   }
 
-  async #openBytes(name: string, bytes: Uint8Array, target?: Target, discard = false, said: { notes?: string[]; blocked?: string; openId?: string } = {}): Promise<OpenAnswer> {
+  async #openBytes(name: string, bytes: Uint8Array, target?: Target, discard = false, said: { notes?: string[]; blocked?: string; openId?: string; was?: string } = {}): Promise<OpenAnswer> {
     this.#opening++;
     try {
       const r = await this.#o.editor.open(name, bytes, discard);
@@ -365,6 +368,7 @@ export class PanelController {
       this.#unwritten = false;
       this.#blocked = said.blocked;
       this.#openId = said.openId;
+      this.#was = said.was;
       this.#verdict = undefined;
       this.#checkId++;
       this.#check = undefined;
@@ -518,29 +522,31 @@ export class PanelController {
     }));
   }
 
-  async #write(to: Target, bytes: Uint8Array): Promise<void> {
+  /** `was`: what the file held when it was opened or last saved here, for a save over the document's own file; answers what it holds now. */
+  async #write(to: Target, bytes: Uint8Array, own: { was?: string; replace?: boolean } = {}): Promise<string | undefined> {
     const ch = this.#channel;
     if (ch === undefined) throw new Error("the Office plugin isn't connected; try again in a moment");
     const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
     let answer: WriteAnswer | undefined;
     try {
-      answer = (await ch.request({ op: "write", to: wire }, bytes, { timeoutMs: WRITE_MS })).msg as WriteAnswer | undefined;
+      answer = (await ch.request({ op: "write", to: wire, ...(own.was !== undefined ? { was: own.was } : {}), ...(own.replace === true ? { replace: true } : {}) }, bytes, { timeoutMs: WRITE_MS })).msg as WriteAnswer | undefined;
     } catch (e) {
       if ((e as { code?: unknown }).code === "timeout") throw new Error(`the write didn't answer in ${WRITE_MS / 1000} s; it may still complete`);
       throw e;
     }
     if (answer?.ok === false) throw new SaveRefused(answer.refused);
+    return answer?.was;
   }
 
   /** Save: to the document's own file, in its own format; anything else goes to Save as… (from the person's press), or
    *  is refused with why (a bot's). Never reports a save that didn't happen. */
-  async save(fromPress = true): Promise<SaveAnswer> {
-    const r = await this.#whileChecking(() => this.#serial(() => this.#save(fromPress)));
+  async save(fromPress = true, replace = false): Promise<SaveAnswer> {
+    const r = await this.#whileChecking(() => this.#serial(() => this.#save(fromPress, replace)));
     return "saveAs" in r ? this.saveAs(r.saveAs) : r;
   }
 
   /** The save itself, run after any open ahead of it: the plan (name, target, format) is read here, not when Save was pressed. */
-  async #save(fromPress: boolean): Promise<SaveAnswer | { saveAs: string }> {
+  async #save(fromPress: boolean, replace: boolean): Promise<SaveAnswer | { saveAs: string }> {
     const a = this.#o.app;
     // A refused Save leaves the panel as unsaved as it was: the editor's own Save counts the document as saved, but nothing was.
     const wasDirty = this.view.dirty;
@@ -559,7 +565,7 @@ export class PanelController {
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
       // The document the plan was made for must still be the open one: nothing else may have moved the name or the target.
       if (this.view.name !== planned.name || this.view.target !== planned.target) throw new Error(DIFFERENT_DOCUMENT);
-      await this.#write(plan.target, r.bytes);
+      this.#was = await this.#write(plan.target, r.bytes, { ...(this.#was !== undefined ? { was: this.#was } : {}), replace });
       const to = plan.target.kind === "path" ? plan.target.path : plan.target.name;
       this.#unwritten = false;
       this.#o.editor.saved(targetName(plan.target));
@@ -581,7 +587,7 @@ export class PanelController {
   #refuse(r: Refused, stillUnsaved: boolean): SaveAnswer {
     if (stillUnsaved) this.#unwritten = true;
     this.#update({ ...(stillUnsaved ? { dirty: true } : {}), note: { text: refusalLine(r), error: true, saveAs: true, ...(r.how === undefined ? { missing: r.kinds } : {}) } });
-    return { saved: false, reason: refusalText(r) };
+    return { saved: false, reason: refusalText(r), ...(r.how === "changed" ? { changed: r.by ?? {} } : {}) };
   }
 
   /** Save as…: the person picks where (the pick first, inside their press), in a format the editor writes. The
@@ -616,7 +622,7 @@ export class PanelController {
       if (!looksLike(f.format, r.bytes)) throw new Error(`the editor's file isn't a .${f.format} file, so nothing was written`);
       const { path } = g as { path?: string };
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true, ...(path !== undefined ? { path } : {}) };
-      await this.#write(target, r.bytes);
+      this.#was = await this.#write(target, r.bytes);
       this.#unwritten = false;
       this.#blocked = undefined;
       // The document has a file of its own now: the round trip for the file it was opened from is over.

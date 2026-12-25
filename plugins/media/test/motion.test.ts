@@ -10,6 +10,9 @@ import { appById } from "../shared/apps";
 import { blankProject, footageProject, GIF, motionWorld, WEBM } from "./motion-world";
 import { live } from "./world";
 
+/** What MediaInspect answers after its first line, which names the project. */
+const told = (text: string) => JSON.parse(text.replace(/^In [^\n]* \(the (?:Video|Motion) panel\):\n/, ""));
+
 afterEach(() => {
   for (const c of live.splice(0)) c.dispose();
 });
@@ -81,7 +84,7 @@ describe("a project with no footage", () => {
     expect(r.text).toBe("Opened Intro.ecproj in Motion.");
     expect(w.ctl.view.dirty).toBe(false);
     expect(w.ctl.view.name).toBe("Intro.ecproj");
-    const info = JSON.parse((await w.tool("MediaInspect", {})).text);
+    const info = told((await w.tool("MediaInspect", {})).text);
     expect(info.project).toMatchObject({ path: "/Intro.ecproj", dirty: false, items: 1, byType: { Composition: 1 } });
     expect(JSON.stringify(info).length).toBeLessThan(600);
   });
@@ -127,6 +130,26 @@ describe("a project with no footage", () => {
     await w.editor.refresh();
     expect(w.ctl.view.dirty).toBe(true);
     expect(dec(w.fs.store.get(path))).not.toContain("Third");
+  });
+
+  test("the project's file changed on disk since it was opened or last saved: neither the bot's save nor the person's writes over it; the same content again refuses nothing", async () => {
+    const path = "home/S/work/Intro.ecproj";
+    const w = await motionWorld(files());
+    await w.tool("MediaOpen", { path });
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "First" } });
+    w.fs.store.set(path, w.fs.store.get(path)!.slice());
+    expect((await w.tool("MediaSave", {})).text).toStartWith("Saved Intro.ecproj");
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "Second" } });
+    await settled(() => w.ctl.view.dirty);
+    const theirs = new TextEncoder().encode(`${dec(w.fs.store.get(path))} `);
+    w.fs.store.set(path, theirs);
+    expect((await w.tool("MediaSave", {})).text).toBe("Not saved: Intro.ecproj was changed on disk by something other than Media after it was opened or last saved here, and this save would undo that. MediaOpen it with discard: true to start from the file as it is now, save at a path of its own, or pass replace: true to write over it.");
+    expect((await w.ctl.save(true)).saved).toBe(false);
+    expect(w.ctl.view.dirty).toBe(true);
+    expect(w.ctl.view.note?.text).toContain("the file was changed since it was opened or last saved here");
+    expect(w.fs.store.get(path)).toEqual(theirs);
+    expect((await w.tool("MediaSave", { replace: true })).text).toStartWith("Saved Intro.ecproj");
+    expect(dec(w.fs.store.get(path))).toContain("Second");
   });
 
   test("the editor's own save, which no event tells of, becomes the panel's: the file is written; a copy a bot had made does not", async () => {
@@ -191,7 +214,7 @@ describe("footage", () => {
     expect(r.text).toContain("can't relink footage in the browser");
     expect(w.ctl.view.missing.map((m) => m.name)).toEqual(["Clip.png"]);
     expect(w.fs.reads).toEqual(["home/S/work/Foot.ecproj"]);
-    const media = JSON.parse((await w.tool("MediaInspect", { what: "media" })).text);
+    const media = told((await w.tool("MediaInspect", { what: "media" })).text);
     expect(media.media).toEqual([{ item: 2, name: "Clip.png", path: "", status: "missing" }]);
   });
 

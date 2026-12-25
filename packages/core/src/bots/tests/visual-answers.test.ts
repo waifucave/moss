@@ -60,9 +60,10 @@ describe("the switch", () => {
 });
 
 describe("a bot's instructions", () => {
-  test("a bot only gets the five basic parts, a coding reply keeps the larger catalogue", () => {
+  test("a bot only gets the four basic parts, asks with the question tool, a coding reply keeps the larger catalogue", () => {
     expect(BOT_REPLIES).toContain("```moss-bot");
-    for (const type of ["choices", "links", "photos", "map", "session"]) expect(BOT_REPLIES).toContain(`"type":"${type}"`);
+    for (const type of ["links", "photos", "map", "session"]) expect(BOT_REPLIES).toContain(`"type":"${type}"`);
+    expect(BOT_REPLIES).not.toContain('"type":"choices"');
     expect(BOT_REPLIES).not.toContain("openui-lang");
     expect(BOT_REPLIES).not.toMatch(/BarChart|FormControl|CheckBoxGroup/);
     expect(VISUAL_ANSWERS_TEXT).not.toContain("```moss-bot");

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "preview: a booted iOS Simulator's screen in a panel beside a code session, in a device frame, with touches and typing.",
+  "description": "preview: an iOS Simulator beside a coding session, for the person in a panel and for agents through a tool.",
   "type": "module",
   "exports": {
     ".": "./host/index.ts",

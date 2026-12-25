@@ -50,4 +50,21 @@ object KeptFileSamples {
             ChatReplyFile(3, "List for November.txt", false, "ok", 2_300, file = files[2].id),
         )),
     )
+
+    private fun state(n: Int, state: KeptFile.State, on: String?, size: Long?) = KeptFile("file_" + "$n".repeat(32), state, on, size)
+    /** One file in each state its card has. */
+    val states = listOf(state(1, KeptFile.State.ready, "Studio", 1_240_000), state(2, KeptFile.State.ready, "Laptop", 48_000_000), state(3, KeptFile.State.ready, "Laptop", 96_000_000),
+        state(4, KeptFile.State.away, "Laptop", null), state(5, KeptFile.State.deleted, null, null))
+    val coming = mapOf(states[1].id to com.waifucave.moss.phone.vm.Fetches.Coming(18_000_000, 48_000_000), states[2].id to com.waifucave.moss.phone.vm.Fetches.Coming(61_000_000, 96_000_000, waits = true))
+    val statesConversation = listOf(
+        ChatMessage("s_alpha#1", MessageRole.user, "Send me everything for the trip.", SampleData.now - 60_000),
+        ChatMessage("s_alpha#2", MessageRole.bot, "Here it is.", SampleData.now - 50_000, files = listOf(
+            ChatReplyFile(1, "Trip plan.pdf", false, "ok", 1_240_000L, file = states[0].id),
+            ChatReplyFile(2, "Photos.zip", false, "ok", 48_000_000L, file = states[1].id),
+            ChatReplyFile(3, "Boat ride.mp4", false, "ok", 96_000_000L, file = states[2].id),
+            ChatReplyFile(4, "Harbour map.png", false, "ok", file = states[3].id),
+            ChatReplyFile(5, "Last year's list.txt", false, "ok", file = states[4].id),
+            ChatReplyFile(6, "Whole trip.mov", false, "too_large"),
+        )),
+    )
 }

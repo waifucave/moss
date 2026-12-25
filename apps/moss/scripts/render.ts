@@ -9,7 +9,7 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
 import { ANSWERS as TABLES, backends, CODES, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -18,7 +18,7 @@ import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { README_QUESTION } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
-import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, LEASE_FILE, LOCAL_FILES, LOCAL_FILES_FILE, LONG_MODELS_FILE, TURN_FILE } from "../src/main/render-marker";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, LEASE_FILE, LOCAL_FILES, LOCAL_FILES_FILE, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "../src/main/render-marker";
 
 // The long conversation's words (the long-scrolled scene): a person and a bot planning a week's meals.
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
@@ -110,6 +110,8 @@ let cardSet: CardSet = "default";
 let offlineSaid = false;
 let usedUpSaid = false;
 let turnMarker = "";
+/** Cobalt's conversation as it was before a scene showed replies in it. */
+let cobaltBefore: ReturnType<typeof engine.talkOf> | undefined;
 let leaseMarker = "";
 let localFilesMarker = "";
 const cardSetWatch = setInterval(() => {
@@ -122,6 +124,9 @@ const cardSetWatch = setInterval(() => {
       engine.previewPair(stage);
     }
   }
+  const replies = existsSync(join(resolve(out), REPLIES_FILE));
+  if (replies && cobaltBefore === undefined) { cobaltBefore = engine.talkOf("cobalt"); showReplies(); }
+  else if (!replies && cobaltBefore !== undefined) { engine.setTalk("cobalt", cobaltBefore); cobaltBefore = undefined; }
   // Who runs the bots moved: the window hears it from the engine, as it does for a person.
   let leaseNow = "";
   try { leaseNow = readFileSync(join(resolve(out), LEASE_FILE), "utf8"); } catch { /* held here */ }
@@ -171,7 +176,7 @@ if (readme) {
   // The card stays open while the conversation goes on past it: the person writes, she replies (with a link, so a picture shows
   // one: the text colour and an underline), the card is still above, open.
   engine.say("kite", { type: "user_message", text: "Meanwhile, can you list the folders in the project?", clientName: "MOSS" });
-  engine.say("kite", { type: "assistant_message", text: "Sure. The project has three folders: `src`, `docs` and `scripts`. I'll hold the agent until you pick a model; [the model guide](https://example.com/models) compares them." });
+  engine.say("kite", { type: "assistant_message", text: "Sure. The project has three folders: `src`, `docs` and `scripts`. I'll hold the agent until you pick a model; [the model guide](https://example.com/models/what-each-of-them-is-good-at-and-what-a-week-of-work-with-it-costs) compares them." });
   // The question card's other states, one bot each (the question scenes; MOSS_RENDER_SCENES=question draws only them):
   // answered (Cobalt), withdrawn when the turn ended (Fern), a question of several lines (Onyx), an option with a long label (Ada).
   const ask = (bot: string, callId: string, questions: unknown[]) => engine.say(bot, { type: "question_asked", callId, questions });
@@ -196,6 +201,23 @@ if (readme) {
   // Two cards open at once in one conversation (Juniper).
   ask("juniper", "call_render_two_a", [{ question: "Which airline should I check first?", header: "Airline", multiSelect: false, options: opts("The one with the 8:05 nonstop", "The cheapest one") }]);
   ask("juniper", "call_render_two_b", [{ question: "Is a checked bag still needed?", header: "Bag", multiSelect: false, options: opts("Yes, one bag", "No, carry-on only") }]);
+}
+/** Replies, reactions, a corrected message and one the bot took back: Cobalt's conversation while a scene shows them. */
+function showReplies(): void {
+  const said = (by: "person" | "bot", text: string) => ({ by, text }), id = (n: number) => `m${n}-aaaaa`;
+  const booked = "Booked: the 9:40, coach 4, seats 31 and 32.", dentist = "Your dentist can also see you on Tuesday at 11.", window = "Is one of the two by the window?", now = "Both are now: I changed them to seats 35 and 36.";
+  engine.feed.set({ subject: { kind: "bots", id: "cobalt" }, state: "idle", name: "Cobalt", since: Date.now() });
+  engine.setTalk("cobalt", []);
+  const say = (e: Record<string, unknown>, n: number) => engine.say("cobalt", { ...e, message: id(n) });
+  say({ type: "user_message", text: "Can you book the train for Friday, two seats?", clientName: "MOSS" }, 1);
+  say({ type: "assistant_message", text: booked, reactions: { person: "👍" } }, 2);
+  say({ type: "assistant_message", text: dentist }, 3);
+  say({ type: "user_message", text: window, clientName: "MOSS", replyTo: { message: id(2), thread: id(2), said: said("bot", booked) } }, 4);
+  say({ type: "assistant_message", text: now, edited: Date.now(), replyTo: { message: id(4), thread: id(2), said: said("person", window) } }, 5);
+  say({ type: "user_message", text: "Tuesday works, thanks!", clientName: "MOSS", reactions: { bot: "👍" }, replyTo: { message: id(3), thread: id(3), said: said("bot", dentist) } }, 6);
+  say({ type: "message_gone", by: "bot" }, 7);
+  say({ type: "assistant_message", text: "It's in your calendar." }, 8);
+  say({ type: "assistant_message", text: "The 9:40 leaves from platform 3, not 5.", replyTo: { message: id(5), thread: id(2), said: said("bot", now) } }, 9);
 }
 if (visual || neutral) {
   await engine.bots.edit("fern", { face: { shape: "tile", color: neutral ? "ink" : "mint", eyes: "round" } });

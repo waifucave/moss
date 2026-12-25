@@ -7,9 +7,11 @@ import type { BotRow, ConversationPage, Message, MossBridge } from "../src/share
 GlobalRegistrator.register();
 const noop = new Proxy({}, { get: () => () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
+// (The stand-in browser has no popovers, which the menu of a held message stands in.)
+(HTMLElement.prototype as { showPopover?: () => void }).showPopover ??= () => {};
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const { act, render, cleanup } = await import("@testing-library/react");
+const { act, render, cleanup, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { Conversation } = await import("../src/window/conversation/Conversation");
 
@@ -60,6 +62,86 @@ describe("the window's delivery marks", () => {
     expect(mark.textContent).toBe("Not delivered: its turn failed");
     expect(mark.querySelector(".cl-conv-delivery__word")?.textContent).toBe("Not delivered");
     expect(r.container.querySelectorAll(".bubble--user").length).toBe(1);
+  });
+
+  test("a bot's message is corrected where it stands, and one taken back leaves with its files, while the conversation is open", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {};
+    const one: Message = { id: "s:1", from: "bot", text: "It leaves at 9:14.", at: 1_001, seq: 1, message: "m1-aaaaa" };
+    const files: Message = { id: "s:2", from: "bot", text: "", at: 1_002, seq: 2, message: "m1-aaaaa", files: [{ name: "plan.pdf", kind: "file", n: 1, seq: 2 }] };
+    (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [one, files] }, live);
+    const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+    await settle();
+    await act(async () => { live.fn!("kite", { ...one, text: "It leaves at 9:40.", edited: true }); });
+    expect(r.container.textContent).toContain("9:40");
+    expect(r.container.textContent).not.toContain("9:14");
+    // (A card says the file's name and its type apart.)
+    expect(r.container.querySelector(".attachment__name")?.textContent).toBe("plan");
+    await act(async () => { live.fn!("kite", { id: "s:1", from: "bot", text: "", at: 1_001, seq: 1, message: "m1-aaaaa", takenBack: true }); live.fn!("kite", { ...files, gone: true }); });
+    expect(r.container.textContent).not.toContain("9:40");
+    expect(r.container.querySelector(".attachment__name")).toBeNull();
+    // Where its words stood, that it was taken back.
+    expect(r.container.querySelector(".bubble-gone")?.textContent).toBe("Kite took this message back");
+    expect(r.container.textContent).not.toContain("Not delivered");
+  });
+
+  test("a reply names the message it answers, a press shows their whole thread, and what is written there answers its last; a bubble is reacted to by itself", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {}, asked: unknown[] = [];
+    const first: Message = { id: "s:1", from: "user", text: "Is one by the window?", at: 1_001, seq: 1, message: "m1-aaaaa" };
+    const second: Message = { id: "s:2", from: "bot", text: "Both are now.", at: 1_002, seq: 2, message: "m2-aaaaa", replyTo: "s:1", thread: "s:1", replied: { from: "user", text: first.text } };
+    const third: Message = { id: "s:9", from: "bot", text: "The way back too.\n\nShall I print them?", at: 1_009, seq: 9, message: "m9-aaaaa", replyTo: "s:2", thread: "s:1", replied: { from: "bot", text: second.text } };
+    let takes = true;
+    // Nothing moves: the stand-in browser ends no animation.
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = ((q: string) => q.includes("reduced-motion") ? ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} }) : media(q)) as typeof window.matchMedia;
+    (window as unknown as { moss: MossBridge }).moss = { ...bridgeFor({ bot: "kite", hasMore: true, before: 9, messages: [{ ...third, reaction: undefined } as Message] }, live),
+      replyThread: async (b: string, m: string) => { asked.push(["thread", b, m]); return { messages: [first, second, third], more: false }; },
+      react: async (...a: unknown[]) => { asked.push(["react", ...a]); return takes ? { ok: true } : { ok: false, why: "MOSS isn't connected to its engine." }; },
+      send: async (...a: unknown[]) => { asked.push(["send", ...a]); return { ok: true }; },
+    } as unknown as MossBridge;
+    const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+    await settle();
+    // The message it answers isn't loaded: the environment says how it begins.
+    const line = r.container.querySelector<HTMLButtonElement>(".said-quote")!;
+    expect([line.textContent, line.disabled]).toEqual(["Both are now.", false]);
+    await act(async () => { fireEvent.click(line); });
+    await settle();
+    expect([...r.container.querySelectorAll(".thread [data-message]")].map((m) => (m as HTMLElement).dataset.message)).toEqual(["s:1", "s:2", "s:9"]);
+    await act(async () => { fireEvent.change(r.container.querySelector("textarea")!, { target: { value: "Yes please" } }); });
+    await act(async () => { fireEvent.keyDown(r.container.querySelector("textarea")!, { key: "Enter" }); });
+    await settle();
+    expect(asked).toEqual([["thread", "kite", "s:9"], ["send", "kite", "Yes please", [], [], undefined, "s:9"]]);
+    await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); });
+    await settle();
+    expect(r.container.querySelector(".thread")).toBeNull();
+    // Its second bubble by itself.
+    const bubble = [...r.container.querySelectorAll(".messages:not(.thread__messages) .bubble--bot")].at(-1)!;
+    const hold = async (emoji: string): Promise<void> => {
+      await act(async () => { fireEvent.contextMenu(bubble); });
+      await act(async () => { fireEvent.click(r.container.querySelector(`.held__bar [aria-label="React with ${emoji}"]`)!); });
+    };
+    const own = (): (string | null)[] => [...r.container.querySelectorAll(".reaction--own")].map((e) => e.textContent);
+    await hold("👍");
+    expect(asked.at(-1)).toEqual(["react", "kite", "s:9", "👍", "1", "Shall I print them?"]);
+    expect(own()).toEqual(["👍"]);
+    await act(async () => { live.fn!("kite", { ...third, ownReactions: { "1": "👍" } }); });
+    expect(own()).toEqual(["👍"]);
+    // Taken away with a press on it; one the environment doesn't take goes again, with why.
+    takes = false;
+    await act(async () => { fireEvent.click(r.container.querySelector(".reaction--own")!); });
+    await settle();
+    expect(asked.at(-1)).toEqual(["react", "kite", "s:9", null, "1", undefined]);
+    expect(own()).toEqual(["👍"]);
+    expect(r.container.textContent).toContain("MOSS isn't connected to its engine.");
+    window.matchMedia = media;
+  });
+
+  test("messages an older environment gives no id have no reactions and no thread", async () => {
+    (window as unknown as { moss: MossBridge }).moss = { ...bridgeFor({ bot: "kite", hasMore: false, messages: [{ id: "s:1", from: "bot", text: "Hello.", at: 1_001, seq: 1 }] }, {}), react: async () => ({ ok: true }) } as unknown as MossBridge;
+    const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+    await settle();
+    await act(async () => { fireEvent.contextMenu(r.container.querySelector(".bubble--bot")!); });
+    expect(r.container.querySelector(".held__bar")).toBeNull();
+    expect([...r.container.querySelectorAll(".held__menu button")].map((b) => b.textContent)).toEqual(["Copy"]);
   });
 
   test("an agent the bot started has its session's block once, also when the bot names it again", async () => {

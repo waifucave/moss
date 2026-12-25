@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -240,7 +241,7 @@ class SharingTest {
         waitFor("composer-input")
         compose.runOnIdle { Doors.handed = Handed("https://example.org/a-walk-by-the-river", listOf(other("sized/sunset.png"), other("sized/Route.pdf"))) }
         waitFor("handed-strip")
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Route.pdf", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Remove Route.pdf", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-input").assertTextContains("https://example.org/a-walk-by-the-river")
         picture("share-bot", dark)
         compose.onNodeWithTag("handed-move").performClick()
@@ -249,7 +250,7 @@ class SharingTest {
         compose.onNodeWithTag("door-place-pip").performClick()
         waitForNo("door-places")
         waitFor("handed-strip")
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Route.pdf", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Remove Route.pdf", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-input").assertTextContains("https://example.org/a-walk-by-the-river")
         assertTrue("nothing is sent", client.sent.isEmpty())
         assertTrue(client.stagedFiles.toString(), client.stagedFiles.last().startsWith("staged/s_pip/"))

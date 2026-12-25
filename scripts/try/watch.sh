@@ -2,7 +2,9 @@
 # One packaged acceptance run (scripts/acceptance/run.ts --app) of a test-marked MOSS Code.app, under a keychain-prompt
 # watchdog. The app is copied (ditto) into the run's folder and run from there, headless, never through `open`. If a
 # SecurityAgent process starts after the run began (the process list only; nothing is read from it), the run and
-# everything it started are stopped at once and the script says so. It stops only what this run started, by pid: the
+# everything it started are stopped at once and the script says so. The one the lock screen starts when the person
+# unlocks the Mac is no prompt of the run's: launchd's own line in the system log names its service; without that line
+# it counts as a prompt. It stops only what this run started, by pid: the
 # run's process and its descendants (run.ts puts each child in its own process group, so they are found by parent,
 # taken before the run is told to stop), never another run's on the same Mac. Then the copy is unregistered from Launch
 # Services and deleted. The user's keychain search list is compared before and after (a hash; nothing printed).
@@ -18,6 +20,14 @@ APP="$1"; W="$(cd "$2" && pwd -P)" || exit 2; OUT="$3"; shift 3; EXTRA=("$@")
 LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 mkdir -p "$OUT/logs"; OUT="$(cd "$OUT" && pwd -P)"; COPY="$OUT/MOSS Code.app"; rm -rf "$COPY"; ditto "$APP" "$COPY"
 agents() { pgrep -x SecurityAgent | sort; }
+# Whether launchd started this one for the lock screen (its service com.apple.security.agent.login; a keychain prompt's is com.apple.security.agent).
+lock_screen() {
+  for _ in 1 2 3; do
+    /usr/bin/log show --last 2m --style compact --predicate 'process == "launchd" AND eventMessage CONTAINS "spawned SecurityAgent['"$1"']"' 2>/dev/null | grep -qE '\[system/com\.apple\.security\.agent\.login\.[^]]*\['"$1"'\]:\]' && return 0
+    sleep 1
+  done
+  return 1
+}
 # A running SecurityAgent would be reused by a new prompt (no new process to see): start only when none runs.
 for _ in $(seq 1 120); do [ -z "$(agents)" ] && break; sleep 5; done
 if [ -n "$(agents)" ]; then echo "not run: a SecurityAgent is already running (a prompt couldn't be told apart)"; $LSR -u "$COPY" 2>/dev/null; rm -rf "$COPY"; exit 3; fi
@@ -34,10 +44,11 @@ stop_run() {
   for p in $tree; do kill -0 "$p" 2>/dev/null && kill -KILL "$p" 2>/dev/null; done
 }
 while kill -0 $RUN 2>/dev/null; do
-  if [ -n "$(comm -13 <(echo "$before_agents") <(agents) | grep -v '^$')" ]; then
-    prompt=true; stop_run
-    break
-  fi
+  for a in $(comm -13 <(echo "$before_agents") <(agents) | grep -v '^$'); do
+    if lock_screen "$a"; then echo "the Mac was unlocked during the run (the lock screen's SecurityAgent, no keychain prompt)"; before_agents=$(printf '%s\n%s\n' "$before_agents" "$a" | sort)
+    else prompt=true; fi
+  done
+  if [ "$prompt" = true ]; then stop_run; break; fi
   sleep 0.5
 done
 wait $RUN 2>/dev/null; code=$?

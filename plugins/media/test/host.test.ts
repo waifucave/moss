@@ -255,6 +255,39 @@ describe("saving and exporting through MOSS's files", () => {
   });
 });
 
+describe("which project, and what is there already", () => {
+  const two = async () => {
+    const files = fakeFiles({ "home/S/There.fcproj": new Uint8Array([1]), "home/S/there.gif": new Uint8Array([2]), "home/S/B.fcproj": new Uint8Array([3]) });
+    const frames = new Frames();
+    const p = await panel(frames, { session: "s_2", state: { name: "A.fcproj", target: "home/S/A.fcproj" }, answer: (m) => (m.op === "save" ? { saved: true, name: "A.fcproj", to: "home/S/A.fcproj" } : m.op === "copy" ? PROJECT : m.op === "export" ? gif : m.op === "call" && m.method === "screenshot" ? { result: { data: "iVBORw0KGgo=" } } : undefined) });
+    const as = (session: string) => async (tool: string, args: Record<string, unknown> = {}) => textOf(await runTool(deps(frames, files, { caller: async () => session }), tool, args));
+    return { files, frames, p, one: as("s_1"), own: as("s_2") };
+  };
+
+  test("the first line names the project, and the session when the panel isn't the caller's own", async () => {
+    const w = await two();
+    for (const [tool, args] of [["MediaInspect", {}], ["MediaExecute", { command: "x" }], ["MediaScreenshot", {}]] as const) {
+      expect([tool, (await w.own(tool, args)).split("\n")[0]]).toEqual([tool, "In A.fcproj (the Video panel):"]);
+      expect([tool, (await w.one(tool, args)).split("\n")[0]]).toEqual([tool, "In A.fcproj (the Video panel of session s_2):"]);
+    }
+    expect(await w.one("MediaSave")).toBe("Saved A.fcproj to home/S/A.fcproj (the Video panel of session s_2).");
+  });
+
+  test("a copy or an export over a file that is there is refused without replace: true, and never goes over a project that is open", async () => {
+    const w = await two();
+    expect(await w.own("MediaSave", { path: "home/S/There.fcproj" })).toBe("Nothing was written: There.fcproj is already there and isn't the open project. Pass replace: true to write over it, or give another path.");
+    expect(await w.own("MediaExport", { format: "gif", path: "home/S/there.gif" })).toBe("Nothing was written: there.gif is already there and isn't the open project. Pass replace: true to write over it, or give another path.");
+    expect([w.files.store.get("home/S/There.fcproj"), w.files.store.get("home/S/there.gif")]).toEqual([new Uint8Array([1]), new Uint8Array([2])]);
+    expect(w.p.asked).toEqual([]);
+    expect(await w.own("MediaSave", { path: "home/S/There.fcproj", replace: true })).toStartWith("Saved There.fcproj");
+    expect(await w.own("MediaExport", { format: "gif", path: "home/S/there.gif", replace: true })).toStartWith("Exported GIF");
+    const other = await panel(w.frames, { session: "s_1", state: { name: "B.fcproj", target: "home/S/B.fcproj", dirty: true, activeAt: 0 } });
+    expect(await w.own("MediaSave", { path: "home/S/B.fcproj", replace: true })).toBe("Nothing was written: B.fcproj is open in the Video panel of session s_1, and an open project is never written over. Give another path.");
+    expect(w.files.store.get("home/S/B.fcproj")).toEqual(new Uint8Array([3]));
+    expect(other.asked).toEqual([]);
+  });
+});
+
 describe("the media a project records: read only from beside it", () => {
   const CLIP = new Uint8Array([9, 9, 9]);
   const world = () => fakeFiles({ "home/S/work/A.fcproj": PROJECT, "home/S/work/clip.mov": CLIP, "home/S/work/media/deep.mov": CLIP, "home/S/up.mov": new Uint8Array([7]), "/etc/abs.mov": new Uint8Array([8]) });

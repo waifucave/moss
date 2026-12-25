@@ -1,43 +1,38 @@
 import XCTest
 @testable import MossPhoneKit
 
-/// A card under a finger stays where it is, and what is said where this phone can't answer.
+/// The card under a finger stays in the message box, and what is said where this phone can't answer.
 @MainActor final class CardHoldTests: XCTestCase {
-    private func look(_ n: Int, _ cards: [String] = ["a"]) -> CardHold.Look {
-        .init(messages: (0..<n).map { ChatMessage(id: "c1#\($0)", role: .agent, text: "\($0)", at: Int64($0)) },
-              cards: cards.map { var c = SampleData.heldCard(away: false); c = Card(id: $0, kind: c.kind, session: "c1", issuedAt: 0, expiresAt: .max, hash: c.hash, fields: c.fields, options: c.options); return c },
-              question: nil, writing: false)
-    }
-    private func held() -> CardHold {
-        let hold = CardHold()
-        hold.open = ["a"]
-        hold.live = look(2)
-        hold.stands("a", .init(content: 0, screen: .zero), .init(content: 100, screen: CGRect(x: 0, y: 100, width: 300, height: 200)), newest: "1", goes: false, in: nil)
-        return hold
+    private func card(_ id: String) -> Card {
+        let c = SampleData.heldCard(away: false)
+        return Card(id: id, kind: c.kind, session: "c1", issuedAt: 0, expiresAt: .max, hash: c.hash, fields: c.fields, options: c.options)
     }
 
-    func testAFingerOnACardKeepsWhatIsDrawnUntilAMomentAfterItLifts() async throws {
-        let hold = held()
-        hold.touched(CGPoint(x: 20, y: 20))
-        XCTAssertNil(hold.look, "beside the card nothing is held")
-        hold.touched(CGPoint(x: 20, y: 150))
-        hold.live = look(5)
-        XCTAssertEqual(hold.look?.messages.count, 2)
-        hold.touched(nil)
-        XCTAssertNotNil(hold.look, "a press is made as the finger lifts")
-        hold.touched(CGPoint(x: 20, y: 150))
+    // The card stands in the message box now, one at a time: what is held is that card, not the conversation above it.
+    func testAFingerOnACardKeepsItUntilAMomentAfterItLifts() async throws {
+        let hold = CardHold()
+        hold.asking = card("a")
+        XCTAssertNil(hold.card, "nobody touches it")
+        hold.touched(true)
+        hold.asking = card("b")
+        XCTAssertEqual(hold.card?.id, "a", "answered elsewhere: the next one doesn't come under the finger")
+        hold.touched(false)
+        XCTAssertEqual(hold.card?.id, "a", "a press is made as the finger lifts")
+        hold.touched(true)
         try await Task.sleep(for: .milliseconds(400))
-        XCTAssertEqual(hold.look?.messages.count, 2, "it came down again")
-        hold.touched(nil)
+        XCTAssertEqual(hold.card?.id, "a", "it came down again")
+        hold.touched(false)
         try await Task.sleep(for: .milliseconds(400))
-        XCTAssertNil(hold.look)
+        XCTAssertNil(hold.card)
     }
 
     func testAnAnsweredCardIsLetGo() {
-        let hold = held()
-        hold.touched(CGPoint(x: 20, y: 150))
-        hold.open = ["b"]
-        XCTAssertNil(hold.look)
+        let hold = CardHold()
+        hold.asking = card("a")
+        hold.touched(true)
+        hold.touched(false)
+        hold.asking = card("b")
+        XCTAssertNil(hold.card)
     }
 
     func testWhereAnAnswerIsGivenThatThisPhoneCannotGive() {

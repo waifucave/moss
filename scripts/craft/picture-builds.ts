@@ -69,7 +69,9 @@ async function buildDigests(repo: string, job: number): Promise<string> {
 }
 
 /** What a Craft build is made from: the pins, the patches, the build's scripts and its workflow. */
-export const BUILD_SOURCES = ["vendor/craft", "scripts/craft", ".github/workflows/craft-build.yml", ":!scripts/craft/picture-builds.ts", ":!scripts/craft/*.test.ts"];
+export const BUILD_SOURCES = ["vendor/craft", "scripts/craft", ".github/workflows/craft-build.yml", ":!scripts/craft/picture-builds.ts", ":!scripts/craft/*.test.ts",
+  // The release's own workflow and page: craft-build uses neither.
+  ":!vendor/craft/release/release.yml", ":!vendor/craft/release/README.md"];
 
 /** Whether the build's commit had the same sources as this checkout: a change elsewhere needs no new build. */
 function sameSources(built: string, head: string): boolean {

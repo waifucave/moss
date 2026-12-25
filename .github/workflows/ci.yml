@@ -3307,7 +3307,7 @@ jobs:
   # OK card, whose text is read against its manifest, and the panel's own "Get the tool" makes the engine fetch baguette from its pinned address, check
   # the pinned size and SHA-256 and unpack it. Printed as `ROW ...` lines in this job's log. The tool is fetched here and nowhere else: the unit refuses
   # anything but a GitHub-hosted runner. Not a part of either gate and not of any acceptance matrix: by hand with `only=preview-device`, and in a scoped run
-  # that changes the plugin, the plugin host's outside code or the unit's step file (the `previewdevice` area, scripts/ci-changes.ts, a parked one).
+  # that changes the plugin or the unit's own scripts (the `previewdevice` area, scripts/ci-changes.ts, a parked one).
   preview-device:
     name: preview-device (macos-26, Xcode 26.6)
     needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]

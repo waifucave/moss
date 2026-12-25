@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { answerOf, callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
@@ -541,7 +541,7 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       const imp = await tool(ctx, run, "MediaOpen", { path: await treePath(ctx, DOCS.clip), app: "video" });
       if (!/^Imported/.test(imp.text)) fail(`MediaOpen of the clip: ${imp.text.slice(0, 200)}`);
       const seen = await tool(ctx, run, "MediaInspect", { app: "video", what: "media" });
-      const item = (JSON.parse(seen.text) as { media?: { item: number }[] }).media?.[0]?.item ?? fail("the editor lists no media after the import");
+      const item = (JSON.parse(answerOf(seen.text)) as { media?: { item: number }[] }).media?.[0]?.item ?? fail("the editor lists no media after the import");
       await tool(ctx, run, "MediaExecute", { app: "video", command: "file.newSequenceFromClip", params: { items: [item] } });
       return "a clip imported and a sequence made of it";
     }
@@ -689,7 +689,7 @@ async function untouched(ctx: ExampleCtx, run: Run, plugin: string): Promise<str
   const offer = (await inLayer<boolean>(ctx, plugin, `!!document.querySelector('[data-office-panel=gridcraft] [data-office-saveas-offer]')`)) === true;
   const ui = (await tool(ctx, run, "OfficeInspect", { app: "sheets", what: "ui" }, true)).text;
   let state: { scroll?: unknown; documents?: { dirty?: unknown }[] } = {};
-  try { state = JSON.parse(ui) as typeof state; } catch { /* said below */ }
+  try { state = JSON.parse(answerOf(ui)) as typeof state; } catch { /* said below */ }
   const scroll = Array.isArray(state.scroll) ? (state.scroll as unknown[]).slice(0, 2).join(",") : "unread";
   const editorDirty = (state.documents ?? []).some((d) => d.dirty === true);
   say(`sheets untouched: unsaved_dot=${dirty} saveas_offer=${offer} editor_dirty=${editorDirty} scroll=${scroll} (0,0: the sheet shown from A1)`);
@@ -1052,7 +1052,7 @@ async function sampleStrip(ctx: ExampleCtx, panel: EditorSpec, inner: [number, n
   if (sheetsRun === undefined) return "no coding session";
   const ui = (await tool(ctx, sheetsRun, "OfficeInspect", { app: "sheets", what: "ui" }, true)).text;
   let grid: unknown;
-  try { grid = (JSON.parse(ui) as { grid?: unknown }).grid; } catch { return "the editor's interface state is not JSON"; }
+  try { grid = (JSON.parse(answerOf(ui)) as { grid?: unknown }).grid; } catch { return "the editor's interface state is not JSON"; }
   if (!Array.isArray(grid) || grid.length !== 4) return "the editor gave no grid rect";
   const [gl, gt, , gh] = grid as number[];
   const v = await inLayer<string>(ctx, panel.plugin, `(() => { const c = document.querySelector('[data-office-panel=gridcraft] canvas'); if (!c) return ''; const r = c.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, vw: innerWidth, vh: innerHeight }); })()`);

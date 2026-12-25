@@ -490,7 +490,7 @@ describe("DurableSessionHost on disk", () => {
 
   test("an agent that keeps its notes gets them with its next turn: one given while it works too, and over a restart those of a turn that took none", async () => {
     const { home, clock, host } = durable();
-    const keeper = () => { const d = new FakeSessionDriver({ canFold: false }), got: string[][] = [], turn = d.turn.bind(d); d.turn = (i, c) => { got.push([i.text, ...(i.text.startsWith("/") ? [] : c.takeNotes?.() ?? []).map((n) => n.text)]); return turn(i, c); }; return Object.assign(d, { got, keepsNotes: () => true }); };
+    const keeper = () => { const d = new FakeSessionDriver({ canFold: false }), got: string[][] = [], turn = d.turn.bind(d); const said = (i: TurnInput) => ("text" in i ? i.text : ""); d.turn = (i, c) => { got.push([said(i), ...(said(i).startsWith("/") ? [] : c.takeNotes?.() ?? []).map(said)]); return turn(i, c); }; return Object.assign(d, { got, keepsNotes: () => true }); };
     const note = (text: string): DeliveredInput => ({ from: "note", label: "Project", text, by: { kind: "core" } });
     const spec = { id: "c_lead", kind: "coding" as const, computer: "Studio", backend: "codex", root: "home/Studio/a" };
     const d1 = keeper();

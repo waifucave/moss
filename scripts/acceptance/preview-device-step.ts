@@ -23,7 +23,7 @@ import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
 import { notOnLinux } from "./not-on-linux";
 import { buildPluginForShipping, hostShipTarget } from "../../packages/core/src/registry/ship";
 
-export const PREVIEW_CARD_STEP = "preview-device: the preview plugin installs from its folder behind its OK card, which names xcrun and plutil and names baguette in one line (its download, size and host, the program it runs outside the sandbox and the process it keeps running), pressed in the window";
+export const PREVIEW_CARD_STEP = "preview-device: the preview plugin installs from its folder behind its OK card, which names xcrun, plutil and sips and names baguette in one line (its download, size and host, the program it runs outside the sandbox and the process it keeps running), pressed in the window";
 export const PREVIEW_DOWNLOAD_STEP = "preview-device: the panel's \"Get the tool\" pressed, the engine fetches baguette from its pinned address, checks the pinned size and SHA-256 and unpacks it, and the program is in the unpacked folder and executable";
 export const PREVIEW_DEVICE_STEPS = [PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP] as const;
 
@@ -100,6 +100,12 @@ export async function previewHardwareUnit(): Promise<void> {
       await simctl("shutdown", phone.udid);
       row("runtime shutdown=confirmed");
     }
+    // The agents' tool on the same helper, through the plugin's own code: a small app read as text, tapped by name, typed into, turned and left.
+    const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy, phone.udid], { stdout: "inherit", stderr: "inherit" });
+    const limit = setTimeout(() => tool.kill("SIGKILL"), 15 * 60_000);
+    const code = await tool.exited;
+    clearTimeout(limit);
+    if (code !== 0) fail("the Simulator tool's checks ended with " + code + ": its FAIL lines are above");
   } finally {
     if (helperCopy) rmSync(helperCopy, { recursive: true, force: true });
     helperCopy = undefined;
@@ -319,7 +325,7 @@ export async function previewCardStep(ctx: ExampleCtx): Promise<string> {
   const placed = [...ctx.appLog().matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].at(-1)?.[1] ?? "not logged";
   row(`card pressed placed=${placed}`);
   await until(`${COPY_ID} running after its OK`, 60_000, async () => ((await stateOf(ctx)) === "running" ? true : undefined), async () => `plugin.get says ${JSON.stringify(await rpc.request("plugin.get", { id: COPY_ID }).catch(() => null)).slice(0, 400)}`);
-  return `the plugin installed behind one OK card (placed ${placed}) that names xcrun and plutil and names baguette in one line, as its manifest says; it runs after the press`;
+  return `the plugin installed behind one OK card (placed ${placed}) that names xcrun, plutil and sips and names baguette in one line, as its manifest says; it runs after the press`;
 }
 
 // ---- step 2: the engine fetches the tool ----

@@ -1,0 +1,35 @@
+import MossPhoneCore
+import MossEngineClient
+import MossPhoneKit
+import XCTest
+@testable import MossEngineCore
+
+/// What a message of a bot's conversation is besides its words (`SessionItem.note`), as the conversation has it.
+final class MessageNoteMappingTests: XCTestCase {
+    private func item(_ seq: UInt64, _ kind: ItemKind, _ note: MessageNote? = nil) -> LinkItem {
+        Records.item(MossPhoneCore.SessionItem(id: "b#\(seq)", session: "b", seq: seq, at: 1_000, late: false, kind: kind, note: note))
+    }
+    private let to = ReplyNote(message: "m3-aaaaa", thread: "m1-aaaaa", said: ReplySaid(byPerson: true, text: "at what time?", files: [], takenBack: false))
+    private var link: ReplyLink { ReplyLink(id: "b#3", thread: "b#1", said: .init(mine: true, text: "at what time?")) }
+
+    func testWhatAMessageAnswersItsReactionsAndThatItWasCorrected() throws {
+        let note = MessageNote(message: "m5-aaaaa", replyTo: to, person: [ReactionMark(piece: "1", emoji: "👍")], bot: "✅", edited: 9, withMessage: false)
+        guard case .message(let m) = item(5, .assistant(text: "At nine.", files: []), note) else { return XCTFail() }
+        XCTAssertEqual([m.message, m.replyTo, m.thread, m.reaction], ["m5-aaaaa", "b#3", "b#1", "✅"])
+        XCTAssertEqual(m.replied, link.said)
+        XCTAssertEqual(m.reactions, ["1": "👍"])
+        XCTAssertTrue(m.edited)
+        // An older MOSS says none of it.
+        guard case .message(let plain) = item(5, .assistant(text: "At nine.", files: [])) else { return XCTFail() }
+        XCTAssertEqual(plain, ChatMessage(id: "b#5", role: .agent, text: "At nine.", at: 1_000))
+    }
+
+    func testBubblesReactionsAndAMessageTakenBack() throws {
+        XCTAssertEqual(item(6, .replyBubble(text: "At nine.", first: true, replyTo: to)), .replyBubble("At nine.", first: true, answers: link))
+        XCTAssertEqual(item(7, .messageReaction(message: "m5-aaaaa", of: 5, byPerson: true, piece: "f1", emoji: nil)), .reacted(of: 5, mine: true, piece: "f1", emoji: nil))
+        let note = MessageNote(message: "m5-aaaaa", replyTo: nil, person: [], bot: nil, edited: nil, withMessage: false)
+        guard case .message(let gone) = item(5, .messageGone(byPerson: false), note) else { return XCTFail() }
+        XCTAssertTrue(gone.takenBack)
+        XCTAssertEqual([gone.message, gone.text], ["m5-aaaaa", ""])
+    }
+}

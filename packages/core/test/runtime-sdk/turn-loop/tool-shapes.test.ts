@@ -1,5 +1,5 @@
-// The house rule for what a model reads and writes, held for every tool of the engine's own (a bot's and an agent's) and every input that comes without a
-// call: one word for one thing, an id beside a name, one form for times, one set of status words, and a cut that says how much is missing.
+// The house rule for what a model reads and writes, held for every tool of the engine's own (a bot's and an agent's), the simulator's (plugins/preview; no
+// other plugin's is held here) and every input that comes without a call: one word for one thing, an id beside a name, one form for times, one set of status words, and a cut that says how much is missing.
 // A tool made in a file this doesn't know fails here: add its maker to `tools()`, or its file to `PASSES_ON` when it only hands others' tools on.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -17,6 +17,7 @@ import { windowsShellTools } from "../../../src/fence/win-shell-tools";
 import { agentToolDefs } from "../../../src/agents/tools";
 import { requestAccessTool } from "../../../src/approvals/request-access";
 import { appScreenshotToolDef } from "../../../src/bots/app-screenshot";
+import { messageTools } from "../../../src/bots/messages/tools";
 import { recordToolDefs } from "../../../src/bots/records-tools";
 import { botToolDefs, describeSession } from "../../../src/bots/tools";
 import { timeWords } from "../../../src/clock/time-words";
@@ -30,6 +31,7 @@ import { deviceLineText } from "../../../src/sessions/device-line";
 import { getFileTool } from "../../../src/sessions/get-file-tool";
 import { sendFileTool } from "../../../src/sessions/send-file-tool";
 import { settingsTools } from "../../../src/settings-list/bot-tools";
+import { tools as simulatorTools } from "../../../../../plugins/preview/host/tools";
 import { secretsTool } from "../../../src/settings-list/secrets-tool";
 import { computerTools } from "../../../src/tree/computer-tools";
 import { environmentNames, environmentOf } from "../../../src/tree/environment-names";
@@ -44,10 +46,10 @@ function tools(): Def[] {
   const group = new HarnessGroup({ routing: { tools: environments }, exec: {} } as never).defs();
   if (group.length !== GROUP_TOOLS.length) throw new Error("the harness group isn't whole here");
   return [
-    ...botToolDefs(none, "s_1"), ...agentToolDefs(none, none, stop), routineToolDef(none, none), ...recordToolDefs(none, "s_1"),
+    ...botToolDefs(none, "s_1"), ...agentToolDefs(none, none, stop), routineToolDef(none, none), ...recordToolDefs(none, "s_1"), ...messageTools({} as never),
     ...workshopToolDefs(none, none), appScreenshotToolDef(none, none), requestAccessTool(none, none, () => undefined),
     ...settingsTools(none), secretsTool(none, { prompts: {} } as never), glossaryTool(none), runToolDef(none), getFileTool(none), sendFileTool(none),
-    ...environments, ...group, chatDeleteTool({ remove: none })!, ...windowsShellTools(none),
+    ...environments, ...group, chatDeleteTool({ remove: none })!, ...windowsShellTools(none), ...simulatorTools,
     { name: RESOURCES_NAME, description: RESOURCES_DESCRIPTION, inputSchema: RESOURCES_SCHEMA },
     ...BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, SESSIONS, ROUTINES, TERMINAL, PANEL, WORKSPACE, SETTINGS,
   ];
@@ -57,7 +59,7 @@ function tools(): Def[] {
 const HELD = [
   "agents/chat.ts", "fence/win-shell-tools.ts",
   "agents/bridge/group.ts", "agents/bridge/panel.ts", "agents/bridge/routines.ts", "agents/bridge/sessions.ts", "agents/bridge/settings.ts", "agents/bridge/terminal.ts", "agents/bridge/tools.ts",
-  "agents/bridge/workspace.ts", "agents/tools.ts", "approvals/request-access.ts", "bots/app-screenshot.ts", "bots/edit-bot.ts", "bots/records-tools.ts", "bots/tools.ts", "registry/workshop.ts", "routines/tool.ts",
+  "agents/bridge/workspace.ts", "agents/tools.ts", "approvals/request-access.ts", "bots/app-screenshot.ts", "bots/edit-bot.ts", "bots/messages/tools.ts", "bots/records-tools.ts", "bots/tools.ts", "registry/workshop.ts", "routines/tool.ts",
   "runtime-sdk/turn-loop/glossary.ts", "sessions/get-file-tool.ts", "sessions/send-file-tool.ts", "settings-list/bot-tools.ts", "settings-list/secrets-tool.ts", "tree/computer-tools.ts", "tree/run-tool.ts",
 ];
 /** Files that hand on tools made elsewhere (a plugin's, the runtime's) or put a held one on a list, and make none of their own. */

@@ -196,7 +196,7 @@ const moreTools = [
   ["OfficeOpen", "Office"], ["mcp__moss__office__docs", "Documents"], ["mcp__moss__office__sheets", "Sheets"],
   ["mcp__moss__office__slides", "Slides"], ["PDF", "PDF"], ["CreativeOpen", "Design"], ["Vector", "Vector"], ["LibraryAdd", "Photos"],
   ["MediaExecute", "Video"], ["Motion", "Motion"], ["scene_add", "3D"], ["mochi_describe", "Mochi Maker"],
-  ["PreviewLaunch", "Preview"], ["ImageGen", "Image creation"], ["view_image", "Images"], ["speak", "Voice"],
+  ["Simulator", "Preview"], ["ImageGen", "Image creation"], ["view_image", "Images"], ["speak", "Voice"],
   ["set_mood", "Mood"], ["toggle_outfit", "Character"], ["set_expression", "Expressions"], ["celebrate", "Celebrate"],
   ["mcp__sample__run", "Plugins"], ["other", "Other tools"],
 ] as const;

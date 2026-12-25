@@ -57,7 +57,7 @@
     "design": ["creativestatus", "creativeopen", "creativecommands", "creativeinspect", "creativeexecute", "creativerequest", "creativesave", "creativescreenshot"],
     "cube": ["sceneadd", "sceneaddmodel", "sceneclear", "scenedecimate", "sceneexport", "scenelook", "scenepaint", "scenepose", "sceneposereset", "sceneread", "sceneremove", "scenerename", "scenereparent", "scenerig", "scenesetmaterial", "scenesetvisible", "scenetransform"],
     "mochi": ["mochistatus", "mochidescribe", "mochiquery", "mochihistory", "mochirun", "mochigenerate", "mochiedit", "mochiexecute", "mochipreview", "mochiundo", "mochiredo", "mochidiff", "mochirender", "mochisweep", "mochievaluate", "mochivalidate", "mochiexport", "mochiexportmovie"],
-    "preview": ["previewdevices", "previewboot", "previewinstall", "previewlaunch", "previewscreenshot", "previewtap", "previewswipe", "previewtype", "previewkey"],
+    "preview": ["simulator", "previewdevices", "previewboot", "previewinstall", "previewlaunch", "previewscreenshot", "previewtap", "previewswipe", "previewtype", "previewkey"],
     "worktree": ["enterworktree", "exitworktree"],
     "library": ["skill", "listskills"],
     "bell": ["pushnotification", "readnotifications"],

@@ -136,7 +136,7 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   for (const [ago, from, text] of TALK) fake.say(REPLIES, { type: from === "user" ? "user_message" : "assistant_message", text, ts: Date.now() - ago * 60_000 });
   // Sites everybody knows, by their signs.
   fake.say("juniper", { type: "user_message", text: "Which walk was it again? https://www.youtube.com/watch?v=aqz-KE-bpKQ", clientName: "MOSS" });
-  fake.say("juniper", { type: "assistant_message", text: "The walk is on https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nThe ferry's own page is https://example.org/ferry" });
+  fake.say("juniper", { type: "assistant_message", text: "The walk is on https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nI fixed the ferry times in https://github.com/example/coast-walks/commit/4f1c9a27be03d5586ac1f0e97d2b84c6a5e3107d\n\nThe ferry's own page is https://example.org/ferry" });
   // Two questions at once: a card each.
   fake.say("juniper", { type: "question_asked", callId: "ask_pair", questions: [
     { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
@@ -217,6 +217,8 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
   // What is said next and answers something, until it is heard; then by its id. And each bot's newest message of the person's.
   const coming: { bot: string; text: string; mark: Mark }[] = [], byId = new Map<string, Mark>(), lastMine = new Map<string, string>();
   const threads = new Map<string, number>();
+  // The person's own reactions, and each message as it was last given, to give it again with them.
+  const own = new Map<string, Record<string, string>>(), given = new Map<string, Message>(), listening = new Set<(bot: string, m: Message) => void>();
   /** Two answers in the thread, then one beside it, which closes it. */
   const answerInThread = async (bot: string): Promise<void> => {
     const mine = ++turn, n = (threads.get(bot) ?? 0) + 1;
@@ -242,7 +244,8 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     if (i >= 0) byId.set(at, coming.splice(i, 1)[0]!.mark);
     if (bot === REPLIES) idOf.set(m.text, m.id);
     const { to, toId, ...said } = byId.get(at) ?? (bot === REPLIES ? marks.get(m.text) : undefined) ?? {}, id = toId ?? (to !== undefined ? idOf.get(to) : undefined);
-    return { ...m, ...said, ...(id !== undefined ? { replyTo: id } : {}) };
+    given.set(at, m);
+    return { ...m, message: m.id, ...said, ...(own.has(at) ? { ownReactions: own.get(at)! } : {}), ...(id !== undefined ? { replyTo: id } : {}) };
   };
   // What waits behind the bell: answered on its page, it is gone from the list.
   const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), frames = new Set<(f: PictureFrameView) => void>(), heights = new Set<(id: string, height: number, place?: "box" | "bell") => void>();
@@ -250,7 +253,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
   engine.onView((v) => { for (const fn of views) fn(withCards(v)); });
   return {
     view: async () => withCards(engine.view()), onView: (fn) => { views.add(fn); return () => views.delete(fn); }, showing: () => {}, pendingShow: async () => undefined, onShow: none,
-    conversation: async (bot, before) => { const page = await engine.conversation(bot, before); return "messages" in page ? { ...page, messages: page.messages.map((m) => marked(bot, m)) } : page; }, onMessage: (fn) => engine.onMessage((bot, m) => fn(bot, marked(bot, m))), onConversationReset: (fn) => engine.onConversationReset(fn),
+    conversation: async (bot, before) => { const page = await engine.conversation(bot, before); return "messages" in page ? { ...page, messages: page.messages.map((m) => marked(bot, m)) } : page; }, onMessage: (fn) => { listening.add(fn); const off = engine.onMessage((bot, m) => fn(bot, marked(bot, m))); return () => { listening.delete(fn); off(); }; }, onConversationReset: (fn) => engine.onConversationReset(fn),
     copyOf,
     handFile: async (bot, file) => { const item = keep(file); for (const fn of handed) fn(bot, [item]); },
     onHanded: (fn) => { handed.add(fn); return () => handed.delete(fn); },
@@ -270,7 +273,12 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     libraryPreview: async (id) => { const picture = drawn.get(id); return picture === undefined ? {} : { picture }; },
     // A copy in the mockup's temporary folder opens, in whatever app this computer opens such a file with.
     openShown: async (file, action) => { const path = await copyOf(file); return { ok: await Bun.spawn(["open", ...(action === "reveal" ? ["-R"] : []), path]).exited === 0 }; },
-    react: async () => ({ ok: true }),
+    react: async (bot, message, emoji, piece = "0") => {
+      const at = `${bot}/${message}`, { [piece]: _was, ...rest } = own.get(at) ?? {}, m = given.get(at);
+      own.set(at, emoji === null ? rest : { ...rest, [piece]: emoji });
+      if (m !== undefined) for (const fn of listening) fn(bot, marked(bot, m));
+      return { ok: true };
+    },
     send: async (bot, text, images, files, about, replyTo) => {
       if (replyTo !== undefined) coming.push({ bot, text, mark: { toId: replyTo } });
       const those = (ids: readonly string[] | undefined) => (ids ?? []).flatMap((id) => attached.get(id) ?? []);

@@ -212,6 +212,13 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var sent: [(String, String, [String])] = []
     func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
     var waits: [String] = []
+    var replies: [(text: String, to: String)] = []
+    var reactions: [String] = []
+    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String) async throws -> UInt64 { replies.append((text, message)); return 1 }
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { reactions.append("\(message) \(piece) \(emoji ?? "-") \(words)") }
+    func thread(session: String, message: String) async throws -> LinkPage {
+        LinkPage(session: session, items: [(5, .message(ChatMessage(id: "s1#5", role: .agent, text: "Shall I?", at: 1)))], hasMore: false)
+    }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) { (name, "bots/a/\(name)") }
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String { "staged/1.png" }
     func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { FilePiece(size: 5, bytes: Data("bytes".utf8), next: nil) }
@@ -546,6 +553,44 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy))))
         XCTAssertEqual(Delivery.notDelivered(why: DeliveryWords.stoppedBeforeRunWhy).label, "Not run: you pressed Stop before it ran")
         XCTAssertEqual(message("s1#7")?.text, "Interrupted", "an aborted turn is noted")
+    }
+
+    /// A bot's message corrected and taken back while its conversation is open: the screens hear both at once.
+    func testABotsMessageIsCorrectedAndTakenBackLive() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        conn.push(.sessionItem(session: "s1", seq: 5, item: .message(ChatMessage(id: "s1#5", role: .agent, text: "It leaves at 9:14.", at: 1))))
+        conn.push(.sessionItem(session: "s1", seq: 6, item: .corrected(of: 5, text: "It leaves at 9:40.")))
+        conn.push(.sessionItem(session: "s1", seq: 7, item: .reacted(of: 5, mine: true, piece: "1", emoji: "👍")))
+        conn.push(.sessionItem(session: "s1", seq: 7, item: .delivery(messages: [5], change: .takenBack, why: nil)))
+        conn.push(.sessionItem(session: "s1", seq: 8, item: .message(ChatMessage(id: "s1#8", role: .note, text: "The end", at: 2))))
+        var seen: [EngineEvent] = []
+        var it = stream.makeAsyncIterator()
+        func ended() -> Bool { seen.contains { if case .message(_, let m) = $0 { return m.id == "s1#8" }; return false } }
+        while !ended(), let e = await it.next() { seen.append(e) }
+        XCTAssertTrue(seen.contains(.corrected(subject: "s1", id: "s1#5", text: "It leaves at 9:40.")))
+        XCTAssertTrue(seen.contains(.reacted(subject: "s1", id: "s1#5", mine: true, piece: "1", emoji: "👍")))
+        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .takenBack)))
+    }
+
+    /// An answer to a message, a reaction to one bubble, and a whole thread go to the environment and come back as the bot's conversation has them.
+    func testAReplyAReactionAndAThread() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        _ = try await c.bots()
+        try await c.send(session: "s1", text: "at what time?", clientMessageId: "c-1", images: [], files: ["bots/a/x"], replyTo: "m5-aaaaa")
+        try await c.send(session: "s1", text: "hello", clientMessageId: "c-2", images: [], files: [], replyTo: nil)
+        XCTAssertEqual(conn.replies.map { [$0.text, $0.to] }, [["at what time? [File #1]", "m5-aaaaa"]])
+        XCTAssertEqual(conn.sent.map(\.1), ["hello"])
+        try await c.react(session: "s1", message: "m5-aaaaa", piece: "1", emoji: "👍", words: "Shall I?")
+        XCTAssertEqual(conn.reactions, ["m5-aaaaa 1 👍 Shall I?"])
+        let thread = try await c.thread(session: "s1", message: "m5-aaaaa")
+        XCTAssertEqual(thread.messages.map { [$0.id, $0.role == .bot ? "bot" : "?"] }, [["s1#5", "bot"]])
     }
 
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
@@ -957,6 +1002,8 @@ final class ClientTests: XCTestCase {
         let (c, _) = client(conn)
         try await c.send(session: "s1", text: "Look", clientMessageId: "m1", images: ["staged/1.png"], files: ["bots/a/f.pdf"])
         XCTAssertEqual(conn.sent.first?.1, "Look [Image #1] [File #1]")
+        try await c.send(session: "s1", text: "", clientMessageId: "m2", images: ["staged/2.png"], files: [])
+        XCTAssertEqual(conn.sent.last?.1, "[Image #1]", "a picture without a word")
     }
 
     func testUnpairForgetsEveryComputerAndWipesTheStore() async throws {

@@ -45,7 +45,8 @@ enum SettingsTabsChecks {
 
     private static func named(_ id: String) -> (XCUIElementSnapshot) -> Bool { { $0.identifier == id && !$0.label.isEmpty } }
 
-    /// The first page lists the tabs top to bottom in `ids` order, each read by VoiceOver as its name and a value.
+    /// The first page lists the tabs top to bottom in `ids` order, each read by VoiceOver as its name. (No line of explanation stands under one
+    /// since 2026-12-24; a short value only where one says something.)
     static func firstPageListsTheTabs(_ bundle: String, ids: [String], names: [String]) {
         let app = launch(bundle)
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 20), "Settings is open")
@@ -66,7 +67,6 @@ enum SettingsTabsChecks {
             XCTAssertEqual(row.label, name, "VoiceOver names the tab")
             let value = row.value as? String ?? ""
             print("SETTABS row \(id) '\(row.label)' value '\(value)' top \(row.frame.minY)")
-            XCTAssertFalse(value.isEmpty, "VoiceOver reads the tab's line as its value")
         }
     }
 
