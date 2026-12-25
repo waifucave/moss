@@ -75,12 +75,12 @@ export class MidTurn {
   }
 
   /** The query as the ACP server reads it. */
-  watch(q: AcpQuery): AcpQuery {
+  watch(q: AcpQuery, seen?: (m: unknown) => void): AcpQuery {
     this.#q = q as AcpQuery & Controls;
     const self = this;
     return new Proxy(q, {
       get(target, prop, recv) {
-        if (prop === Symbol.asyncIterator) return () => self.#frames(target);
+        if (prop === Symbol.asyncIterator) return () => self.#frames(target, seen);
         if (prop === "interrupt") return () => self.#interrupt();
         const v = Reflect.get(target, prop, recv) as unknown;
         return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
@@ -88,9 +88,10 @@ export class MidTurn {
     });
   }
 
-  async *#frames(q: AcpQuery): AsyncGenerator<unknown> {
+  async *#frames(q: AcpQuery, seen?: (m: unknown) => void): AsyncGenerator<unknown> {
     try {
       for await (const m of q as AsyncIterable<unknown>) {
+        seen?.(m);
         const folded = hostInputFoldedCount(m);
         if (folded !== undefined) for (const s of this.#waiting.splice(0, folded)) s.settle("delivered");
         const msg = m as { type?: unknown; parent_tool_use_id?: unknown } & Counted;

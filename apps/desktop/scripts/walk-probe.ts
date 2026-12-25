@@ -331,10 +331,16 @@ export async function run(ctx: Ctx): Promise<void> {
   seam("MOSS_TEST_APPEARANCE_FILE", "light");
   seam("MOSS_TEST_WINDOW_SIZE_FILE", "1440x900");
   const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? "Studio";
-  const starts: { prompt: string; at: number }[] = [];
-  const start = async (dir: string, prompt: string): Promise<string> => { starts.push({ prompt, at: Date.now() }); return (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work/${basename(dir)}`, model: MODEL, prompt }, 60_000)).session; };
+  const starts: { prompt: string; at: number; given?: number }[] = [];
+  const start = async (dir: string, prompt: string): Promise<string> => {
+    const s: (typeof starts)[number] = { prompt, at: Date.now() };
+    starts.push(s);
+    const r = await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work/${basename(dir)}`, model: MODEL, prompt }, 60_000);
+    s.given = Date.now();
+    return r.session;
+  };
   /** How long each session took from being asked for to its first request to the model. */
-  const startsSaid = (): void => { for (const x of starts) { const a = model.asked().find((q) => q.kind === "turn" && q.said !== "" && q.at >= x.at && x.prompt.includes(q.said)); say(`a session's start: ${a === undefined ? "no request" : `${a.at - x.at} ms`} to its first request ("${x.prompt.slice(0, 40)}")`); } };
+  const startsSaid = (): void => { for (const x of starts) { const a = model.asked().find((q) => q.kind === "turn" && q.said !== "" && q.at >= x.at && x.prompt.includes(q.said)); say(`a session's start: ${a === undefined ? "no request" : `${a.at - x.at} ms`} to its first request, the call itself ${(x.given ?? x.at) - x.at} ms ("${x.prompt.slice(0, 40)}")`); } };
   const status = async (id: string) => (await rpc.request<{ session: { status?: string } }>("session.get", { id })).session.status;
   const ended = (id: string, ms = 120_000) => until(`the end of ${id}'s turn`, ms, async () => ((await status(id)) === "idle" ? true : undefined), 300);
   const row = (id: string) => `.cl-sidebar__row[data-session="${id}"]`;
