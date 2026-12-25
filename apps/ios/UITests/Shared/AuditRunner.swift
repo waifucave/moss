@@ -292,12 +292,12 @@ enum AuditRunner {
         return nil
     }
 
-    /// After an audit without an end: every element whose start or end is within 12 points of an edge it can be cut off at.
+    /// After an audit without an end: every element with a label whose start or end is within 12 points of an edge it can be cut off at.
     static func edges(_ root: XCUIElementSnapshot, name: String, size: String?) {
         var stack: [(XCUIElementSnapshot, [XCUIElementSnapshot])] = [(root, [])]
         while let (node, within) = stack.popLast() {
             for child in node.children { stack.append((child, within + [node])) }
-            for edge in within where scrolls.contains(edge.elementType) || edge === root {
+            for edge in within where !node.label.isEmpty && (scrolls.contains(edge.elementType) || edge === root) {
                 if [node.frame.minY, node.frame.maxY].contains(where: { y in abs(y - edge.frame.minY) < 12 || abs(y - edge.frame.maxY) < 12 }) {
                     print("IW AUDIT EDGE \(name) \(size ?? "default"): type \(node.elementType.rawValue) \(firstLine(node.label).prefix(40)) (frame \(node.frame)) at \(edge.frame)")
                 }
@@ -453,9 +453,12 @@ enum AuditRunner {
             }
             print("IW AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
-            // Dynamic type is checked at the large size; contrast and the rest at both.
-            var types: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait]
-            if size != nil { types.insert(.dynamicType) }
+            // Dynamic type is checked at the large size; contrast and the rest at both. The checks of the text's size and of clipped text run the page
+            // through every size, and it then stands where the shortest one left it: asked for together with contrast, contrast was measured at another
+            // place than the one the screen was brought to, at times with a text back at the edge (`sliver`, run 51736922703). They are asked for last.
+            let types: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .contrast, .trait]
+            var sizes: XCUIAccessibilityAuditType = [.textClipped]
+            if size != nil { sizes.insert(.dynamicType) }
             // A failed contrast that isn't known: nil when it isn't one, else the element's first label line.
             @MainActor func unknownFailedContrast(_ issue: XCUIAccessibilityAuditIssue, _ snapshot: XCUIElementSnapshot?) -> String? {
                 guard issue.auditType == .contrast, !issue.compactDescription.localizedCaseInsensitiveContains("nearly") else { return nil }
@@ -586,12 +589,10 @@ enum AuditRunner {
                 }
                 guard let next, try next(app, found) else { break }
                 found = Found()
-                // The checks of the text's size and of clipped text run through every size, and the page then stands where the shortest one left it: contrast
-                // was measured somewhere else. What the two find is counted nowhere (above), so they are asked for where the screen opens only.
-                types.subtract([.dynamicType, .textClipped])
                 try stand(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
             }
+            _ = try contrasts(sizes, evidence: false)
             // Ending the app can be slow on a loaded runner (the simulator then reports "Failed to terminate"): that one call,
             // and nothing else, sits in a non-strict expected failure. Then wait, bounded, for the process to be gone.
             let terminateOptions = XCTExpectedFailure.Options()
