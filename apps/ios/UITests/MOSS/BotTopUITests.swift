@@ -70,11 +70,12 @@ final class BotTopUITests: XCTestCase {
         let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
         XCTAssertTrue(bubble.waitForExistence(timeout: 30))
         bubble.swipeLeft()
-        let cancel = app.buttons["Cancel reply"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        // A reply is written in the message's thread (2026-12-24).
+        let thread = element(app, "reply-thread")
+        XCTAssertTrue(thread.waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-        cancel.tap()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: 10))
+        app.buttons["Close thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        XCTAssertTrue(thread.waitForNonExistence(timeout: 10))
         bubble.press(forDuration: 0.8)
         XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Copy"].exists)
@@ -88,7 +89,7 @@ final class BotTopUITests: XCTestCase {
         let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
         XCTAssertTrue(bubble.waitForExistence(timeout: 30))
         bubble.swipeLeft()
-        XCTAssertTrue(app.buttons["Cancel reply"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "reply-thread").waitForExistence(timeout: 10))
     }
 
     /// A drag that goes mostly up is the list's, however far it also goes to the left.
@@ -99,7 +100,7 @@ final class BotTopUITests: XCTestCase {
         let before = bubble.frame
         let from = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: -80, dy: -160)))
-        XCTAssertFalse(app.buttons["Cancel reply"].waitForExistence(timeout: 3))
+        XCTAssertFalse(element(app, "reply-thread").waitForExistence(timeout: 3))
         XCTAssertTrue(!bubble.exists || bubble.frame.minY < before.minY - 60, "the list went with the finger: \(before) to \(bubble.exists ? bubble.frame : .zero)")
     }
 
