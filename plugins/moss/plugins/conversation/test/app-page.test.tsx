@@ -6,20 +6,21 @@ import { mockRuntime } from "../gallery/mock-runtime";
 import { AppPage } from "../client/messages/AppPage";
 
 const runtime = mockRuntime({ cards: {} }, {});
-const real = Element.prototype.getBoundingClientRect;
+// (Set where it counts even after a file whose own stand-in is still there, and put back as it was found.)
+const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getBoundingClientRect");
 const at = document.elementFromPoint;
 beforeEach(() => {
   document.elementFromPoint = () => null;
   for (const [side, n] of [["clientWidth", 800], ["clientHeight", 600]] as const) Object.defineProperty(document.documentElement, side, { configurable: true, value: n });
   // The document has no layout: the conversation is 800 by 600, the page's own place 640 wide, its larger one what is under the bar.
-  Element.prototype.getBoundingClientRect = function (this: Element) {
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     if (this.classList.contains("cl-conv-page__place")) return new DOMRect(0, 40, 800, 552);
     if (this.classList.contains("cl-conv__stack")) return new DOMRect(0, 460, 800, 140);
     if (this.hasAttribute("data-moss-app-view")) return new DOMRect(80, 100, 640, 160);
     return new DOMRect(0, 0, 800, 600);
   };
 });
-afterEach(() => { cleanup(); Element.prototype.getBoundingClientRect = real; document.elementFromPoint = at; for (const side of ["clientWidth", "clientHeight"]) Reflect.deleteProperty(document.documentElement, side); });
+afterEach(() => { cleanup(); if (real) Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", real); else Reflect.deleteProperty(HTMLElement.prototype, "getBoundingClientRect"); document.elementFromPoint = at; for (const side of ["clientWidth", "clientHeight"]) Reflect.deleteProperty(document.documentElement, side); });
 
 const settle = () => act(async () => { await Bun.sleep(5); });
 const resized = () => act(async () => { window.dispatchEvent(new Event("resize")); await Bun.sleep(5); });
