@@ -18,7 +18,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -214,25 +216,17 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
     }
 }
 
-/** What the bot has open to watch now, or the line that says when something will be here. */
+/** What the bot is looking at now: the tab it works in, live, or the line that says when something will be here. */
 @Composable
-internal fun BotScreenPage(bot: Bot, model: ConversationModel, nav: @Composable () -> Unit, watch: () -> Unit) {
-    val c = MossTheme.colors
+internal fun BotScreenPage(bot: Bot, model: ConversationModel, nav: @Composable () -> Unit) {
+    // Looked at again while the page is open: the bot may begin or end with a tab.
+    if (inFront()) LaunchedEffect(model) { while (true) { model.refreshBrowser(); delay(4_000) } }
     PlacePage("Screen", nav) { pad ->
         val tab = model.browserTab
         if (tab == null) EmptyPage("When ${bot.name} uses a tool that shows its work, like the browser, you can watch it here.")
-        else Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding() + 10.dp).padding(horizontal = 19.dp)) {
-            RowsCard {
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Watch it", onClick = watch).heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 10.dp).testTag("screen-tab"), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        FadingText(tab.title.ifBlank { "Browser" }, MossType.chat, c.text, maxLines = 2)
-                        FadingText("Browser · " + (runCatching { java.net.URI(tab.url).host }.getOrNull() ?: tab.computer), MossType.footnote, c.quiet)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Box(Modifier.size(7.dp).background(LIVE, CircleShape)); Spacer(Modifier.width(6.dp))
-                    Text("Live", style = MossType.footnote, color = c.text)
-                }
-            }
+        else {
+            val watched = remember(tab.id, model) { model.watchModel() } ?: return@PlacePage
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = LocalTabSpace.current + 20.dp).padding(horizontal = 19.dp)) { TabWatchInPlace(watched) }
         }
     }
 }

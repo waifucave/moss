@@ -87,6 +87,16 @@ class BotPlacesTest {
         compose.onNodeWithTag("place-Agents").assertIsDisplayed()
     }
 
+    @Test fun theBotsScreenShowsItsTabAndTakeOver() {
+        val l = FakeLaunch.of(Screen.conversation, scenario = Scenario.browserTab).still()
+        compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossApp(remember { l.client() }, l.launch, false) } }
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("conversation-list").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("tab-More").performClick()
+        compose.onNodeWithTag("place-Screen").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("tab-picture").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("tab-picture").assertIsDisplayed()
+    }
+
     @Test fun aHeldBlockGoesIntoTheBar() {
         app()
         compose.onNodeWithTag("tab-More").performClick()

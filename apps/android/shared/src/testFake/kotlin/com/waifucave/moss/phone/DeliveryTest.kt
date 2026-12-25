@@ -139,6 +139,7 @@ class DeliveryTest {
         assertEquals("Queued", Delivery.Queued.label)
         assertNull(Delivery.Queued.word)
         assertEquals("Codex wasn't started: nope", DeliveryWords.agentNotStarted("Codex", "nope"))
+        assertTrue("the bot says it itself: its chat leaves the line out", ChatMessage.agentNotStarted("n", "codex", "nope", 1).forBot)
     }
 
     /** The phone's Stop-why equals the protocol's `STOPPED_BEFORE_RUN_WHY` (lead L10's M18 adds it; until it is there, the row skips). */

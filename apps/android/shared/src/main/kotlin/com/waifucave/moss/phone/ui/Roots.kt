@@ -400,7 +400,7 @@ fun MossApp(
                                                 PhoneTab.Library -> LibraryPage(client, nav)
                                                 PhoneTab.Agents -> AgentsPage(client, cards, hostID, nav)
                                                 PhoneTab.Computer -> ComputersPage(settings, nav)
-                                                PhoneTab.Screen -> BotScreenPage(currentBot, model, nav) { model.watchModel()?.let { stack.add(MossDest.Browser(it)) } }
+                                                PhoneTab.Screen -> BotScreenPage(currentBot, model, nav)
                                                 PhoneTab.Plugins -> SettingsScreen(settings, "MOSS", onUnpaired = {}, onBack = { if (tab == PhoneTab.More) place = null else tab = PhoneTab.Chat }, cards = cards, only = "plugins", nav = nav)
                                                 else -> ConversationScreen(model, cards, onBack = open, preset = launch.composer, hosted = true,
                                                     startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
