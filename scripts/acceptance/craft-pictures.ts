@@ -29,7 +29,7 @@ import { thisPlatform } from "../../packages/core/src/registry/core";
 import { mochiFolders } from "./mochi-folder-step";
 import { MOCHI_STATES, mochiLook, openMochi, showMochi } from "./mochi-pictures";
 import {
-  ACCENT_FLAG, ALL_PANELS, appearanceProblem, blankPicture, commonestOpaque, contrastRatio, firstFillHex, inkLines, weightProblems, boxColours, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, toolBarFit, versionOf, WINDOW, widthReached,
+  ACCENT_FLAG, ALL_PANELS, UNRELEASED, appearanceProblem, blankPicture, commonestOpaque, contrastRatio, firstFillHex, inkLines, weightProblems, boxColours, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, toolBarFit, versionOf, WINDOW, widthReached,
   type EditorSpec, type Measure, type PictureLine, type Rect, type Scheme, type Width,
 } from "./craft-pictures-lib";
 
@@ -719,7 +719,7 @@ const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("he
 export async function pictureOpenEditor(ctx: ExampleCtx, key: string): Promise<void> {
   const out = process.env.MOSS_ACCEPT_RENDERS;
   if (!out) return;
-  const panel = ALL_PANELS.find((e) => e.key === key) ?? fail(`unknown editor ${key}`);
+  const panel = [...ALL_PANELS, ...UNRELEASED].find((e) => e.key === key) ?? fail(`unknown editor ${key}`);
   const file = (scheme: Scheme) => join(out, `editor-${key}-${scheme}.png`);
   if (SCHEMES.every((scheme) => existsSync(file(scheme)))) return;
   if (!(await inTreeHas(ctx, `[data-panel-tab="${panel.plugin}#${panel.panelKey}"] [role=tab][aria-selected=true]`))) return;

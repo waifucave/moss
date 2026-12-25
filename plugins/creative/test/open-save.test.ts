@@ -7,6 +7,9 @@ import { SVG_NOTE } from "../shared/save";
 import { commandKey } from "../../../vendor/craft/host-theme";
 import { FakePdf, FakeVector, live, pdfFile, rawFile, svgFile, textOf, world, type World } from "./world";
 
+/** An answer without its first line, which names the document. */
+const answerOf = (text: string): string => text.slice(text.indexOf("\n") + 1);
+
 afterEach(() => {
   for (const c of live.splice(0)) c.dispose();
 });
@@ -615,7 +618,7 @@ describe("pdf: the document's own save, copies, the frame loop", () => {
     await w.tool("CreativeOpen", { path: A, app: "pdf" });
     expect((await w.tool("CreativeCommands", { app: "pdf", search: "rotate" })).text).toContain("view.rotate.cw");
     expect((await w.tool("CreativeExecute", { app: "pdf", command: "view.rotate.cw" })).error).toBe(false);
-    expect(JSON.parse((await w.tool("CreativeInspect", { app: "pdf" })).text).documents).toHaveLength(1);
+    expect(JSON.parse(answerOf((await w.tool("CreativeInspect", { app: "pdf" })).text)).documents).toHaveLength(1);
     await w.editor.refresh();
     expect(w.ctl.view.dirty).toBe(true);
   });
@@ -626,7 +629,7 @@ describe("vector: its commands and its picture", () => {
     const w = await world("vectorcraft", { "home/S/A.svg": svgFile("A") });
     await w.tool("CreativeOpen", { path: "home/S/A.svg", app: "vector" });
     expect((await w.tool("CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 20, y: 20, width: 60, height: 40 } })).error).toBe(false);
-    expect(JSON.parse((await w.tool("CreativeInspect", { app: "vector" })).text)).toMatchObject({ fileInfoTitle: "A.svg", dirty: true });
+    expect(JSON.parse(answerOf((await w.tool("CreativeInspect", { app: "vector" })).text))).toMatchObject({ fileInfoTitle: "A.svg", dirty: true });
     await w.editor.refresh();
     expect(w.ctl.view.dirty).toBe(true);
   });

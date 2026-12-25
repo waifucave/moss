@@ -140,6 +140,9 @@ describe("a project with its clip beside it", () => {
     await w.tool("MediaExecute", { command: "sequence.addEdit", params: { seconds: 2 } });
     for (let i = 0; i < 100 && !w.ctl.view.dirty; i++) await w.editor.refresh();
     expect(w.ctl.view.dirty).toBe(true);
+    // That file is the open project's own now: a bot's save to its path is the project's save.
+    expect((await w.tool("MediaSave", { path: "home/S/work/As.fcproj" })).text).toStartWith("Saved As.fcproj");
+    expect(w.ctl.view.dirty).toBe(false);
   });
 
   test("a clip brought in with an import from outside the folder keeps the editor's own path when saved", async () => {

@@ -10,11 +10,12 @@
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { APPS, appById, appForFile, appForMediaType, baseName, extOf } from "../shared/apps";
-import { CHANNEL, type ToHost } from "../shared/wire";
-import { readForPanel, readWhole, writeDocument, type FileCalls } from "./files";
+import { CHANNEL, type ToHost, type WireTarget, type WriteAnswer } from "../shared/wire";
+import { hashOf, IN_A_PANEL } from "../../office/shared/last-saved";
+import { changedSince, lastSaved, readForPanel, readWhole, writeDocument, type FileCalls } from "./files";
 import { renameFile } from "../shared/rename";
-import { Frames } from "./frames";
-import { Photo } from "./photo";
+import { Frames, sessionOf } from "./frames";
+import { Photo, type Held } from "./photo";
 import { PageReader, programIn } from "./read";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -88,14 +89,26 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
         return void (await reply.fail(e instanceof Error ? e.message : String(e)));
       }
     }
+    if (m?.op === "since") {
+      const changed = await changedSince(files(), placeOf(m.to), m.was);
+      return void (await reply(changed !== undefined ? { changed } : {}));
+    }
+    if (m?.op === "wrote") {
+      lastSaved.savedAs(placeOf(m.to), m.was, IN_A_PANEL);
+      return void (await reply({ ok: true }));
+    }
     if (m?.op !== "write") return;
     if (bytes === undefined) return void reply.fail("no bytes to write");
-    const to = m.to.kind === "path" ? m.to.path : m.to.token;
+    const to = placeOf(m.to);
     if (m.fresh === true && (await files().stat(to)) !== null) return void reply.fail(`${baseName(to)} is already there`);
+    const changed = m.replace === true ? undefined : await changedSince(files(), to, m.was);
+    if (changed !== undefined) return void (await reply({ ok: false, changed } satisfies WriteAnswer));
     await writeDocument(files(), to, bytes);
-    await reply({ ok: true, bytes: bytes.length });
+    await reply({ ok: true, bytes: bytes.length, was: hashOf(bytes) } satisfies WriteAnswer);
   });
 }
+
+const placeOf = (to: WireTarget): string => (to.kind === "path" ? to.path : to.token);
 
 export function start(a: HostPluginApi): void {
   api = a;
@@ -127,8 +140,8 @@ export function stop(): void {
   accepting = undefined;
   frames = undefined;
   api = undefined;
-  // A picture's copy is let go with the host: none is left in the temp folder.
-  photo?.forget();
+  // The pictures' copies are let go with the host: none is left in the temp folder.
+  photo?.forgetAll();
   photo = undefined;
 }
 
@@ -175,7 +188,23 @@ export const ui = {
   },
 };
 
-/** The Photo tools: one per plugin process, so a picture's copy outlives one tool call. */
+/** Each file a panel has open, waits for or keeps as the picture that was opened, and where. */
+export function heldBy(held: Frames): Held[] {
+  const titleOf = (id: string) => appById(id)?.title ?? id;
+  const out: Held[] = [];
+  for (const f of held.list()) {
+    const where = `the ${titleOf(f.app)} panel${sessionOf(f) !== undefined ? ` of session ${sessionOf(f)}` : ""}`;
+    if (f.state?.target !== undefined) out.push({ path: f.state.target, where, ...(f.state.picked !== undefined ? { picked: f.state.picked } : {}) });
+    if (f.state?.kept !== undefined && f.state.kept !== f.state.target) out.push({ path: f.state.kept, where, kept: true });
+  }
+  for (const x of APPS) {
+    const path = held.pending(x.id)?.path;
+    if (path !== undefined) out.push({ path, where: `the ${x.title} panel, which hasn't taken it yet` });
+  }
+  return out;
+}
+
+/** The Photo tools: one per plugin process, so a session's copies outlive one tool call. */
 let photo: Photo | undefined;
 const photoOf = (a: HostPluginApi): Photo =>
   (photo ??= new Photo({
@@ -183,7 +212,7 @@ const photoOf = (a: HostPluginApi): Photo =>
     downloads: a.downloads,
     confirm: (text) => a.confirm(text),
     // The files any panel holds (and files waiting for one): the program never works on those.
-    held: () => (frames === undefined ? [] : [...frames.list().map((f) => f.state?.target), ...APPS.map((x) => frames!.pending(x.id)?.path)].filter((t): t is string => typeof t === "string")),
+    held: () => (frames === undefined ? [] : heldBy(frames)),
     tmpRoot: join(tmpdir(), "creative-photo"),
   }));
 
@@ -193,6 +222,6 @@ export const mcp = {
       name: "creative",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads, photo: photoOf(a), library: { store, confirm: (text) => a.confirm(text) } }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), downloads: a.downloads, photo: photoOf(a), library: { store, confirm: (text) => a.confirm(text) }, ...(a.tools !== undefined ? { caller: async () => (await a.tools!.currentCaller()).sessionId } : {}) }, name, args),
     }),
 };

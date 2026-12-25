@@ -2,6 +2,7 @@
 // channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the panel not showing, the
 // editor not there or not started). A save or an export is reported only once it was written. Media files are only ever read:
 // a save is a .fcproj, an export is one file of an offered format, and neither is written over a media file the panel loaded.
+import { isPicked } from "../../office/shared/picked";
 import { fitted } from "../../office/shared/fit";
 import { changedText } from "../../office/shared/last-saved";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
@@ -98,11 +99,13 @@ async function chosen(d: Served, app: MediaApp): Promise<Frame | undefined> {
   return own.sort((a, b) => Number(a.state?.hidden === true) - Number(b.state?.hidden === true) || (b.state?.activeAt ?? 0) - (a.state?.activeAt ?? 0))[0] ?? d.frames.choose(app.id);
 }
 
+/** Whether `path` names the file a panel's project is. */
+const opened = async (d: ToolDeps, f: Frame, path: string): Promise<boolean> => (f.state?.target !== undefined && samePath(f.state.target, path)) || (await isPicked(d.files, f.state?.picked, path));
+
 /** A copy or an export is never written over a project a panel has open, and over any other file that is there only when the call says so. */
 async function mayWrite(d: Served, path: string, replace: boolean): Promise<void> {
   for (const app of APPS) {
-    const f = d.frames.list(app.id).find((x) => x.state?.target !== undefined && samePath(x.state.target, path));
-    if (f !== undefined) refuse(`Nothing was written: ${baseName(path)} is open in ${panelOf(d, app, f)}, and an open project is never written over. Give another path.`);
+    for (const f of d.frames.list(app.id)) if (await opened(d, f, path)) refuse(`Nothing was written: ${baseName(path)} is open in ${panelOf(d, app, f)}, and an open project is never written over. Give another path.`);
   }
   if (!replace && (await d.files.stat(path).catch(() => null)) !== null) refuse(`Nothing was written: ${baseName(path)} is already there and isn't the open project. Pass replace: true to write over it, or give another path.`);
 }
@@ -269,7 +272,7 @@ async function open(d: Served, args: Record<string, unknown>): Promise<string> {
   const frames = d.frames.list(app.id), inView = frames.find((f) => f.state?.ready === true && !f.state.hidden);
   if (inView !== undefined && args.show !== true && d.me !== undefined && !frames.some((f) => sessionOf(f) === d.me)) {
     const shown = inView.state?.name ?? "a project with no file yet";
-    if (inView.state?.target !== undefined && samePath(inView.state.target, path)) return `${baseName(path)} is open already in ${panelOf(d, app, inView)}: the tools work there, in front of the person.`;
+    if (await opened(d, inView, path)) return `${baseName(path)} is open already in ${panelOf(d, app, inView)}: the tools work there, in front of the person.`;
     return refuse(`${baseName(path)} wasn't ${importing ? "imported" : "opened"}: this session has no ${app.title} panel of its own, and ${panelOf(d, app, inView)} shows ${shown}. Pass show: true to ${importing ? "import it into that project" : `open it there in place of ${shown}`}, or ask the person to open the ${app.title} panel in this session.`);
   }
   const bytes = await readWhole(d.files, path);
@@ -308,7 +311,7 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
   const path = typeof args.path === "string" && args.path !== "" ? args.path : undefined;
   const target = frame.state?.target;
   // A path that is the open project's own file (canonical paths) is that project's save: gated, never an ungated copy.
-  const own = path !== undefined && target !== undefined && samePath(path, target);
+  const own = path !== undefined && (await opened(d, frame, path));
   if (path === undefined || (own && app.inPlace.includes(extOf(path)))) {
     const answer = (await relay(d, frame, { op: "save", ...(args.replace === true ? { replace: true } : {}) }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
     if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to} (${whereOf(d, app, frame)}).`;

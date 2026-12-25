@@ -17,10 +17,11 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
-import { APPS, appForFile, baseName, CLI_SIZES, extOf, samePath, type AppId, type OfficeApp } from "../shared/apps";
+import { APPS, appForFile, baseName, CLI_SIZES, extOf, type AppId, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import { isRefusalText, refusalText } from "../shared/save-guard";
 import { fittedCells, fittedLines, fittedText } from "../shared/fit";
+import { Desks, type CopyBase } from "../shared/desks";
 import { changedText, hashOf } from "../shared/last-saved";
 import { changedSince, readWhole, sameFile, writeDocument, writeInPlace, type FileCalls, type SaveGuards } from "./files";
 
@@ -136,38 +137,27 @@ export function spawnWith(o: { cap?: number; grace?: number } = {}): Runner {
 export const spawnProgram: Runner = spawnWith();
 
 /** A document the program works on: one session's copy of one file. */
-export interface Copy {
-  dir: string;
+export interface Copy extends CopyBase {
   /** The file's name in `dir` (the format the program keeps it in). */
   file: string;
-  /** The tree path it was read from. */
-  from: string;
   /** Where it saves to: `from`, or nothing for a file the program can't write back (saved with a path). */
   target?: string;
-  dirty: boolean;
-  /** What the file held when it was read or last saved here (`hashOf`), and when the copy was used last. */
+  /** What the file held when it was read or last saved here (`hashOf`). */
   was: string;
-  used: number;
 }
-
-/** One session's copies for one app; `current` is what a call without a path means. */
-interface Desk { app: AppId; session: string; copies: Copy[]; current?: Copy }
-
-/** A copy with nothing unsaved is let go after this long without a use. */
-export const COPY_IDLE_MS = 60 * 60_000;
 
 const ext = (name: string) => extOf(name);
 /** The first line of an answer about a copy: which document it is. */
 const lineOf = (c: Copy): string => `In ${baseName(c.from)} (without the panel):`;
-const whose = (sessions: readonly string[]): string => sessions.length === 1 ? `Session ${sessions[0]} has` : `Sessions ${sessions.join(", ")} have`;
 
-export class Headless {
-  readonly #desks = new Map<string, Desk>();
+export class Headless extends Desks<Copy> {
   readonly #ready = new Map<AppId, string>();
   readonly #asking = new Map<AppId, Promise<boolean>>();
   #seq = 0;
 
-  constructor(private readonly d: HeadlessDeps) {}
+  constructor(private readonly d: HeadlessDeps) {
+    super((a, b) => sameFile(d.files, a, b), () => d.now?.() ?? Date.now());
+  }
 
   #run = (program: string, args: string[], cwd: string) => (this.d.run ?? spawnProgram)(program, args, cwd, this.d.timeoutMs ?? 120_000);
   #platform = () => this.d.platform ?? process.platform;
@@ -227,67 +217,16 @@ export class Headless {
 
   #now = () => this.d.now?.() ?? Date.now();
 
-  #desk(app: AppId, by: string): Desk {
-    const key = `${app}\n${by}`;
-    let desk = this.#desks.get(key);
-    if (desk === undefined) this.#desks.set(key, desk = { app, session: by, copies: [] });
-    return desk;
-  }
-
   /** The copy a call of session `by` means: the one of `path` (opened now if it isn't yet), or the one it used last. */
   async #copyFor(app: OfficeApp, path: unknown, ask: boolean, by: string): Promise<Copy> {
-    if (typeof path === "string" && path !== "" && (await this.copyAt(app.id, by, path)) === undefined) await this.open(app, path, false, ask, by);
-    const desk = this.#desk(app.id, by);
-    if (typeof path === "string" && path !== "") desk.current = await this.copyAt(app.id, by, path);
-    const c = desk.current ?? refuse(`no ${app.title} document is open without the panel: pass the file's path (or OfficeOpen it first).`);
-    c.used = this.#now();
-    return c;
+    const at = typeof path === "string" && path !== "" ? path : undefined;
+    if (at !== undefined && (await this.copyAt(app.id, by, at)) === undefined) await this.open(app, at, false, ask, by);
+    return (await this.taken(app.id, by, at)) ?? refuse(`no ${app.title} document is open without the panel: pass the file's path (or OfficeOpen it first).`);
   }
 
-  /** The copy session `by` used last. */
-  copyOf(app: AppId, by = ""): Copy | undefined {
-    return this.#desks.get(`${app}\n${by}`)?.current;
-  }
-
-  /** Session `by`'s copy of the file at `path`. */
-  async copyAt(app: AppId, by: string, path: string): Promise<Copy | undefined> {
-    for (const c of this.#desks.get(`${app}\n${by}`)?.copies ?? []) if (samePath(c.from, path) || (await sameFile(this.d.files, c.from, path))) return c;
-    return undefined;
-  }
-
-  /** The other sessions that have unsaved edits to the file at `path`. */
-  async editing(app: AppId, by: string, path: string): Promise<string[]> {
-    const out: string[] = [];
-    for (const d of this.#desks.values()) if (d.app === app && d.session !== by && (await this.copyAt(app, d.session, path))?.dirty === true) out.push(d.session);
-    return out;
-  }
-
-  /** Lets go of one copy (the panel has its file now, or its edits were discarded). */
-  drop(app: AppId, by: string, c: Copy): void {
-    const desk = this.#desk(app, by);
-    desk.copies = desk.copies.filter((x) => x !== c);
-    if (desk.current === c) desk.current = undefined;
-    rmSync(c.dir, { recursive: true, force: true });
-  }
-
-  /** The session turned to the panel: a call without a path means the panel from now on. Copies with unsaved edits stay, by their path. */
-  leave(app: AppId, by: string): void {
-    const desk = this.#desk(app, by);
-    desk.current = undefined;
-    for (const c of desk.copies.filter((x) => !x.dirty)) this.drop(app, by, c);
-  }
-
-  /** Lets go of every copy (the plugin's host stops): no copy folder is left on disk. */
-  forgetAll(): void {
-    for (const d of this.#desks.values()) for (const c of [...d.copies]) this.drop(d.app, d.session, c);
-    this.#desks.clear();
-  }
-
-  /** What an open says of the edits that aren't in what it opened: another session's to the same file, and this one's to others. */
-  async notesFor(app: AppId, by: string, path: string): Promise<string> {
-    const theirs = await this.editing(app, by, path);
-    const mine = this.#desk(app, by).copies.filter((c) => c.dirty && !samePath(c.from, path)).map((c) => baseName(c.from));
-    return `${theirs.length > 0 ? ` ${whose(theirs)} unsaved changes to this file, made on a copy of ${theirs.length === 1 ? "its" : "their"} own: they aren't in it.` : ""}${mine.length > 0 ? ` Your unsaved changes to ${mine.join(", ")} are kept: OfficeSave with that file's path writes them.` : ""}`;
+  /** What an open says of the edits that aren't in what it opened. */
+  notesFor(app: AppId, by: string, path: string): Promise<string> {
+    return this.notes(app, by, path, "OfficeSave");
   }
 
   async open(app: OfficeApp, path: string, discard: boolean, ask = true, by = ""): Promise<string> {
@@ -316,13 +255,8 @@ export class Headless {
       rmSync(dir, { recursive: true, force: true });
       throw err;
     }
-    if (old !== undefined) this.drop(app.id, by, old);
-    this.leave(app.id, by);
-    const idle = this.#now() - COPY_IDLE_MS;
-    for (const d of this.#desks.values()) for (const c of d.copies.filter((x) => !x.dirty && x.used < idle)) this.drop(d.app, d.session, c);
     prep.accept();
-    const desk = this.#desk(app.id, by);
-    desk.copies.push(desk.current = { dir, file, from: path, ...(importOnly ? {} : { target: path }), dirty: false, was: hashOf(data), used: this.#now() });
+    this.put(app.id, by, { dir, file, from: path, ...(importOnly ? {} : { target: path }), dirty: false, was: hashOf(data), used: this.#now() }, old);
     const notes = prep.opened.notes;
     return `Opened ${baseName(path)} with ${app.editor}'s command-line program (${programPath(app.id, this.#platform())}; no panel; the file is changed only by OfficeSave).${importOnly ? ` ${app.title} can't write .${e}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}${notes.length > 0 ? ` ${notes.join(" ")}` : ""}${await this.notesFor(app.id, by, path)}`;
   }
@@ -436,9 +370,7 @@ export class Headless {
         program = "not offered for this computer";
       }
       const c = this.copyOf(app.id, by);
-      const also = this.#desk(app.id, by).copies.filter((x) => x !== c && x.dirty).map((x) => x.from);
-      const others = [...this.#desks.values()].filter((d) => d.app === app.id && d.session !== by).flatMap((d) => d.copies.filter((x) => x.dirty).map((x) => ({ session: d.session, file: x.from })));
-      out[app.panel] = { program, ...(c !== undefined ? { file: c.from, unsaved: c.dirty } : {}), ...(also.length > 0 ? { alsoUnsaved: also } : {}), ...(others.length > 0 ? { unsavedInOtherSessions: others } : {}) };
+      out[app.panel] = { program, ...(c !== undefined ? { file: c.from, unsaved: c.dirty } : {}), ...this.unsaved(app.id, by) };
     }
     return out;
   }
