@@ -1224,6 +1224,9 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       try {
         expect(await turn("open")).toEqual({ command: true, tool: true });
         expect(heard).toBe(1);
+        // A command that finds no network failed for itself: no line speaks of a sandbox.
+        await driver.turn(user(`CALL Bash ${JSON.stringify({ command: "echo 'curl: (6) Could not resolve host: example.invalid' >&2; exit 6", description: "fail" })}`), control());
+        expect(readdirSync(join(home, "sdk", "projects"), { recursive: true }).map(String).filter((f) => f.endsWith(".jsonl")).some((f) => readFileSync(join(home, "sdk", "projects", f), "utf8").includes("this command ran in the sandbox"))).toBe(false);
         if (process.platform === "darwin") {
           level = "ask";
           expect((await turn("asked")).command).toBe(false);

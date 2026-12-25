@@ -96,9 +96,10 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
         `CALL Bash ${JSON.stringify({ command: `printf x > ${JSON.stringify(at("elsewhere.txt"))}`, description: "write" })}`,
         `+CALL Write ${JSON.stringify({ file_path: at("beside.txt"), content: "x" })}`,
         `+CALL Write ${JSON.stringify({ file_path: at("project1", ".husky", "pre-commit"), content: "bun test" })}`,
+        `+CALL Write ${JSON.stringify({ file_path: at(".ssh", "config"), content: "Host server" })}`,
       ].join("\n"));
       await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
-      expect([at("elsewhere.txt"), at("beside.txt"), at("project1", ".husky", "pre-commit")].map((f) => existsSync(f))).toEqual([true, true, true]);
+      expect([at("elsewhere.txt"), at("beside.txt"), at("project1", ".husky", "pre-commit"), at(".ssh", "config")].map((f) => existsSync(f))).toEqual([true, true, true, true]);
       expect(seen.filter((s) => s.carded)).toEqual([]);
     });
   }
