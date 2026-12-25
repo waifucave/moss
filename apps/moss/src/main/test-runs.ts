@@ -1118,14 +1118,17 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     if (!loaded) return true;
     loaded = false;
     if (!(await until(async () => await win.webContents.executeJavaScript(`document.getElementById("moss-start") === null`).catch(() => false) === true, 30_000))) return false;
-    const marked = async (): Promise<boolean> => {
-      const [red, green, blue] = meanOf(await win.webContents.capturePage({ x: 0, y: 0, width: 8, height: 8 }), 1, { x: 2, y: 2, w: 4, h: 4 });
+    const marked = async (): Promise<boolean | undefined> => {
+      // Right after the window took another size or theme there is no frame to read yet, and that throws: asked again.
+      const frame = await win.webContents.capturePage({ x: 0, y: 0, width: 8, height: 8 }).catch(() => undefined);
+      if (frame === undefined || frame.isEmpty()) return undefined;
+      const [red, green, blue] = meanOf(frame, 1, { x: 2, y: 2, w: 4, h: 4 });
       return red! > 180 && green! < 90 && blue! > 180;
     };
     await win.webContents.executeJavaScript(`(() => { const m = document.documentElement.appendChild(document.createElement("div")); m.id = "moss-frame-mark"; m.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;background:#f0f;z-index:2147483647"; })()`);
-    const shown = await until(marked, 30_000);
+    const shown = await until(async () => await marked() === true, 30_000);
     await win.webContents.executeJavaScript(`document.getElementById("moss-frame-mark")?.remove()`);
-    return shown && await until(async () => !(await marked()), 30_000);
+    return shown && await until(async () => await marked() === false, 30_000);
   };
   let scriptFailed = false;
   if (ready) {
