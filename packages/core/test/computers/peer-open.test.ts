@@ -143,10 +143,13 @@ describe("a file on another environment", () => {
     expect([w.read.length, w.phone.shown.length]).toEqual([0, 0]);
   });
 
-  posixTest("ask if risky: an ordinary file at once; a place that runs later once the reviewer passed it, else on a card", async () => {
-    const w = await pair({ beta: "ask-risky", verdict: "safe" });
-    expect([await write(w, "home/Beta/notes.md", "automatic"), w.read.length]).toEqual(["ok", 0]);
-    expect([await write(w, "home/Beta/.zshrc", "automatic"), w.read.length, w.phone.shown.length]).toEqual(["ok", 1, 0]);
+  posixTest("as a bot's file tools here: an ordinary file at once at accept edits, once the reviewer passed it at ask if risky; a place that runs later is read at both, else it asks on a card", async () => {
+    for (const [beta, reads] of [["accept-edits", 0], ["ask-risky", 1]] as const) {
+      const w = await pair({ beta, verdict: "safe" });
+      expect([beta, await write(w, "home/Beta/notes.md", "automatic"), w.read.length]).toEqual([beta, "ok", reads]);
+      expect([await write(w, "home/Beta/.zshrc", "automatic"), w.read.length, w.phone.shown.length]).toEqual(["ok", reads + 1, 0]);
+      cluster?.close();
+    }
     const no = await pair({ beta: "ask-risky", verdict: "risky", deny: true });
     await write(no, "home/Beta/.zshrc", "automatic");
     expect([no.phone.shown.length, existsSync(join(no.home, ".zshrc"))]).toEqual([1, false]);

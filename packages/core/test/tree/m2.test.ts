@@ -93,14 +93,16 @@ describe("approvals follow the files (R1)", () => {
     expect([reviewed, phone.shown.map((n) => n.method)]).toEqual([["Laptop1 tree.transfer"], ["tree.transfer"]]);
   });
 
-  test("a delete at ask-risky always asks; the reviewer isn't asked", async () => {
-    const reviewed: string[] = [];
-    const { studio, laptop, phone } = await two({ reviewer: async (c) => { reviewed.push(c.method); return "safe"; } });
-    writeFileSync(join(laptop.home, "old.log"), "x");
-    await studio.node.tree.remove("home/Laptop1/old.log", { as: BOT });
-    expect(existsSync(join(laptop.home, "old.log"))).toBe(false);
-    expect(phone.shown.map((n) => n.method)).toEqual(["tree.remove"]);
-    expect(reviewed).toEqual([]);
+  test("a delete at ask-risky: the reviewer there reads it, as it reads one here, and what it doesn't pass asks; where the level holds, it always asks", async () => {
+    for (const [held, says, shown, read] of [[false, "safe", [], ["tree.remove"]], [false, "risky", ["tree.remove"], ["tree.remove"]], [true, "safe", ["tree.remove"], []]] as const) {
+      const reviewed: string[] = [];
+      const { studio, laptop, phone } = await two({ reviewer: async (c) => { reviewed.push(c.method); return says; }, extra: { held: held || process.platform === "win32" } });
+      if (process.platform === "win32" && !held) { cluster?.close(); continue; }
+      writeFileSync(join(laptop.home, "old.log"), "x");
+      await studio.node.tree.remove("home/Laptop1/old.log", { as: BOT });
+      expect([held, says, existsSync(join(laptop.home, "old.log")), phone.shown.map((n) => n.method), reviewed]).toEqual([held, says, false, [...shown], [...read]]);
+      cluster?.close();
+    }
   });
 
   test("a command on another computer: the reviewer there, or the user's answer for that command", async () => {
@@ -469,6 +471,7 @@ describe("MCP tools across environments", () => {
     const { studio, laptop } = await two({
       levels: { Laptop1: "automatic" },
       extra: {
+        held: true,
         mcp: (name) => ({
           placement: (s) => servers.get(s),
           fields: (s) => placementFields(servers.get(s)!, [{ name: "x", inputSchema: { type: "object" } }]).fields,

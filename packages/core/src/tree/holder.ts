@@ -2192,11 +2192,15 @@ export class LocalHolder implements Holder {
     if (call.grant !== undefined) return this.mountGrants.check(call.grant, call.as, reals ?? [], effect, this.#o.level?.(), call.level);
     if (call.level === undefined) throw new ContractError("invalid", "a peer's change says its level");
     const open = this.openLevel(call);
+    if (open === "automatic") return;
     if (open !== undefined) {
-      // As a bot's own file tools here: an ordinary file at once, a delete and a place that keeps keys or runs later once the reviewer has read it.
+      // As a bot's own file tools here: at accept edits an ordinary file at once, at ask if risky one in the folders a bot's own shell writes here; a delete, a place
+      // that keeps keys or runs later and, at ask if risky, any other file once the reviewer has read it.
       const floor = this.peerFloor, at = reals ?? [];
       const careful = effect === "delete" || at.length === 0 || at.some((p) => peerWriteRefusal(p, floor) !== undefined || this.#o.fence?.check({ op: "write", path: p }, this.#o.fence.contextFor?.(call.as) ?? fenceContextFor(call.as)).allowed === false);
-      await judgeOpenPeer(open, !careful, {
+      const own = open === "ask-risky" ? this.#o.peerEditRoots?.(open) ?? [] : undefined;
+      const elsewhere = own !== undefined && !at.every((p) => own.some((r) => pathWithin(p, r, this.os)));
+      await judgeOpenPeer(open, !careful && !elsewhere, {
         computer: this.#o.name(), method: change.method, params: change.params, as: call.as, now: this.#o.clock.now(), answers: this.#answers,
         ...(call.answer ? { answer: call.answer } : {}),
         ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => this.#o.reviewer!({ ...change, computer: c.computer, as: c.as, open: {} })) } : {}),
