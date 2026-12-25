@@ -153,7 +153,8 @@
         "0004-toolbar-fit-tests.patch": "25666363267ae2b8bcc814a20ede0a68a9c7d3443da7651513819abd56ac7568",
         "0005-names-out.patch": "c0b9005c62a46243a740767ac3b57f757c42cf09d4900d45d99f9a55d3c477af",
         "0006-moss-symbols.patch": "7cf89898eebf05467dc4ec344aba919361f7c290cd60f6d22f01ec450f5c11d4",
-        "0007-quiet.patch": "1989dab9de514e3b602e80da578e62099cbc6ef80c055206f3e6cb15cf1b47da"
+        "0007-quiet.patch": "1989dab9de514e3b602e80da578e62099cbc6ef80c055206f3e6cb15cf1b47da",
+        "0008-stays-whole.patch": "a0b5ce030a8b7864e3d0b8fdae577f53051475d7660a7ead9efc819ebe4b3964"
       },
       "craftFonts": true
     },
@@ -215,7 +216,8 @@
         "0013-names-out.patch": "d6ddc36b946e3cda2d43d55c233355809ae2d5f9abfc00661be777cfdb39b069",
         "0014-moss-icons.patch": "d7abd59a1da98bb99e141bb0b691f0ca9ce1981b8cce5b0fd86aa6c9eb8a4a5f",
         "0015-moss-symbols.patch": "97969b4c7ce4a109df947338b43d740f8b32b2194f747384b2f25b32b7da74ef",
-        "0016-quiet.patch": "dbbf86af46512316a1d698420baf4881e1665c30a1d32f84208759e38072a54b"
+        "0016-quiet.patch": "dbbf86af46512316a1d698420baf4881e1665c30a1d32f84208759e38072a54b",
+        "0017-lists-its-commands.patch": "ea787d1de8c5aa89c68efcc2df0966746f4cc8a12895b9bcb1271a72bc0bcd8d"
       },
       "craftFonts": true
     },

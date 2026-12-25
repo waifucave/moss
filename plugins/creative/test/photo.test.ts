@@ -108,6 +108,35 @@ describe("with no panel, the program edits a picture (row a)", () => {
     expect(s.ran[0]!.args).toEqual(["run", "doc.png", "--cmd", "image.adjustments.brightness", "--params", '{"amount":20}', "--out", "next.pcraft"]);
   });
 
+  test("`layer` is selected in the same run before the command, and the answer is the command's own", async () => {
+    const ran: string[][] = [];
+    const run: Runner = async (_program, args, cwd) => {
+      ran.push(args);
+      writeFileSync(join(cwd, args[args.indexOf("--out") + 1]!), png(1));
+      const cmds = args.flatMap((a, i) => (a === "--cmd" ? [args[i + 1]!] : []));
+      return { code: 0, stdout: cmds.map((c) => `{"command":"${c}","result":null}\n`).join(""), stderr: "" };
+    };
+    const s = setup({ ready: true, run, files: { "home/p.psd": psd() } });
+    const by = textOf(await runTool(s.d, "PhotoExecute", { command: "paint.stroke", params: { size: 6 }, layer: "Sky", path: "home/p.psd" }));
+    expect(ran[0]).toEqual(["run", "doc.psd", "--cmd", "layer.select", "--params", '{"layer":"Sky"}', "--cmd", "paint.stroke", "--params", '{"size":6}', "--out", "next.psd"]);
+    expect(by).toContain('"command":"paint.stroke"');
+    expect(by).not.toContain("layer.select");
+    await runTool(s.d, "PhotoExecute", { command: "image.adjustments.invert", layer: 3 });
+    expect(ran[1]).toEqual(["run", "doc.psd", "--cmd", "layer.select", "--params", '{"layer":3}', "--cmd", "image.adjustments.invert", "--out", "next.psd"]);
+  });
+
+  test("a layer that isn't there is refused with the names of those that are, and nothing changes", async () => {
+    const run: Runner = async (_program, args) => args[0] === "info"
+      ? { code: 0, stdout: JSON.stringify({ layers: [{ id: 5, name: "Ink" }, { id: 4, name: "Trees", children: [{ id: 3, name: "Oak" }] }, { id: 2, name: "Background" }] }), stderr: "" }
+      : { code: 1, stdout: "", stderr: "error: `layer.select`: no layer 9\n" };
+    const s = setup({ ready: true, run, files: { "home/p.png": png(1) } });
+    const r = await runTool(s.d, "PhotoExecute", { command: "paint.stroke", layer: 9, path: "home/p.png" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain('p.png has no layer 9, so nothing was changed. Its layers, top first: 5 "Ink", 4 "Trees", 3 "Oak", 2 "Background".');
+    expect(textOf(await runTool(s.d, "PhotoStatus", {}))).toContain('"unsaved": false');
+    expect((await runTool(s.d, "PhotoExecute", { command: "paint.stroke", layer: { name: "Ink" } })).isError).toBe(true);
+  });
+
   test("the program's file by platform", () => {
     expect([programPath("linux"), programPath("darwin"), programPath("win32")]).toEqual(["bin/photocraft-cli", "photocraft-cli", "photocraft-cli.exe"]);
   });

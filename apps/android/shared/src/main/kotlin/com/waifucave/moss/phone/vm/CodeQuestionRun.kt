@@ -12,7 +12,7 @@ import com.waifucave.moss.phone.model.QuestionDraft
  * option answers a question that takes one: the card goes on to the next one still open, and the last answer sends them all ([goOn] gives
  * them then). One that takes several choices waits for its button.
  */
-class CodeQuestionRun(val question: AskQuestion) {
+class CodeQuestionRun(override val question: AskQuestion) : WaitingAnswer {
     var draft by mutableStateOf(QuestionDraft(question))
         private set
     var at by mutableIntStateOf(0)
@@ -46,6 +46,9 @@ class CodeQuestionRun(val question: AskQuestion) {
         if (!part.multiSelect && own.isNotBlank()) part.options.indices.firstOrNull { draft.isPicked(it, at) }?.let { draft = draft.toggle(it, at) }
         return if (sends) goOn() else null
     }
+
+    /** The words written on a finished plan: they go with its own buttons. */
+    fun say(text: String) { draft = draft.typed(at, text) }
 
     /** This question is answered: on to the next one still open, or, with none left, all the answers. */
     fun goOn(): Map<String, String>? {

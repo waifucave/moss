@@ -24,8 +24,18 @@ function useKeys(open: boolean): [mine: boolean, take: () => void] {
   return [useSyncExternalStore(watch, () => cards.at(-1) === me), take];
 }
 
-/** What is picked in a question that still waits for its others, by call: the person's own words answer only the rest (`answersWith`). */
-const picked = new Map<string, Record<string, string>>();
+/** What is picked in the questions that still wait, by call: the card has it again when the person comes back from another bot or page. In this
+ *  window's memory only; it goes once the question is answered or withdrawn. `said`: the questions that have their answer while others wait; the
+ *  person's own words answer only the rest (`answersWith`). */
+interface Picks { marks: readonly string[][]; ended: readonly boolean[]; said: Record<string, string> }
+const picked = new Map<string, Picks>();
+/** More questions than ever wait at once; one that ended while its bot wasn't open makes room in the end. */
+const MOST = 64;
+function hold(callId: string, picks: Picks): void {
+  picked.delete(callId);
+  picked.set(callId, picks);
+  if (picked.size > MOST) picked.delete(picked.keys().next().value!);
+}
 /** The options an answer names; none when it is the person's own words. */
 export function optionsIn(q: QuestionView, answer: string | undefined): string[] {
   if (answer === undefined) return [];
@@ -35,7 +45,7 @@ export function optionsIn(q: QuestionView, answer: string | undefined): string[]
   return q.multiSelect && parts.every((p) => labels.includes(p)) ? parts : [];
 }
 /** The answers to a question when the person wrote `words` instead of picking on. */
-export const answersWith = (q: QuestionState, words: string): Record<string, string> => ({ ...Object.fromEntries(q.questions.map((x) => [x.question, words])), ...picked.get(q.callId) });
+export const answersWith = (q: QuestionState, words: string): Record<string, string> => ({ ...Object.fromEntries(q.questions.map((x) => [x.question, words])), ...picked.get(q.callId)?.said });
 
 export function BotQuestionCard({ question, name, answer }: {
   question: QuestionState;
@@ -44,12 +54,12 @@ export function BotQuestionCard({ question, name, answer }: {
   answer: (answers: Record<string, string>) => Promise<unknown>;
 }) {
   const { callId, questions } = question, over = question.state !== "pending";
-  const [marks, setMarks] = useState<readonly string[][]>(() => questions.map(() => []));
-  const [ended, setEnded] = useState<readonly boolean[]>(() => questions.map(() => false));
+  const [marks, setMarks] = useState<readonly string[][]>(() => picked.get(callId)?.marks ?? questions.map(() => []));
+  const [ended, setEnded] = useState<readonly boolean[]>(() => picked.get(callId)?.ended ?? questions.map(() => false));
   const [sent, setSent] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const [keys, takeKeys] = useKeys(!over);
-  useEffect(() => () => void picked.delete(callId), [callId, over]);
+  useEffect(() => { if (over) picked.delete(callId); }, [callId, over]);
 
   /** A question has its answer: all of them go once no other waits. */
   const end = (i: number, mine: string[]): void => {
@@ -57,16 +67,19 @@ export function BotQuestionCard({ question, name, answer }: {
     setMarks(now);
     setEnded(done);
     const said = Object.fromEntries(questions.flatMap((q, j) => (done[j] ? [[q.question, now[j]!.join(", ")]] : [])));
-    if (!done.every(Boolean)) { picked.set(callId, said); return; }
+    if (!done.every(Boolean)) return hold(callId, { marks: now, ended: done, said });
     // Whoever pressed with the keyboard writes on in the message box.
     if (card.current?.contains(document.activeElement)) card.current.closest(".conversation")?.querySelector<HTMLElement>(".composer textarea")?.focus();
     setSent(true);
-    answer(said).then(undefined, () => setSent(false));
+    answer(said).then(() => void picked.delete(callId), () => setSent(false));
   };
   const press = (i: number, label: string): void => {
     if (!questions[i]!.multiSelect) return end(i, [label]);
-    setEnded(ended.map((d, j) => d && j !== i));
-    setMarks(marks.map((m, j) => (j !== i ? m : m.includes(label) ? m.filter((l) => l !== label) : questions[i]!.options.map((o) => o.label).filter((l) => l === label || m.includes(l)))));
+    const done = ended.map((d, j) => d && j !== i);
+    const now = marks.map((m, j) => (j !== i ? m : m.includes(label) ? m.filter((l) => l !== label) : questions[i]!.options.map((o) => o.label).filter((l) => l === label || m.includes(l))));
+    setEnded(done);
+    setMarks(now);
+    hold(callId, { marks: now, ended: done, said: Object.fromEntries(questions.flatMap((q, j) => (done[j] ? [[q.question, now[j]!.join(", ")]] : []))) });
   };
 
   // Option (Alt) with a number picks that option of the first question without an answer; not Command: that goes to a bot. Return in the

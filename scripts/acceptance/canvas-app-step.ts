@@ -804,13 +804,24 @@ async function blockRow(s: Ctx, cp: CpState): Promise<string> {
   if (s.mossCdp === undefined) x.fail("MOSS isn't running (CA's row 4 starts it)");
   const lift = await canvas.eval<{ fit?: string; gap: number }>(`(() => { const c = document.querySelector('[data-block="${cp.other}"] .cv-card'); const b = document.querySelector('[data-block="${bot}"] .cv-head').getBoundingClientRect(); return { fit: c.dataset.fit, gap: Math.round(b.top - c.getBoundingClientRect().bottom) }; })()`);
   if (lift.fit !== "up" || lift.gap < 0) x.fail(`the open card over ${bot}'s block didn't rise clear of it: ${JSON.stringify(lift)}`);
+  const mossDoc = new Doc(x, s.mossCdp!, (u) => u.startsWith("moss-app://app/"), "MOSS's window");
+  const botId = bot.replace(/^bot:/, "");
+  // MOSS shows another bot before the press: row 4 left it at this one, and then the press would have nothing to show for itself.
+  const { bot: { id: elsewhere } } = await c.request<{ bot: { id: string } }>("bot.create", { name: "Bramble" });
+  await mossDoc.waitFor("the other bot in MOSS's list", `!!document.querySelector('[data-bot-row="${elsewhere}"]')`, 60_000);
+  await mossDoc.click(`[data-bot-row="${elsewhere}"]`);
+  await mossDoc.waitFor("MOSS showing the other bot", `!!document.querySelector('[data-bot-row="${elsewhere}"][aria-current=true]') && !document.querySelector('[data-bot-row="${botId}"][aria-current=true]')`, 30_000);
+  await bringIntoView(s, canvas, bot);
   await aimNote(canvas, `[data-block="${bot}"] .cv-head`, `${bot}'s head`);
   await canvas.click(`[data-block="${bot}"] .cv-head`);
   await canvas.click(`[data-block="${bot}"] .cv-button`, "Open in MOSS");
-  const mossDoc = new Doc(x, s.mossCdp!, (u) => u.startsWith("moss-app://app/"), "MOSS's window");
-  const botId = bot.replace(/^bot:/, "");
-  await mossDoc.waitFor("MOSS showing the bot's conversation", `!!document.querySelector('[data-bot-row="${botId}"][aria-current=true]')`, 60_000);
-  return `after a real drag of ${cp.made}'s block one press opened ${cp.other}'s, and Enter on a focused block opened it; ${far}; the composer of ${cp.other}'s block sent as the user (${said.type}); ${bot}'s block's Open in MOSS showed ${botId}'s conversation in MOSS`;
+  // What the person reads after the press: MOSS at that bot, or the block's own line of why not.
+  await x.until("MOSS showing the bot's conversation", 60_000, async () => {
+    const no = await canvas.eval<string | null>(`document.querySelector('[data-block="${bot}"] .cv-error')?.textContent ?? null`);
+    if (no !== null) x.fail(`${bot}'s block's Open in MOSS was refused: "${no}"`);
+    return await mossDoc.eval<boolean>(`!!document.querySelector('[data-bot-row="${botId}"][aria-current=true]')`).catch(() => false) || undefined;
+  }, 250);
+  return `after a real drag of ${cp.made}'s block one press opened ${cp.other}'s, and Enter on a focused block opened it; ${far}; the composer of ${cp.other}'s block sent as the user (${said.type}); ${bot}'s block's Open in MOSS took MOSS from ${elsewhere} to ${botId}'s conversation`;
 }
 
 /** The sidebar's glass must let at least this much of a magenta ground through (the mean of R−G and B−G, 0 to 255): a 70%

@@ -214,7 +214,7 @@ async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Reco
   acceptChannels({ streams: streams.host }, "office", (ch, meta) => {
     if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs, guards);
   });
-  const picks: { save?: FilePickResult } = {};
+  const picks: { save?: FilePickResult; /** The press came too late for MOSS's picker. */ late?: boolean } = {};
   const editor = new Editor(app, document, { confirmMs: 700, pollMs: 5 });
   const craft = new FakeCraft(app, editor.canvas);
   const api = fakeApi({
@@ -228,7 +228,7 @@ async function world(appId: "wordcraft" | "gridcraft" | "deckcraft", files: Reco
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
-    files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => ({ cancelled: true }), url: (t) => `https://files.invalid/${t}` }),
+    files: fakeSdkFiles({ pickSave: async () => { if (picks.late === true) throw new Error("files.pickSave goes only right after the user's own key press or click"); return picks.save ?? { cancelled: true }; }, pickOpen: async () => ({ cancelled: true }), url: (t) => `https://files.invalid/${t}` }),
   });
   const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, newAfterMs: 60_000 });
   live.push(ctl);
@@ -679,6 +679,18 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       w.craft.mode = "empty-only";
       expect(await w.editor.open(`A.${ext}`, a0, true)).toEqual({ opened: true });
       expect(w.craft.docs.map((d) => [d.title, d.content])).toEqual([[`A.${ext}`, "A-original"]]);
+    });
+
+    test("a new document's Save whose press came too late for the picker says so and offers Save as…; the document stays unsaved, and the next one saves it", async () => {
+      const w = await world(appId, {});
+      w.craft.edit("+first");
+      w.picks.late = true;
+      expect(await w.ctl.save()).toEqual({ saved: false, reason: "Not saved yet: use Save as… to choose where." });
+      expect(w.ctl.view).toMatchObject({ dirty: true, note: { text: "Not saved yet: use Save as… to choose where.", error: true, saveAs: true } });
+      w.picks.late = false;
+      w.picks.save = { grants: [{ token: "grant:N", name: `N.${ext}`, kind: "file", access: "write" }] };
+      expect(await w.ctl.saveAs()).toMatchObject({ saved: true });
+      expect([textOf(w.fs.store.get("grant:N")), w.ctl.view.note?.text]).toEqual(["blank+first", `Saved as N.${ext}.`]);
     });
 
     test("a new document saved under the very name the editor gives it is written, again and again", async () => {

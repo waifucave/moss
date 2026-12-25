@@ -46,7 +46,7 @@ export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory f
 export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) tells her it failed and why as a notification she writes up in her conversation, with no raw result drawn";
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
 export const MOSS_SET_UP_STEP = "MOSS: her bot proposes a service the person sets up by hand (Suggest): a small card asks \"Set up Google?\"; a press on Set up opens Google's own page in MOSS's Settings, with its steps, its two fields and Turn on, and turns nothing on";
-export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
+export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window, looks at another app, finds the boxes as they left them and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
 export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through neither the strip of bots nor the conversation, in light and dark, each on its own solid ground; what scrolls under the conversation's head goes soft towards the window's edge and can't be read there, light and dark; the first message and the newest keep clear of the head; where the window has none, the strip is the same solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
@@ -367,19 +367,34 @@ export class MossWindow {
       p.scrollTop += (fr.top + y) - (pr.top + pr.height / 2);
       return true;
     })(${JSON.stringify(cardId)}, ${at.y})`);
-    // Pressed once the box holds still: a part of the card that arrives late (what else it approves, the review) moves what is under it, and a click where the
-    // box was lands on something else.
-    let last: { x: number; y: number } | undefined, same = 0;
-    const now = await this.x.until(`the card ${cardId}'s box ${boxId} holding still`, 15_000, async () => {
-      const c = await this.cdp.centerOf(doc.session, sel);
-      same = c !== undefined && last !== undefined && Math.abs(c.x - last.x) < 1 && Math.abs(c.y - last.y) < 1 ? same + 1 : 0;
-      last = c;
-      return same >= 3 ? c : undefined;
-    }, 200);
+    // Pressed once the card stands at its own height (`data-card-painted`: drawn, and as tall as its page said; the page has that height too) and the box
+    // holds still. The box's own place says nothing of the first: in the small frame a card starts in it held still for most of a second, scrolled
+    // to the middle, then the frame grew and the line above it was where the box had been (run 51835858287).
+    const pageHigh = () => this.cdp.evaluate(doc.session, "window.innerHeight").catch(() => undefined) as Promise<number | undefined>;
+    let last: { x: number; y: number; high: number } | undefined, same = 0, why = "nothing read";
+    const now = await this.x.until(`the card ${cardId} at its own height and its box ${boxId} holding still`, 15_000, async () => {
+      const frame = await this.eval<{ painted: boolean; high: number } | null>(`(() => { const c = document.querySelector('[data-card=${JSON.stringify(cardId)}]'), f = c?.querySelector('iframe[data-card-frame]'); return f ? { painted: c.hasAttribute('data-card-painted'), high: f.clientHeight } : null; })()`);
+      const high = await pageHigh(), c = await this.cdp.centerOf(doc.session, sel);
+      why = `frame ${JSON.stringify(frame)}, its page ${high} high, the box at ${JSON.stringify(c)}`;
+      if (c === undefined || frame === null || !frame.painted || high === undefined || Math.abs(high - frame.high) > 1) { last = undefined; same = 0; return undefined; }
+      same = last !== undefined && last.high === high && Math.abs(c.x - last.x) < 1 && Math.abs(c.y - last.y) < 1 ? same + 1 : 0;
+      last = { x: c.x, y: c.y, high };
+      return same >= 3 ? last : undefined;
+    }, 200).catch((err: unknown) => this.x.fail(`${this.x.why(err)} (${why})`));
+    // One click, and what it reached: a box that took the click and stayed ticked is MOSS's fault, a click that reached something else says what.
+    await this.cdp.evaluate(doc.session, "void (window.__reached = undefined, document.addEventListener('click', (e) => { const t = e.target, i = t.closest?.('label')?.querySelector('input'); window.__reached ??= i ? i.dataset.id : t.tagName.toLowerCase() + ' \"' + (t.textContent || '').trim().slice(0, 60) + '\"'; }, { capture: true, once: true }))");
     await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: now.x, y: now.y, button: "none", buttons: 0 }, doc.session).catch(() => undefined);
     await this.cdp.click(doc.session, now.x, now.y);
     await sleep(200);
-    return (await this.cdp.evaluate(doc.session, `document.querySelector(${JSON.stringify(sel)})?.checked ?? null`)) === true;
+    const after = (await this.cdp.evaluate(doc.session, `({ ticked: document.querySelector(${JSON.stringify(sel)})?.checked ?? null, reached: window.__reached ?? null })`)) as { ticked: boolean | null; reached: string | null };
+    if (after.reached !== boxId) this.x.fail(`the click on the box ${boxId} at ${Math.round(now.x)},${Math.round(now.y)} reached ${after.reached ?? "nothing in the card's page"} (the page was ${now.high} high when it was measured, ${await pageHigh()} now)`);
+    return after.ticked === true;
+  }
+
+  /** The card's boxes as its page draws them now, each with whether it is ticked. */
+  async boxes(cardId: string): Promise<Record<string, boolean>> {
+    const doc = await this.cardFrame(cardId);
+    return (await this.cdp.evaluate(doc.session, "Object.fromEntries([...document.querySelectorAll('.kid input')].map((i) => [i.dataset.id, i.checked]))").catch(() => ({}))) as Record<string, boolean>;
   }
 
   /** Presses the card's Approve in MOSS's window for real: the pointer comes in, the page's own gate says ready (its
@@ -856,6 +871,12 @@ async function ticksRow(s: UnitState): Promise<string> {
   const before = await cardIds(s.c);
   const folder = join(s.x.root, "plugin-src", "acceptance-ticks");
   cpSync(join(import.meta.dir, "fixtures", "acceptance-ticks"), folder, { recursive: true });
+  // When the card's frame came and each height it was given, by the window's own clock.
+  await s.w.eval(`void (() => {
+    window.__heights = [];
+    const note = () => { const f = document.querySelector('iframe[data-card-frame]'); const h = f ? f.style.height : ''; if (window.__heights.at(-1)?.[1] !== h) window.__heights.push([Date.now(), h]); };
+    note(); (window.__heightsSeen = new MutationObserver(note)).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+  })()`);
   const installed = await s.c.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
   const ok = await newCard(s, before, "the pack's OK card", (k) => k.id === installed.card || k.kind === "plugin-ok", 30_000);
   const listed = (await s.c.request<{ cards: { id: string; children?: { id: string; label: string | { en: string }; checked: boolean }[] }[] }>("card.list", {})).cards.find((k) => k.id === ok.id);
@@ -876,7 +897,21 @@ async function ticksRow(s: UnitState): Promise<string> {
   if (JSON.stringify([...shown].sort()) !== JSON.stringify(want)) s.x.fail(`MOSS drew the boxes ${JSON.stringify(shown)}, not ${JSON.stringify(want)}`);
   // The person unticks the second one, then presses Approve.
   const stillTicked = await s.w.toggleBox(ok.id, `${installed.id}/beta`);
-  if (stillTicked) s.x.fail("a click on the second box left it ticked");
+  const times = await s.w.eval<[number, string][]>("(window.__heightsSeen.disconnect(), window.__heights)").catch(() => []);
+  const page = (await s.w.cdp.evaluate((await s.w.cardFrame(ok.id)).session, "({ from: Math.round(performance.timeOrigin), drawn: Math.round(performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)) })").catch(() => undefined)) as { from: number; drawn: number } | undefined;
+  if (page !== undefined) console.error(`acceptance: MOSS card with boxes: its page first drawn ${page.drawn - page.from} ms after it began; its frame's heights ${times.filter(([, h]) => h !== "").map(([at, h]) => `${h} at ${at - page.from} ms`).join(", ")}`);
+  if (stillTicked) s.x.fail("a click on the second box reached it and left it ticked");
+  // The person looks at another app and comes back: the card is drawn anew, its boxes as they left them.
+  const left = Object.fromEntries(ids.map((id) => [id, id !== `${installed.id}/beta`]));
+  writeFileSync(s.front, "back");
+  try {
+    await s.w.waitFor("the card out of MOSS's window while MOSS is behind", `!document.querySelector('iframe[data-card-frame=${JSON.stringify(ok.id)}]')`, 20_000);
+  } finally {
+    writeFileSync(s.front, "front");
+  }
+  let again: Record<string, boolean> = {};
+  await s.x.until("the three boxes drawn again", 20_000, async () => Object.keys((again = await s.w.boxes(ok.id))).length === 3 || undefined, 300);
+  if (!ids.every((id) => again[id] === left[id])) s.x.fail(`MOSS behind and in front again: the card's boxes are ${JSON.stringify(again)}, not as the person left them (${JSON.stringify(left)})`);
   await s.w.pressApprove(ok.id);
   const states = await s.x.until("the plugin and its ticked boxes running, the unticked one off", 60_000, async () => {
     const all = (await s.c.request<{ plugins: { id: string; state: string }[] }>("plugin.list", {})).plugins;
@@ -888,7 +923,7 @@ async function ticksRow(s: UnitState): Promise<string> {
     const all = (await s.c.request<{ plugins: { id: string; state: string }[] }>("plugin.list", {}).catch(() => ({ plugins: [] }))).plugins.filter((p) => p.id.startsWith(installed.id));
     return s.x.fail(`${s.x.why(err)}: the engine holds ${all.map((p) => `${p.id} ${p.state}`).join(", ") || "nothing"}`);
   });
-  return `the OK card placed ${placeWords(place)} with its three boxes drawn ticked; one unticked by a click and Approve pressed in MOSS: the engine runs ${installed.id} (${states.parent}), alpha (${states.alpha}) and gamma (${states.gamma}) and keeps beta ${states.beta}`;
+  return `the OK card placed ${placeWords(place)} with its three boxes drawn ticked; one unticked by a click, still so when MOSS came to the front again, and Approve pressed in MOSS: the engine runs ${installed.id} (${states.parent}), alpha (${states.alpha}) and gamma (${states.gamma}) and keeps beta ${states.beta}`;
 }
 
 /** Whether the model may call the tool whose name ends in `tool` in this request: it has it, and not as one held back that nothing in the conversation has loaded. */

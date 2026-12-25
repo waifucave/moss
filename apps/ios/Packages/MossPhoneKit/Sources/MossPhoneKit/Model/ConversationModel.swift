@@ -143,7 +143,9 @@ public final class ConversationModel {
     @ObservationIgnored private(set) var sessionID: String
     @ObservationIgnored private let draftSessionID: String
     @ObservationIgnored private let hostID: String
-    @ObservationIgnored private let draftStore: HostDraftStore?
+    @ObservationIgnored let draftStore: HostDraftStore?
+    /// What is picked and written on the question that waits here: with the drafts, else for as long as this conversation is held.
+    @ObservationIgnored private let works: HostDraftStore
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private let makeID: () -> String
     @ObservationIgnored private let autoSend: String?
@@ -158,7 +160,7 @@ public final class ConversationModel {
         self.autoSend = autoSend
         self.source = source; self.client = client; self.makeID = makeID
         keptFiles = KeptFiles(client: client)
-        self.hostID = hostID; self.draftStore = draftStore
+        self.hostID = hostID; self.draftStore = draftStore; works = draftStore ?? HostDraftStore()
         switch source {
         case .bot(let b): sessionID = b.mainSession
         case .session(let s): sessionID = s.id; level = s.level; computerName = s.computer
@@ -582,7 +584,7 @@ public final class ConversationModel {
 
     private func markGone() {
         gone = true
-        question = nil
+        asks(nil)
         turnLine = nil
         toolMarks.removeAll()
         errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
@@ -934,7 +936,7 @@ public final class ConversationModel {
 
     public func loadComposer() async {
         offers = try? await client.composerOffers(session: sessionID, kind: kind)
-        question = try? await client.pendingQuestion(session: sessionID)
+        do { asks(try await client.pendingQuestion(session: sessionID)) } catch { question = nil }
         refreshBox(asking: true)
     }
     public func setEffort(_ effort: String) async {
@@ -1090,7 +1092,7 @@ public final class ConversationModel {
     /// switch answers nothing): an answer only ever goes to the question it was chosen for.
     public func answerQuestion(_ answers: [String: String], to asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
-        do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { question = nil }; return true }
+        do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { asks(nil) }; return true }
         catch { await failedOn(q); return false }
     }
     /// Whether the open question can be skipped: a bot's always (it holds nobody), an agent's where its environment takes a skip.
@@ -1101,7 +1103,7 @@ public final class ConversationModel {
     public func skipQuestion(_ asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
         guard canSkipQuestion else { return false }
-        do { try await client.skipQuestion(session: sessionID, question: q); if question?.callId == q.callId { question = nil }; return true }
+        do { try await client.skipQuestion(session: sessionID, question: q); if question?.callId == q.callId { asks(nil) }; return true }
         catch { await failedOn(q); return false }
     }
     private func replaced() -> Bool {
@@ -1117,7 +1119,26 @@ public final class ConversationModel {
     }
     /// Re-reads the open question (asked, or closed here or elsewhere). A read that fails keeps what is shown.
     public func refreshQuestion() async {
-        do { question = try await client.pendingQuestion(session: sessionID) } catch {}
+        do { asks(try await client.pendingQuestion(session: sessionID)) } catch {}
+    }
+    /// The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes.
+    private func asks(_ q: AskQuestion?) {
+        question = q
+        if works.work(host: hostID, session: draftSessionID).map({ $0.callId != q?.callId }) == true { works.setWork(nil, host: hostID, session: draftSessionID) }
+    }
+    /// What the person has picked and written on `q` so far: its card goes on from there when they come back to this conversation.
+    func work(on q: AskQuestion) -> QuestionWork? {
+        works.work(host: hostID, session: draftSessionID).flatMap { $0.callId == q.callId && $0.draft.question.questions == q.questions ? $0 : nil }
+    }
+    func keep(_ work: QuestionWork) {
+        guard question?.callId == work.callId else { return }
+        works.setWork(work, host: hostID, session: draftSessionID)
+    }
+    /// The words written on a finished plan.
+    func keep(words: String, on q: AskQuestion) {
+        var draft = QuestionDraft(q)
+        draft.other[0] = words
+        keep(QuestionWork(draft: draft))
     }
 
     /// Sends the message that failed again.

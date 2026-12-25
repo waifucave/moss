@@ -909,11 +909,19 @@ struct PlanComposerView: View {
     /// The level it goes on with; `nil` when the environment doesn't say: no row.
     let then: PermissionLevel?
     let onThen: (PermissionLevel, _ confirmed: Bool) async -> Void
+    /// The person's words as they are written: they stand again when they come back to this session.
+    let onWords: (String) -> Void
     let onAnswer: (AskQuestion, [String: String]) async -> Bool
-    @State private var words = ""
+    @State private var words: String
     @State private var busy = false
     @State private var choosing = false
     @State private var planHeight: CGFloat?
+
+    init(question: AskQuestion, plan: String, then: PermissionLevel?, words: String = "", onWords: @escaping (String) -> Void = { _ in },
+         onThen: @escaping (PermissionLevel, _ confirmed: Bool) async -> Void, onAnswer: @escaping (AskQuestion, [String: String]) async -> Bool) {
+        self.question = question; self.plan = plan; self.then = then; self.onWords = onWords; self.onThen = onThen; self.onAnswer = onAnswer
+        _words = State(initialValue: words)
+    }
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var own: Bool { !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -954,6 +962,7 @@ struct PlanComposerView: View {
             Divider()
             TextField("What should change?", text: $words, prompt: Text("What should change?").foregroundStyle(Theme.subtle), axis: .vertical)
                 .lineLimit(1...5).padding(.vertical, 8).accessibilityIdentifier("plan-words")
+                .onChange(of: words) { onWords(words) }
             if let then {
                 Button { choosing = true } label: {
                     HStack(spacing: 8) {
