@@ -67,6 +67,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface SetupState { ready: boolean; missing: string[]; providers: string[]; default?: { model: string; source: string; effort?: string }; recommended?: Record<string, { model: string; effort?: string }>; dismissed: boolean }
 
+/** The page keeps the last click it heard, for `SHOWN`. */
+const HEAR_PRESSES = `(() => { if (window.__pressed !== undefined) return; window.__pressed = 'none'; addEventListener('click', (e) => { const b = e.target.closest?.('button, [data-setup], [data-moss-welcome]') ?? e.target; window.__pressed = '"' + (b.innerText || b.getAttribute?.('aria-label') || b.tagName || '').trim().slice(0, 40) + '" at ' + Math.round(e.clientX) + ',' + Math.round(e.clientY); }, true); })()`;
+/** The guide's step and words as the page shows them, and that click. */
+const SHOWN = `(() => { const g = document.querySelector('[data-setup-step], [data-moss-welcome-step]'); return 'step ' + (g?.dataset.setupStep ?? g?.dataset.mossWelcomeStep ?? 'none') + ', "' + ((g ?? document.body).innerText || '').replace(/\\s+/g, ' ').slice(0, 240) + '", its last click ' + (window.__pressed ?? 'none') + ' in ' + innerWidth + 'x' + innerHeight; })()`;
+
 /** One document of an app's window through its DevTools port: trusted clicks and typing, as a person's. */
 export class Doc {
   constructor(private readonly x: Pick<SetupUnitCtx, "until">, readonly cdp: Cdp, private readonly match: (url: string) => boolean, private readonly name: string) {}
@@ -84,7 +89,11 @@ export class Doc {
     return this.x.until(what, ms, async () => {
       const v = await this.eval<T>(js).catch(() => undefined);
       return v === null || v === undefined || v === false || v === "" ? undefined : v;
-    }, 250);
+    }, 250).catch(async (err: unknown) => {
+      // What the page shows instead, and the last press it heard: a press that met nothing and a step that lacks its content look alike else.
+      if (err instanceof Error) err.message += `; ${this.name} shows: ${await this.eval<string>(SHOWN).catch(() => "no answer")}`;
+      throw err;
+    });
   }
 
   /** A trusted click on the element, once it holds still and is the one at its own centre. */
@@ -101,6 +110,7 @@ export class Doc {
       const hit = await this.eval<boolean>(`((x, y, sel) => { const t = document.elementFromPoint(x, y); return !!t && !!t.closest(sel) && !t.closest(sel).disabled; })(${p.x}, ${p.y}, ${JSON.stringify(selector)})`).catch(() => false);
       return hit ? p : undefined;
     }, 150);
+    await this.eval(HEAR_PRESSES).catch(() => undefined);
     await this.cdp.click(s, at.x, at.y);
     await sleep(200);
   }
@@ -173,6 +183,7 @@ export async function setupUnit(x: SetupUnitCtx): Promise<void> {
   const cdps: Cdp[] = [];
   let code: Doc | undefined;
   let moss: Doc | undefined;
+  let mossLog: string | undefined;
   const row = async (name: string, run: () => Promise<string>): Promise<void> => {
     done.add(name);
     try {
@@ -186,7 +197,9 @@ export async function setupUnit(x: SetupUnitCtx): Promise<void> {
         const r = s === undefined ? undefined : await doc.cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, s).catch(() => undefined);
         if (r !== undefined) { writeFileSync(join(x.logs, `setup-row-${n}-${which}.png`), Buffer.from(r.data, "base64")); shots.push(`logs/setup-row-${n}-${which}.png`); }
       }
-      x.record(name, x.statusOf(err), `${x.why(err)}${shots.length > 0 ? ` (pictures: ${shots.join(", ")})` : ""}`);
+      // The app's own reads that failed, as its log says them (each is said once).
+      const failed = mossLog === undefined ? [] : x.readLog(mossLog).split("\n").filter((l) => /engine: \S+ failed \(/.test(l)).slice(-4);
+      x.record(name, x.statusOf(err), `${x.why(err)}${failed.length > 0 ? `; MOSS's log: ${failed.join(" | ").slice(0, 500)}` : ""}${shots.length > 0 ? ` (pictures: ${shots.join(", ")})` : ""}`);
     }
   };
   try {
@@ -209,6 +222,7 @@ export async function setupUnit(x: SetupUnitCtx): Promise<void> {
     const mossPort = x.freePort();
     const mossApp = x.startMossApp(mossPort);
     apps.push(mossApp);
+    mossLog = mossApp.log;
     const mossCdp = await x.until("MOSS's DevTools port", 120_000, async () => {
       if (!x.alive(mossApp.proc)) x.fail(`MOSS exited: ${x.readLog(mossApp.log).trim().split("\n").slice(-3).join(" | ").slice(0, 300)}`);
       try { return await Cdp.connect(mossPort); } catch { return undefined; }
