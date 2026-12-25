@@ -219,7 +219,7 @@ struct PageTabs<Choice: Hashable>: View {
                     ForEach(items, id: \.0) { choice, name in
                         Button { withAnimation(.snappy(duration: 0.2)) { picked = choice; at.scrollTo(choice) } } label: {
                             Text(name).font((small ? Font.subheadline : .body).weight(.medium)).foregroundStyle(picked == choice ? Color.primary : Theme.subtle)
-                                .padding(.horizontal, small ? 9 : 16).frame(height: small ? 34 : 40)
+                                .padding(.horizontal, small ? 11 : 14).frame(height: small ? 34 : 40)
                                 .background(picked == choice ? Color(uiColor: .secondarySystemFill) : .clear, in: .capsule).contentShape(.capsule)
                         }
                         .buttonStyle(.plain).hoverEffect(.highlight).accessibilityAddTraits(picked == choice ? .isSelected : []).id(choice)
@@ -228,8 +228,8 @@ struct PageTabs<Choice: Hashable>: View {
             }
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).scrollClipDisabled(!small)
             // Where they go on past the strip's edge they fade there instead of being cut.
-            .contentMargins(.trailing, small ? 14 : 0, for: .scrollContent)
-            .mask { if small { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14) } } else { Rectangle().padding(-60) } }
+            .contentMargins(.trailing, small ? 28 : 0, for: .scrollContent)
+            .mask { if small { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28) } } else { Rectangle().padding(-60) } }
         }
     }
 }
