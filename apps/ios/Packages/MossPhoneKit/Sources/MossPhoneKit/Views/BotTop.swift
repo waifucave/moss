@@ -138,7 +138,7 @@ struct BotTopBar: View {
         .padding(.horizontal, 12)
         .padding(.top, Self.lift).padding(.bottom, 14)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
-        .accessibilityElement(children: behind ? .ignore : .contain).accessibilityHidden(behind)
+        .accessibilityElement(children: behind ? .ignore : .contain).accessibilityHidden(true, isEnabled: behind)
         .accessibilityIdentifier("bot-top")
     }
 }

@@ -399,7 +399,7 @@ public struct ConversationScreen: View {
                 }
             }
             // Under an open thread the chat can't be touched, so it isn't read out either.
-            .accessibilityHidden(model.openThread != nil)
+            .accessibilityHidden(true, isEnabled: model.openThread != nil)
             .overlay {
                 if model.openThread != nil {
                     let thread = model.thread
