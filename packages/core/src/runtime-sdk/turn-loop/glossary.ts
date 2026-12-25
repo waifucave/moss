@@ -27,7 +27,7 @@ import { pluginText, textsWithLoad } from "./plugin-texts";
 import { RUN_TOOL_NAME } from "../../tree/run-tool-call";
 import { SUGGEST_NAME } from "../../registry/suggest";
 import { heldIn, heldWords, type HeldTools } from "../../agents/held-tools";
-import { connectorList, partList } from "../../registry/connector-list";
+import { connectorList, partList, setUpList } from "../../registry/connector-list";
 
 export const GLOSSARY_TOOL_NAME = "Glossary";
 
@@ -224,7 +224,7 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
   if (reg === undefined) return items;
   // Only where the session can propose one; in memory, and no field but these: a picture of one is up to 64 KiB.
   if (items.some((i) => i.kind === "tool" && i.name === SUGGEST_NAME)) {
-    const plugins = reg.list(), open = [...partList(plugins).filter((p) => !p.on), ...connectorList(plugins).filter((c) => c.plugin === undefined).map((c) => ({ id: c.id, name: c.name, about: c.about, finds: "" }))];
+    const plugins = reg.list(), open = [...partList(plugins).filter((p) => !p.on), ...setUpList(plugins).filter((p) => !p.on).map((p) => ({ ...p, finds: "" })), ...connectorList(plugins).filter((c) => c.plugin === undefined).map((c) => ({ id: c.id, name: c.name, about: c.about, finds: "" }))];
     for (const { id, name, about, finds } of open) items.push({ kind: "connector", name: id, description: `${name}, not connected. ${about}`.slice(0, 300), body: `${name} isn't connected. ${about} ${CONNECT_HINT}`, searchText: `${finds} connect` });
   }
   for (const c of reg.entries("skills")) {

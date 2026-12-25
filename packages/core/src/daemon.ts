@@ -5706,12 +5706,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       suggestions?.partEnded(id, end);
       if (end === "not-allowed" && card !== undefined) void mossServer?.coreEvent({ type: "plugin_card_note", card, change: "connector-sign-in", note: "macOS doesn't allow it yet. Connect it again, or switch it on for MOSS Connect in System Settings › Privacy & Security." });
     });
-    const setUpCards = new SetUpCards({
-      registry: opened.registry, broker: pluginsBroker,
-      computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this computer"),
-    });
+    const setUpHere = () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this computer");
+    const setUpCards = new SetUpCards({ registry: opened.registry, broker: pluginsBroker, computer: setUpHere });
     setUpCards.onEnd((id, { yes, here, session }) => {
-      suggestions?.setUpAnswered(id, yes);
+      suggestions?.setUpAnswered(id, yes, here ? undefined : setUpHere());
       // The steps are on the plugin's own page in Settings, of the program the conversation is in.
       if (yes && here) void mossServer?.openPlace(session === undefined ? "moss" : programOf(session), { kind: "settings", section: "plugins", item: `plugin:${id}.` }).catch((err: unknown) => console.error(`[plugins] the steps of ${id} didn't open: ${err instanceof Error ? err.message : String(err)}`));
     });

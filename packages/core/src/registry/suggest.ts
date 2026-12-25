@@ -9,7 +9,7 @@ import type { InstallSource, PluginState } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type RegistryChange } from "../contracts/plugin-registry";
 import type { Suggestion } from "../sessions/durable-host";
-import { addedAs, byBrowser, connectorAt, connectorList, partList, setUpList } from "./connector-list";
+import { addedAs, byBrowser, connectorAt, connectorList, partList, setUpList, whereNotThere } from "./connector-list";
 import type { IndexFetch } from "./indexes/client";
 
 export const REGISTRY_ADDRESS = "https://registry.modelcontextprotocol.io/v0.1/servers";
@@ -24,6 +24,10 @@ const EMPTY_WORDS = new Set(["mcp", "server", "servers", "connector", "connector
 export const connectedText = (name: string, end: "connected" | "not-allowed"): string => (end === "connected"
   ? `The user connected ${name}. Its tools are there now: find them with Glossary and go on with what they asked before, without asking again. If nothing waits for it, say in one short sentence that it is connected.`
   : `The user wants ${name}, but macOS doesn't allow it yet. Tell them in one short sentence: it is switched on for MOSS Connect on this Mac in System Settings › Privacy & Security. Then go on without it.`);
+
+/** What it is told when the person said yes on their phone: the steps can't be done there. */
+export const setUpAwayText = (name: string, environment: string): string =>
+  `The user said yes to setting up ${name}, from another device. Nothing opens there: the steps are on ${environment}, in MOSS, Settings, Plugins, ${name}, and what they enter there can't be entered on a phone or in the chat. Tell them that in one or two short sentences. You are told here once ${name} is connected, and then go on with what they asked.`;
 
 export interface SuggestAnswer { text: string; isError: boolean }
 
@@ -167,7 +171,7 @@ export class Suggestions {
     const byHand = setUpList(plugins).filter((p) => has(`${p.id} ${p.name} ${p.about}`) > 0);
     for (const p of byHand) if (!p.on) shown.set(p.id, { source: { from: "set-up", id: p.plugin }, key: p.plugin, name: p.name });
     if (byHand.length > 0) said.push([`Services the user sets up once, by hand, in a few minutes. Proposing one shows a card that opens its steps${parts.length > 0 ? ". Propose one only when the user wants that service itself, or the apps above don't have its account:" : ":"}`,
-      ...byHand.map((p) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · set up already as ${p.plugin}: find its tools with Glossary` : ""}`)].join("\n"));
+      ...byHand.map((p) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · set up already as ${p.plugin}: find its tools with Glossary.${whereNotThere(p.id)}` : ""}`)].join("\n"));
     // What MOSS has itself comes before anything a stranger published.
     if (parts.length > 0 || browser.length > 0 || byHand.length > 0) { /* nothing more is looked for */ } else try {
       const answers = await Promise.all(words.map(async (w) => addableOf(JSON.parse(new TextDecoder().decode(await this.#o.fetch(`${REGISTRY_ADDRESS}?${new URLSearchParams({ search: w, limit: String(ASKED_FOR), version: "latest" })}`, ANSWER_MAX))))));
@@ -253,8 +257,9 @@ export class Suggestions {
     }
   }
 
-  async #proposeSetUp(session: string, plugin: string, name: string, why: string, own: number | undefined): Promise<SuggestAnswer> {
-    if (this.#o.plugins().find((p) => p.id === plugin)?.enabled === true) return { text: `${name} is set up already: find its tools with Glossary.`, isError: false };
+  async #proposeSetUp(session: string, plugin: string, name: string, why: string, byItself: number | undefined): Promise<SuggestAnswer> {
+    const own = setUpList(this.#o.plugins()).find((p) => p.plugin === plugin);
+    if (own?.on === true) return { text: `${name} is set up already: find its tools with Glossary.${whereNotThere(own.id)}`, isError: false };
     if (this.#o.setUp === undefined) return { text: "It can't be set up on this environment.", isError: true };
     if (why === "") return { text: WHY, isError: true };
     this.#adding.add(session);
@@ -262,7 +267,7 @@ export class Suggestions {
       this.#parts.add(plugin);
       this.#o.sessions.setSuggestion(session, { key: plugin, plugin });
       await this.#o.setUp(session, plugin, { why });
-      if (own !== undefined) this.#o.lastOwn?.set(own);
+      if (byItself !== undefined) this.#o.lastOwn?.set(byItself);
       return { text: `The user is asked on a card whether to set up ${name}; their yes opens its steps, which take a few minutes. Say in one short sentence what it would help with, and end there or go on without it: once ${name} is connected you are told here, and then go on with what they asked.`, isError: false };
     } catch (err) {
       this.#parts.delete(plugin);
@@ -273,13 +278,16 @@ export class Suggestions {
     }
   }
 
-  /** The answer to a set-up card: a no is kept, a yes opened the steps, and the session is told once the service is connected. */
-  setUpAnswered(plugin: string, yes: boolean): void {
+  /** The answer to a set-up card: a no is kept, a yes opened the steps, and the session is told once the service is connected. `away`: the yes was given on
+   *  another device, where nothing opens, and this is the environment the steps are on; the session is told, so that the person hears it. */
+  setUpAnswered(plugin: string, yes: boolean, away?: string): void {
     this.#parts.delete(plugin);
+    const name = away === undefined || !yes ? undefined : setUpList(this.#o.plugins()).find((p) => p.plugin === plugin)?.name;
     const { sessions } = this.#o;
     for (const session of sessions.suggestedBy(plugin)) {
       sessions.setSuggestion(session, undefined);
       if (yes) this.#accepted.set(plugin, session); else sessions.refuseSuggestion(session, plugin);
+      if (name !== undefined) this.#o.tell?.(session, setUpAwayText(name, away!));
     }
   }
 

@@ -77,6 +77,7 @@ import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
+import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps } from "./closed-sign-ins";
 import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
@@ -2094,6 +2095,9 @@ export class BotSessionDriver implements SessionDriver {
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
     const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined);
     if (failedHere) { const j = this.#junctionHint(input.tool_input, input.tool_response); if (j !== undefined) lines.push(j); }
+    if (!remote && name === "Bash" && typeof input.tool_response === "string") { const c = this.#closedLine(input.tool_input, input.tool_response, failedHere); if (c !== undefined) lines.push(c); }
+    const hidden = this.#privateLine(name, input.tool_response);
+    if (hidden !== undefined) lines.push(hidden);
     // The live folders' lines (lane XC), each said ONCE and consumed here, so carried whatever happens to the result.
     const once: string[] = [];
     // A computer whose live folder can't be had: said once per session, after the first command that ran here since.
@@ -2121,6 +2125,33 @@ export class BotSessionDriver implements SessionDriver {
     // never lost because the text changed.
     const carried = onceText !== undefined && typeof result === "string" ? `${result}\n${onceText}` : result;
     return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: carried } : { updatedToolOutput: carried }), ...(onceText !== undefined && typeof result !== "string" ? { additionalContext: onceText } : {}) } };
+  }
+
+  /** What stands behind a way to a service through MOSS (`closed-sign-ins.ts`). */
+  #ways(): WayDeps {
+    const small = this.#d.small;
+    return { plugins: this.#d.registry?.list() ?? [], proposes: this.#ctx.kind === "bot" && (small === undefined || small.coreTools.has(SUGGEST_NAME)) };
+  }
+
+  /** The line beside a command that was stopped at a closed sign-in place; one that ran outside the sandbox was stopped at none. */
+  #closedLine(toolInput: unknown, output: string, failed: boolean): string | undefined {
+    const { command, dangerouslyDisableSandbox } = (toolInput ?? {}) as { command?: unknown; dangerouslyDisableSandbox?: unknown };
+    const { userHome, os = this.#hostOs() } = this.#denyFormsHome();
+    if (userHome === undefined || typeof command !== "string" || dangerouslyDisableSandbox === true) return undefined;
+    const at = blocking("bot driver: closed place look", () => closedPlaceOf({ command, output, userHome, os, failed }));
+    return at === undefined ? undefined : closedPlaceLine(at, { ...this.#ways(), outside: this.#ctx.kind === "bot" });
+  }
+
+  /** The services whose private pages were spoken of already: once each in a session. */
+  readonly #privateSaid = new Set<string>();
+  /** The line beside a WebFetch that a service's page answered as a private one does. */
+  #privateLine(name: string, response: unknown): string | undefined {
+    if (!/(?:^|__)WebFetch$/.test(name)) return undefined;
+    const text = typeof response === "string" ? response : Array.isArray(response) ? response.map((b) => (b as { text?: unknown } | null)?.text).filter((t) => typeof t === "string").join("\n") : "";
+    const service = privatePageOf(text);
+    if (service === undefined || this.#privateSaid.has(service)) return undefined;
+    this.#privateSaid.add(service);
+    return privatePageLine(service, this.#ways());
   }
 
   /** A shell call as `approvals/stopped-writes.ts` takes it; undefined for one that runs outside the sandbox. */
@@ -2206,6 +2237,9 @@ export class BotSessionDriver implements SessionDriver {
       // A command another computer ran says where it ran once, in its own result (`#handOff`): never "ran on <this computer>" too.
       const lines = input.tool_name === "Bash" ? [lineInContext, remote ? undefined : this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
       if (!remote && input.tool_name === "Bash") { const j = this.#junctionHint(input.tool_input, said); if (j !== undefined) lines.push(j); }
+      if (!remote && input.tool_name === "Bash" && typeof said === "string") { const c = this.#closedLine(input.tool_input, said, true); if (c !== undefined) lines.push(c); }
+      const hidden = this.#privateLine(input.tool_name ?? "", said);
+      if (hidden !== undefined) lines.push(hidden);
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mountWrites !== undefined) {
         const command = (input.tool_input as { command?: unknown } | null)?.command;
@@ -2339,6 +2373,7 @@ export class BotSessionDriver implements SessionDriver {
       ...(this.#d.mounts?.canMount() && this.#router?.shell !== "attached" ? { mounted: true } : {}),
       ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
       mcpServers: promptServers,
+      ...(others().some((t) => t.name === SUGGEST_NAME) && ctx.kind === "bot" ? { proposes: true as const } : {}),
       folders: this.#stoppedWrites === undefined ? "tool" : "moss",
     });
     this.#builtMcp = mcpFingerprint(promptServers);

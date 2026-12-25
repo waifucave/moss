@@ -52,6 +52,14 @@ runs with the token). A no is kept until the person names the service themselves
 so none is begun there. **Nobody has tried it with Google yet**; the sign-in with a fixed app id is tested against a made-up service.
 Not known until somebody does: whether Google takes the runtime's way back (`http://127.0.0.1:<port>/callback`) and its `resource` parameter.
 
+A yes given on another device opens nothing: the bot is told that the steps are on the computer, and says so. `Glossary` finds these services by name like any other that isn't connected.
+
+**A command's own sign-in stays closed.** A bot's command that needs one (`gh` reading `~/.config/gh`) is refused as before. Its result then says in one line whose sign-in it is and names
+MOSS's own connector for that service, to propose with `Suggest`; where MOSS has none, that the person can run the command (`runtime-sdk/turn-loop/closed-sign-ins.ts`). A page of such a
+service that answers 401, 403 or 404 gets the same way, once a session.
+
+**What GitHub's token covers** the bot reads with the tools (`plugins/github/instructions.md`): the chosen repositories only, no pushing, and an end after 90 days.
+
 **GitHub** (`plugins/moss/plugins/github`) needs no app: its server takes a token the person makes for themselves
 (https://github.com/github/github-mcp-server#readme), and GitHub's page for one opens filled in
 (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). Not tried with a real token yet. A sign-in without a token would need an app
