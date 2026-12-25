@@ -58,6 +58,29 @@ export async function convertsLineEnds(dir: string): Promise<boolean> { return (
 /** A read is over: the next one that waits takes its place. */
 function done(): void { const next = waiting.shift(); if (next !== undefined) next(); else reading--; }
 
+/** How long after its program's end an output still counts as open, once nothing more comes. */
+const LAST_WORDS_MS = 1_000;
+/**
+ * A program's output, read to its end, or until the program has ended and nothing more came for a second. Something else can hold the output open for as long as it
+ * lives: what the program started and left behind, and on Windows any program another thread starts in the same moment, which inherits it. Waited for to its close,
+ * a turn stood still for good, for the time limit ends only the program.
+ */
+async function* outputOf(proc: { exited: Promise<number> }, stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const reader = stream.getReader();
+  let quiet: ReturnType<typeof setTimeout> | undefined, over = false, ended = false;
+  const listen = (): void => { clearTimeout(quiet); if (ended && !over) quiet = setTimeout(() => void reader.cancel().catch(() => {}), LAST_WORDS_MS); };
+  const end = (): void => { ended = true; listen(); };
+  void proc.exited.then(end, end);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      listen();
+      yield value;
+    }
+  } finally { over = true; clearTimeout(quiet); }
+}
+
 /** One git command in `dir`: its output, or undefined when it failed (or ran too long, or said too much). */
 export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 * 1024): Promise<{ out: string; cut: boolean } | undefined> {
   const env: Record<string, string> = {};
@@ -93,10 +116,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
     const chunks: Uint8Array[] = [];
     let size = 0;
     let cut = false;
-    const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
+    for await (const value of outputOf(proc, proc.stdout as ReadableStream<Uint8Array>)) {
       if (size + value.length > maxBytes) {
         cut = true;
         proc.kill();
@@ -144,10 +164,7 @@ export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; 
   const read = async (stream: ReadableStream<Uint8Array>, max: number, said?: (text: string) => void): Promise<string> => {
     const chunks: Uint8Array[] = [];
     let size = 0;
-    const reader = stream.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
+    for await (const value of outputOf(proc, stream)) {
       size += value.length;
       // Read on to its end, so the program never waits on a full pipe; only what fits is kept.
       if (size <= max) chunks.push(value);

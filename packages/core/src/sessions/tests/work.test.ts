@@ -5,7 +5,7 @@
 import { keepEditLines, stretch } from "../../diffs/edit-lines";
 import { afterAll, describe, expect, test } from "bun:test";
 import { FolderPoints } from "../work/points";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionTask, type SessionView, type SessionWork, type SessionWorkCall } from "@waifucave/moss-protocol";
@@ -20,6 +20,7 @@ import { WorkFeed, type WorkHost } from "../work/feed";
 import { askGithub, askQuery, type GhRunner, madePrs, makesPr } from "../work/github";
 import { AGAIN_MS, ASK_GAP_MS, CHECKS_EVERY_MS, OPEN_EVERY_MS, PullRequests, type PullsTimer } from "../work/pulls";
 import * as gitRuns from "../work/git";
+import { localTierShippedByRepository } from "../../runtime-sdk/host/run-home/settings";
 import { branchesOf, githubRepoOf, repoOf } from "../work/repo";
 import { askComputer, mountSessionWork, sessionWork, type SessionWorkDeps } from "../work/rpc";
 import { SeenChanges } from "../work/seen";
@@ -905,4 +906,40 @@ describe("what a runtime tells of its background tasks", () => {
     records.push(driver(4, { type: "tool_call", callId: "c", name: "Edit" }));
     expect((await steps.of("s_code")).count).toBe(3);
   });
+});
+
+// (A turn begins with such a question. On Windows any program that another thread starts in the same moment holds the output; here the asked one leaves such a one.)
+describe.skipIf(process.platform === "win32")("a program that has ended while something else holds its output", () => {
+  const quickly = async <T>(ask: () => Promise<T>): Promise<T> => {
+    const at = Date.now(), answer = await ask();
+    expect(Date.now() - at).toBeLessThan(8_000);
+    return answer;
+  };
+  const holding = (words: string): string => {
+    const f = join(temp("holding"), "git");
+    writeFileSync(f, `#!/bin/sh\nsleep 25 &\nprintf '${words}'\n`, { mode: 0o755 });
+    return f;
+  };
+
+  test("its answer is taken all the same: the person's git, and what the engine reads of a repository", async () => {
+    const dir = temp("held");
+    expect(await quickly(() => gitRuns.run([holding("kept")], { cwd: dir, timeoutMs: 20_000 }))).toMatchObject({ ok: true, out: "kept" });
+    // The engine finds its git once and keeps it, so the stand-in is asked for by the repository: git runs it as an alias of its own.
+    Bun.spawnSync(["git", "init", "-q", dir]);
+    Bun.spawnSync(["git", "-C", dir, "config", "alias.held", `!${holding("read")}`]);
+    expect(await quickly(() => gitRuns.readGit(dir, ["held"]))).toEqual({ out: "read", cut: false });
+  }, 60_000);
+
+  test("so is whether a settings file belongs to the repository", async () => {
+    const root = temp("shipped"), file = join(root, ".moss", "settings.local.json");
+    mkdirSync(join(root, ".moss"));
+    writeFileSync(file, "{}");
+    expect(await quickly(() => localTierShippedByRepository(root, ".moss", holding("100644 abc 0\\t.moss/settings.local.json\\000")))).toBe(true);
+    expect(await quickly(() => localTierShippedByRepository(root, ".moss", holding("")))).toBe(false);
+  }, 60_000);
+
+  test("a long output that comes slowly after a pause is read to its end while the program runs", async () => {
+    const r = await gitRuns.run(["/bin/sh", "-c", "printf a; sleep 2; printf b; sleep 2; printf c"], { timeoutMs: 20_000 });
+    expect(r).toMatchObject({ ok: true, out: "abc" });
+  }, 30_000);
 });
