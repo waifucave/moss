@@ -1,7 +1,7 @@
 // Every way a bot or an agent starts a command here, at every level that opens this environment (`fence/open-level.ts`): each runs as the person's own would,
 // with no sandbox. The command reads a file of the MOSS home, which every sandbox keeps from it, so one that still ran in a sandbox, or was refused for want
 // of one, never says what is in it. A new way to start a command gets a line here.
-import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,8 @@ import { ref } from "../../src/settings-list/secret-prompts";
 import { app, daemon, engine, stopEngine } from "../helpers/stand-in-engine";
 
 setDefaultTimeout(150_000);
+process.env.LC_ROW = "there";
+afterAll(() => { delete process.env.LC_ROW; });
 afterEach(stopEngine);
 
 type World = Awaited<ReturnType<typeof engine>>;
@@ -50,7 +52,7 @@ const WAYS: Record<string, Way> = {
   "a bot's command with a saved secret": {
     start: async (w, command, mark) => {
       await w.secrets.set(ref("dummy"), JSON.stringify({ value: "dummy123", purpose: "a row" }));
-      await w.turn(w.bot, mark, { call: "Glossary", input: { load: "Secrets" } }, { call: "Secrets", input: { action: "command", name: "dummy", variable: "DUMMY", command: `echo there > '${join(w.work, `${mark}.txt`)}' && ${command}` } }); // (its fence keeps back a write, not this read)
+      await w.turn(w.bot, mark, { call: "Glossary", input: { load: "Secrets" } }, { call: "Secrets", input: { action: "command", name: "dummy", variable: "DUMMY", command: `[ "$LC_ROW" = there ] && ${command}` } }); // (its fence lets this read through, but not the person's own environment)
       return w.results(mark).at(-1);
     },
   },
