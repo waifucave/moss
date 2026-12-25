@@ -31,7 +31,9 @@ import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { DeviceLineTold } from "./sessions/device-line";
 import { replyFilesDepsFor } from "./sessions/reply-files-deps";
 import { harmlessHere } from "./approvals/harmless-command";
+import { openEnv } from "./fence/open-env";
 import { judgesAt, openSandbox, opensAt } from "./fence/open-level";
+import { OPEN_SPAWNER } from "./fence/spawn";
 import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteReads, type BotSandboxOptions } from "./fence/sandbox-settings";
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
@@ -6489,15 +6491,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             window: windowSettings,
           };
           return [...settingsTools(deps), secretsTool(deps, {
-            prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
+            open: () => openSession(ctx), prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
             async command(command, variable, value, signal) {
               const job = { sessionId: ctx.sessionId, bot: ctx.botId, signal };
-              const made = await commandSpawner(job);
+              // With no sandbox at its level it runs as any command of the session does.
+              const open = openSession(ctx), made = open ? OPEN_SPAWNER : await commandSpawner(job);
               const spawner = "run" in made ? made : made.spawner;
               if (signal.aborted || !granted(ctx)) throw Error();
               return spawner.run({
                 ...privateCommand(command, variable, value), who: { caller: ctx.caller }, cwd: ctx.paths.scratch,
-                env: { PATH: fencedPath(hostOs()), HOME: fence.home, LANG: "en_US.UTF-8", TERM: "dumb" },
+                env: { ...(open ? openEnv() : { PATH: fencedPath(hostOs()), LANG: "en_US.UTF-8" }), HOME: fence.home, TERM: "dumb" },
                 signal, timeoutMs: 120000, ...(winSpawner ? { shell: "bash", sandbox: approvedReach(job) } : {}),
               });
             },
