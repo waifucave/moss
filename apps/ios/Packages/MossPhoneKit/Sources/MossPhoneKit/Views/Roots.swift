@@ -647,6 +647,7 @@ public struct MossCodeRoot: View {
             #if DEBUG
             // As the list gives it: how far the person has seen it.
             if [FakeEngineClient.Scenario.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = SampleData.newRepliesSeen }
+            if launch.scenario == .codePlan { s.level = "plan:ask-risky" }
             #endif
             _path = State(initialValue: [s])
             tabBar.show(s.id)

@@ -495,7 +495,8 @@ fun PlanComposer(question: AskQuestion, plan: String, then: PermissionLevel?, on
             Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { answer(if (own) words.trim() else AskQuestion.KEEP_PLANNING) }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("plan-keep")) {
+            TextButton(onClick = { answer(if (own) words.trim() else AskQuestion.KEEP_PLANNING) }, enabled = !busy,
+                contentPadding = PaddingValues(start = 0.dp, end = 12.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("plan-keep")) {
                 Text(AskQuestion.KEEP_PLANNING, color = c.text)
             }
             Spacer(Modifier.weight(1f))

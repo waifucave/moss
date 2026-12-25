@@ -28,6 +28,8 @@ extension SampleData {
     2. Follow the system's choice, with a switch for **Light**, **Dark** and **System**.
     3. Test both, and take pictures of every tab.
     4. Read every tab once with a screen reader, and mend what it says of the switch.
+    5. Look for colours written out on the other pages, and list them. Mending those is a piece of its own.
+    6. Say in the release notes where the switch is.
 
     The page's layout stays as it is. What I am least sure of: the charts keep colours of their own, and two of them can't be read on a dark ground. I would give them a light panel for now.
     """
