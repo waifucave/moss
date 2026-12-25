@@ -5,7 +5,7 @@
 // `service.ts`'s and `bridge.ts`'s.
 import { APP_METHODS, ERR } from "@waifucave/moss-protocol";
 import { MossRpcError, type MossHandler } from "../ipc/moss";
-import { McpAppRefusal } from "./resource";
+import { McpAppRefusal, type UiResourceContent } from "./resource";
 import type { McpAppsService } from "./service";
 
 function refused(err: unknown): MossRpcError {
@@ -13,7 +13,8 @@ function refused(err: unknown): MossRpcError {
   return new MossRpcError(ERR.INTERNAL, "the page couldn't be shown");
 }
 
-export function mcpAppMethods(service: () => McpAppsService | undefined): Record<string, MossHandler> {
+/** `read`: a page of a connector that runs here, for a session kept on another of the person's environments. */
+export function mcpAppMethods(service: () => McpAppsService | undefined, read: (p: { server: string; tool: string; uri: string }) => Promise<UiResourceContent[]>): Record<string, MossHandler> {
   const up = (): McpAppsService => {
     const s = service();
     if (s === undefined) throw new MossRpcError(ERR.RETRY, "MCP Apps isn't running on this environment yet: try again in a moment", { code: "not_yet" });
@@ -23,6 +24,10 @@ export function mcpAppMethods(service: () => McpAppsService | undefined): Record
     [APP_METHODS.mcpAppOpen.name]: async (_conn, params) => {
       const p = params as { session: string; callId: string };
       try { return await up().open(p.session, p.callId); } catch (err) { throw refused(err); }
+    },
+    [APP_METHODS.mcpAppRead.name]: async (_conn, params) => {
+      const { server, tool, uri } = APP_METHODS.mcpAppRead.params.parse(params); // (Another environment's call comes as it was sent.)
+      try { return { contents: await read({ server, tool, uri }) }; } catch (err) { throw refused(err instanceof McpAppRefusal ? err : new McpAppRefusal("not_found", err instanceof Error ? err.message : "the page couldn't be read")); }
     },
     [APP_METHODS.mcpAppRequest.name]: async (_conn, params) => {
       const p = params as { session: string; callId: string; message: unknown; pressed?: boolean };

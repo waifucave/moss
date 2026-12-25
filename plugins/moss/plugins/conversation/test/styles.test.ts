@@ -15,7 +15,7 @@ const css = `${base}\n${look}`;
 const LEAVES = [
   ".cl-turns__prompt", ".cl-turns__answer",
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
-  ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-call__detail", ".cl-conv-call__path",
+  ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-page__name", ".cl-conv-call__detail", ".cl-conv-call__path",
   ".cl-conv-left-note__words", // The person's own words of a note that didn't go: text alone, in a card of the window's own that has no sealed frame.
 
   ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
@@ -39,7 +39,9 @@ const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .c
   // A folded row's own press, under its words and inside the row.
   ".cl-conv-folded__toggle",
   // A card on its way, unseen in the room kept for it (card-whole.tsx): at its place again before it is seen.
-  ".cl-conv-approval[data-arriving] > [data-moss-card]"];
+  ".cl-conv-approval[data-arriving] > [data-moss-card]",
+  // A connector's page in its larger place: over what is read, ending above the waiting cards (AppPage.tsx).
+  ".cl-conv-page"];
 
 describe("the conversation stylesheet", () => {
   test("a private chat's line stands below the window's bar, and the conversation below the line", () => {

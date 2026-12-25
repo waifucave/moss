@@ -42,7 +42,7 @@ internal sealed class HostPage {
     }
 }
 
-private const val TOOLS_HELP = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask. An always-allowed tool also runs in routines, and after its plugin is updated."
+private const val TOOLS_HELP = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated."
 private const val OFFERED_HELP = "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start."
 
 /** A quiet line under a row: what became of its last change. */
@@ -180,7 +180,7 @@ private fun ToolsTab(model: SettingsModel, open: (HostPage) -> Unit) {
             groups == null -> Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), color = MossTheme.colors.secondary, strokeWidth = 2.dp) }
             groups.isEmpty() -> QuietRow("No plugin gives your bots tools yet.")
             else -> groups.forEach { g ->
-                PageRow(g.name, if (g.tools.any { it.isNew }) "New: asks until you set it" else "", g.permission?.title ?: "Mixed", "settings-tools-${g.server}") { open(HostPage.Tools(g.server)) }
+                PageRow(g.name, if (g.tools.any { it.isNew }) "It has new tools" else "", g.permission?.title ?: "Mixed", "settings-tools-${g.server}") { open(HostPage.Tools(g.server)) }
             }
         }
     }
@@ -249,9 +249,10 @@ private fun DevicesTab(model: SettingsModel, now: Long, open: (HostPage) -> Unit
 }
 
 /** What it is and whether it is on; its own page (`apps`) names the apps it has too. */
-private fun deviceLine(d: HostDevice, now: Long, apps: Boolean = true,
+internal fun deviceLine(d: HostDevice, now: Long, apps: Boolean = true,
                        /** When it was paired, where two of one name have to be told apart. */
                        paired: Boolean = false): String =
+    if (d.isUnconfirmed) "${d.kind.name} · Not confirmed, so it isn't let in" else
     (listOf(d.kind.name) + (if (apps) d.apps else emptyList()).map { if (it == PhoneApp.moss) "MOSS" else "MOSS Code" } +
         listOfNotNull(d.added?.takeIf { paired }?.let { "Paired " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it)) }) +
         if (d.online) "Online now" else d.lastSeen?.let { "Last seen " + TimeText.divider(it, now) } ?: "Not seen yet").joinToString(" · ")
@@ -278,7 +279,7 @@ internal fun HostPageBody(page: HostPage, model: SettingsModel, now: Long, open:
 private fun PluginPage(id: String, model: SettingsModel, field: @Composable (SettingsEntry) -> Unit) {
     val scope = rememberCoroutineScope()
     val host = model.host
-    LaunchedEffect(id) { host.loadMuted() }
+    LaunchedEffect(id) { host.loadMuted(); host.loadTools() }
     val plugin = host.plugins.firstOrNull { it.id == id } ?: return SettingsGroup { QuietRow("This plugin was removed.") }
     SettingsGroup {
         SwitchRow(plugin.name, plugin.enabled, "plugin:$id" !in host.busy, "settings-plugin-switch") { on -> scope.launch { host.setPlugin(plugin, on) } }
@@ -292,6 +293,7 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
             HostNote(host.notes["mute:$id"])
         }
     }
+    ToolsOfPlugin(model, id)
     if (plugin.removable) {
         Spacer(Modifier.height(22.dp))
         SettingsGroup {
@@ -319,12 +321,69 @@ private fun PluginToolsPage(server: String, model: SettingsModel, open: (HostPag
     if (group == null) return
     SettingsSectionHeader("All tools")
     SettingsGroup { ToolChoices(model, server, null, group.permission, group.offers, group.availability, null) }
-    SettingsSectionHeader("Each tool")
-    SettingsGroup {
-        group.tools.forEach { t ->
-            val offered = when (t.availability) { null -> ""; ToolAvailability.Off -> "Not offered"; else -> t.availability.title }
-            PageRow(t.title, if (t.isNew) "New: asks until you set it" else offered, t.permission.title, "settings-tool-${t.name}") { open(HostPage.Tool(server, t.name)) }
+    group.parts.forEach { part ->
+        SettingsSectionHeader(part.title ?: "Each tool")
+        SettingsGroup {
+            HostNote(group.unmarkedLine, Modifier.padding(top = 10.dp))
+            if (part.title != null) GroupChoice(model, server, part)
+            part.tools.forEach { t ->
+                val offered = when (t.availability) { null -> ""; ToolAvailability.Off -> "Not offered"; else -> t.availability.title }
+                PageRow(t.title, if (t.isNew) "New" else offered, t.permission.title, "settings-tool-${t.name}") { open(HostPage.Tool(server, t.name)) }
+            }
         }
+    }
+}
+
+/** One choice for every tool of a group. */
+@Composable
+private fun GroupChoice(model: SettingsModel, server: String, part: HostToolPart) {
+    val scope = rememberCoroutineScope()
+    if (part.tools.size > 1) MenuRow("All ${part.tools.size} tools", part.permission?.title ?: "Mixed", ToolPermission.entries.map { it to it.title }, part.permission, "settings-tools-${part.id}") { scope.launch { model.host.setTools(server, part, it) } }
+    HostNote(model.host.partNote(server, part))
+}
+
+/** What a card's Always allow kept, with taking it back. `quiet`: under its tool's own row, where no heading says what it is. */
+@Composable
+private fun ToolRuleRow(model: SettingsModel, server: String, tool: String, rule: HostToolRule, quiet: Boolean = false) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    val who = model.host.botName(rule.bot)
+    val said = if (rule.environments.isEmpty()) who else "$who, on ${rule.environments.joinToString(", ")} only"
+    Row(Modifier.fillMaxWidth().heightIn(min = if (quiet) 44.dp else 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FadingText(if (quiet) "Always allowed: $said" else said, if (quiet) MossType.line else MossType.body, if (quiet) c.secondary else c.text, maxLines = 2, modifier = Modifier.weight(1f))
+        TextButton(onClick = { scope.launch { model.host.takeBack(server, tool, rule.bot) } }, modifier = Modifier.semantics { contentDescription = "Take back $who${if (who.endsWith('s')) "'" else "'s"} Always allow" }) {
+            Text("Take back", style = MossType.line, color = c.secondary)
+        }
+    }
+}
+
+/** A connector's or a plugin's tools on its own page, in the engine's two groups; service by service where it has several. */
+@Composable
+private fun ToolsOfPlugin(model: SettingsModel, plugin: String) {
+    val scope = rememberCoroutineScope()
+    val host = model.host
+    val groups = host.tools.orEmpty().filter { it.plugin == plugin }
+    val waiting = host.waitingTools.filter { it.plugin == plugin }
+    val several = groups.size + waiting.size > 1
+    groups.forEach { g ->
+        g.parts.forEach { part ->
+            HelpHeader(listOfNotNull(g.name.takeIf { several }, part.title ?: "Tools").joinToString(": "), TOOLS_HELP)
+            SettingsGroup {
+                HostNote(g.unmarkedLine, Modifier.padding(top = 10.dp))
+                if (part.title != null) GroupChoice(model, g.server, part)
+                part.tools.forEach { t ->
+                    key(t.name) {
+                        MenuRow(if (t.isNew) "${t.title} (new)" else t.title, t.permission.title, ToolPermission.entries.map { it to it.title }, t.permission, "settings-tool-row-${t.name}") { scope.launch { host.setTool(g.server, t.name, it) } }
+                        t.rules.forEach { ToolRuleRow(model, g.server, t.name, it, quiet = true) }
+                        HostNote(host.toolNote(g.server, t.name))
+                    }
+                }
+            }
+        }
+    }
+    waiting.forEach { g ->
+        SettingsSectionHeader(if (several) g.name else "Tools")
+        SettingsGroup { QuietRow("Its tools show here once it's connected.") }
     }
 }
 
@@ -338,15 +397,7 @@ private fun ToolPage(server: String, name: String, model: SettingsModel) {
     if (tool.rules.isEmpty()) return
     SettingsSectionHeader("Always allowed for")
     SettingsGroup {
-        tool.rules.forEach { r ->
-            val who = host.botName(r.bot)
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FadingText(if (r.environments.isEmpty()) who else "$who, on ${r.environments.joinToString(", ")} only", MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
-                TextButton(onClick = { scope.launch { host.takeBack(server, name, r.bot) } }, modifier = Modifier.semantics { contentDescription = "Take back $who's Always allow" }) {
-                    Text("Take back", style = MossType.line, color = c.secondary)
-                }
-            }
-        }
+        tool.rules.forEach { ToolRuleRow(model, server, name, it) }
     }
 }
 
@@ -442,14 +493,14 @@ private fun DevicePage(id: String, model: SettingsModel, now: Long) {
     val typed = draft ?: device.name
     val dirty = typed.isNotBlank() && typed.trim() != device.name
     fun save() { scope.launch { if (host.rename(device, typed)) draft = null } }
-    SettingsSectionHeader("Name")
+    SettingsSectionHeader(if (device.isUnconfirmed) "Device" else "Name")
     SettingsGroup {
-        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!device.isUnconfirmed) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CompactSettingField(typed, { draft = it.take(63) }, "Name", KeyboardType.Text, alignEnd = false, onDone = ::save,
                 modifier = Modifier.weight(1f).testTag("settings-device-name").semantics { contentDescription = "Name" })
             if (dirty) TextButton(onClick = ::save, modifier = Modifier.testTag("settings-device-save")) { Text("Save", style = MossType.line, color = c.text) }
         }
-        HostNote(deviceLine(device, now, paired = device.isTwin(model.host.devices)) + if (device.isMain) " · Main" else "")
+        HostNote(deviceLine(device, now, paired = device.isTwin(model.host.devices)) + if (device.isMain) " · Main" else if (device.isUnconfirmed) ". If it is yours, pair it again on the environment." else "")
     }
     val offers = device.offers(host.devices)
     if (offers.isEmpty()) return HostNote(host.notes["device:$id"], Modifier.padding(horizontal = 16.dp))
@@ -468,7 +519,7 @@ private fun DevicePage(id: String, model: SettingsModel, now: Long) {
     SettingsSectionHeader("Which environment becomes the main one?")
     SettingsGroup {
         // One that is off can't be asked.
-        host.devices.filter { it.kind == HostDevice.Kind.Environment && !it.isMain }.forEach { next ->
+        host.devices.filter { it.kind == HostDevice.Kind.Environment && !it.isMain && !it.isUnconfirmed }.forEach { next ->
             PressRow(if (next.online) next.name else "${next.name} · Off", "settings-device-to-${next.id}", enabled = free && next.online) {
                 passing = false
                 scope.launch { host.makeMain(next, device) }

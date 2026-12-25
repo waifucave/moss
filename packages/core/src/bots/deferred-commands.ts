@@ -275,7 +275,7 @@ export interface DeferredCommandsOptions {
   /** What runs an allowed ordinary command. Without it, such a command never runs: the bot is told so. */
   /** Whether an allowed command is one the bot runs again itself, as one outside the sandbox is, never one run by itself in the background: the daemon says so of a
    *  command in another environment's live folder with no sandbox, since only the conversation's own command has that folder. */
-  again?: (ctx: BotSessionContext, command: string) => boolean;
+  again?: (ctx: Pick<BotSessionContext, "sessionId" | "computer" | "paths">, command: string) => boolean;
   runs?: ApprovedRuns;
   warn?: (line: string) => void;
 }

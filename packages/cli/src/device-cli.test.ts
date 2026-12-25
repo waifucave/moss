@@ -210,6 +210,16 @@ describe("moss device list and revoke", () => {
     expect((await runDevice(["add-back", "Nope"], d.conn, io(["y"]))).code).toBe(1);
   });
 
+  test("a device the engine never confirmed is said in the list, and revoke takes it out", async () => {
+    const d = fakeDaemon();
+    d.conn.request = (async (method: string, params?: unknown) => method === "device.list"
+      ? { devices: [{ id: "d1", name: "Server", isThis: true }], unconfirmed: [{ id: "d8", name: "Laptop", kind: "desktop" }] }
+      : (d.calls.push({ method, params }), { applied: true })) as typeof d.conn.request;
+    expect((await runDevice(["list"], d.conn, io([]))).output).toBe("Server (this environment)\nLaptop  desktop  not confirmed, so it isn't let in: pair it again, or `moss device revoke`");
+    expect((await runDevice(["revoke", "Laptop"], d.conn, io(["y"]))).output).toBe("removed Laptop");
+    expect(d.calls).toEqual([{ method: "device.revoke", params: { id: "d8" } }]);
+  });
+
   test("an error from the engine is shown plain (control and bidi characters folded)", async () => {
     const d = fakeDaemon();
     d.conn.request = (async () => { throw new Error("bad\u202e\u0007thing"); }) as typeof d.conn.request;

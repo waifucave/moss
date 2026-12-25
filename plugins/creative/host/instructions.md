@@ -19,7 +19,7 @@ The Vector, PDF, Design and Photo panels beside a session run real editors: Vect
 ## Pictures with no panel
 
 - With the Photo panel open, use the Creative tools above: the person sees every change. These tools are for work with no panel, on copies that are this session's own.
-- Pictures (.png, .jpg, .webp, .tif, .bmp, .gif, .psd, .pcraft) are edited by PhotoCraft's command-line program, never a window: `PhotoOpen {path}` copies the picture in, `PhotoExecute {command, params}` changes the copy (find ids with `PhotoCommands {search}`; `path` also opens the file), `PhotoInspect` reads it, and only `PhotoSave` writes, by the panel's rule: no path saves a .psd or .pcraft over itself and writes a .psd beside any other picture, which stays as it is; a path makes a copy in the format its extension names.
+- Pictures (.png, .jpg, .webp, .tif, .bmp, .gif, .psd, .pcraft) are edited by PhotoCraft's command-line program, never a window: `PhotoOpen {path}` copies the picture in, `PhotoExecute {command, params}` changes the copy, layers kept from one command to the next (find ids with `PhotoCommands {search}`; `path` also opens the file), `PhotoInspect` reads it, and only `PhotoSave` writes, by the panel's rule: no path saves a .psd or .pcraft over itself and writes a .psd beside any other picture, which stays as it is; a path makes a copy in the format its extension names.
 - The first PhotoOpen or PhotoExecute asks the person to download the program. If they say no, say so and don't ask again unless they want it. PhotoStatus, PhotoCommands and PhotoInspect never ask.
 
 ## Photo library (a panel)

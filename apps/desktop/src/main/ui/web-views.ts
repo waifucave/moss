@@ -13,7 +13,8 @@ import { mediaType, pluginFile } from "./files";
 import type { UiPlugin } from "./model";
 import { APP_SCHEME, WEB_SCHEME, webHeaders } from "./documents";
 import { hardenSession } from "./electron";
-import { APP_RELAY_MAX, appNavigationAllowed, appAllowedOrigins, appRequestAllowed, HOST_SCRIPT, hostDocument, hostHeaders, pageHeaders } from "./app-page";
+import { contextChange, pageContext, saysLarger, withContext } from "./app-context";
+import { APP_RELAY_MAX, madePageOf, appNavigationAllowed, appAllowedOrigins, appRequestAllowed, HOST_SCRIPT, hostDocument, hostHeaders, pageHeaders } from "./app-page";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -69,14 +70,18 @@ interface View {
   address: string;
 }
 
+/** A page as the engine gives it; `modes`: the ways it says it can be shown. */
+export interface AppPage { csp: string; html: string; prefersBorder?: boolean; maxHeight: number; modes?: readonly string[] }
+
 /** What an MCP Apps view needs of the engine (`mcpApp.open`, `mcpApp.request`): the page, and the answer to one message. */
 export interface AppEngine {
-  open(session: string, callId: string): Promise<{ csp: string; html: string; prefersBorder?: boolean; maxHeight: number }>;
+  open(session: string, callId: string): Promise<AppPage>;
   request(session: string, callId: string, message: unknown, pressed: boolean): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string }>;
 }
 
-/** What the window hears of one view: its content height, or that no page could be shown. */
-export type AppNote = { state: "shown"; height?: number } | { state: "unavailable"; why: string };
+/** What the window hears of one view: its content height, whether it can be shown larger, that the page asks to be (`larger`) or to go back to its
+ *  own place (`back`), or that no page could be shown. */
+export type AppNote = { state: "shown"; height?: number; can?: boolean; asks?: "larger" | "back" } | { state: "unavailable"; why: string };
 
 interface AppViewRecord {
   view?: WebContentsView;
@@ -89,11 +94,26 @@ interface AppViewRecord {
   height?: number;
   closed: boolean;
   wanted: Rect | undefined;
+  /** Who draws it now hears what it says. */
+  note: (n: AppNote) => void;
+  /** Whether it is in its larger place; undefined: whoever draws it has none. */
+  larger?: boolean;
+  /** Whether the page says it can be shown larger. */
+  can: boolean;
+  maxHeight: number;
+  /** What the page was told of its place, from its start on; `ready`: it may be told what changed. */
+  told?: Record<string, unknown>;
+  ready?: true;
+  telling?: ReturnType<typeof setTimeout>;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** A page's message to the agent or link out counts only within this long of the person's own press in the view. */
 export const APP_LINK_WINDOW_MS = 1_500;
+/** How long a page that asks for its larger place, or back, waits for it to be so. */
+const MODE_WAIT_MS = 1_000;
+/** A page is told of its place at most this often (a window being resized). */
+const TELL_MS = 80;
 
 export class WebViews {
   private readonly views = new Map<string, View>();
@@ -104,7 +124,7 @@ export class WebViews {
   constructor(
     private readonly windowOf: (windowId: number) => BaseWindow | undefined,
     private readonly log: (line: string) => void,
-    private readonly appHooks?: { engine: () => AppEngine | undefined; openLink: (url: string) => void },
+    private readonly appHooks?: { engine: () => AppEngine | undefined; openLink: (url: string) => void; dark?: () => boolean; locale?: () => string },
   ) {}
 
   /** The plugin's session, hardened, with its folder served when the page is a folder page. */
@@ -184,33 +204,36 @@ export class WebViews {
   /** An MCP Apps page's view (§5.5): where the component that places it says (undefined: hidden), for the tool call's page.
    *  The first call with a place opens the page through the engine and makes the view; a page the engine refuses has no
    *  view at all, and `note` says so once. `key` names this placement (the part and the call). */
-  placeApp(windowId: number, key: string, call: { session: string; callId: string }, bounds: Rect | undefined, note: (n: AppNote) => void): "pending" | "shown" | "hidden" {
+  placeApp(windowId: number, key: string, call: { session: string; callId: string }, bounds: Rect | undefined, note: (n: AppNote) => void, larger?: boolean): "pending" | "shown" | "hidden" {
     let rec = this.apps.get(key);
     if (rec === undefined) {
       if (bounds === undefined) return "hidden";
       const window = this.windowOf(windowId);
       const engine = this.appHooks?.engine();
       if (window === undefined || engine === undefined) return "hidden";
-      rec = { window, windowId, session: call.session, callId: call.callId, lastInput: 0, closed: false, wanted: bounds };
+      rec = { window, windowId, session: call.session, callId: call.callId, lastInput: 0, closed: false, wanted: bounds, note, larger, can: false, maxHeight: 0 };
       this.apps.set(key, rec);
       const made = rec;
       void (async () => {
         try {
           const page = await engine.open(call.session, call.callId);
           if (made.closed) return;
-          await this.makeAppView(key, made, engine, page, note);
+          await this.makeAppView(made, engine, page);
         } catch (err) {
           if (made.closed) return;
           // Refused or unreachable: no view; the tool's text is what shows.
           this.log(`mcp-apps: a page wasn't shown (${err instanceof Error ? err.message : String(err)})`);
-          note({ state: "unavailable", why: err instanceof Error ? err.message.slice(0, 200) : "the page couldn't be shown" });
+          made.note({ state: "unavailable", why: err instanceof Error ? err.message.slice(0, 200) : "the page couldn't be shown" });
         }
       })();
       return "pending";
     }
-    rec.wanted = bounds;
+    rec.wanted = bounds ?? (rec.view === undefined ? undefined : rec.wanted);
+    rec.note = note;
+    rec.larger = larger;
     const view = rec.view;
     if (view === undefined) return "pending";
+    this.tellApp(rec);
     if (bounds === undefined) {
       view.setVisible(false);
       return "hidden";
@@ -220,7 +243,56 @@ export class WebViews {
     return "shown";
   }
 
-  private async makeAppView(key: string, rec: AppViewRecord, engine: AppEngine, page: { csp: string; html: string; maxHeight: number }, note: (n: AppNote) => void): Promise<void> {
+  /** What is known of a placement's page already, for a place that draws it anew. */
+  appKnown(key: string): { height?: number; can?: true } {
+    const rec = this.apps.get(key);
+    return { ...(rec?.height === undefined ? {} : { height: Math.min(rec.height, rec.maxHeight) }), ...(rec?.can === true ? { can: true as const } : {}) };
+  }
+
+  /** The theme changed: every page is told. */
+  themeChanged(): void { for (const rec of this.apps.values()) this.tellApp(rec); }
+
+  private contextOf(rec: AppViewRecord): Record<string, unknown> {
+    const locale = this.appHooks?.locale?.();
+    return pageContext({
+      dark: this.appHooks?.dark?.() === true, larger: rec.larger, can: rec.can, width: Math.round(rec.wanted?.width ?? 0), height: Math.round(rec.wanted?.height ?? 0), maxHeight: rec.maxHeight,
+      ...(locale === undefined || locale === "" ? {} : { locale }), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+  }
+
+  /** Tells the page what changed of its place (the extension's `ui/notifications/host-context-changed`), once it has started. */
+  private tellApp(rec: AppViewRecord): void {
+    if (rec.ready !== true || rec.telling !== undefined || madePageOf(rec.callId) !== undefined) return;
+    rec.telling = setTimeout(() => {
+      delete rec.telling;
+      const wc = rec.view?.webContents;
+      if (rec.closed || wc === undefined || wc.isDestroyed()) return;
+      const now = this.contextOf(rec), change = contextChange(rec.told ?? {}, now);
+      if (change === undefined) return;
+      rec.told = now;
+      void wc.executeJavaScript(`window.__mossSay && window.__mossSay(${JSON.stringify({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: change })})`).catch(() => undefined);
+    }, TELL_MS);
+  }
+
+  /** The page asks for its larger place or back to its own: whoever draws it moves it, and the answer is where it is then. Larger only right after
+   *  the person's own press in it, and only where it said it can be; back at any time. */
+  private async askMode(rec: AppViewRecord, mode: unknown): Promise<"inline" | "fullscreen"> {
+    const is = () => rec.larger === true;
+    const want = mode === "fullscreen" ? true : mode === "inline" ? false : undefined;
+    const pressed = Date.now() - rec.lastInput <= APP_LINK_WINDOW_MS;
+    if (want === true && want !== is()) rec.lastInput = 0;
+    if (want !== undefined && want !== is() && (!want || (rec.larger !== undefined && rec.can && pressed))) {
+      rec.note({ state: "shown", asks: want ? "larger" : "back" });
+      for (const till = Date.now() + MODE_WAIT_MS; is() !== want && !rec.closed && Date.now() < till;) await new Promise((r) => setTimeout(r, 20));
+    }
+    return is() ? "fullscreen" : "inline";
+  }
+
+  private async makeAppView(rec: AppViewRecord, engine: AppEngine, page: AppPage): Promise<void> {
+    rec.maxHeight = page.maxHeight;
+    const can = (start?: unknown): void => { const now = saysLarger(page.modes, start); if (now !== rec.can) { rec.can = now; rec.note({ state: "shown", can: now }); } };
+    can();
+    const made = madePageOf(rec.callId) !== undefined;
     // ONE SESSION AND ONE ORIGIN PER VIEW: in memory (no `persist:`), so nothing a page stores outlives it, and the origin
     // `moss-app://<id>` is this view's alone.
     const id = randomBytes(12).toString("hex");
@@ -248,7 +320,15 @@ export class WebViews {
         if (!Number.isFinite(length) || length > APP_RELAY_MAX * 3) return refuse(403);
         let message: unknown;
         try { message = JSON.parse(await request.text()); } catch { return refuse(403); }
+        const answer = (messages: Record<string, unknown>[]) => new Response(JSON.stringify({ messages }), { headers: { ...webHeaders(), "Content-Type": "application/json" } });
         try {
+          const method = isRecord(message) && !made ? message["method"] : undefined, id = isRecord(message) ? message["id"] : undefined;
+          // The page starts (again): what it is told of its place counts from here.
+          if (method === "ui/initialize") { delete rec.ready; can(isRecord(message) ? message["params"] : undefined); }
+          if (method === "ui/request-display-mode" && (typeof id === "string" || typeof id === "number")) {
+            const params = isRecord(message) ? message["params"] : undefined;
+            return answer([{ jsonrpc: "2.0", id, result: { mode: await this.askMode(rec, isRecord(params) ? params["mode"] : undefined) } }]);
+          }
           // THE PRESS RULE. A page's message to the agent and its link out are the person's act, so the engine takes them only
           // when this process saw the person's own press (a mouse down or a key down, a real input event of THIS view's
           // contents, never a page's synthetic one) within APP_LINK_WINDOW_MS, and one press pays for one such message. The
@@ -259,13 +339,15 @@ export class WebViews {
           const reply = await engine.request(rec.session, rec.callId, message, pressed);
           if (reply.size !== undefined && reply.size.height !== rec.height) {
             rec.height = reply.size.height;
-            note({ state: "shown", height: Math.min(reply.size.height, page.maxHeight) });
+            rec.note({ state: "shown", height: Math.min(reply.size.height, page.maxHeight) });
           }
           if (reply.openLink !== undefined) {
             if (pressed) this.appHooks?.openLink(reply.openLink);
             else this.log("mcp-apps: a page asked to open a link with no press just before; it didn't");
           }
-          return new Response(JSON.stringify({ messages: reply.messages }), { headers: { ...webHeaders(), "Content-Type": "application/json" } });
+          if (method === "ui/initialize") { rec.told = this.contextOf(rec); return answer(withContext(reply.messages, id, rec.told)); }
+          if (method === "ui/notifications/initialized") { rec.ready = true; this.tellApp(rec); }
+          return answer(reply.messages);
         } catch (err) {
           this.log(`mcp-apps: a page's message was refused (${err instanceof Error ? err.message : String(err)})`);
           return new Response("{}", { status: 502, headers: webHeaders() });
@@ -286,9 +368,9 @@ export class WebViews {
         e.preventDefault();
       }
     });
-    wc.on("before-input-event", (_e, input) => {
-      if (input.type === "mouseDown" || input.type === "keyDown") rec.lastInput = Date.now();
-    });
+    // A key and a press of the mouse come by two ways.
+    wc.on("before-input-event", (_e, input) => { if (input.type === "keyDown") rec.lastInput = Date.now(); });
+    wc.on("before-mouse-event", (_e, mouse) => { if (mouse.type === "mouseDown") rec.lastInput = Date.now(); });
     wc.on("render-process-gone", (_e, details) => this.log(`mcp-apps: a page's process went (${details.reason})`));
     rec.view = view;
     rec.window.contentView.addChildView(view);
@@ -296,7 +378,7 @@ export class WebViews {
     view.setBounds(b === undefined ? { x: 0, y: 0, width: 0, height: 0 } : { x: Math.round(b.x), y: Math.round(b.y), width: Math.max(0, Math.round(b.width)), height: Math.max(0, Math.round(b.height)) });
     view.setVisible(b !== undefined);
     void wc.loadURL(home).catch((err: unknown) => this.log(`mcp-apps: a page didn't load: ${err instanceof Error ? err.message : String(err)}`));
-    note({ state: "shown" });
+    rec.note({ state: "shown" });
   }
 
   /** A placement gone: the page is told to tear down (the extension's `ui/resource-teardown`, bounded), then the view closes. */

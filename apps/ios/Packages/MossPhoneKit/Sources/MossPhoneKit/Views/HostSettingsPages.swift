@@ -93,6 +93,7 @@ private struct PageList<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         CardList(content: content)
+            .launchScroll()
             .contentMargins(.top, 8, for: .scrollContent)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -168,6 +169,7 @@ struct PluginPage: View {
                         }
                     }
                 }
+                ToolsOfPlugin(model: model, plugin: id)
                 if plugin.removable {
                     Section {
                         PressRow(title: "Remove plugin", destructive: true, disabled: host.busy.contains("remove:" + id), id: "settings-plugin-remove") { Task { await host.remove(plugin) } }
@@ -178,13 +180,13 @@ struct PluginPage: View {
                 Text("This plugin was removed.").foregroundStyle(Theme.subtle)
             }
         }
-        .task { await host.loadMuted() }
+        .task { await host.loadMuted(); await host.loadTools() }
     }
 }
 
 // MARK: Tools
 
-private let toolsHelp = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask. An always-allowed tool also runs in routines, and after its plugin is updated."
+private let toolsHelp = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated."
 private let offeredHelp = "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start."
 
 /// The Tools tab: each plugin that gives bots tools.
@@ -195,7 +197,7 @@ struct ToolsTab: View {
             if let groups = model.host.tools {
                 if groups.isEmpty { Text("No plugin gives your bots tools yet.").foregroundStyle(Theme.subtle) }
                 ForEach(groups) { g in
-                    PageRow(page: .tools(server: g.server), title: g.name, line: g.tools.contains(where: \.isNew) ? "New: asks until you set it" : "",
+                    PageRow(page: .tools(server: g.server), title: g.name, line: g.tools.contains(where: \.isNew) ? "It has new tools" : "",
                             value: g.permission?.title ?? "Mixed", id: "settings-tools-\(g.server)")
                 }
             } else { ProgressView().frame(maxWidth: .infinity, minHeight: 44) }
@@ -237,6 +239,107 @@ private struct ToolChoices: View {
     private func words(_ a: ToolAvailability, short: Bool = false) -> String { !short && a == declared ? a.title + " (default)" : a.title }
 }
 
+/// What a tool may do, picked in its own row.
+private struct PermissionMenu: View {
+    let label: String
+    let permission: ToolPermission?
+    let onPick: (ToolPermission) async -> Void
+    var body: some View {
+        FadingMenuPicker(accessibilityLabel: label, currentTitle: permission?.title ?? "Mixed",
+                         options: ToolPermission.allCases.map { MenuOption(id: $0.rawValue, title: $0.title, selected: $0 == permission) }) { id in
+            if let next = ToolPermission(rawValue: id) { Task { await onPick(next) } }
+        }
+    }
+}
+
+/// One choice for every tool of a group.
+private struct GroupChoice: View {
+    let host: HostSettingsModel
+    let server: String
+    let part: HostToolPart
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var name: some View { Text("All \(part.tools.count) tools").foregroundStyle(Color.primary) }
+    private var menu: some View {
+        PermissionMenu(label: "\(part.title ?? ""): all \(part.tools.count) tools", permission: part.permission) { await host.setTools(server: server, part: part, permission: $0) }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if typeSize.isAccessibilitySize { name; menu } else { HStack(spacing: 8) { name; Spacer(minLength: 8); menu }.frame(minHeight: 44) }
+            HostNote(text: host.note(server: server, part: part))
+        }
+        .accessibilityIdentifier("settings-tools-\(part.id)")
+    }
+}
+
+/// A tool on its connector's own page: its name, what it may do, and what a card's Always allow kept.
+private struct ToolChoiceRow: View {
+    let host: HostSettingsModel
+    let server: String
+    let tool: HostTool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var menu: some View {
+        PermissionMenu(label: tool.title, permission: tool.permission) { await host.setTool(server: server, tool: tool.name, permission: $0) }
+    }
+    private var name: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(tool.title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+            if tool.isNew { Text("New").font(.footnote).foregroundStyle(Theme.subtle) }
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if typeSize.isAccessibilitySize { name; menu } else { HStack(spacing: 8) { name; Spacer(minLength: 8); menu }.frame(minHeight: 44) }
+            ForEach(tool.rules, id: \.bot) { r in ToolRuleRow(host: host, server: server, tool: tool.name, rule: r, quiet: true) }
+            HostNote(text: host.note(server: server, tool: tool.name))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-tool-row-\(tool.name)")
+    }
+}
+
+/// What a card's Always allow kept, with taking it back.
+private struct ToolRuleRow: View {
+    let host: HostSettingsModel
+    let server: String
+    let tool: String
+    let rule: HostToolRule
+    /// Under its tool's own row, where no heading says what it is.
+    var quiet = false
+    var body: some View {
+        let who = host.botName(rule.bot), at = rule.environments.isEmpty ? "" : ", on \(rule.environments.joined(separator: ", ")) only"
+        HStack(spacing: 8) {
+            Text(quiet ? "Always allowed: \(who)\(at)" : who + at).font(quiet ? .footnote : .body).foregroundStyle(quiet ? Theme.subtle : Color.primary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Take back") { Task { await host.takeBack(server: server, tool: tool, bot: rule.bot) } }
+                .buttonStyle(.plain).font(quiet ? .footnote : .body).foregroundStyle(Theme.subtle).frame(minWidth: 44, minHeight: 44)
+                .accessibilityLabel("Take back \(who)\(who.hasSuffix("s") ? "'" : "'s") Always allow")
+        }
+    }
+}
+
+/// A connector's or a plugin's tools on its own page, in the engine's two groups; service by service where it has several.
+private struct ToolsOfPlugin: View {
+    let model: SettingsModel
+    let plugin: String
+    private var host: HostSettingsModel { model.host }
+    var body: some View {
+        let groups = (host.tools ?? []).filter { $0.plugin == plugin }, waiting = host.waitingTools.filter { $0.plugin == plugin }
+        let several = groups.count + waiting.count > 1
+        ForEach(groups) { g in
+            ForEach(g.parts) { part in
+                Section {
+                    HostNote(text: g.unmarkedLine)
+                    if part.title != nil, part.tools.count > 1 { GroupChoice(host: host, server: g.server, part: part) }
+                    ForEach(part.tools) { t in ToolChoiceRow(host: host, server: g.server, tool: t) }
+                } header: { HelpHeader(title: (several ? [g.name, part.title] : [part.title ?? "Tools"]).compactMap(\.self).joined(separator: ": "), help: toolsHelp) }
+            }
+        }
+        ForEach(waiting) { g in
+            Section { Text("Its tools show here once it's connected.").foregroundStyle(Theme.subtle).accessibilityIdentifier("settings-tools-waiting") } header: { FormHeader(several ? g.name : "Tools") }
+        }
+    }
+}
+
 struct PluginToolsPage: View {
     @Bindable var model: SettingsModel
     let server: String
@@ -247,12 +350,16 @@ struct PluginToolsPage: View {
                 Section {
                     ToolChoices(host: model.host, server: server, tool: nil, permission: group.permission, offers: group.offers, availability: group.availability, declared: nil)
                 } header: { FormHeader("All tools") }
-                Section {
-                    ForEach(group.tools) { t in
-                        PageRow(page: .tool(server: server, name: t.name), title: t.title, line: t.isNew ? "New: asks until you set it" : t.availability.map { $0 == .off ? "Not offered" : $0.title } ?? "",
-                                value: t.permission.title, id: "settings-tool-\(t.name)")
-                    }
-                } header: { FormHeader("Each tool") }
+                ForEach(group.parts) { part in
+                    Section {
+                        HostNote(text: group.unmarkedLine)
+                        if part.title != nil, part.tools.count > 1 { GroupChoice(host: model.host, server: server, part: part) }
+                        ForEach(part.tools) { t in
+                            PageRow(page: .tool(server: server, name: t.name), title: t.title, line: t.isNew ? "New" : t.availability.map { $0 == .off ? "Not offered" : $0.title } ?? "",
+                                    value: t.permission.title, id: "settings-tool-\(t.name)")
+                        }
+                    } header: { FormHeader(part.title ?? "Each tool") }
+                }
             }
         }
         .task { if group == nil { await model.host.loadTools() } }
@@ -272,15 +379,7 @@ struct ToolPage: View {
                 }
                 if !tool.rules.isEmpty {
                     Section {
-                        ForEach(tool.rules, id: \.bot) { r in
-                            HStack(spacing: 8) {
-                                Text(model.host.botName(r.bot) + (r.environments.isEmpty ? "" : ", on \(r.environments.joined(separator: ", ")) only")).fadesWhenLong(wrapLines: 2)
-                                Spacer(minLength: 8)
-                                Button("Take back") { Task { await model.host.takeBack(server: server, tool: name, bot: r.bot) } }
-                                    .buttonStyle(.plain).foregroundStyle(Theme.subtle).frame(minWidth: 44, minHeight: 44)
-                                    .accessibilityLabel("Take back \(model.host.botName(r.bot))'s Always allow")
-                            }
-                        }
+                        ForEach(tool.rules, id: \.bot) { r in ToolRuleRow(host: model.host, server: server, tool: name, rule: r) }
                     } header: { FormHeader("Always allowed for") }
                 }
             }
@@ -483,6 +582,7 @@ struct DevicesTab: View {
     /// What it is and whether it is on; its own page (`apps`) names the apps it has too.
     /// `paired`: when it was paired, where two of one name have to be told apart.
     static func line(_ d: HostDevice, now: Int64, apps: Bool = true, paired: Bool = false) -> String {
+        if d.isUnconfirmed { return d.kind.rawValue + " · Not confirmed, so it isn't let in" }
         let since = paired ? d.added.map { ["Paired " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened)] } ?? [] : []
         let seen = d.online ? "Online now" : d.lastSeen.map { "Last seen " + TimeText.divider(at: $0, now: now) } ?? "Not seen yet"
         return ([d.kind.rawValue] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + since + [seen]).joined(separator: " · ")
@@ -503,7 +603,7 @@ struct DevicePage: View {
                 let typed = (draft ?? device.name).trimmingCharacters(in: .whitespaces)
                 let save = { Task { if await host.rename(device, to: typed) { draft = nil } } }
                 Section {
-                    HStack(spacing: 8) {
+                    if !device.isUnconfirmed { HStack(spacing: 8) {
                         TextField("Name", text: Binding(get: { draft ?? device.name }, set: { draft = String($0.prefix(63)) }))
                             .autocorrectionDisabled().submitLabel(.done).onSubmit { _ = save() }.frame(minHeight: 44)
                             .accessibilityIdentifier("settings-device-name")
@@ -511,9 +611,9 @@ struct DevicePage: View {
                             Button("Save") { _ = save() }.buttonStyle(.plain).foregroundStyle(Color.primary).frame(minWidth: 44, minHeight: 44)
                                 .accessibilityIdentifier("settings-device-save")
                         }
-                    }
-                    Text(DevicesTab.line(device, now: now, paired: device.isTwin(in: model.host.devices)) + (device.isMain ? " · Main" : "")).font(.footnote).foregroundStyle(Theme.subtle)
-                } header: { FormHeader("Name") }
+                    } }
+                    Text(DevicesTab.line(device, now: now, paired: device.isTwin(in: model.host.devices)) + (device.isMain ? " · Main" : "") + (device.isUnconfirmed ? ". If it is yours, pair it again on the environment." : "")).font(.footnote).foregroundStyle(Theme.subtle)
+                } header: { FormHeader(device.isUnconfirmed ? "Device" : "Name") }
                 let offers = device.offers(in: host.devices), busy = host.busy.contains("device:" + id)
                 Section {
                     if offers.contains(.makeMain) { PressRow(title: "Make main", disabled: busy, id: "settings-device-main") { Task { await host.makeMain(device) } } }
@@ -525,7 +625,7 @@ struct DevicePage: View {
                 if passing, offers.contains(.transferMain) {
                     Section {
                         // One that is off can't be asked.
-                        ForEach(host.devices.filter { $0.kind == .environment && !$0.isMain }) { next in
+                        ForEach(host.devices.filter { $0.kind == .environment && !$0.isMain && !$0.isUnconfirmed }) { next in
                             PressRow(title: next.online ? next.name : "\(next.name) · Off", disabled: busy || !next.online, id: "settings-device-to-\(next.id)") {
                                 passing = false
                                 Task { await host.makeMain(next, from: device) }

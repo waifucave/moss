@@ -5,6 +5,7 @@
 // elsewhere (asked from another device) shows here as asked for, beside the level that holds.
 // Its sections are MOSS's own (spec §5.8, §12); a page with nothing to set yet says so.
 
+import type { GroupedTool } from "@waifucave/moss-plugin-sdk/tool-groups";
 import type { ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import type { ReactNode } from "react";
 import type { AccountControls } from "./account";
@@ -37,7 +38,9 @@ export type ToolAvailability = "off" | "on-demand" | "always";
 /** The Tools tab's data (`tool.permissions`), the bots named for their cards' rules. `availability` and `declared` come from an
  *  engine that serves the tool setting: `declared` is what the plugin says, the default. */
 export interface ToolsView {
-  plugins: { pluginId: string; name: string; server: string; tools: { name: string; title?: string; permission: ToolPermission; availability?: ToolAvailability; declared?: "preload" | "on-demand"; isNew?: boolean; cardRules: { bot: string; botName: string; computers: string[] }[] }[] }[];
+  plugins: { pluginId: string; name: string; server: string; connector?: boolean; unmarked?: boolean; tools: (GroupedTool & { availability?: ToolAvailability; declared?: "preload" | "on-demand" })[] }[];
+  /** The connectors that list no tools yet. */
+  unconnected?: { pluginId: string; name: string }[];
 }
 
 /** A plugin's state (lane B's `PLUGIN_STATES`, spec §5.1): found and waiting for the user's OK, refused, invalid, off,
@@ -78,6 +81,8 @@ export interface SettingsDevice {
   only?: number | "off";
   /** Only this environment had removed it, before the person's devices were one group: the others have it. */
   removedHere?: boolean;
+  /** Named in this environment's list, but never confirmed by its MOSS: not let in. */
+  unconfirmed?: boolean;
   /** Reached over its link now. */
   online?: boolean;
   /** When it was last seen over its link, in ms (shown when it is not online now). */
@@ -267,12 +272,12 @@ export interface SettingsModalProps {
   logs?: { name: string; lines: string[]; onBack: () => void };
   /** Open a bot in the bot editor. */
   onEditBot?: (id: string) => void;
-  /** Tools: what each plugin tool is set to, undefined while it loads; set one tool (or, with no tool, all the plugin lists now), or take back a card's saved rule for one bot. */
+  /** Tools: what each plugin tool is set to, undefined while it loads; set one tool, several at once (or, with no tool, all the plugin lists now), or take back a card's saved rule for one bot, or with no bot for the coding sessions. */
   tools?: ToolsView;
-  onSetTool?: (server: string, tool: string | undefined, permission: ToolPermission) => void;
+  onSetTool?: (server: string, tool: string | readonly string[] | undefined, permission: ToolPermission) => void;
   /** Off, on demand or always on for one tool (or, with no tool, every tool the plugin lists now): what models are offered. */
   onSetAvailability?: (server: string, tool: string | undefined, availability: ToolAvailability) => void;
-  onTakeBackRule?: (server: string, tool: string, bot: string) => void;
+  onTakeBackRule?: (server: string, tool: string, bot: string | undefined) => void;
   /** The one-at-a-time points (on the Plugins page), and the user's pick of the active filler of one. */
   oneAtATime?: OneAtATimeView[];
   onPickActive?: (point: string, entry: { pluginId: string; entryId: string }) => void;

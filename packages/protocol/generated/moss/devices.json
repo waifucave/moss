@@ -643,6 +643,257 @@
               ],
               "additionalProperties": false
             }
+          },
+          "unconfirmed": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{16,64}$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "desktop",
+                    "server",
+                    "cloud",
+                    "phone",
+                    "browser"
+                  ]
+                },
+                "os": {
+                  "type": "string",
+                  "enum": [
+                    "macos",
+                    "windows",
+                    "linux",
+                    "ios",
+                    "android"
+                  ]
+                },
+                "runsCore": {
+                  "type": "boolean"
+                },
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "hasDisplay": {
+                  "type": "boolean"
+                },
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "moss",
+                    "code"
+                  ]
+                },
+                "apps": {
+                  "maxItems": 2,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "moss",
+                      "code"
+                    ]
+                  }
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "link": {
+                  "type": "object",
+                  "properties": {
+                    "peer": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]{16,64}$"
+                    },
+                    "up": {
+                      "type": "boolean"
+                    },
+                    "path": {
+                      "type": "string",
+                      "enum": [
+                        "lan",
+                        "direct",
+                        "relay"
+                      ]
+                    },
+                    "relay": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "rttMs": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "since": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "features": {
+                      "maxItems": 64,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    }
+                  },
+                  "required": [
+                    "peer",
+                    "up"
+                  ],
+                  "additionalProperties": false
+                },
+                "keys": {
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "program": {
+                        "type": "string",
+                        "enum": [
+                          "moss",
+                          "code",
+                          "host"
+                        ]
+                      },
+                      "words": {
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 16
+                        }
+                      }
+                    },
+                    "required": [
+                      "program",
+                      "words"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "isThis": {
+                  "type": "boolean"
+                },
+                "isMain": {
+                  "type": "boolean"
+                },
+                "isCaller": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "addedAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "lastSeenAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "answers": {
+                  "type": "object",
+                  "properties": {
+                    "held": {
+                      "type": "string",
+                      "enum": [
+                        "secure-enclave",
+                        "keystore",
+                        "keychain",
+                        "app-keychain",
+                        "tpm",
+                        "dpapi",
+                        "secret-service",
+                        "none"
+                      ]
+                    },
+                    "alg": {
+                      "type": "string",
+                      "enum": [
+                        "ed25519",
+                        "p256"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "held"
+                  ],
+                  "additionalProperties": false
+                },
+                "answersBy": {
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "program": {
+                        "type": "string",
+                        "enum": [
+                          "moss",
+                          "code",
+                          "host"
+                        ]
+                      },
+                      "held": {
+                        "type": "string",
+                        "enum": [
+                          "secure-enclave",
+                          "keystore",
+                          "keychain",
+                          "app-keychain",
+                          "tpm",
+                          "dpapi",
+                          "secret-service",
+                          "none"
+                        ]
+                      },
+                      "alg": {
+                        "type": "string",
+                        "enum": [
+                          "ed25519",
+                          "p256"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "program",
+                      "held"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "runsCore",
+                "online",
+                "isThis",
+                "isMain",
+                "addedAt"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [

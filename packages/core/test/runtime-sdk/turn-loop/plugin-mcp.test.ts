@@ -280,6 +280,20 @@ test("a listing keeps a tool's readOnlyHint annotation, true only and reduced to
   }
 });
 
+test("a connector that says of none of its tools whether it only reads is unmarked; one that says it of any, true or false, isn't, nor is a plugin's own server", async () => {
+  const wrapped = { provenance: { wrapped: "mcp-config" } };
+  const registry = fakeRegistry([entry("notes", "a", { type: "host" }), entry("billing", "b", { type: "host" }), entry("rows", "c", { type: "host" }), entry("own", "d", { type: "host" })],
+    { notes: "/nonexistent", billing: "/nonexistent", rows: "/nonexistent", own: "/nonexistent" }, {}, { notes: wrapped, billing: wrapped, rows: wrapped });
+  const host = fakeHost((server) => ({ a: ["Search", "Add"], b: ["Pay", "Refund"], c: ["Drop"], d: ["Draw"] })[server] ?? [], { meta: {}, read: () => ({}), annotations: { Search: { readOnlyHint: true }, Drop: { readOnlyHint: false } } });
+  const mcp = new PluginMcp({ registry, host: host.host, self: () => "Studio", computers: () => ["Studio"] });
+  try {
+    await mcp.refresh();
+    expect(mcp.toolListing().map((l) => [l.plugin, l.connector, l.unmarked]).sort()).toEqual([["billing", true, true], ["notes", true, undefined], ["own", undefined, undefined], ["rows", true, undefined]]);
+  } finally {
+    mcp.close();
+  }
+});
+
 test("with no tick list from the host (no node yet), a per-computer server fails closed: it never starts, isn't listed or called", async () => {
   const registry = fakeRegistry([entry("acme", "blender", { type: "host", perComputer: true }), entry("moss", "web", { type: "host" })], { acme: "/nonexistent", moss: "/nonexistent" });
   const fake = fakeHost();

@@ -32,6 +32,7 @@ import type { DeviceRegistry } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { BotMcpServer } from "../runtime-sdk/turn-loop/servers";
 import { servesScope } from "../runtime-sdk/turn-loop/only-backends";
+import { isUiUri } from "../mcp-apps/resource";
 import { mcpToolName, parseMcpToolName, placementFields, type McpToolDef } from "./mcp";
 
 export const MCP_LIST_MAX_SERVERS = 1024;
@@ -67,6 +68,8 @@ const ListedTool = z.object({
   // listing keeps, because it alone decides whether a `run_tool` call of this tool may run beside a round's
   // other calls on the computer that asked (`tree/run-tool.ts`). Anything else in `annotations` is dropped.
   annotations: z.object({ readOnlyHint: z.boolean().optional() }).optional(),
+  // The page the tool names and who may call it (MCP Apps), as its own computer reads it. One in another shape is none.
+  ui: z.object({ resourceUri: z.string().refine(isUiUri).optional(), visibility: z.array(z.enum(["model", "app"])).min(1).max(2) }).optional().catch(undefined),
 });
 
 const ListedServer = z.object({
@@ -192,6 +195,7 @@ export function parseMcpList(raw: unknown, named: readonly string[], known: Know
         inputSchema: { ...tp.data.inputSchema, type: "object" },
         load: "on-demand",
         ...(tp.data.annotations?.readOnlyHint === undefined ? {} : { annotations: { readOnlyHint: tp.data.annotations.readOnlyHint } }),
+        ...(tp.data.ui === undefined ? {} : { ui: { visibility: tp.data.ui.visibility, ...(tp.data.ui.resourceUri === undefined ? {} : { resourceUri: tp.data.ui.resourceUri }) } }),
       });
     }
     if (text > MCP_LIST_SERVER_TEXT_MAX || schemas > MCP_LIST_SERVER_SCHEMAS_MAX_BYTES) {
@@ -226,7 +230,8 @@ export function kindServed(sides: Set<"bots" | "agents">, kind: SessionKind, bot
 /** A listing as a session's prompt lists it, on the computers that run it (their `computer` field when two or more; `raw`:
  *  never, each tool with its own schema, as `run_tool` takes it). */
 export function botServer(l: McpListing, computers: readonly string[], raw = false): BotMcpServer {
-  const tools = placementFields({ name: l.server, kind: "local", computers: raw ? [] : computers }, l.tools.map(({ load: _, ...t }) => t)).tools;
+  // (A tool only its page may call is no model's.)
+  const tools = placementFields({ name: l.server, kind: "local", computers: raw ? [] : computers }, l.tools.filter((t) => t.ui?.visibility.includes("model") !== false).map(({ load: _, ...t }) => t)).tools;
   return {
     server: l.server,
     plugin: l.plugin,
@@ -236,6 +241,7 @@ export function botServer(l: McpListing, computers: readonly string[], raw = fal
       inputSchema: t.inputSchema as BotMcpServer["tools"][number]["inputSchema"],
       load: "on-demand" as const,
       ...(t.annotations?.readOnlyHint === undefined ? {} : { annotations: { readOnlyHint: t.annotations.readOnlyHint } }),
+      ...(t.ui === undefined ? {} : { ui: t.ui }),
     })),
     ...(l.instructions === undefined ? {} : { instructions: l.instructions }),
     computers,
@@ -305,6 +311,11 @@ export class RemoteMcpListings {
   /** Whether `device`'s own listing says that tool asks the person itself, app by app. */
   asksPerApp(device: string, server: string, tool: string): boolean {
     return this.#o.named(device).includes(server) && this.#listings.get(device)?.find((l) => l.server === server)?.asksPerApp?.includes(tool) === true;
+  }
+
+  /** A server's tools as `device` lists them, whoever may call them (MCP Apps: what its page may ask for). */
+  toolsOn(device: string, server: string): readonly McpToolDef[] {
+    return !this.#o.named(device).includes(server) ? [] : [...this.#listings.get(device) ?? [], ...this.#foreign.get(device) ?? []].find((l) => l.server === server)?.tools ?? [];
   }
 
   /** Every server some computer's listing has (that its hello still names). */

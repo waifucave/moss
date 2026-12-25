@@ -1,0 +1,42 @@
+{
+  "manifest": 1,
+  "name": "Render",
+  "description": "Your web services, databases and their logs on Render, through Render's own service, with a key you make there. The key is kept in the keychain of your own environments. What is started there costs money. Nobody has tried this with a real key yet.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "enabledByDefault": false,
+  "guide": [
+    {
+      "text": "Open Render's page for a new key, signed in to Render, and make one for MOSS. Give it only the workspace and the permissions your bots shall have.",
+      "url": "https://dashboard.render.com/u/settings?add-api-key"
+    },
+    {
+      "text": "Copy the key into Key below."
+    },
+    {
+      "text": "Press Turn on above."
+    }
+  ],
+  "settings": {
+    "key": {
+      "type": "secret",
+      "title": "Key",
+      "required": true
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "render": {
+        "type": "http",
+        "url": "https://mcp.render.com/mcp",
+        "headers": {
+          "Authorization": "Bearer ${secret:key}"
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
+  }
+}

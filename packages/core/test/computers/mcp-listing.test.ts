@@ -75,6 +75,15 @@ describe("parseMcpList", () => {
     expect(list({ Render: true })).toEqual([undefined]);
   });
 
+  test("a tool's page comes along, checked again; a tool only its page may call is offered to no model; said in another shape, or not at all, there is none", () => {
+    const ui = (v: unknown) => parseMcpList({ servers: [entry("charts", { tools: [tool("Plot", { ui: v })] })] }, ["charts"], known)[0]!.tools.map((t) => t.ui);
+    expect(ui({ resourceUri: "ui://charts/p", visibility: ["model", "app"] })).toEqual([{ resourceUri: "ui://charts/p", visibility: ["model", "app"] }]);
+    expect(ui(undefined)).toEqual([undefined]);
+    for (const bad of [{ resourceUri: "https://example.com/x", visibility: ["model"] }, { visibility: [] }, "ui://x/y", 5]) expect(ui(bad)).toEqual([undefined]);
+    const l = parseMcpList({ servers: [entry("charts", { tools: [tool("Plot", { ui: { resourceUri: "ui://charts/p", visibility: ["model", "app"] } }), tool("Refresh", { ui: { visibility: ["app"] } })] })] }, ["charts"], known)[0]!;
+    for (const raw of [false, true]) expect(botServer(l, ["Studio"], raw).tools.map((t) => [t.name, t.ui?.resourceUri])).toEqual([["Plot", "ui://charts/p"]]);
+  });
+
   test("a key two plugins claim in one listing is left out for both", () => {
     const raw = { servers: [entry("blender"), entry("blender", { plugin: "acme/other" }), entry("paint")] };
     expect(parseMcpList(raw, ["blender", "paint"], (_p, name) => ({ server: name })).map((l) => l.server)).toEqual(["paint"]);
@@ -285,7 +294,7 @@ describe("a local server another environment runs", () => {
     const runs = (name: "Studio" | "Laptop1") => (s: string) => ticks[name].ticked(s, s === "blender" ? "acme/blender" : "acme/coder");
     const listing = (name: "Studio" | "Laptop1"): McpListing[] => ([
       { server: "blender", plugin: "acme/blender", name: "blender", tools: [{ name: "Render", description: `Render on ${name}`, inputSchema: { type: "object" }, load: "preload" }], instructions: "Blender's notes", scope: "both" },
-      { server: "coder", plugin: "acme/coder", name: "coder", tools: [{ name: "Fix", inputSchema: { type: "object" } }], scope: "agents" },
+      { server: "coder", plugin: "acme/coder", name: "coder", tools: [{ name: "Fix", inputSchema: { type: "object" }, ui: { resourceUri: "ui://coder/fix", visibility: ["model", "app"] } }, { name: "Again", inputSchema: { type: "object" }, ui: { visibility: ["app"] } }], scope: "agents" },
       // No scope: it serves no one elsewhere.
       { server: "quiet", plugin: "acme/quiet", name: "quiet", tools: [{ name: "Hush", inputSchema: { type: "object" } }] },
     ] satisfies McpListing[]).filter((l) => runs(name)(l.server));
@@ -321,6 +330,10 @@ describe("a local server another environment runs", () => {
     }]);
     expect(laptop.node.mcpRemoteServers("coding").map((s) => s.server).sort()).toEqual(["blender", "coder"]);
     expect(studio.node.mcpRemoteServers("bot")).toEqual([]);
+    // Its tool's page comes along; the tool only that page may call is offered to no agent, and is known to the page.
+    expect(laptop.node.mcpRemoteServers("coding").find((s) => s.server === "coder")!.tools.map((t) => [t.name, t.ui?.resourceUri])).toEqual([["Fix", "ui://coder/fix"]]);
+    expect(laptop.node.mcpUiTools("Studio", "coder").map((t) => [t.name, t.ui?.visibility.join()])).toEqual([["Fix", "model,app"], ["Again", "app"]]);
+    expect(laptop.node.mcpUiTools("Nowhere", "coder")).toEqual([]);
     // The call from Laptop1 runs on Studio.
     const ctx = { session: "s_alpha", as: BOT, callId: "c1" };
     const r = await laptop.node.mcp!.run("blender", "Render", { scene: "a" }, ctx);

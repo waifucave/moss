@@ -9,8 +9,9 @@ import type { InstallSource, PluginState } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type RegistryChange } from "../contracts/plugin-registry";
 import type { Suggestion } from "../sessions/durable-host";
-import { addedAs, byBrowser, connectorAt, connectorList, MAC_PARTS, partList, setUpList, whereNotThere } from "./connector-list";
+import { addedAs, byBrowser, connectorAt, connectorList, foundBy, MAC_PARTS, partList, setUpList, whereNotThere } from "./connector-list";
 import type { IndexFetch } from "./indexes/client";
+import { fitting, NAMED, type Said } from "./word-match";
 
 export const REGISTRY_ADDRESS = "https://registry.modelcontextprotocol.io/v0.1/servers";
 const DAY_MS = 24 * 60 * 60_000;
@@ -90,9 +91,9 @@ export const lastSaid = (rows: readonly unknown[]): string | undefined => {
   return undefined;
 };
 
-export function wordsOf(text: string): string[] {
-  const words = text.toLowerCase().split(/[^\p{L}\p{N}.-]+/u).filter((w) => w.length > 1 && !EMPTY_WORDS.has(w));
-  return [...new Set(words)].slice(0, WORDS_MAX);
+export function wordsOf(text: string, most = WORDS_MAX): string[] {
+  const words = text.toLowerCase().split(/[^\p{L}\p{N}.-]+/u).map((w) => w.replace(/^[.-]+|[.-]+$/g, "")).filter((w) => w.length > 1 && !EMPTY_WORDS.has(w));
+  return [...new Set(words)].slice(0, most);
 }
 
 /** Who published a registry name: its first half is a domain written backwards, or a GitHub account, which the registry makes a publisher prove. */
@@ -151,46 +152,63 @@ export class Suggestions {
     if (words.length === 0) return { text: "Name what the user works with, such as the service or the kind of thing.", isError: true };
     const plugins = this.#o.plugins();
     const shown = new Map<string, Find>();
-    const has = (t: string) => words.filter((w) => t.toLowerCase().includes(w)).length;
-    const said: string[] = [];
-
-    // Connected on another environment that is on: its tools answer from there, and it isn't offered again here.
-    const away = MAC_PARTS.filter((p) => has(`${p.id} ${p.name} ${p.about} ${p.finds}`) > 0 && plugins.find((x) => x.id === p.plugin)?.enabled !== true).flatMap((p) => { const on = this.#on(session, p.plugin); return on.length === 0 ? [] : [{ id: p.id, name: p.name, on }]; });
-    if (away.length > 0) said.push(["The user's own apps, connected already on another of their environments. Find their tools with Glossary and run them there with run_tool; propose nothing for them:",
-      ...away.map((p) => `- ${p.name} · on ${p.on.join(" and ")}`)].join("\n"));
-    const parts = partList(plugins, this.#o.os).filter((p) => !away.some((x) => x.id === p.id)).map((p) => ({ p, n: has(`${p.id} ${p.name} ${p.about} ${p.finds}`) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
-    for (const { p } of parts) shown.set(p.id, { source: { from: "part", id: p.plugin }, key: p.plugin, name: p.name });
-    if (parts.length > 0) said.push(["The person's own apps on this Mac, through MOSS itself. No sign-in: they hold the accounts the person has in macOS. Prefer these:",
-      ...parts.map(({ p }) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · connected already as ${p.plugin}` : ""}`)].join("\n"));
-    const own = connectorList(plugins).map((c) => ({ c, n: has(`${c.id} ${c.name} ${c.about}`) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
-    for (const { c } of own) shown.set(c.id, { source: { from: "wrap", kind: "mcp-url", value: c.address }, key: c.address, name: c.name });
-    said.push(own.length === 0 ? "MOSS's own list of connectors: nothing for these words." : ["MOSS's own list of connectors, each checked with its maker. Propose one only when the user named that service or plainly uses it:",
-      ...own.map(({ c }) => `- id ${JSON.stringify(c.id)} · ${c.name} · ${c.about}${c.limit === undefined ? "" : ` ${c.limit}`}${c.plugin === undefined ? "" : ` · already added as ${c.plugin}`}`)].join("\n"));
-
     const seen = new Set<string>();
-    const indexed = words.flatMap((w) => this.#o.indexed(w)).filter((e) => !seen.has(`${e.index} ${e.id}`) && seen.add(`${e.index} ${e.id}`)).slice(0, FROM_INDEXES);
-    for (const e of indexed) shown.set(`index:${e.id}`, { source: { from: "index", id: e.id, index: e.index } as InstallSource, key: `index:${e.id}`, name: plain(e.name) || e.id });
-    if (indexed.length > 0) said.push(["The plugin indexes the user added:", ...indexed.map((e) => `- id ${JSON.stringify(`index:${e.id}`)} · ${quoted(plain(e.name) || e.id, 80)} · ${quoted(plain(e.description), 160)} · from ${new URL(e.index).hostname}${plugins.some((p) => p.id === e.id) ? " · already added" : ""}`)].join("\n"));
+    const everyText = (t: unknown): string => (typeof t === "string" ? t : t !== null && typeof t === "object" ? Object.values(t).join(" ") : "");
+    const looked = [
+      ...MAC_PARTS.map((p) => ({ in: "parts" as const, id: p.id, said: { name: `${p.id} ${p.name} ${p.finds}`, about: p.about } })),
+      ...connectorList(plugins).map((c) => ({ in: "own" as const, id: c.id, c, said: { name: `${c.id} ${c.name} ${foundBy(c.id)}`, about: c.about } })),
+      ...words.flatMap((w) => this.#o.indexed(w)).filter((e) => !seen.has(`${e.index} ${e.id}`) && seen.add(`${e.index} ${e.id}`)).map((e) => ({ in: "indexed" as const, id: e.id, e, said: { name: `${e.id} ${everyText(e.name)}`, about: everyText(e.description) } })),
+      ...setUpList(plugins).map((p) => ({ in: "by-hand" as const, id: p.id, p, said: { name: `${p.id} ${p.name} ${foundBy(p.id)}`, about: p.about } })),
+    ];
+    // Connected on another environment that is on: its tools answer from there, and it isn't offered again here.
+    const elsewhere = new Map(MAC_PARTS.filter((p) => plugins.find((x) => x.id === p.plugin)?.enabled !== true).map((p) => [p.id, this.#on(session, p.plugin)] as const).filter(([, on]) => on.length > 0));
+    const here = new Map(partList(plugins, this.#o.os).map((p) => [p.id, p] as const));
+    const could = looked.filter((x) => x.in !== "parts" || elsewhere.has(x.id) || here.has(x.id));
+    const named = byBrowser(words);
+    const fits = fitting(words, could.map((x) => x.said), named.length > 0);
+    const found = could.map((x, i) => ({ ...x, n: fits[i]! })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+    const apps = found.flatMap((x) => (x.in === "parts" ? [x] : [])), own = found.flatMap((x) => (x.in === "own" ? [x] : [])), byHand = found.flatMap((x) => (x.in === "by-hand" ? [x] : []));
+    const indexed = found.flatMap((x) => (x.in === "indexed" ? [x] : [])).slice(0, FROM_INDEXES);
+    const away = apps.filter((x) => elsewhere.has(x.id)), parts = apps.filter((x) => !elsewhere.has(x.id)).map((x) => ({ p: here.get(x.id)!, n: x.n }));
+    // A service that one of these apps holds the account of is reached there.
+    const held = new Set(byBrowser(wordsOf(apps.map((x) => x.said.name).join(" "), Infinity))), browser = named.filter((b) => !held.has(b));
+    const best = (of: readonly { n: number }[]) => of[0]?.n ?? 0;
+    /** The person's own apps fit at least as well as anything else, so they are the ones to propose. */
+    const appsFirst = best(apps) > 0 && best(apps) >= Math.max(best(own), best(indexed), best(byHand), browser.length > 0 ? NAMED + 1 : 0);
 
-    const browser = parts.length > 0 || away.length > 0 ? [] : byBrowser(words);
-    if (browser.length > 0) said.push(`${browser.join(" and ")}: there is no connector of the maker's own that MOSS can use here. Offer to do it in the user's own browser, where they are signed in, with your tools for using apps and browsers; look for no stranger's server.`);
-    const byHand = setUpList(plugins).filter((p) => has(`${p.id} ${p.name} ${p.about}`) > 0);
-    for (const p of byHand) if (!p.on) shown.set(p.id, { source: { from: "set-up", id: p.plugin }, key: p.plugin, name: p.name });
-    if (byHand.length > 0) said.push([`Services the user sets up once, by hand, in a few minutes. Proposing one shows a card that opens its steps${parts.length > 0 || away.length > 0 ? ". Propose one only when the user wants that service itself, or the apps above don't have its account:" : ":"}`,
-      ...byHand.map((p) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · set up already as ${p.plugin}: find its tools with Glossary.${whereNotThere(p.id)}` : ""}`)].join("\n"));
+    for (const { p } of parts) shown.set(p.id, { source: { from: "part", id: p.plugin }, key: p.plugin, name: p.name });
+    for (const { c } of own) shown.set(c.id, { source: { from: "wrap", kind: "mcp-url", value: c.address }, key: c.address, name: c.name });
+    for (const { e } of indexed) shown.set(`index:${e.id}`, { source: { from: "index", id: e.id, index: e.index } as InstallSource, key: `index:${e.id}`, name: plain(e.name) || e.id });
+    for (const { p } of byHand) if (!p.on) shown.set(p.id, { source: { from: "set-up", id: p.plugin }, key: p.plugin, name: p.name });
+    // What fits best is said first; of two that fit alike, the one that stands first here.
+    const said = [
+      { n: browser.length > 0 ? NAMED : 0, text: `${browser.join(" and ")}: there is no connector of the maker's own that MOSS can use here. Offer to do it in the user's own browser, where they are signed in, with your tools for using apps and browsers; look for no stranger's server.` },
+      { n: best(away), text: ["The user's own apps, connected already on another of their environments. Find their tools with Glossary and run them there with run_tool; propose nothing for them:",
+        ...away.map((x) => `- ${MAC_PARTS.find((p) => p.id === x.id)!.name} · on ${elsewhere.get(x.id)!.join(" and ")}`)].join("\n") },
+      { n: best(parts), text: [`The person's own apps on this Mac, through MOSS itself. No sign-in: they hold the accounts the person has in macOS.${appsFirst ? " Prefer these:" : ""}`,
+        ...parts.map(({ p }) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · connected already as ${p.plugin}` : ""}`)].join("\n") },
+      { n: best(own), text: ["MOSS's own list of connectors, each checked with its maker. Propose one only when the user named that service or plainly uses it:",
+        ...own.map(({ c }) => `- id ${JSON.stringify(c.id)} · ${c.name} · ${c.about}${c.limit === undefined ? "" : ` ${c.limit}`}${c.plugin === undefined ? "" : ` · already added as ${c.plugin}`}`)].join("\n") },
+      { n: best(indexed), text: ["The plugin indexes the user added:", ...indexed.map(({ e }) => `- id ${JSON.stringify(`index:${e.id}`)} · ${quoted(plain(e.name) || e.id, 80)} · ${quoted(plain(e.description), 160)} · from ${new URL(e.index).hostname}${plugins.some((p) => p.id === e.id) ? " · already added" : ""}`)].join("\n") },
+      { n: best(byHand), text: [`Services the user sets up once, by hand, in a few minutes. Proposing one shows a card that opens its steps${appsFirst ? ". Propose one only when the user wants that service itself, or the apps above don't have its account:" : ":"}`,
+        ...byHand.map(({ p }) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · set up already as ${p.plugin}: find its tools with Glossary.${whereNotThere(p.id)}` : ""}`)].join("\n") },
+    ].filter((s) => s.n > 0).sort((a, b) => b.n - a.n).map((s) => s.text);
+    if (own.length === 0) said.push("MOSS's own list of connectors: nothing for these words.");
     // What MOSS has itself comes before anything a stranger published.
-    if (parts.length > 0 || away.length > 0 || browser.length > 0 || byHand.length > 0) { /* nothing more is looked for */ } else try {
+    if (apps.length > 0 || browser.length > 0 || byHand.length > 0) { /* nothing more is looked for */ } else try {
       const answers = await Promise.all(words.map(async (w) => addableOf(JSON.parse(new TextDecoder().decode(await this.#o.fetch(`${REGISTRY_ADDRESS}?${new URLSearchParams({ search: w, limit: String(ASKED_FOR), version: "latest" })}`, ANSWER_MAX))))));
-      const found = new Map<string, Listed>();
+      const listed = new Map<string, Listed>();
       // One of MOSS's own list is there already, or held back for a reason.
-      for (const s of answers.flat()) if (connectorAt(s.address) === undefined && !found.has(s.name)) found.set(s.name, s);
-      const rank = (s: Listed) => (s.name.split("/")[0]!.toLowerCase().split(".").some((part) => words.includes(part)) ? 10 : 0) + has(`${s.name} ${s.title ?? ""}`) * 2 + has(s.description);
-      const best = [...found.values()].sort((a, b) => rank(b) - rank(a)).slice(0, FROM_REGISTRY);
-      for (const s of best) shown.set(`registry:${s.name}`, { source: { from: "wrap", kind: "mcp-url", value: s.address }, key: s.address, name: s.title ?? s.name,
+      for (const s of answers.flat()) if (connectorAt(s.address) === undefined && !listed.has(s.name)) listed.set(s.name, s);
+      const all = [...listed.values()], fit = fitting(words, all.map((s): Said => ({ name: `${s.name} ${s.title ?? ""}`, about: s.description })));
+      // The maker's own before anybody else's; one that fits nowhere stays, as the registry gave it.
+      const maker = (s: Listed) => s.name.split("/")[0]!.toLowerCase().split(".").some((part) => words.includes(part));
+      const top = all.map((s, i) => ({ s, n: fit[i]!, maker: maker(s) })).sort((a, b) => Number(b.maker) - Number(a.maker) || b.n - a.n).slice(0, FROM_REGISTRY).map((x) => x.s);
+      for (const s of top) shown.set(`registry:${s.name}`, { source: { from: "wrap", kind: "mcp-url", value: s.address }, key: s.address, name: s.title ?? s.name,
         about: [`MOSS hasn't checked this one. The official MCP registry lists it, published by ${publisherOf(s.name)}.`, ...(s.description.trim() === "" ? [] : [`It says of itself: ${quoted(s.description, 300)}`])] });
-      said.push(best.length === 0 ? "The official MCP registry: nothing that can be added for these words." : [
+      said.push(top.length === 0 ? "The official MCP registry: nothing that can be added for these words." : [
         "The official MCP registry. Anyone can publish there and MOSS has NOT checked these: say who is behind one when you propose it, and prefer the maker's own.",
-        ...best.map((s) => { const plugin = addedAs(plugins, s.address); return `- id ${JSON.stringify(`registry:${s.name}`)} · ${quoted(s.title ?? s.name, 80)} · ${quoted(s.description, 160)} · published by ${publisherOf(s.name)}, runs at ${new URL(s.address).hostname}${plugin === undefined ? "" : ` · already added as ${plugin}`}`; }),
+        ...top.map((s) => { const plugin = addedAs(plugins, s.address); return `- id ${JSON.stringify(`registry:${s.name}`)} · ${quoted(s.title ?? s.name, 80)} · ${quoted(s.description, 160)} · published by ${publisherOf(s.name)}, runs at ${new URL(s.address).hostname}${plugin === undefined ? "" : ` · already added as ${plugin}`}`; }),
       ].join("\n"));
     } catch (err) {
       this.#o.log?.(`suggest: the MCP registry wasn't read: ${err instanceof Error ? err.message : String(err)}`);

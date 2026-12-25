@@ -779,7 +779,7 @@ export class MossCodeBackend implements AgentBackend {
         const why = refusalOf(call) ?? (respelled === undefined ? undefined : refusalOf({ tool_name: call.tool_name, tool_input: respelled }));
         if (why !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
         // With no sandbox, where the level judges risk: through the check, never by the runtime's own rule for what only reads.
-        const asked = open && judgesAt(levelNow?.() ?? spec.level) ? judgedAsk(input, spec.sessionId, spec.root) : undefined;
+        const asked = open && judgesAt(levelNow?.() ?? spec.level) ? judgedAsk(input, spec.shellSession, spec.root) : undefined;
         if (asked !== undefined) return asked;
         return respelled === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: respelled } };
       }],
