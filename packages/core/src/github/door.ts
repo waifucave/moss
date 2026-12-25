@@ -75,11 +75,15 @@ export class GithubDoor {
     return { ...sandbox, filesystem: { ...sandbox.filesystem, allowRead: [...new Set([...(sandbox.filesystem?.allowRead ?? []), this.#at])] } };
   }
 
+  /** The stand-ins are in place: awaited before a session's runtime starts, so its first command finds them and not a `gh` of the system's. */
+  ready(): Promise<void> {
+    // (What an engine before this one left is nobody's.)
+    return this.#placed ??= placeStandIns(join(this.#at, "bin"), this.#o.os, this.#o.bash).then(() => rm(join(this.#at, "answers"), { recursive: true, force: true })).then(() => void this.#sweep().catch(() => {}));
+  }
+
   /** One runtime of a session: what its commands' environment gets. `asks`: a folder its commands may write. */
   session(s: { id: string; asks: string; env: Readonly<Record<string, string | undefined>>; judge: GhJudge; /** The way there is instead, beside "not signed in". */ otherwise?: () => string | undefined }): GithubSession {
-    const all = join(this.#at, "answers"), bin = join(this.#at, "bin"), answers = join(all, `${s.id.replace(/[^\w-]/g, "_")}-${randomUUID().slice(0, 8)}`);
-    // (What an engine before this one left is nobody's.)
-    this.#placed ??= placeStandIns(bin, this.#o.os, this.#o.bash).then(() => rm(all, { recursive: true, force: true })).then(() => void this.#sweep().catch(() => {}));
+    const bin = join(this.#at, "bin"), answers = join(this.#at, "answers", `${s.id.replace(/[^\w-]/g, "_")}-${randomUUID().slice(0, 8)}`);
     const ends = new AbortController(), known = new Map<string, { stop: AbortController; taken: number }>();
     const look = async (): Promise<void> => {
       const there = new Set(await readdir(s.asks).catch(() => [] as string[]));
@@ -100,7 +104,7 @@ export class GithubDoor {
       looking = look().catch(() => {}).finally(() => { looking = undefined; if (again) { again = false; heard(); } });
     };
     let w: FSWatcher | undefined;
-    const ready = this.#placed.then(async () => {
+    const ready = this.ready().then(async () => {
       await mkdir(answers, { recursive: true, mode: 0o755 });
       await mkdir(s.asks, { recursive: true, mode: 0o700 });
       if (ends.signal.aborted) return;

@@ -92,7 +92,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   // The runtime's real sandbox, a made-up gh.
   for (const level of ["automatic", "ask-risky"] as const) test.skipIf(process.platform === "win32")(`a coding session's command reaches GitHub through gh, at ${level}: a look at once, an act by the session's level`, async () => {
     const ran: string[] = [];
-    const w = make(spawn, { level, github: { session: (s) => door().session(s), reading: (x) => door().reading(x) } });
+    const w = make(spawn, { level, github: { session: (s) => door().session(s), reading: (x) => door().reading(x), ready: () => door().ready() } });
     let made: GithubDoor | undefined;
     const door = () => made ??= new GithubDoor({ home: w.mossHome, os: process.platform === "darwin" ? "macos" : "linux", git: "git", run: async (argv, o) => {
       const line = argv.slice(1).join(" ");

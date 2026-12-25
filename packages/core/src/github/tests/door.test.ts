@@ -48,6 +48,7 @@ async function shell(command: string, cwd = at("work")): Promise<{ code: number;
   if (open === undefined) {
     door = new GithubDoor({ home: at("home"), os: hostOsOf(), git: "git",
       run: (argv, o) => personRun(argv[0] === "gh" ? [at("personbin", "gh"), ...argv.slice(1)] : argv, { ...o, env: { ...o.env, HOME: at("person"), GIT_CONFIG_NOSYSTEM: "1", PATH: `${at("personbin")}:${process.env.PATH}` } }) });
+    await door.ready();
     open = door.session({ id: "s_1", asks: at("asks"), env: { PATH: process.env.PATH }, judge: async (c) => { judged.push(c); return answer; }, otherwise: () => "The way there is the connector." });
   }
   const p = Bun.spawn(["sh", "-c", command], { cwd, env: { ...open.env, HOME: at("work"), TMPDIR: tmpdir(), GIT_CONFIG_NOSYSTEM: "1" }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });

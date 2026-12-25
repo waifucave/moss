@@ -157,7 +157,7 @@ export interface MossCodeDeps {
    *  home, an allow-listed environment, the embedded spawn hook, no settings files. */
   baseOptions(o: { model: string; effort?: string; cwd: string }): Options;
   /** GitHub for a session's commands, with the person's own sign-in (`github/door.ts`). */
-  github?: Pick<GithubDoor, "session" | "reading">;
+  github?: Pick<GithubDoor, "session" | "reading" | "ready">;
   /** The person's read rules as they bind a session now (`fence/person-reads.ts`): the runtime holds the rules it started
    *  with, so a session whose signature changed starts again (resuming) before its next turn. */
   readRules?(): ({ signature: string } & Partial<PersonReadRules>) | undefined;
@@ -734,6 +734,7 @@ export class MossCodeBackend implements AgentBackend {
     // No model asked for and no default model (a fresh home before a provider is added): refused with the plain sentence.
     if (model === "") throw new ContractError("refused", noDefaultModelReason());
     const abort = new AbortController();
+    await deps.github?.ready().catch(() => {});
     // Never a bot's own memory (`ownMemory`): an agent's policy denies all of `<home>/bots`.
     const fence = agentPolicyOf(spec.fence);
     const pauseHook: HookCallbackMatcher[] = [{

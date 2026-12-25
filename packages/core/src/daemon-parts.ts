@@ -274,7 +274,7 @@ export interface DaemonPartsInput {
   /** The person's GitHub CLI, for the pull requests of coding sessions (`personGh`); left out, there are none. */
   github?: GhRunner;
   /** GitHub for the commands of MOSS's own coding agent (`github/door.ts`). */
-  githubDoor?: Pick<GithubDoor, "session" | "reading">;
+  githubDoor?: Pick<GithubDoor, "session" | "reading" | "ready">;
   /** The previous app's coding sessions its archive finds, for `session.search`. */
   oldSessions?(query: string): Promise<OldSession[]>;
   /** The MOSS home. */

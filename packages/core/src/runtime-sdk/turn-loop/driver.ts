@@ -352,7 +352,7 @@ export interface BotDriverDeps {
    *  for every session this driver runs (a bot's conversation and its side threads). Undefined (no bubblewrap or `nsenter`, another
    *  system, an older runtime): each command keeps a network namespace of its own, as before. */
   /** GitHub for the session's commands, with the person's own sign-in (`github/door.ts`). */
-  github?: Pick<GithubDoor, "session" | "reading">;
+  github?: Pick<GithubDoor, "session" | "reading" | "ready">;
   localNetwork?: { open(session: string, owner?: unknown): Promise<{ readonly launcher: unknown; readonly identities?: SessionNetworkFacts["identities"] } | undefined>; close(session: string, owner?: unknown): void };
   /** macOS: the process holder (`EmbeddedSessionDeps.processHolder`); default, the one beside the daemon. */
   processHolder?: string;
@@ -2574,6 +2574,7 @@ export class BotSessionDriver implements SessionDriver {
     };
     // GitHub for its commands: its asks lie in the runtime's own temp folder, which every command may write.
     const asks = this.#d.github === undefined || small !== undefined ? undefined : runtimeSessionTemp({ cwd, sessionId: state.backendSessionId, ...(options.brand === undefined ? {} : { brand: options.brand }) });
+    if (asks !== undefined) await during("bot runtime: gh made ready", () => this.#d.github!.ready().catch(() => {}));
     const github = asks === undefined ? undefined : this.#d.github!.session({ id: ctx.sessionId, asks: join(asks, "github"), env: options.env ?? {}, judge: (command, signal) => this.#onGithub(command, signal), otherwise: () => wayTo("github", this.#ways()) });
     if (github !== undefined) options.env = { ...options.env, ...github.env };
     // The hold goes to the runtime this open starts: the SDK calls the spawn hook synchronously inside `query()` (`sdk/src/query.ts` 1239), and the
