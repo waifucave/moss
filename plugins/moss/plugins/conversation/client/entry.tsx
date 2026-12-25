@@ -145,6 +145,11 @@ const RENDERERS = spotRenderers();
 /** The view a press of the key goes on to. */
 const NEXT_VIEW: Record<TranscriptView, TranscriptView> = { standard: "all", all: "short", short: "standard" };
 /** A chat is short unless every step was asked for: one line for a turn's work, then the answer. (The engine keeps the usual view as none.) */
+/** The agents of its own a session has at work: how many, and the calls that sent them off. */
+const atWorkOf = (s: Pick<SessionView, "subagents">): { agents: number; atWork?: string } => {
+  const on = (s.subagents ?? []).filter((a) => a.state === "running").map((a) => a.id);
+  return { agents: on.length, ...(on.length > 0 ? { atWork: on.join(" ") } : {}) };
+};
 const viewOf = (v: Pick<SessionView, "transcript" | "chat">): TranscriptView => v.transcript ?? (v.chat !== undefined ? "short" : "standard");
 const nextView = (view: TranscriptView, chat: boolean): TranscriptView => (chat && view === "short" ? "all" : NEXT_VIEW[view]);
 
@@ -412,7 +417,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [pinnable, core, props.session]);
 
   // What this session waits on, as its own view counts it: its commands in the background, and the agents its agent reported itself.
-  const [own, setOwn] = useState<{ session: string; commands: number; agents: number; app?: string; tokens?: number } | undefined>(undefined);
+  const [own, setOwn] = useState<{ session: string; commands: number; agents: number; /** The calls that sent off the agents at work, joined. */ atWork?: string; app?: string; tokens?: number } | undefined>(undefined);
   // Agents this session started: the sessions area's `session_changed`, kept by session id (the agent cards' live status).
   const [agentStatus, setAgentStatus] = useState<Record<string, AgentStatus>>({});
   useEffect(() => {
@@ -420,14 +425,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     if (!core || archived) return;
     let live = true;
     const count = (s: Pick<SessionView, "waiting" | "subagents" | "turnTokens">) => setOwn((was) => {
-      const next = { session: props.session, commands: s.waiting?.tasks ?? 0, agents: (s.subagents ?? []).filter((a) => a.state === "running").length, ...(s.waiting?.app === undefined ? {} : { app: s.waiting.app }), ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
-      return was?.session === next.session && was.commands === next.commands && was.agents === next.agents && was.app === next.app && was.tokens === next.tokens ? was : next;
+      const next = { session: props.session, commands: s.waiting?.tasks ?? 0, ...atWorkOf(s), ...(s.waiting?.app === undefined ? {} : { app: s.waiting.app }), ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
+      return was?.session === next.session && was.commands === next.commands && was.agents === next.agents && was.atWork === next.atWork && was.app === next.app && was.tokens === next.tokens ? was : next;
     });
     // Those already at work when the tab opens: listed once, then followed. What was heard meanwhile is newer, so it stays.
     void Promise.resolve(conv?.list?.()).then((list) => {
       if (!live || !Array.isArray(list)) return;
       const self = list.find((s) => s.id === props.session);
-      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, commands: self.waiting?.tasks ?? 0, agents: (self.subagents ?? []).filter((a) => a.state === "running").length, ...(self.waiting?.app === undefined ? {} : { app: self.waiting.app }) });
+      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, commands: self.waiting?.tasks ?? 0, ...atWorkOf(self), ...(self.waiting?.app === undefined ? {} : { app: self.waiting.app }) });
       const mine = list.filter((s) => s.kind === "agent" && s.parent === props.session);
       if (mine.length > 0) setAgentStatus((m) => ({ ...Object.fromEntries(mine.map((s) => [s.id, { status: failureEndWhenIdle({ status: s.status, failure: s.failure }) ?? s.status, ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) }])), ...m }));
     }, () => undefined);
@@ -444,6 +449,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const background = useMemo(() => ({
     agents: Object.values(agentStatus).filter((a) => AGENT_AT_WORK.has(a.status)).length + (own?.session === props.session ? own.agents : 0),
     commands: own?.session === props.session ? own.commands : 0,
+    ...(own?.session === props.session && own.atWork !== undefined ? { atWork: new Set(own.atWork.split(" ")) } : {}),
     ...(own?.session === props.session && own.app !== undefined ? { app: own.app } : {}),
   }), [agentStatus, own, props.session]);
 

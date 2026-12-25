@@ -2199,7 +2199,10 @@ export class AgentManager {
   async #plan(e: Entry, callId: string, input: unknown, signal: AbortSignal): Promise<PlanAnswer | undefined> {
     const plans = this.#o.plans?.();
     const planning = () => this.#o.host.get(e.id)?.planning !== undefined;
-    if (plans === undefined || e.bot !== undefined || e.peer !== undefined || (!planning() && this.#levelOf(e) === "read-only")) return undefined;
+    // A bot's agent plans for itself: what it does then is judged call by call, as ever.
+    if (e.bot !== undefined) return { start: true };
+    if (plans === undefined || e.peer !== undefined) return undefined;
+    if (!planning() && this.#levelOf(e) === "read-only") return { start: false, reads: true };
     const plan = (input as { plan?: unknown } | null | undefined)?.plan;
     const said = await plans.askPlan(e.id, callId, typeof plan === "string" ? e.transcript.redacted(plan) : undefined, signal, planning) ?? { start: false as const };
     if (said.start) await this.startPlan(e.id, true);
@@ -2543,7 +2546,7 @@ export class AgentManager {
         if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
       },
       began: (agentSession) => this.#began(e.id, agentSession),
-      ...(this.#o.plans === undefined || e.bot !== undefined ? {} : { planAsked: (callId: string, input: unknown, over: AbortSignal) => this.#plan(e, callId, input, over) }),
+      ...(this.#o.plans === undefined ? {} : { planAsked: (callId: string, input: unknown, over: AbortSignal) => this.#plan(e, callId, input, over) }),
       ...(e.importHistory ? { importHistory: e.importHistory } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
       level: this.#levelOf(e),
@@ -2687,7 +2690,9 @@ export class AgentManager {
       return { outcome: "cancelled" };
     }
     // An outside agent's finished plan (MOSS's own agent's comes through `planAsked`).
-    if (raw.toolKind === "switch_mode" && childSignal === undefined && this.#o.host.get(e.id)?.planning !== undefined) {
+    // (One it wrote with no plan asked for is put the same way, but where the session only reads: that is refused as any change is.)
+    if (raw.toolKind === "switch_mode" && childSignal === undefined && (this.#o.host.get(e.id)?.planning !== undefined
+      || (e.bot === undefined && this.#levelOf(e) !== "read-only" && typeof (raw.rawInput as { plan?: unknown } | undefined)?.plan === "string"))) {
       const said = await this.#plan(e, raw.toolCallId, raw.rawInput, AbortSignal.any([signal, e.gone.signal].filter((x): x is AbortSignal => x !== undefined)));
       if (said !== undefined) {
         // Its refusal carries no words, so the person's reach it as their next message.

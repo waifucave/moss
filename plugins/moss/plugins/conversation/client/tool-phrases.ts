@@ -78,6 +78,8 @@ const PHRASES: Record<string, Phrase> = {
   McpResources: p("looked through", "looking through", "look through", "a connector", "connectors # times"),
   Routine: p("wrote", "writing", "write", "a routine", "# routines"),
   Glossary: p("searched", "searching", "search", "the glossary", "the glossary # times"),
+  EnterPlanMode: p("started", "starting", "start", "to plan", "to plan # times"),
+  ExitPlanMode: p("wrote", "writing", "write", "a plan", "# plans"),
   AskUserQuestion: p("asked", "asking", "ask", "a question", "# questions"),
   TaskCreate: p("added", "adding", "add", "a task", "# tasks"),
   TaskUpdate: p("updated", "updating", "update", "a task", "# tasks"),
@@ -230,15 +232,19 @@ function editsFragment(calls: readonly ToolCall[]): string {
 
 /** The calls of a run by tool, what is over apart from what goes on, each kind once, in the order it first came: a run says how much of each it
  *  did. What was cut off counts with the rest of its kind, and is told after it (`stopped`). */
-export function stretches(calls: readonly ToolCall[]): { name: string; form: "done" | "doing"; calls: ToolCall[]; stopped: number }[] {
-  const out: { name: string; form: "done" | "doing"; calls: ToolCall[]; stopped: number }[] = [];
+export function stretches(calls: readonly ToolCall[], atWork?: ReadonlySet<string>): { name: string; form: "done" | "doing"; calls: ToolCall[]; stopped: number; over?: number }[] {
+  const out: { name: string; form: "done" | "doing"; calls: ToolCall[]; stopped: number; over?: number }[] = [];
+  // Agents sent off together are one thing that goes on until the last of them is back, also those in the background, whose calls are over.
+  const works = (c: ToolCall) => atWork?.has(c.callId) === true || formOf(c.status) === "doing";
+  const sent = calls.some((c) => sendsAgent(c) && works(c));
   for (const call of calls) {
-    const cut = formOf(call.status) === "stopped", form = formOf(call.status) === "doing" ? "doing" : "done";
+    const cut = formOf(call.status) === "stopped", together = sent && sendsAgent(call) && !cut, form = together || formOf(call.status) === "doing" ? "doing" : "done";
     // Whatever tool it was, a call that changed files is one kind of step.
     const name = form === "done" && !cut && call.edits !== undefined ? EDITED : call.does ?? call.tool ?? call.name;
     const kind = out.find((s) => s.name === name && s.form === form);
     if (kind) { kind.calls.push(call); if (cut) kind.stopped++; }
     else out.push({ name, form, calls: [call], stopped: cut ? 1 : 0 });
+    if (together && !works(call)) { const mine = kind ?? out.at(-1)!; mine.over = (mine.over ?? 0) + 1; }
   }
   return out;
 }
@@ -258,7 +264,7 @@ export const sendsAgent = (call: Pick<ToolCall, "name" | "tool">): boolean => ["
 
 /** The whole run as one summary line, first letter capitalized: "Ran 2 commands (1 stopped), edited 2 files,
  *  read a file"; past three kinds, the rest count as calls ("…, and 3 more"). */
-export function toolSentence(calls: readonly ToolCall[], full = false): string {
+export function toolSentence(calls: readonly ToolCall[], full = false, /** The calls whose agent works on in the background. */ atWork?: ReadonlySet<string>): string {
   const children = calls.length === 1 && !sendsAgent(calls[0]!) ? calls[0]?.children : undefined;
   if (children?.length) {
     // Both the host's lower-case names and the coding bridge's runtime
@@ -267,9 +273,9 @@ export function toolSentence(calls: readonly ToolCall[], full = false): string {
   }
   const alone = calls.length === 1 ? callWords(calls[0]!) : undefined;
   if (alone) return alone.file === undefined ? alone.words : `${alone.words} ${alone.file}`;
-  const all = stretches(calls);
+  const all = stretches(calls, atWork);
   const named = all.length > SUMMARY_FRAGMENTS ? all.slice(0, SUMMARY_FRAGMENTS - 1) : all;
-  const parts = named.map((s) => (s.name === EDITED ? editsFragment(s.calls) : toolFragment(s.name, s.calls.length, s.form, full)) + (s.stopped > 0 ? ` (${s.stopped} stopped)` : ""));
+  const parts = named.map((s) => (s.name === EDITED ? editsFragment(s.calls) : toolFragment(s.name, s.calls.length, s.form, full)) + (s.stopped > 0 ? ` (${s.stopped} stopped)` : "") + (s.over === undefined ? "" : ` (${s.over} finished)`));
   const rest = all.slice(named.length).reduce((n, s) => n + s.calls.length, 0);
   if (rest > 0) parts.push(`and ${rest} more`);
   const sentence = parts.join(", ");

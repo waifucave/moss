@@ -103,6 +103,8 @@ export const S = {
   /** After a run's sentence, when some of its calls failed. */
   toolSomeFailed: (count: number) => `, ${count} failed`,
   toolInterrupted: "Interrupted",
+  /** In the row of a call whose agent works on in the background. */
+  agentAtWork: "Working",
   toolReviewing: "Safety check",
   toolOnComputer: (computer: string) => `on ${computer}`,
   toolNoOutput: "No output",

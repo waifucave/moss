@@ -96,7 +96,7 @@ export interface ConversationViewProps extends ConversationActions {
   /** Agent sessions started from this one, by session id, from the sessions area (live status for the agent cards). */
   agentStatus?: Readonly<Record<string, AgentStatus>>;
   /** What goes on in the background, as counts: agents at work and commands still running. */
-  background?: { agents: number; commands: number; /** The app the person is using, which it waits for. */ app?: string };
+  background?: { /** The calls that sent off those of its own agents that work now. */ atWork?: ReadonlySet<string>; agents: number; commands: number; /** The app the person is using, which it waits for. */ app?: string };
   /** Where a new session can go on from: any finished reply, or the last one only. */
   branchFrom?: "answer" | "end";
   /** Opens the panel that lists them; none: the count is words alone. */
@@ -447,6 +447,7 @@ export function ConversationView(props: ConversationViewProps) {
     if (!sameData(next, keptAgents.current)) keptAgents.current = next;
     return keptAgents.current;
   }, [items, agentStatus]);
+  const atWork = props.background?.atWork;
   const keyCard = keyCardOf(units);
   const running = turn?.running === true;
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
@@ -454,8 +455,8 @@ export function ConversationView(props: ConversationViewProps) {
   const askedKey = onAgain === undefined && onEditMessage === undefined && onVersion === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true, props.versions));
   const asked = useMemo(() => (askedKey === undefined ? undefined : (JSON.parse(askedKey) as NonNullable<MessageContext["asked"]>)), [askedKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), ...(props.planThen === undefined ? {} : { planThen: props.planThen }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.connectors, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, props.planThen, asked],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(atWork === undefined ? {} : { atWork }), ...(props.members === undefined ? {} : { members: props.members }), ...(props.planThen === undefined ? {} : { planThen: props.planThen }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.connectors, props.pinned, actions, agents, atWork, messageActions, mic, keyCard, branchable, props.members, props.planThen, asked],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a

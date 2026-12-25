@@ -103,6 +103,7 @@ export const MOSS_CODE_TOOLS: readonly string[] = [
 
 const EXIT_PLAN_MODE_TOOL = "ExitPlanMode";
 /** What the agent hears when the person doesn't start its plan. */
+const PLAN_READS = "This session only reads, so there is nothing to start. Give the plan in your reply.";
 const planKept = (words: string | undefined): string => words === undefined
   ? "The person didn't start the plan. You are still planning: nothing may be changed yet. End your turn and wait for what they write."
   : `The person didn't start the plan and wrote: ${JSON.stringify(words)}\nYou are still planning: revise the plan with that and present it again with ExitPlanMode.`;
@@ -895,7 +896,7 @@ export class MossCodeBackend implements AgentBackend {
             asked--;
           }
           if (said !== undefined) {
-            if (!said.start) return { behavior: "deny", message: planKept(said.words) };
+            if (!said.start) return { behavior: "deny", message: said.reads === true ? PLAN_READS : planKept(said.words) };
             if (!(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
             return { behavior: "allow", updatedInput: given as Record<string, unknown> };
           }

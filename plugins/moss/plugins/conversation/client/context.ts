@@ -19,6 +19,8 @@ export interface MemberLive { title?: string; state: "working" | "needs" | "stil
 export interface MessageContext {
   /** Agents started from this session, newest last (live). */
   agents?: readonly AgentLive[];
+  /** The calls whose agent works on in the background. */
+  atWork?: ReadonlySet<string>;
   /** The sessions of the project this conversation leads, by id: each one's name and how it stands. */
   members?: Readonly<Record<string, MemberLive>>;
   /** The session plans, and goes on with this level once its plan is started. */

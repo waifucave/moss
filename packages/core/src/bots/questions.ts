@@ -109,7 +109,7 @@ const planQuestion = (plan: string | undefined) => ({
 });
 
 /** What the person said to a plan: started, or not, with their words when they wrote some. */
-export type PlanAnswer = { start: true } | { start: false; words?: string };
+export type PlanAnswer = { start: true } | { start: false; words?: string; /** Nobody was asked: the session only reads, so there is nothing to start. */ reads?: true };
 function planAnswer(answers: Readonly<Record<string, string>>, notes?: Readonly<Record<string, string>>): PlanAnswer {
   const said = (answers[PLAN_QUESTION] ?? "").trim(), note = (notes?.[PLAN_QUESTION] ?? "").trim();
   if (said === PLAN_START) return { start: true };

@@ -162,6 +162,17 @@ describe("another program's agent", () => {
     expect(t.host.get(id)?.level).toBe("ask");
   });
 
+  test("a plan it wrote with none asked for is the same card", async () => {
+    const t = make({ modes: MODES, script: [[{ say: "Hello." }], [present, { say: "Done." }]] });
+    const id = await t.start();
+    await t.say(id, "Make a file.");
+    const card = await t.asked(id);
+    expect([(card.questions[0] as { plan?: string }).plan, t.w.approvals.cards()]).toEqual([PLAN, []]);
+    t.answer(id, card.callId, PLAN_START);
+    await t.idle(id, 2);
+    expect(t.host.get(id)?.level).toBe("ask");
+  });
+
   test("one with no plan mode doesn't offer it", async () => {
     const t = make({ modes: ["default"], script: [[{ say: "Hello." }]] });
     const id = await t.start();
@@ -227,6 +238,22 @@ describeWithEmbeddedRuntime("MOSS's own agent", (spawn) => {
     await t.idle(id, 2);
     expect(JSON.stringify(t.host.history(id))).toContain("Two files, not one.");
     expect(t.host.get(id)?.planning).toEqual({ then: "ask" });
+  });
+
+  test("a plan it began by itself is the same card, and no card to allow a tool; where it only reads nobody is asked", async () => {
+    const t = own();
+    const id = await t.start(MOSS_CODE_ID, { model: MODEL });
+    await t.say(id, `${call("EnterPlanMode", {})}\n${call("ExitPlanMode", { plan: PLAN })}`);
+    const card = await t.asked(id);
+    expect([(card.questions[0] as { plan?: string }).plan, t.w.approvals.cards()]).toEqual([PLAN, []]);
+    t.answer(id, card.callId, PLAN_START);
+    await t.idle(id, 2);
+    expect([t.host.get(id)?.level, t.host.get(id)?.planning]).toEqual(["ask", undefined]);
+    await t.w.manager.setLevel(id, "read-only");
+    await t.say(id, `${call("EnterPlanMode", {})}\n${call("ExitPlanMode", { plan: PLAN })}`);
+    await t.idle(id, 3);
+    expect([t.host.openQuestions(id), t.w.approvals.cards()]).toEqual([[], []]);
+    expect(JSON.stringify(t.host.history(id))).toContain("there is nothing to start");
   });
 });
 

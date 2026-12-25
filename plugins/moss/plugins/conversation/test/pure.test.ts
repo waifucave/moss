@@ -138,6 +138,17 @@ describe("tool phrases", () => {
     expect(toolSentence([call("Agent", { status: "running" }), call("Agent", { status: "running" })])).toBe("Running 2 agents");
   });
 
+  test("agents sent off together stay one row as they begin to work, and it says how many are back", () => {
+    const one = call("Agent"), two = call("Agent", { children: [call("Read")] });
+    const rows = (...calls: ToolCall[]) => buildTimeline(calls.map((c, i) => tool(at(0, 9, i), c)), NOW, FORMAT).flatMap((u) => (u.type === "tools" ? [u.calls.length] : []));
+    expect([rows(one, one), rows(one, two), rows(two, two), rows(two, call("Read"))]).toEqual([[2], [2], [2], [2]]);
+    // A script's own steps stand in its row's place: it has one alone.
+    expect(rows(call("exec", { children: [call("Read")] }), call("Read"))).toEqual([1, 1]);
+    const works = (...calls: ToolCall[]) => toolSentence([one, two], false, new Set(calls.map((c) => c.callId)));
+    expect([works(one, two), works(two), works()]).toEqual(["Running 2 agents", "Running 2 agents (1 finished)", "Started 2 agents"]);
+    expect(toolSentence([call("EnterPlanMode"), call("Read"), call("ExitPlanMode", { status: "running" })])).toBe("Started to plan, read a file, writing a plan");
+  });
+
   test("a run's status: still going outranks failed outranks interrupted", () => {
     expect(runStatus([call("Bash"), call("Bash", { status: "failed" }), call("Bash", { status: "running" })])).toBe("running");
     expect(runStatus([call("Bash", { status: "running" }), call("Bash", { status: "waiting" })])).toBe("waiting");
