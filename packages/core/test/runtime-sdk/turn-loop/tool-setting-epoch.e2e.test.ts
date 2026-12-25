@@ -62,7 +62,7 @@ describeWithEmbeddedRuntime("the user's tool setting through a bot's runtime", (
         expect(await driver.compact({ reason: "user", signal: new AbortController().signal })).toEqual({ compacted: true });
         // The search alone loads the one tool that plainly fits: it is there to call at once, and no load by its name follows.
         await call("Glossary", { query: "Echo" });
-        expect(asked().at(-1)!.tools.some((t) => t.endsWith("__Echo"))).toBe(true);
+        expect(JSON.stringify(asked().at(-1)!.body)).toContain('[{"type":"tool_reference","tool_name":"mcp__acceptance-echo-echo__Echo"}]');
         const from = asked().length;
         await call("Echo", { text: "loaded" });
         const after = asked().slice(from);

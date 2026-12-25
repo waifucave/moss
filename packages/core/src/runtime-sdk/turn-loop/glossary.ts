@@ -42,7 +42,7 @@ export interface GlossaryItem {
   loads?: readonly string[];
   /** Extra text the search reads but never shows (a tool's schema). */
   searchText?: string;
-  /** A tool that waits to be loaded: a search it plainly fits loads it. One the conversation has already the runtime adds no second time. */
+  /** A tool that waits to be loaded: a search it plainly fits loads it, again too: what a conversation had is gone once it starts over. */
   held?: true;
 }
 
