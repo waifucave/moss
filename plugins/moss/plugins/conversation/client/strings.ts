@@ -138,6 +138,7 @@ export const S = {
   resultEdited: "Edited",
   toolOpenDiff: (path: string) => `Open the diff for ${path}`,
   toolShowDetails: "Show details",
+  showTasks: "Show background tasks",
   toolHideDetails: "Hide details",
 
   // Approvals.

@@ -207,6 +207,7 @@ export const stories: Story[] = [
   },
   {
     id: "composer/many-agents",
+    height: 620,
     title: "Many agents",
     notes: "The switch at the foot of the model's menu, on: the row under the box says so beside the effort.",
     render: () => (

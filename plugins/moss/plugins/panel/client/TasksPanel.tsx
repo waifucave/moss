@@ -101,7 +101,8 @@ function Row({ row, props }: { row: SessionTaskRow; props: TasksPanelProps }) {
         </button>
         {row.canStop && props.onStop && <Stop title={row.title} onStop={() => props.onStop!(row)} />}
       </div>
-      {row.note !== undefined && !over && <p className="cl-session__meta cl-tasks__note" title={row.note}>{row.note}</p>}
+      {/* Unfolded, a task of many shows its agents, and those that are back behind their count: its own line would say the same again. */}
+      {row.note !== undefined && !over && !(open && row.many === true) && <p className="cl-session__meta cl-tasks__note" title={row.note}>{row.note}</p>}
       {row.server && <Server at={row.server} {...(props.onOpenAddress ? { onOpen: props.onOpenAddress } : {})} />}
       {open && more && <div id={id}><Inside row={row} inside={own} {...(props.onStop ? { onStop: props.onStop } : {})} {...(row.session !== undefined && props.onTranscript ? { onTranscript: () => props.onTranscript!(row.session!, row.title, row.canStop && props.onStop ? () => props.onStop!(row) : undefined) } : {})} /></div>}
     </li>

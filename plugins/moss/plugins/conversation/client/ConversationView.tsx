@@ -470,6 +470,8 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, agentStatus]);
   const atWork = props.background?.atWork;
   const many = props.background?.many;
+  const tasksOpen = props.onOpenTasks !== undefined;
+  const openTasks = useCallback(() => latest.current.onOpenTasks?.(), []);
   const keyCard = keyCardOf(units);
   const running = turn?.running === true;
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
@@ -477,8 +479,8 @@ export function ConversationView(props: ConversationViewProps) {
   const askedKey = onAgain === undefined && onEditMessage === undefined && onVersion === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true, props.versions));
   const asked = useMemo(() => (askedKey === undefined ? undefined : (JSON.parse(askedKey) as NonNullable<MessageContext["asked"]>)), [askedKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(atWork === undefined ? {} : { atWork }), ...(many === undefined ? {} : { many }), ...(props.members === undefined ? {} : { members: props.members }), ...(props.planThen === undefined ? {} : { planThen: props.planThen }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.ran === undefined ? {} : { ran: props.ran }), ...(props.windowsThere === true ? { windowsThere: true } : {}), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.ran, props.windowsThere, props.connectors, props.pinned, actions, agents, atWork, many, messageActions, mic, keyCard, branchable, props.members, props.planThen, asked],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(atWork === undefined ? {} : { atWork }), ...(many === undefined ? {} : { many, ...(tasksOpen ? { onOpenTasks: openTasks } : {}) }), ...(props.members === undefined ? {} : { members: props.members }), ...(props.planThen === undefined ? {} : { planThen: props.planThen }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.ran === undefined ? {} : { ran: props.ran }), ...(props.windowsThere === true ? { windowsThere: true } : {}), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.ran, props.windowsThere, props.connectors, props.pinned, actions, agents, atWork, many, tasksOpen, openTasks, messageActions, mic, keyCard, branchable, props.members, props.planThen, asked],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -738,7 +740,10 @@ export function ConversationView(props: ConversationViewProps) {
   const tokens = props.turnTokens === undefined ? undefined : counted.current?.shown;
   // An answer being written shows by itself that work goes on; with a count to tell, the line stays under it, so the count is seen to go on.
   const counts = plain && tokens !== undefined && lastUnit?.type === "message" && lastUnit.item.kind === "bot";
-  const agentsOn = props.background?.agents ?? 0;
+  // The row of a task of many agents says how they stand: where nothing newer was said, the line under it would only say it again.
+  const lastAsked = units.findLastIndex((u) => u.type === "message" && u.item.kind === "user");
+  const manyInSight = many !== undefined && units.some((u, i) => i > lastAsked && u.type === "tools" && u.calls.some((c) => c.callId === many.call));
+  const agentsOn = Math.max(0, (props.background?.agents ?? 0) - (manyInSight ? many!.running : 0));
   const commandsOn = props.background?.commands ?? 0;
   const beside = turn?.running === true
     ? (agentsOn + commandsOn > 0 ? S.tasksRunning(agentsOn + commandsOn) : undefined)

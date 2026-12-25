@@ -71,7 +71,7 @@ export const TASKS: SessionTaskRow[] = [
   { id: "t6", title: "Run all the tests", backend: "", command: true, status: "failed", startedAt: ago(140), endedAt: ago(131), output: true },
   { id: "t7", title: "Build the site", backend: "", command: true, status: "completed", startedAt: ago(150), endedAt: ago(148), output: true },
 ];
-const PAGES = ["The start page", "Prices", "Shipping and returns", "Garden plans", "Seeds by month", "About us", "Press", "Terms"];
+const PAGES = ["The start page", "Prices", "Shipping and returns", "Garden plans", "Seeds by month", "About us", "Press", "Terms", "Privacy", "Jobs", "Gift cards", "Tools", "Pots", "Bulbs", "Hedges", "Trees", "Soil", "Watering", "Questions", "Contact"];
 export const MANY_TASK: SessionTaskRow = {
   id: "m1", title: "Find what is out of date", backend: "", status: "running", startedAt: ago(9), canStop: true, many: true, note: "20 agents (14 finished)",
   agents: PAGES.map((title, i): SessionTaskRow => ({ id: `m1-${i}`, title, backend: "", startedAt: ago(8 - i / 2), ...(i < 6 ? { status: "running", canStop: true } : { status: "completed", endedAt: ago(3) }) })),

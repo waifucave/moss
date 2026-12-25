@@ -289,14 +289,19 @@ describe("the conversation entry", () => {
     expect([await says("a1", "a2"), await says("a2"), await says()]).toEqual([["Running 2 agents"], ["Running 2 agents (1 finished)"], ["Started 2 agents"]]);
   });
 
-  test("a task of many agents is one row with the session's own count, and the line below counts them as agents, never as a command", async () => {
+  test("a task of many agents is one row with the session's own count, which leads to the background tasks; the line below counts them, as agents, only once something newer was said", async () => {
     const events = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "w1", name: "Workflow", argsJson: "{}" }), ev("tool_result", { callId: "w1", output: "launched" }), ev("turn_completed", { stopReason: "end_turn" })];
-    const { core } = mount({ kind: "coding", calls: { "session.pins": () => ({ pins: [] }) } as never, liveHistory: async () => ({ events, hasMore: false }), props: { sessionKind: "coding" } });
+    const opened: string[] = [];
+    const { core, push } = mount({ kind: "coding", calls: { "session.pins": () => ({ pins: [] }) } as never, liveHistory: async () => ({ events, hasMore: false }), props: { sessionKind: "coding", onOpenTasks: () => { opened.push("tasks"); } } });
     await act(() => settle());
     const says = async (manyAgents?: object) => {
       await act(async () => { core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", ...(manyAgents === undefined ? {} : { manyAgents, waiting: { tasks: 1, children: 0 } }) } }); await settle(); });
       return [document.querySelector(".cl-conv-tools__sentence")?.textContent, /\d+ agents? working/.exec(document.body.textContent ?? "")?.[0], /command/.test(document.body.textContent ?? "")];
     };
+    expect(await says({ call: "w1", running: 3, finished: 1, tokens: 5_200 })).toEqual(["Running 4 agents (1 finished) · 5.2k tokens", undefined, false]);
+    fireEvent.click(document.querySelector(".cl-conv-tools__summary")!);
+    expect(opened).toEqual(["tasks"]);
+    await act(async () => { push(ev("user_message", { text: "and then?" })); await Bun.sleep(40); });
     expect(await says({ call: "w1", running: 3, finished: 1, tokens: 5_200 })).toEqual(["Running 4 agents (1 finished) · 5.2k tokens", "3 agents working", false]);
     expect(await says()).toEqual(["Sent off many agents", undefined, false]);
   });

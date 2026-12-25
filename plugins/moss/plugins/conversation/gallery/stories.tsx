@@ -299,7 +299,7 @@ export const stories: Story[] = [
     id: "conversation/many-agents",
     title: "Many agents at work",
     notes: "One row for all of them, with how many are back and what they used so far.",
-    render: () => <View items={MANY_AGENTS} turn={{ running: false }} background={{ agents: 6, commands: 0, atWork: new Set([MANY_AT_WORK.call]), many: MANY_AT_WORK }} />,
+    render: () => <View items={MANY_AGENTS} turn={{ running: false }} background={{ agents: 6, commands: 0, atWork: new Set([MANY_AT_WORK.call]), many: MANY_AT_WORK }} onOpenTasks={() => undefined} />,
   },
   {
     id: "conversation/connector-steps",

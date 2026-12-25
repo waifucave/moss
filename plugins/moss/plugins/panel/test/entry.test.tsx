@@ -360,6 +360,8 @@ describe("the session column", () => {
     fireEvent.click(document.querySelector(".cl-tasks__toggle")!);
     await act(() => settle());
     expect([...document.querySelectorAll(".cl-tasks__inside li .cl-tasks__name")].map((e) => e.textContent)).toEqual(["Page a1"]);
+    // Unfolded, the count stands at the foot alone.
+    expect([document.querySelector(".cl-tasks__note"), document.querySelector(".cl-tasks__inside .cl-tasks__link")?.textContent]).toEqual([null, "1 finished"]);
     fireEvent.click(screen.getByRole("button", { name: "Stop Page a1" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop Texts" }));
     await act(() => settle());
