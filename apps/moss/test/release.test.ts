@@ -84,7 +84,7 @@ describe("a MOSS newer than the engine (ahead)", () => {
     m.connection.onNotification((method, params) => { if (method === "core.event") m.bringWatch.event(params as never); });
     e.releaseChanged({ state: "waiting", incoming: "0.125.0", waitingFor: { turns: 1, agents: 2 } });
     await until(() => m.notices.at(-1)?.kind === "waiting" && (m.notices.at(-1) as { turns: number }).turns === 1);
-    expect(releaseBanner(m.notices.at(-1)!).reason).toContain("waiting for work to finish (1 turn and 2 agents running)");
+    expect(releaseBanner(m.notices.at(-1)!).reason).toContain("It starts once running work is done (1 reply and 2 agents running)");
     expect(releaseChoice(m.notices.at(-1))?.buttons).toEqual(["Switch now", "Keep waiting"]);
     await m.bringWatch.switchNow();
     expect(e.calls().filter((c) => c.method === "release.bring").at(-1)?.params).toEqual({ release: "0.125.0", bundlePath: "/Applications/MOSS.app", now: true });
