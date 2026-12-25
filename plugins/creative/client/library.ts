@@ -8,6 +8,7 @@
 //   `restoreAtOpen` the one place that runs at open, before the first photo is shown: a library that was just made, and a backup that is
 //                   kept, bring the backup back. No backup is written before it has finished well; after a failure none is written at all.
 import type { Bundled } from "../../../vendor/craft/bundle";
+import { pickRefused } from "../../../vendor/craft/save-key";
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf } from "../shared/apps";
@@ -528,7 +529,12 @@ export class LibraryController {
     const active = await this.#o.editor.command("photo.inspect", {}).catch(() => undefined) as { id?: unknown; fileName?: unknown } | undefined;
     if (typeof active?.id !== "number") return no("There is no photo to export: open one in the library first.");
     const stem = baseName(typeof active.fileName === "string" && active.fileName !== "" ? active.fileName : "photo").replace(/\.[^.]*$/, "");
-    const picked = await files.pickSave({ suggestedName: `${stem}-export.jpg`, filters: [{ name: "Photo", extensions: [...LIBRARY_EXPORTS] }] });
+    let picked;
+    try {
+      picked = await files.pickSave({ suggestedName: `${stem}-export.jpg`, filters: [{ name: "Photo", extensions: [...LIBRARY_EXPORTS] }] });
+    } catch (e) {
+      return no(pickRefused(e, "Not exported yet: press Export… again to choose where."));
+    }
     if ("cancelled" in picked) return;
     const g: FileGrant | undefined = picked.grants[0];
     if (g === undefined) return;
@@ -621,7 +627,12 @@ export class LibraryController {
     const files = this.#o.api.files;
     const no = (text: string): void => this.#update({ note: { text, error: true } });
     if (files?.pickSave === undefined) return no("Back up… isn't available here.");
-    const picked = await files.pickSave({ suggestedName: "photo-library-backup.zip", filters: [{ name: "Backup", extensions: ["zip"] }] });
+    let picked;
+    try {
+      picked = await files.pickSave({ suggestedName: "photo-library-backup.zip", filters: [{ name: "Backup", extensions: ["zip"] }] });
+    } catch (e) {
+      return no(pickRefused(e, "Not backed up yet: press Back up… again to choose where."));
+    }
     if ("cancelled" in picked || picked.grants[0] === undefined) return;
     const g = picked.grants[0];
     if (extOf(g.name) !== "zip") return no("A backup is a .zip file: choose a name ending in .zip");

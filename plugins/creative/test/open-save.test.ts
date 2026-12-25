@@ -417,6 +417,18 @@ describe("pdf: the document's own save, copies, the frame loop", () => {
     expect(textOf(w.fs.store.get(A))).toContain("A-original+edit");
   });
 
+  test("a Save as whose press came too late for the picker says so, and the document stays unsaved", async () => {
+    const w = await world("pdfcraft", { [A]: a0 });
+    await w.tool("CreativeOpen", { path: A, app: "pdf" });
+    (w.craft as FakePdf).edit("+edit");
+    await w.editor.refresh();
+    w.picks.late = true;
+    expect(await w.ctl.saveAs()).toMatchObject({ saved: false });
+    expect(w.ctl.view).toMatchObject({ dirty: true, note: { text: "Not saved yet: use Save as… to choose where.", error: true } });
+    expect(await w.ctl.saveAs(undefined, "copy")).toMatchObject({ reason: "Not saved yet: press Save a copy… again to choose where." });
+    expect(w.fs.store.get(A)).toEqual(a0);
+  });
+
   test("a save the editor asks about first waits as long as the person takes; the answer's file is written", async () => {
     const w = await world("pdfcraft", { [A]: a0 });
     await w.tool("CreativeOpen", { path: A, app: "pdf" });
