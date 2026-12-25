@@ -151,6 +151,18 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("nest-put", when: identified("list-row"))
     }
 
+    /// With the largest letters the menu's entries don't all fit: it scrolls to the last one.
+    func testMenuLargest() throws {
+        app.launchArguments = ["-screen", "session", "-scenario", "nested", "-open", "c3", "-stillMotion",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        try ready(app.buttons["session-more"])
+        app.buttons["session-more"].tap()
+        try capture("nest-menu-largest", when: app.buttons["Pin"].firstMatch)
+        app.buttons["Options"].firstMatch.tap()
+        try ready(identified("session-awake"))
+    }
+
     /// The folders a chat works in beside its own.
     func testFolders() throws {
         try launch("session", session: "chat1b", scenario: "chatVersions")

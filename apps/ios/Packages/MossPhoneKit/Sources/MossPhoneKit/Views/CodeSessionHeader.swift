@@ -108,6 +108,8 @@ struct CodeSessionHeader: View {
                     opened = false
                 }
                 .presentationCompactAdaptation(.popover)
+                // Its words stand over a conversation: a bright bubble doesn't shine through them.
+                .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
                 // What an entry opens is presented here too, so it waits until the menu has gone.
                 .onDisappear {
                     let act = chosen
