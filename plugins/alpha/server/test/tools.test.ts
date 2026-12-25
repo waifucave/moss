@@ -17,14 +17,14 @@ test("each tool changes the stage, or says why not with the valid names", async 
   expect(await run("set_scene", { scene: "starry" })).toEqual({ content: [{ type: "text", text: "Scene: Starry night" }], structuredContent: { kind: "scene", label: "Scene", value: "Starry night" } });
   expect(await run("set_scene", { scene: "rain" })).toMatchObject({ content: [{ text: "Scene: Rainy window" }] });
   expect(await run("set_mood", { mood: "joy" })).toEqual({ content: [{ type: "text", text: "Mood: joy" }], structuredContent: { kind: "mood", label: "Mood", value: "joy", swatch: "#FFC45A" } });
-  // A note: the user reads its first 60 characters; its handle is only in the structured result and stage_status.
+  // A note: the user reads its first 60 characters (`structuredContent`'s value); the model is told its handle, to unpin it by.
   const long = "Ship the build once the release notes are checked and the screenshots are up to date";
   const pinned = await run("pin_note", { text: long });
-  expect(pinned).toEqual({ content: [{ type: "text", text: `Pinned: ${long.slice(0, 59).trimEnd()}…` }], structuredContent: { kind: "pin", label: "Pinned", value: `${long.slice(0, 59).trimEnd()}…`, handle: "n1" } });
-  expect(pinned.content[0]!.text).not.toContain("n1");
-  expect(await run("pin_note", { text: "Tea" })).toMatchObject({ content: [{ text: "Pinned: Tea" }], structuredContent: { handle: "n2" } });
+  expect(pinned).toEqual({ content: [{ type: "text", text: `Pinned as n1: ${long.slice(0, 59).trimEnd()}…` }], structuredContent: { kind: "pin", label: "Pinned", value: `${long.slice(0, 59).trimEnd()}…`, handle: "n1" } });
+  expect(pinned.structuredContent?.value).not.toContain("n1");
+  expect(await run("pin_note", { text: "Tea" })).toMatchObject({ content: [{ text: "Pinned as n2: Tea" }], structuredContent: { handle: "n2" } });
   expect(await run("unpin_note", { handle: "n1" })).toEqual({ content: [{ type: "text", text: `Unpinned: ${long.slice(0, 59).trimEnd()}…` }], structuredContent: { kind: "unpin", label: "Unpinned", value: `${long.slice(0, 59).trimEnd()}…`, handle: "n1" } });
-  expect(await run("unpin_note", { handle: "n1" })).toMatchObject({ isError: true, content: [{ text: 'No note "n1" is pinned (their handles: "n2").' }] });
+  expect(await run("unpin_note", { handle: "n1" })).toMatchObject({ isError: true, content: [{ text: 'No note "n1" is pinned. Pinned are n2 "Tea".' }] });
   // The freed handle is the next note's; the older `id` argument still unpins.
   expect(await run("pin_note", { text: "Stretch" })).toMatchObject({ structuredContent: { handle: "n1" } });
   expect(await run("unpin_note", { id: "n2" })).toMatchObject({ content: [{ text: "Unpinned: Tea" }] });
@@ -85,4 +85,13 @@ test("the MCP server lists her tools and answers a call", async () => {
   expect(listed.find((t) => t.name === "pin_note")).toMatchObject({ title: "Pin a note", annotations: { title: "Pin a note" } });
   expect(out.find((m) => m.id === 3)).toMatchObject({ result: { content: [{ text: "Mood: joy" }], structuredContent: { kind: "mood", value: "joy" } } });
   expect(out.find((m) => m.id === 4)).toMatchObject({ error: { code: -32602 } });
+});
+
+test("the instructions send the model where each name really is: her scenes in stage_status, her model's names in figure_status", async () => {
+  const said = readFileSync(join(import.meta.dir, "..", "instructions.md"), "utf8");
+  expect(said).toContain("stage_status lists her scenes, figure_status the names of her model's expressions, motions and outfit parts");
+  const f = fakeApi({}), s = new StageStore(f.api, {});
+  await s.setCatalog({ v: 1, expressions: ["smile"], motions: ["wave"], outfit: ["hat"] });
+  const status = (await runStageTool("stage_status", {}, s, f.api.settings.get)).content[0]!.text;
+  expect([status.includes("meadow"), status.includes("smile"), status.includes("wave")]).toEqual([true, false, false]);
 });

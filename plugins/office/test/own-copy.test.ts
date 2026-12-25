@@ -24,8 +24,10 @@ const saysOf = (b: Uint8Array | undefined): string => /SAYS\[([^\]]*)\]/.exec(ne
 /** The command-line program's stand-in: `run` adds the command's name to what the copy says, `convert` copies it, `info` reads it. */
 const program: Runner = async (_p, args, cwd) => {
   const read = (name: string) => new Uint8Array(readFileSync(join(cwd, name)));
-  if (args[0] === "run") writeFileSync(join(cwd, args.at(-1)!), await book(`${saysOf(read(args[2]!))}+${args[4]!.split("=")[0]}`));
+  if (args[0] === "run" && args.includes("--out")) writeFileSync(join(cwd, args.at(-1)!), await book(`${saysOf(read(args[2]!))}+${args[4]!.split("=")[0]}`));
   if (args[0] === "convert") writeFileSync(join(cwd, args[2]!), read(args[1]!));
+  const query = args.at(-1)!.startsWith("sheet.read=") ? (JSON.parse(args.at(-1)!.slice("sheet.read=".length)) as { range?: string }) : undefined;
+  if (query !== undefined) return { code: 0, stdout: JSON.stringify({ command: "sheet.read", result: { range: query.range ?? "A1", sheet: "Sheet1", values: [[saysOf(read(args[2]!))]] } }), stderr: "" };
   return { code: 0, stdout: args[0] === "info" ? saysOf(read(args.at(-1)!)) : "{}", stderr: "" };
 };
 
@@ -49,15 +51,19 @@ async function world(names: string[] = ["A", "B"]) {
     return `${r.isError === true ? "error: " : ""}${r.content.map((c) => (c.type === "text" ? c.text : "[picture]")).join("\n")}`;
   };
   /** A panel of `session`'s that shows `name`; its editor answers, and `asked` is what it was asked. */
-  const panel = async (session: string, name: string, patch: Partial<PanelState> = {}) => {
+  const panel = async (session: string, name: string, patch: Partial<PanelState> = {}, args: unknown[] = []) => {
     const pair = await channelPair("office", { app: "gridcraft", session });
     frames.add(pair.host, pair.host.meta);
     const asked: string[] = [];
     pair.ui.on(async (msg, _b, reply) => {
-      const m = msg as { op: string; method?: string };
+      const m = msg as { op: string; method?: string; args?: unknown[] };
       asked.push(m.method ?? m.op);
+      if (m.method === "request" && m.args?.[0] === "sheet.read") {
+        args.push(m.args);
+        return void (await reply?.({ result: { range: "A1:B2", sheet: "Sheet1", values: [[1, 2], [3, 4]] } }));
+      }
       if (m.op === "copy") return void (await reply?.({ name: "copy" }, await book(`${name}'s panel`)));
-      await reply?.(m.op === "open" ? { opened: true } : m.op === "save" ? { saved: true, name: `${name}.xlsx`, to: `home/${name}.xlsx` } : { result: m.method === "screenshot" ? { data: "iVBORw0KGgo=" } : { ok: true } });
+      await reply?.(m.op === "open" ? (patch.dirty === true ? { opened: false, reason: `${name}.xlsx has unsaved changes`, unsaved: true } : { opened: true }) : m.op === "save" ? { saved: true, name: `${name}.xlsx`, to: `home/${name}.xlsx` } : { result: m.method === "screenshot" ? { data: "iVBORw0KGgo=" } : { ok: true } });
     });
     await pair.ui.request({ op: "state", state: { app: "gridcraft", session, fetched: "ready", ready: true, hidden: false, dirty: false, activeAt: 1, name: `${name}.xlsx`, target: `home/${name}.xlsx`, ...patch } satisfies PanelState });
     return asked;
@@ -176,6 +182,62 @@ describe("a path means that file and no other", () => {
     expect(await w.one("OfficeSave")).toStartWith("Saved A.xlsx");
     expect(asked).toEqual([]);
   });
+
+  test("a session with no panel names a file nobody has open while another session's panel shows B: it gets its own copy", async () => {
+    const w = await world();
+    const asked = await w.panel("s_2", "B", { dirty: true });
+    expect(await w.one("OfficeExecute", { command: "one", path: "home/A.xlsx" })).toStartWith("In A.xlsx (without the panel):");
+    expect(await w.one("OfficeSave")).toStartWith("Saved A.xlsx");
+    expect([w.says("A.xlsx"), w.says("B.xlsx"), asked]).toEqual(["A+one", "B", []]);
+  });
+});
+
+describe("a session with no panel opens a file while another session's panel is in view", () => {
+  test("it gets its own copy and the panel keeps its document; the answer says so, and how to show it", async () => {
+    const w = await world();
+    const asked = await w.panel("s_2", "B");
+    const said = await w.one("OfficeOpen", { path: "home/A.xlsx" });
+    expect(said).toStartWith("Opened A.xlsx with GridCraft's command-line program");
+    expect(said).toEndWith("The person doesn't see it: OfficeOpen with show: true opens it in the Sheets panel of session s_2, in place of B.xlsx.");
+    expect(asked).toEqual([]);
+    expect(await w.one("OfficeExecute", { command: "one" })).toStartWith("In A.xlsx (without the panel):");
+  });
+
+  test("with show: true it is shown there, and the answer names the panel; with unsaved work there it is refused, and nothing moves", async () => {
+    const w = await world();
+    const asked = await w.panel("s_2", "B");
+    expect(await w.one("OfficeOpen", { path: "home/A.xlsx", show: true })).toStartWith("Opened A.xlsx in the Sheets panel of session s_2.");
+    expect(asked).toEqual(["open"]);
+    const v = await world();
+    const theirs = await v.panel("s_2", "B", { dirty: true });
+    expect(await v.one("OfficeOpen", { path: "home/A.xlsx", show: true })).toBe("error: A.xlsx wasn't opened: B.xlsx has unsaved changes. Save it first, or pass discard: true to replace it.");
+    expect(theirs).toEqual(["open"]);
+    expect(v.copies()).toBe(0);
+  });
+
+  test("a file that panel has open already is neither opened again nor copied; a session with its own panel opens in it, as before", async () => {
+    const w = await world();
+    const asked = await w.panel("s_2", "B");
+    expect(await w.one("OfficeOpen", { path: "home/B.xlsx" })).toBe("B.xlsx is open already in the Sheets panel of session s_2, so no copy was made: a call with its path works there, in front of the person.");
+    expect([asked, w.copies()]).toEqual([[], 0]);
+    expect(await w.two("OfficeOpen", { path: "home/A.xlsx" })).toStartWith("Opened A.xlsx in Sheets.");
+    expect(asked).toEqual(["open"]);
+  });
+
+  test("with show: true and no panel open it waits for one; without it a file waiting for a session's own panel is never handed to another's document", async () => {
+    const w = await world();
+    expect(await w.one("OfficeOpen", { path: "home/A.xlsx", show: true })).toStartWith("A.xlsx will open in Sheets when its panel opens. Ask the person to open the Sheets panel");
+    const asked = await w.panel("s_2", "B");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asked).toEqual(["open"]);
+    const v = await world(["A", "B", "C", "D"]);
+    const own = await v.panel("s_1", "A", { hidden: true });
+    const before = await v.panel("s_2", "B");
+    expect(await v.one("OfficeOpen", { path: "home/C.xlsx" })).toStartWith("C.xlsx will open in Sheets when its panel is showing.");
+    const after = await v.panel("s_3", "D");
+    await new Promise((r) => setTimeout(r, 20));
+    expect([own, before, after]).toEqual([[], [], []]);
+  });
 });
 
 describe("the first line says which document", () => {
@@ -187,6 +249,33 @@ describe("the first line says which document", () => {
       expect([tool, (await w.one(tool, args)).split("\n")[0]]).toEqual([tool, "In B.xlsx (the Sheets panel of session s_2):"]);
     }
     expect(await w.one("OfficeSave")).toBe("Saved B.xlsx to home/B.xlsx (the Sheets panel of session s_2).");
+  });
+});
+
+describe("reading cells", () => {
+  test("OfficeInspect reads them in the panel and on a copy, as a query and nothing else; the copy stays unchanged", async () => {
+    const w = await world();
+    const args: unknown[] = [];
+    await w.panel("s_2", "B", {}, args);
+    expect(await w.two("OfficeInspect", { what: "cells", params: { range: "A1:B2", formulas: true, command: "cell.set", input: "x" } })).toBe('In B.xlsx (the Sheets panel):\n{"sheet": "Sheet1", "range": "A1:B2", "values": [\n[1,2],\n[3,4]\n]}');
+    expect(args).toEqual([["sheet.read", { range: "A1:B2", formulas: true }]]);
+    await w.one("OfficeExecute", { command: "one", path: "home/A.xlsx" });
+    expect(await w.one("OfficeInspect", { what: "cells", path: "home/A.xlsx" })).toBe('In A.xlsx (without the panel):\n{"sheet": "Sheet1", "range": "A1", "values": [\n["A+one"]\n]}');
+    await w.one("OfficeSave");
+    expect(w.says("A.xlsx")).toBe("A+one");
+    expect(await w.one("OfficeInspect", { app: "documents", what: "cells" })).toBe('error: cells are read in Sheets; Documents has none: use what: "document"');
+  });
+});
+
+describe("OfficeStatus names the last save", () => {
+  test("which file, whose and how long ago: another session's save isn't taken for one's own", async () => {
+    const w = await world();
+    await w.one("OfficeExecute", { command: "one", path: "home/A.xlsx" });
+    await w.one("OfficeSave");
+    const last = async (who: typeof w.one) => (JSON.parse(await who("OfficeStatus")) as { lastSave: unknown }).lastSave;
+    const bytes = w.store.get("home/A.xlsx")!.length;
+    expect(await last(w.one)).toEqual({ file: "home/A.xlsx", bytes, by: "this session", ago: "0 s" });
+    expect(await last(w.two)).toEqual({ file: "home/A.xlsx", bytes, by: "session s_1", ago: "0 s" });
   });
 });
 

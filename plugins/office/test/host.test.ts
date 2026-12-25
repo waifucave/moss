@@ -338,8 +338,8 @@ describe("opening and saving", () => {
     expect(files.pieced.calls).toEqual({ writeBegin: 1, writePiece: expect.any(Number), writeEnd: 1 });
     expect(files.pieced.calls.writePiece).toBeGreaterThan(0);
     expect(Buffer.from(files.store.get("home/S/Small.xlsx")!).equals(Buffer.from(small))).toBe(true);
-    expect(lastWrite()).toEqual({ via: "pieced", bytes: small.length });
-    // A bot's OfficeSave of a copy, and OfficeStatus says how the last one was written.
+    expect(lastWrite()).toEqual({ path: "home/S/Small.xlsx", bytes: small.length, by: "", at: expect.any(Number) });
+    // A bot's OfficeSave of a copy, and OfficeStatus says which file was written last.
     const frames = new Frames();
     const copy = zipBytes(2 * 1024 * 1024);
     await panel(frames, "gridcraft", { answer: (m) => (m.op === "copy" ? copy : { ok: true }) });
@@ -347,8 +347,8 @@ describe("opening and saving", () => {
     expect(textOf(await runTool(deps(frames, bot), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx" }))).toContain(`Saved Out.xlsx (${copy.length} bytes)`);
     expect(bot.pieced.calls.writeBegin).toBe(1);
     expect(bot.store.get("home/S/bot/Out.xlsx")!.length).toBe(copy.length);
-    const st = JSON.parse(textOf(await runTool(deps(frames, bot), "OfficeStatus", {}))) as { lastSave?: { wrote: string } };
-    expect(st.lastSave?.wrote).toBe(`${copy.length} bytes by the pieced write`);
+    const st = JSON.parse(textOf(await runTool(deps(frames, bot), "OfficeStatus", {}))) as { lastSave?: unknown };
+    expect(st.lastSave).toEqual({ file: "home/S/bot/Out.xlsx", bytes: copy.length, by: "a panel", ago: "0 s" });
   });
 
   test("a small save that fails leaves the original and says Not saved: with the engine's own reason", async () => {

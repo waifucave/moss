@@ -176,8 +176,33 @@ describe("the child that runs it (childRunner)", () => {
   }, 60_000);
 });
 
+// (On Windows any program another thread starts in the same moment inherits the child's output and holds it; here the child leaves such a one.)
+describe.skipIf(process.platform === "win32")("a build that has ended while something else holds its output", () => {
+  const holding = (then: string): string => {
+    const f = join(temp("moss-cb-held-"), "bun");
+    writeFileSync(f, `#!/bin/sh\nsleep 25 &\n${then}\n`, { mode: 0o755 });
+    return f;
+  };
+  const quickly = async (bun: string) => {
+    const root = temp("moss-cb-");
+    write(root, { "client/index.tsx": TSX });
+    const at = Date.now(), j = job(root), r = await childRunner({ mossHome: temp("moss-cb-home-"), bun, fence: false, timeoutMs: 20_000 })(j, new AbortController().signal);
+    expect(Date.now() - at).toBeLessThan(15_000);
+    return { r, files: readdirSync(j.outDir) };
+  };
+
+  test("its module is taken all the same", async () => {
+    const { r, files } = await quickly(holding(`exec "${process.execPath}" "$@"`));
+    expect([r.ok, files]).toEqual([true, ["index.js"]]);
+  }, 30_000);
+
+  test("one that ended without an answer has failed, and says how", async () => {
+    expect((await quickly(holding("exit 3"))).r).toEqual({ ok: false, message: "the build stopped (exit 3)", givenUp: true });
+  }, 30_000);
+});
+
 describe("when the registry builds (ClientBuilds over a real registry)", () => {
-  const open = async () => {
+  const open = async (o: { /** The first so many builds are given up. */ givenUp?: number; againMs?: number } = {}) => {
     const home = temp("moss-cb-reg-");
     const broker = new FakeApprovalBroker({ clock: new FakeClock() });
     const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker, secrets: new MemorySecretStore(), settleMs: 50 });
@@ -186,9 +211,10 @@ describe("when the registry builds (ClientBuilds over a real registry)", () => {
     const real = childRunner({ mossHome: home, bun: process.execPath });
     const run: ClientBuildRunner = (j, s) => {
       runs.push(j.root);
+      if (runs.length <= (o.givenUp ?? 0)) return Promise.resolve({ ok: false, message: "the build took longer than 60 s and was stopped", givenUp: true });
       return real(j, s);
     };
-    const builds = new ClientBuilds({ mossHome: home, registry: opened.registry, run, quietMs: 0, minGapMs: 0 });
+    const builds = new ClientBuilds({ mossHome: home, registry: opened.registry, run, quietMs: 0, minGapMs: 0, ...(o.againMs !== undefined ? { againMs: o.againMs } : {}) });
     const install = async (id: string, files: Record<string, string>) => {
       const src = join(temp("moss-cb-src-"), id);
       write(src, files);
@@ -238,6 +264,35 @@ describe("when the registry builds (ClientBuilds over a real registry)", () => {
       await t.opened.folders.refresh(join(t.home, "plugins", "luna"));
       await t.builds.settled();
       expect([t.opened.registry.get("luna")!.state, t.runs.length]).toEqual(["invalid", 1]);
+    } finally {
+      t.close();
+    }
+  }, 60_000);
+
+  test("a build that was given up is made again at once: the plugin goes on, and its parts come", async () => {
+    const t = await open({ givenUp: 1 });
+    try {
+      const states: string[] = [];
+      const r = await t.install("luna", { "moss.json": manifest("luna"), "client/index.tsx": TSX });
+      await t.opened.registry.approve("luna", r.treeHash);
+      t.opened.registry.watch(() => void states.push(t.opened.registry.get("luna")!.state));
+      await t.builds.settled();
+      expect([t.runs.length, t.builds.get("luna", r.treeHash) !== undefined, states.includes("invalid")]).toEqual([2, true, false]);
+    } finally {
+      t.close();
+    }
+  }, 60_000);
+
+  test("given up again, the plugin says why and is tried by itself later, with nothing pressed", async () => {
+    const t = await open({ givenUp: 3, againMs: 50 });
+    try {
+      const reasons = new Set<string>();
+      const r = await t.install("luna", { "moss.json": manifest("luna"), "client/index.tsx": TSX });
+      t.opened.registry.watch(() => { const p = t.opened.registry.get("luna")!; if (p.state === "invalid") reasons.add(p.reason ?? ""); });
+      await t.opened.registry.approve("luna", r.treeHash);
+      for (let i = 0; i < 500 && t.builds.get("luna", r.treeHash) === undefined; i++) await new Promise((next) => setTimeout(next, 20));
+      expect([t.runs.length, t.builds.get("luna", r.treeHash) !== undefined, t.opened.registry.get("luna")!.state === "invalid"]).toEqual([4, true, false]);
+      expect([...reasons]).toEqual([expect.stringContaining("the build took longer than 60 s and was stopped")]);
     } finally {
       t.close();
     }

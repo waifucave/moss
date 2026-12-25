@@ -52,8 +52,8 @@ describe("moss.json", () => {
     expect(TOOLS.map((t) => t.name)).toEqual([...TOOL_NAMES]);
     expect(server?.readOnly).toEqual([...READ_ONLY_TOOLS]);
     for (const t of server?.readOnly ?? []) expect(TOOL_NAMES as readonly string[]).toContain(t);
-    // Nothing that changes the model, the pose or the person's files is on the no-card list.
-    for (const t of ["mochi_run", "mochi_undo", "mochi_redo", "mochi_render", "mochi_sweep", "mochi_export", "mochi_export_movie"]) expect(server?.readOnly).not.toContain(t);
+    // Nothing that changes the model or the person's files is on the no-card list. A look may set the pose: it puts it back.
+    for (const t of ["mochi_run", "mochi_undo", "mochi_redo", "mochi_export", "mochi_export_movie"]) expect(server?.readOnly).not.toContain(t);
   });
 
   test("the editor is pinned to a release tag, a commit, an address, a SHA-256 and a size; the build file's pin is the lock's, and the manifest has no downloads", () => {

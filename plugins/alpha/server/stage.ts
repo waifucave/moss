@@ -258,14 +258,14 @@ export function applyStage(state: StageState, change: StageChange, o: { catalog?
     case "pin": {
       const text = change.text.replace(CONTROLS, " ").trim().slice(0, PIN_TEXT_MAX);
       if (text === "") return { ok: false, said: "A pinned note needs some text." };
-      if (state.pinned.length >= PINNED_MAX) return { ok: false, said: `Her stage holds ${PINNED_MAX} notes; unpin one first (their handles: ${list(state.pinned.map((p) => p.id))}).` };
+      if (state.pinned.length >= PINNED_MAX) return { ok: false, said: `Her stage holds ${PINNED_MAX} notes; unpin one first: ${state.pinned.map((p) => `${p.id} ${JSON.stringify(noteGist(p.text))}`).join(", ")}.` };
       const id = o.newId?.() ?? nextHandle(state.pinned);
       next.pinned.push({ id, text, at: (o.now ?? Date.now)() });
       return { ok: true, state: next, said: `Pinned: ${noteGist(text)}`, shown: { kind: "pin", label: "Pinned", value: noteGist(text), handle: id } };
     }
     case "unpin": {
       const gone = state.pinned.find((p) => p.id === change.id);
-      if (gone === undefined) return { ok: false, said: `No note ${JSON.stringify(change.id.slice(0, 32))} is pinned (their handles: ${list(state.pinned.map((p) => p.id))}).` };
+      if (gone === undefined) return { ok: false, said: `No note ${JSON.stringify(change.id.slice(0, 32))} is pinned${state.pinned.length === 0 ? "; none is." : `. Pinned are ${state.pinned.map((p) => `${p.id} ${JSON.stringify(noteGist(p.text))}`).join(", ")}.`}` };
       next.pinned = state.pinned.filter((p) => p.id !== change.id);
       return { ok: true, state: next, said: `Unpinned: ${noteGist(gone.text)}`, shown: { kind: "unpin", label: "Unpinned", value: noteGist(gone.text), handle: gone.id } };
     }

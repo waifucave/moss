@@ -40,7 +40,7 @@ export const OFFICE_LIBRARY_NAME_STEP = "office: a .docx of the person's own, op
 export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
 export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
 export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
-export const OFFICE_OWN_COPY_STEP = "office: two coding sessions with a workbook each and no panel: each one's OfficeExecute and OfficeSave land in its own file, by the real command-line program; a save over the other's file is refused; with one workbook open and unsaved in the Sheets panel, a call about the other is refused with the open one named, and a save over the open one is refused, its unsaved cell still in the editor and the file on disk as it was";
+export const OFFICE_OWN_COPY_STEP = "office: two coding sessions with a workbook each and no panel: each one's OfficeExecute and OfficeSave land in its own file, by the real command-line program; a save over the other's file is refused; with one workbook open and unsaved in the Sheets panel, a call about the other is refused with the open one named, and a save over the open one is refused, its unsaved cell still in the editor and the file on disk as it was; a file the session without a panel opens is its own copy, and shown in the other's panel only with show: true";
 export const OFFICE_UPDATE_STEP = "office: an edit the person has not saved in the Sheets panel shows the unsaved mark, Quit asks first and Keep open keeps it, and closing that panel asks first (what came of the cell, on disk and on reopening, is printed as evidence)";
 export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_KEY_STEP, OFFICE_LIBRARY_STEP, OFFICE_LIBRARY_NAME_STEP, OFFICE_NAME_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_OWN_COPY_STEP, OFFICE_UPDATE_STEP] as const;
 
@@ -567,17 +567,20 @@ export async function officeSaveStep(ctx: ExampleCtx): Promise<string> {
   if (!status.text.includes(WORKBOOK)) fail(`OfficeStatus doesn't name ${WORKBOOK} as open`);
   await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A2", input: MARK } });
   const read = await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A2" } });
+  // Cells are read with a tool that only reads: no card.
+  const cells = await callTurn(ctx, run.session!, "OfficeInspect", { app: "sheets", what: "cells", params: { range: "A1:B3" } });
+  out(`inspect_cells cards=${cells.cards.length} isError=${cells.result.isError} text=${cells.result.text.slice(0, 300)}`);
+  if (cells.result.isError || cells.cards.length > 0 || !answerOf(cells.result.text).startsWith('{"sheet": ') || !cells.result.text.includes(MARK)) fail(`OfficeInspect of the cells: ${cells.cards.length} cards, ${cells.result.text.slice(0, 240)}`);
   out(`cell_get_A2_has_mark=${read.text.includes(MARK)}`);
   const saved = await callTurn(ctx, run.session!, "OfficeSave", { app: "sheets" });
-  // How the save was written, as the host half says it, whether or not it succeeded: every save goes by the pieced write.
+  // Which file was written last, as the host half says it.
   const how = await toolSoft(ctx, "OfficeStatus", {}, 20_000);
-  let wrote = "(none reported)";
-  try { wrote = (JSON.parse(how) as { lastSave?: { wrote?: string } }).lastSave?.wrote ?? wrote; } catch { /* not JSON */ }
-  const via = wrote.includes("pieced write") ? "pieced" : wrote.includes("one write") ? "single" : wrote;
-  out(`save_write_path ${via}; OfficeSave isError=${saved.result.isError} text=${saved.result.text.slice(0, 600)}`);
+  let via = "(none reported)";
+  try { via = (JSON.parse(how) as { lastSave?: { file?: string } }).lastSave?.file ?? via; } catch { /* not JSON */ }
+  out(`last_save ${via}; OfficeSave isError=${saved.result.isError} text=${saved.result.text.slice(0, 600)}`);
   // The engine's own line, unchanged (on Windows it names the program holding the file).
   if (saved.result.isError || !saved.result.text.startsWith("Saved")) fail(`OfficeSave: ${saved.result.text.slice(0, 600)}`);
-  if (via !== "pieced") fail(`the save didn't go by the pieced write (OfficeStatus said: ${wrote})`);
+  if (!via.endsWith(`/${WORKBOOK}`)) fail(`OfficeStatus names ${via} as the last file saved, not ${WORKBOOK}`);
   const { after, line } = onDisk(run.workbook!, before, MARK, "xl/workbook.xml", CELL_PARTS);
   run.savedSha = sha(after);
   return `office ${osName()}: with Sheets closed, the Files preview's "Open in Sheets" opened the panel with ${WORKBOOK}; the coding session's OfficeExecute set A2 to ${MARK} and its OfficeSave said "${saved.result.text.slice(0, 80)}"; on disk ${line}`;
@@ -1710,6 +1713,7 @@ export async function officeOwnCopyStep(ctx: ExampleCtx): Promise<string> {
   await call(two, "OfficeOpen", { path: b.path }, "Opened Own-b.xlsx");
   await call(one, "OfficeExecute", { command: "cell.set", params: { cell: "B5", input: "EDIT-ONE" } }, "In Own-a.xlsx (without the panel):");
   await call(two, "OfficeExecute", { command: "cell.set", params: { cell: "B5", input: "EDIT-TWO" } }, "In Own-b.xlsx (without the panel):");
+  await call(one, "OfficeInspect", { what: "cells", params: { range: "B5:B5" } }, "EDIT-ONE");
   await call(one, "OfficeSave", { path: a.path }, "Saved Own-a.xlsx");
   await call(two, "OfficeSave", {}, "Saved Own-b.xlsx");
   const after = `${marks(a.file)} ${marks(b.file)}`;
@@ -1723,13 +1727,20 @@ export async function officeOwnCopyStep(ctx: ExampleCtx): Promise<string> {
   await call(one, "OfficeExecute", { command: "cell.set", params: { cell: "B6", input: "WRONG" }, path: b.path }, "that is Own-a.xlsx. Nothing was done.", true);
   await call(two, "OfficeExecute", { command: "cell.set", params: { cell: "B6", input: "EDIT-TWO" } }, "In Own-b.xlsx (without the panel):");
   await call(two, "OfficeSave", { path: a.path, replace: true }, `Own-a.xlsx is open in the Sheets panel of session ${one}`, true);
+  // The second session has no panel: what it opens is a copy of its own, and lands in the first one's panel only when it is to be seen, never over unsaved work.
+  const c = await headlessFile(ctx, "Own-c.xlsx", xlsxOf("OWN-C"));
+  await call(two, "OfficeOpen", { path: c.path }, "Opened Own-c.xlsx with GridCraft's command-line program");
+  await call(two, "OfficeOpen", { path: c.path, show: true }, "Own-a.xlsx has unsaved changes", true);
   await call(one, "OfficeRequest", { method: "cell.get", params: { cell: "B6" } }, "EDIT-UNSAVED");
   const then = `${marks(a.file)} ${marks(b.file)}`;
   if (then !== after) fail(`the refused calls changed a file: ${then}`);
   await call(one, "OfficeSave", {}, "Saved Own-a.xlsx");
   if (marks(a.file) !== "OWN-A+EDIT-ONE+EDIT-UNSAVED") fail(`the panel's own save left ${marks(a.file)}`);
+  await call(two, "OfficeOpen", { path: c.path, show: true }, `Opened Own-c.xlsx in the Sheets panel of session ${one}`);
+  const shown = (await inLayer<string>(ctx, `(document.querySelector('${SHEETS.root} .office__name') || {}).textContent || ''`))?.value;
+  if (shown !== "Own-c.xlsx") fail(`with show: true the first session's panel shows ${shown}, not Own-c.xlsx`);
   await closePanel(ctx, SHEETS);
-  return `office ${osName()}: two sessions with a workbook each, no panel, GridCraft's command-line program: on disk ${after}; a save over the other's file was refused; with ${"Own-a.xlsx"} unsaved in the panel, a call about Own-b.xlsx and a save over Own-a.xlsx were refused, the cell stayed in the editor and the files as they were, and the panel's own save wrote it`;
+  return `office ${osName()}: two sessions with a workbook each, no panel, GridCraft's command-line program: on disk ${after}; a save over the other's file was refused; with ${"Own-a.xlsx"} unsaved in the panel, a call about Own-b.xlsx and a save over Own-a.xlsx were refused, the cell stayed in the editor and the files as they were, and the panel's own save wrote it; the second session's Own-c.xlsx opened as its own copy, was refused in the panel while that held unsaved work, and was shown there with show: true after`;
 }
 
 /** The library's own page: the editors only look, and a made page is the page. */
