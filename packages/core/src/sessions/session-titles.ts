@@ -1,7 +1,7 @@
 // The engine's session titles (spec revision 20, §9.5 "Titles"; contract `SessionTitles`, contracts/session-titles.ts).
 // Owner: lane CG.
 //
-// A code session (`coding` or `agent`) with no title is titled as its first turn begins, from its first message, on the
+// A code session (`coding` or `agent`) with no title is titled as its agent first answers, from its first message, on the
 // light model of its own model's family (`lightModelFor`: lane LM's light model, the default's as the fallback). The
 // person's title and a spawn's are never replaced by the engine; a titler that fails, or answers nothing, leaves the
 // session untitled and is tried again at the turn's end and with each later turn (one try in flight per session). A bot's conversation and a

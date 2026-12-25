@@ -6,7 +6,7 @@
 // and its change reaches every reader as `session_changed`.
 //
 // What the contract promises:
-// * A code session (`coding` or `agent`) with no title is titled as its first turn begins, from its first message, on
+// * A code session (`coding` or `agent`) with no title is titled as its agent first answers, from its first message, on
 //   the light model of its own model's family (`lightModelFor`). A bot's conversation and a side thread are not: a bot has
 //   a name, a routine run its routine's.
 // * A title the person gave (`set(…, "user")`) or a spawn gave (`"spawn"`) is never replaced by the engine; the person's
