@@ -111,11 +111,13 @@ export function UsageView(props: UsageViewProps): ReactElement {
 
   const { days, groups, plans, period, at, timeZone } = state.data;
   const sum = totals(groups);
-  const bars = dayBars(days, period.from, period.to, metric, timeZone);
+  // Where all of it was free the cost draws an empty chart and shares of 0: how much was used says something.
+  const drawn: Metric = metric === "cost" && sum.costUsd === 0 ? "tokens" : metric;
+  const bars = dayBars(days, period.from, period.to, drawn, timeZone);
   const max = Math.max(...bars.map((b) => b.value), 0);
-  const rows = breakdown(groups, by, metric);
+  const rows = breakdown(groups, by, drawn);
   const plansShown = planRows(plans, at);
-  const amount = (b: (typeof bars)[number]) => (metric === "tokens" ? t("moss.usage.tokens", { count: compactCount(b.value) }) : b.costUsd === 0 ? costWords(b) : formatCost(b.value));
+  const amount = (b: (typeof bars)[number]) => (drawn === "tokens" ? t("moss.usage.tokens", { count: compactCount(b.value) }) : b.costUsd === 0 ? costWords(b) : formatCost(b.value));
   const hero = metric === "cost" ? costWords(sum) : t("moss.usage.tokens", { count: compactCount(sum.inputTokens + sum.outputTokens) });
 
   return (
@@ -135,8 +137,8 @@ export function UsageView(props: UsageViewProps): ReactElement {
         <p className="cl-usage__empty">{t("moss.usage.none")}</p>
       ) : (
         <>
-          <section className="cl-usage__chart" aria-label={t(`moss.usage.perDay.${metric}`)}>
-            <h4 className="cl-usage__subhead">{t(`moss.usage.perDay.${metric}`)}</h4>
+          <section className="cl-usage__chart" aria-label={t(`moss.usage.perDay.${drawn}`)}>
+            <h4 className="cl-usage__subhead">{t(`moss.usage.perDay.${drawn}`)}</h4>
             <div className="cl-usage__plot" role="list" onMouseLeave={() => setHovered(null)}>
               {bars.map((bar, i) => {
                 const words = t("moss.usage.dayTip", { date: shortDate(bar.at), amount: amount(bar) });

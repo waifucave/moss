@@ -245,6 +245,18 @@ describe("the Usage section of Settings", () => {
     expect((await page([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).costs).toEqual(["$0.50", "Free"]);
   });
 
+  test("where all of it was free, the chart and the shares are of the tokens; beside paid use they are of the cost", async () => {
+    const drawn = async (rows: ReturnType<typeof use>[]) => {
+      const { container, unmount } = render(<UsageView api={memoryUsage(rows, [])} now={() => NOW} by="model" timeZone="UTC" />);
+      await settle();
+      const said = [container.querySelector(".cl-usage__chart h4")?.textContent, [...container.querySelectorAll(".cl-usage__day")].at(-1)?.getAttribute("aria-label"), ...[...container.querySelectorAll(".cl-usage__table tbody td:nth-child(5)")].map((c) => c.textContent)];
+      unmount();
+      return said;
+    };
+    expect(await drawn([CLOUD])).toEqual(["Tokens per day", "Nov 5: 1.5k tokens", "100%"]);
+    expect(await drawn([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).toEqual(["Cost per day", "Nov 5: $0.50", "100%", "0%"]);
+  });
+
   test("a local server beside a paid provider: the paid sum alone, the server's own row Free", async () => {
     const both = await page([use("l:1", "ollama-local/qwen3:8b", 0), use("p:1", "anthropic/claude-sonnet-5-5", 0.5)]);
     expect([both.hero, both.costs]).toEqual(["$0.50", ["$0.50", "Free"]]);
