@@ -743,6 +743,8 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
 fi
 
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; then
+  # (The simulator is left dark by what was drawn before; the test asks only for dark.)
+  xcrun simctl ui "$SIM" appearance light
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testThreads > "$DD/tall.log" 2>&1 || { picture_failure=1; echo "@@FAIL tall pictures"; tail -40 "$DD/tall.log" | cut -c1-400; }
