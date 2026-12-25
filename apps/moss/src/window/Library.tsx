@@ -81,8 +81,8 @@ export function Library({ bots, onFile }: { bots: readonly BotRow[]; onFile: (bo
           {from !== undefined ? <button type="button" aria-label={`${bots.find((b) => b.id === from)?.name}, remove`} onClick={() => setFrom(undefined)}>{bots.find((b) => b.id === from)?.name}<MossIcon name="close" size={14} /></button> : null}
         </p> : null}
         {tiles.length > 0 ? <ul className="library__grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>{tiles.map((i) => <li key={i.key}><button {...press(i)}><Preview file={i.file} size={28} /><b>{shortName(i.file.name)}</b><small>{i.bot.name}</small></button></li>)}</ul> : null}
-        {rows.length > 0 ? <>{tiles.length > 0 ? <h3>Earlier</h3> : null}<ul className="library__rows">{rows.map((i) => <li key={i.key}><button {...press(i)}><Preview file={i.file} size={20} />
-          <span className="side__words"><span>{shortName(i.file.name)}</span><small>{[i.bot.name, endOf(i.file.name).toUpperCase() || "File", shortTime(i.at)].join(" · ")}</small></span></button></li>)}</ul></> : null}
+        {rows.length > 0 ? <>{tiles.length > 0 ? <h3>Earlier</h3> : null}<ul className="library__rows" data-narrow={columns === 3 || undefined}>{rows.map((i) => <li key={i.key}><button {...press(i)}><Preview file={i.file} size={20} />
+          <span className="side__words"><span>{shortName(i.file.name)}</span><small>{[i.bot.name, ...(columns > 3 ? [endOf(i.file.name).toUpperCase() || "File"] : []), shortTime(i.at)].join(" · ")}</small></span></button></li>)}</ul></> : null}
         {items !== undefined && found.length === 0 ? <p className="side__none">{narrowed ? "Nothing found." : "What your bots send you shows up here."}</p> : null}
       </div>
       <div className="library__foot" ref={foot}>
