@@ -4,6 +4,8 @@
 // Another process that writes to it at that moment is not in this line: then an item can be there again after a read said it was gone (two
 // processes, Windows Server 2025, 2026-12-25: 1 of 600; one process: none of 600). A release keeps only its secrets file's key there; that
 // file gave none back in 1,266 removals, 666 of them beside a second process that wrote to it.
+// A Mac's Keychain needs none of this: through `keychain-worker.ts`, on a throwaway keychain file, none of 6,000 came back at once, 50 ms later or
+// at the end (macOS 15.8 and 26.7, 2026-12-25: 2,000 alone, 2,000 beside a process that wrote now and then, 2,000 beside one that never stopped).
 import { ContractError } from "../contracts/common";
 import type { SecretsCalls } from "./test-isolation";
 
