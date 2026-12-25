@@ -6441,13 +6441,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             spawner: fencedSpawner({ fence: held, onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }), ...(note === undefined ? {} : { note }),
           }));
         };
+        const pluginDrops = { folder: join(mossHome, "plugins"), dropped: (name: string, bot: string) => void partsRegistry?.folders.dropped(name, bot) };
         const approvedRuns: ApprovedRuns = {
           runner: approvedRunner({
             mossHome, userHome: fence.home, os: hostOs(), log: (line) => console.error(line),
             caller: (job) => ({ kind: "session", sessionId: job.sessionId, sessionKind: "bot", ...(job.bot === undefined ? {} : { bot: job.bot }) }) as BotSessionContext["caller"],
             // Linux looks for the places its read-deny patterns name first, without blocking the engine; a stop ends that too.
             // The reach's look for repositories made first off the loop (`sandboxLookOf`): the draws below walk nothing.
-            spawner: commandSpawner, open: (job) => openSession(approvedCtxOf(job)),
+            spawner: commandSpawner, open: (job) => openSession(approvedCtxOf(job)), pluginDrops,
             ...(winSpawner === undefined ? {} : { windows: (job: { sessionId: string; bot: string | undefined }) => ({ sandbox: approvedReach(job) }) }),
           }),
           here: () => main.self,
@@ -6525,7 +6526,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             folderClass,
           }),
           // The drop: a bot's file-tool write into a folder it makes new in the plugins folder names it as the builder.
-          dropped: (name: string, bot: string) => void partsRegistry?.folders.dropped(name, bot),
+          dropped: pluginDrops.dropped,
           // A bot's file-tool write into the plugins folder: the registry reads that plugin once it settles, whatever the
           // OS's file watch delivered.
           touched: (path: string) => partsRegistry?.folders.touched(path),
@@ -6916,7 +6917,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The user's secret places (`SECRET_READ_PLACES`) too: never read, and skipped by a search from above.
         fileFence: botFileFence(fence, mossHome, hostOs(), opts.parts?.userHome ?? homedir()),
         // The drop: a bot session's shell call that makes a new folder in the plugins folder names it as the builder.
-        pluginDrops: { folder: join(mossHome, "plugins"), dropped: (name: string, bot: string) => void partsRegistry?.folders.dropped(name, bot) },
+        pluginDrops,
         // Bots' Bash sandbox from the same fence (lane C's #356), read at each turn start (A's #362: a change reopens the
         // runtime; one that can't be built fails the turn), at the session's level: a routine's own, else its computer's.
         // With what RequestAccess granted the conversation: a grant changes it, so the runtime reopens on it.
