@@ -3311,7 +3311,7 @@ async function main(): Promise<void> {
       // if its level asks, names the real one.
       const coding = (await c.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/fields-code`, ...(model !== undefined ? { model } : {}), prompt: `fields coding ACCEPTANCE-CALL ${AGENTS_ONLY_SHORT} {}` }, 30_000)).session;
       const codingTools = await until("the coding session's request to the model", 120_000, async () => {
-        const mine = fake!.requests.slice(codingSeen).filter((r) => r.lastUserText.includes("fields coding"));
+        const mine = fake!.requests.slice(codingSeen).filter((r) => r.lastUserText.includes("fields coding") && r.tools.length > 0); // (Its title's own small request has the same words and no tools.)
         return mine.length > 0 ? mine.flatMap((r) => r.tools) : undefined;
       }).catch((err: unknown) => { wrong.push(why(err)); return [] as string[]; });
       const offer = offerWrong({ bot: botTools, coding: codingTools });
