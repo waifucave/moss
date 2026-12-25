@@ -54,6 +54,7 @@ import { chatDeleteTool, chatEnv, chatFileRefusal, chatHasCommands, chatRoots, c
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
 import { GLOSSARY } from "../bridge/tools";
+import { failureWords } from "../../projector/failure-words";
 import { ScriptCalls } from "../../projector/script-calls";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
 import { ownSocketSandbox, runtimeSessionTemp } from "../../fence/runtime-sockets";
@@ -443,10 +444,10 @@ export class MossCodeBackend implements AgentBackend {
         if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
           const why = endedRefusalText(ended.catalog(), asked, to?.from ?? saidEnded(ended, spec.sessionId, asked), "session");
-          if (why !== undefined) return { ...end, text: why };
+          if (why !== undefined) return { ...end, text: why, said: why };
         }
         if (end.stopReason !== "error" || !isDataRetentionRefusal(end.text)) return end;
-        if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: DATA_RETENTION_TEXT };
+        if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: DATA_RETENTION_TEXT, said: failureWords("data_retention") };
         refused = true;
         return { stopReason: "cancelled", text: "", held: true };
       };

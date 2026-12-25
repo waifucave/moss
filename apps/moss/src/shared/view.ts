@@ -295,6 +295,8 @@ export interface Message {
   answers?: string;
   /** A note that a turn ended in an error: the conversation offers Try again while it is the last thing there. */
   failed?: true;
+  /** A note that says why the turn that ends right after it failed: the two are drawn as one line. */
+  why?: true;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */

@@ -667,7 +667,7 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
     expect(w.host.get(r.sessionId)).toMatchObject({ status: "idle", failure: "error" });
   });
 
-  test("a turn the provider refused (the runtime's result is_error with subtype success, no tokens) fails with the provider's own words", async () => {
+  test("a turn the provider refused (the runtime's result is_error with subtype success, no tokens) keeps the provider's own words for whoever goes on with it, and says it in plain ones", async () => {
     const query = ((args: { prompt: AsyncIterable<string> }) => {
       async function* run() {
         yield { type: "system", subtype: "init", model: CODE_MODEL, permissionMode: "default" };
@@ -683,7 +683,9 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
     expect(String(ended()[0]!.end.text)).toContain("no credential for the request");
     expect(w.host.get(r.sessionId)).toMatchObject({ status: "idle", failure: "error" });
     // The reason is a row in the conversation too (the wire's turn end carries no text).
-    expect(JSON.stringify(w.host.history(r.sessionId).filter((x) => x.type === "driver"))).toContain("no credential for the request");
+    const rows = JSON.stringify(w.host.history(r.sessionId).filter((x) => x.type === "driver"));
+    expect(rows).toContain("Add one in Settings, then try again.");
+    expect(rows).not.toContain("provider request failed");
   });
 
   /** A runtime that opens one agent per start; each answers each message as `how(agentNumber, messageNumber)` says. */

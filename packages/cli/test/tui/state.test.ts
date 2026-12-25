@@ -667,7 +667,7 @@ describe("state.ts — note one-liners match main.ts's wording (bg-task/worktree
   test("agent_error", () => {
     let s = initialState();
     s = reduce(s, { type: "agent_error", threadId: "main", message: "provider timeout" }, T0);
-    expect(s.committed.at(-1)).toEqual({ kind: "note", text: "agent error: provider timeout" });
+    expect(s.committed.at(-1)).toEqual({ kind: "note", text: "provider timeout" });
   });
 
   // task-30 (push-notification track): the CLI renders a minimal note line — real delivery is the

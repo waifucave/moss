@@ -172,10 +172,14 @@ export function servesNo(err: unknown, method: string): boolean {
   return err instanceof ContractError && err.code === "not_found" && err.message.includes(`serves no \`${method}\``);
 }
 
-/** A report without how long it took, which stays on this computer (`DeliveredInput`). */
+/** A report without what stays on this computer (`DeliveredInput`): how long it took, and the person's words for a failure. */
 function untimed(input: DeliveredInput): DeliveredInput {
+  if (input.from === "routine") {
+    const { said: _s, ...rest } = input;
+    return rest;
+  }
   if (input.from !== "task-notification") return input;
-  const { tookMs: _t, ...rest } = input;
+  const { tookMs: _t, said: _s, ...rest } = input;
   return rest;
 }
 

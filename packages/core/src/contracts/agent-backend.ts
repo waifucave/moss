@@ -242,6 +242,8 @@ export interface AgentTurnEnd {
   stopReason: "end_turn" | "refusal" | "cancelled" | "max_tokens" | "error";
   /** The turn's final text, unchanged. */
   text: string;
+  /** With `error`: what the person reads in its place (`projector/failure-words.ts`). `text` stays what the agent said, for whoever goes on with it. */
+  said?: string;
   usage?: { inputTokens: number; outputTokens: number };
   /** How much of its context window the agent says it uses after the turn, in tokens (ACP's `usage_update` `used`, its
    *  last in the turn): what the session's context reads. Absent when the agent reports none. */

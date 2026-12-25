@@ -13,6 +13,7 @@
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
 import { createContext, Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { oneFailureLine } from "./failureLine";
 import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Link";
@@ -399,7 +400,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
     if (state !== "ready") return;
     props.onFiles?.({ bot: id, files: messages.flatMap(m => m.from === "bot" ? (m.files ?? []).filter(f => f.seq !== undefined && f.n !== undefined) : []) });
   }, [messages, state, props.onFiles]);
-  const all = withReplies(withAnswers(messages));
+  const all = withReplies(withAnswers(oneFailureLine(messages)));
   const [thread, setThread] = useState<string>();
   // The message that is being answered: the held one, else the open thread's last.
   const [answering, setAnswering] = useState<string>();

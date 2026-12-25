@@ -735,9 +735,10 @@ function reduceCore(s: TuiState, e: WireEvent, nowMs: number): TuiState {
     }
 
     case "agent_error": {
-      // main.ts:659 sends this to console.error (stderr), not the pinned block — but the Ink app
-      // has no separate stderr surface, so its content becomes a committed note here (same wording).
-      const text = `agent error: ${str(e.message)}`;
+      // main.ts sends this to console.error (stderr), not the pinned block — but the Ink app has no
+      // separate stderr surface, so its content becomes a committed note here (same wording): the
+      // engine's own sentence, with what the person can do.
+      const text = str(e.message);
       return { ...s, committed: [...s.committed, { kind: "note", text }] };
     }
 
