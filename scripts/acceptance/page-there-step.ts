@@ -60,7 +60,7 @@ export async function pageThereStep(d: MoveSessionDeps): Promise<string> {
     };
     await button(1);
     // By its address, as a session on Alpha reads the page of a connector that runs on Beta.
-    const server = (await d.request<{ servers: { server: string; plugin?: string; tools: { name: string }[] }[] }>("Beta", "tool.permissions", {})).servers.find((s) => s.tools.some((t) => t.name === "Issue"))?.server;
+    const server = (await d.request<{ plugins: { server: string; tools: { name: string }[] }[] }>("Beta", "tool.permissions", {})).plugins.find((s) => s.tools.some((t) => t.name === "Issue"))?.server;
     if (server === undefined) d.fail("Beta doesn't list the connector's tools");
     const read = await d.request<{ contents: { text?: string }[] }>("Alpha", "mcpApp.read", { environment: "Beta", server, tool: "Issue", uri: "ui://acc/issue" }, 60_000);
     if (read.contents[0]?.text?.includes('id="title"') !== true) d.fail("the page read from Beta by its address is another one");
