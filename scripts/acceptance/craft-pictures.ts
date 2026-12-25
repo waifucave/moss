@@ -776,7 +776,7 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         const whole = regionStats(png, bodyOf(rect), scale, code);
         const strip = regionStats(png, stripOf(rect), scale, code);
         looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
-        if ((panel?.ready === "vscode" || panel?.ready === "mochi") && appearanceProblem(name, scheme, whole.lightness)) {
+        if (panel?.ready === "vscode" && appearanceProblem(name, scheme, whole.lightness)) {
           into.problems.push(`${name}: the editor behind the icons didn't switch to ${scheme} (lightness ${whole.lightness.toFixed(3)})`);
         }
         say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);

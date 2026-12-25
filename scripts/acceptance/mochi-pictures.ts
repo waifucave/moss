@@ -89,6 +89,9 @@ export async function mochiLook(ctx: ExampleCtx, plugin: string, scheme: "light"
   if (!(x1 - x0 > 60) || !inside(v.model)) problems.push(`the model isn't whole on the page (${v.model} of ${v.page})`);
   if (v.boxes.some((b) => b[0]! < x1 && b[2]! > x0 && b[1]! < y1 && b[3]! > y0)) problems.push(`something open lies over the model (${JSON.stringify(v.boxes)} over ${v.model})`);
   if (v.dialog !== null && !inside(v.dialog)) problems.push(`a dialog runs out of the panel (${v.dialog} of ${v.page})`);
+  // The model fills the panel and has colours of its own, so the appearance is read from the ground it stands on.
+  const ground = (v.ground.match(/\d+/g) ?? []).slice(0, 3).map(Number), light = ground.reduce((a, b) => a + b, 0) / 765;
+  if (ground.length !== 3 || (scheme === "dark" ? light > 0.3 : light < 0.7)) problems.push(`the ground isn't ${scheme} (${v.ground})`);
   if (!v.bar) problems.push("the bar of tools is cut");
   if (v.plain.length > 0) problems.push(`controls without MOSS's drawing: ${v.plain.join(", ")}`);
   return { line, problems };
