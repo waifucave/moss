@@ -163,7 +163,7 @@ class OpenQuestionUiTest {
             ),
         )
         val model = ConversationModel(ConversationModel.Source.OfBot(alpha), c)
-        val cards = CardsModel(c, PhoneApp.moss)
+        val cards = CardsModel(c, PhoneApp.moss, now = { SampleData.now })
 
         compose.setContent {
             CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) {
