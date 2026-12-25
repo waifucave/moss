@@ -1165,8 +1165,8 @@ internal fun AnsweredQuestionRow(question: AskedQuestion, asker: String, modifie
         if (parts.isEmpty()) AnswerRow(ended, given = false, whole)
         parts.forEachIndexed { i, part ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // A plan that is over: its first part, and the rest at a press.
-                if (part.plan != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).then(if (whole) Modifier else Modifier.heightIn(max = 140.dp)).clipToBounds()) { MarkdownText(part.plan) }
+                // A plan that is over: its first part, and the rest at a press. Its headings are as they were while it waited, the words' own size.
+                if (part.plan != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).then(if (whole) Modifier else Modifier.heightIn(max = 140.dp)).clipToBounds()) { MarkdownText(part.plan, bubble = true) }
                 else Text(part.text, style = MossType.body, color = c.secondary, modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp))
                 rows[i].forEach { AnswerRow(it, given = true, whole) }
                 none(i)?.let { AnswerRow(it, given = false, whole) }

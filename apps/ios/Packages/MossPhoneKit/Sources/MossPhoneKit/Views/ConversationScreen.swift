@@ -343,19 +343,23 @@ public struct ConversationScreen: View {
             }
             // The person's own message always brings the end into view; anything else (an answer, a status line) only when
             // they were at the end already, so reading further up is never pulled away.
-            // Their own message takes them to the end; it is drawn at once.
+            // Their own message takes them to the end as they send it; it is drawn at once. (One that waited over the box comes in here later, when
+            // the agent takes it: they may be reading again by then.)
+            .onChange(of: model.sentRevision) { _, _ in
+                if topBot != nil, followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
+                gliding = ProcessInfo.processInfo.systemUptime + 0.6
+                leftInitialPosition = true
+                atEnd = true
+                unseenAnswer = false
+                withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
+            }
             .onChange(of: oldest, initial: true) { _, card in hold.asking = card }
             .onDisappear { hold.drop() }
             .onChange(of: model.messages.last?.id) { old, _ in
                 guard let last = model.messages.last, old != nil || model.loaded && !startsAtTop && scrollTarget == nil else { return }
-                if last.role == .user {
-                    if topBot != nil, followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
-                    gliding = ProcessInfo.processInfo.systemUptime + 0.6
-                    leftInitialPosition = true
-                    atEnd = true
-                    unseenAnswer = false
-                    withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
-                } else if followsEnd {
+                if followsEnd {
+                    // On its way there already for the message just sent.
+                    if last.role == .user, ProcessInfo.processInfo.systemUptime < gliding { return }
                     withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
                 } else if !atEnd, last.role == .bot || last.role == .agent {
                     unseenAnswer = true
@@ -1358,8 +1362,8 @@ struct AnsweredQuestionRow: View {
             ForEach(parts.indices, id: \.self) { i in
                 VStack(alignment: .leading, spacing: 4) {
                     Group {
-                        // A plan that is over: its first part, and the rest at a press.
-                        if let plan = parts[i].plan { MarkdownText(plan).frame(maxHeight: whole ? nil : 140, alignment: .top).clipped() } else {
+                        // A plan that is over: its first part, and the rest at a press. Its headings are as they were while it waited, the words' own size.
+                        if let plan = parts[i].plan { MarkdownText(plan).environment(\.replyStyle, .bubbles).frame(maxHeight: whole ? nil : 140, alignment: .top).clipped() } else {
                             Text(verbatim: parts[i].text).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                         }
                     }
