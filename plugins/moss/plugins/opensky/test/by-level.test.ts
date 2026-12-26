@@ -189,7 +189,11 @@ describe("OpenSky's js tool by approval level, through MOSS", () => {
       expect(text(first)).toContain(SHORT_LINE);
       expect(text(first)).not.toContain(ASK_ONLY_IF_COVERED);
       expect(text(first).endsWith("ran")).toBe(true);
-      // Only the server's first reply carries the guide.
+      // Its next reply has the guide again only when the level is another: the other level's own.
+      expect(text(await run("automatic"))).toBe("ran");
+      const asks = text(await run("ask"));
+      expect(asks).toContain(ASK_ONLY_IF_COVERED);
+      expect(asks.endsWith("ran")).toBe(true);
       expect(text(await run("ask"))).toBe("ran");
     } finally { w.close(); }
   });

@@ -4,9 +4,12 @@
 // tool without it is served exactly as before; an unknown level key or a text over a description's size refuses the field
 // for that tool (said once in the plugin's log); the server's tools are listed once however many levels ask; and each
 // `tools/call` carries the session's level as `_meta["moss/level"]` and the calling session as
-// `_meta["moss/session"]`, nothing else in `_meta`.
+// `_meta["moss/session"]`. A preloaded level-specific description can also be acknowledged by its digest.
 // Temp homes, the fake approval broker and an in-memory secret store; nothing opens a window.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { inProcessBridgeServer } from "../../agents/bridge/in-process";
+import { agentPluginTools } from "../../agents/plugin-reach";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -48,7 +51,7 @@ function listed(extra: Record<string, unknown> = {}) {
   ];
 }
 
-async function world(computers: string[] = ["Studio"]) {
+async function world(computers: string[] = ["Studio"], preload = false) {
   const home = mkdtempSync(join(tmpdir(), "moss-by-level-"));
   temps.push(home);
   const files: Record<string, unknown> = {
@@ -90,11 +93,12 @@ async function world(computers: string[] = ["Studio"]) {
   const log: string[] = [];
   const pluginLog: string[] = [];
   const mcp = new PluginMcp({
+    ...(preload ? { availability: (_server: string, name: string) => name === "shortstar" ? "always" as const : undefined } : {}),
     registry: opened.registry, host: {} as never, stdio: stdio as never, self: () => "Studio", computers: () => computers,
     log: (l) => log.push(l), pluginLog: (_id, l) => pluginLog.push(l),
   });
   await mcp.refresh();
-  return { mcp, seen, log, pluginLog, close: () => { mcp.close(); opened.close(); } };
+  return { mcp, seen, log, pluginLog, registry: opened.registry, close: () => { mcp.close(); opened.close(); } };
 }
 
 const descriptionOf = (w: Awaited<ReturnType<typeof world>>, tool: string, level?: (typeof LEVELS)[number]) =>
@@ -199,6 +203,51 @@ describe("a plugin tool's description by level", () => {
 
 describe("the session's level in a plugin tool call", () => {
   const callParams = (w: Awaited<ReturnType<typeof world>>) => w.seen.filter((m) => m.method === "tools/call").map((m) => m.params);
+
+  test("only a preloaded description actually listed at the current level is acknowledged", async () => {
+    const w = await world(["Studio"], true);
+    try {
+      let level: (typeof LEVELS)[number] = "ask";
+      const def = w.mcp.servers("bot", undefined, "alpha", { level }).find((s) => s.server === SERVER)!;
+      const routed = routedMcpServer({ server: def, runner: localMcpRunner(w.mcp, () => "Studio"), session: "b_alpha", as: BOT, level: () => level });
+      const server = routed.instance as unknown as { listTools(): unknown; callTool(name: string, input: object, extra: object): Promise<unknown> };
+      const call = (name = "shortstar") => server.callTool(name, {}, {});
+      await call();
+      expect(JSON.stringify(await server.listTools())).not.toContain("descriptionShown");
+      await call();
+      await call("all5"); // on demand
+      level = "accept-edits"; // identical text, different level
+      await call();
+      level = "automatic";
+      await call();
+      const digest = createHash("sha256").update(JSON.stringify(["ask", "The full list."])).digest("hex");
+      expect(callParams(w).map((p) => (p?._meta as Record<string, unknown>)["moss/descriptionShown"])).toEqual([undefined, digest, undefined, undefined, undefined]);
+    } finally { w.close(); }
+  });
+
+  test("the in-process coding bridge acknowledges the original description before its plugin attribution", async () => {
+    const w = await world(["Studio"], true);
+    try {
+      const source = agentPluginTools({
+        servers: (kind, backend, bot, opts) => w.mcp.servers(kind, backend, bot, opts),
+        registry: w.registry, runner: localMcpRunner(w.mcp, () => "Studio"), judge: async (_s, _ctx, c) => ({ allowed: true, input: c.input }),
+      });
+      const session = { id: "s_code", kind: "coding", backend: "moss-code", computer: "Studio", root: tmpdir(), descriptionLevel: "automatic" } as const;
+      const bridge = await inProcessBridgeServer({
+        sessionInfo: () => ({}), tools: async (id) => ({ tools: await source.tools(id, session), instructions: "" }),
+        call: (id, c, shown) => source.call(id, c, { session, computer: "Studio", origin: "user", ...(shown ? { descriptionShown: shown } : {}) }),
+        sendMessage: async () => {}, listSessions: async () => ({ sessions: [] }), glossary: async () => ({ results: [], loaded: [] }),
+      }, { sessionId: session.id, name: "bridge", live: () => true });
+      const server = bridge.instance as unknown as { listTools(): { name: string; description: string }[]; callTool(name: string, input: object): Promise<unknown> };
+      const tools = await server.listTools();
+      const tool = tools.find((t) => t.name === `${SERVER}__shortstar`)!;
+      expect(tool.description).toBe("The short list. (from the plugin levels)");
+      expect(tool).not.toHaveProperty("descriptionDigest");
+      await server.callTool(tool.name, {});
+      const digest = createHash("sha256").update(JSON.stringify(["automatic", "The short list."])).digest("hex");
+      expect(callParams(w)).toEqual([{ name: "shortstar", arguments: {}, _meta: { "moss/session": "s_code", "moss/level": "automatic", "moss/descriptionShown": digest } }]);
+    } finally { w.close(); }
+  });
 
   test("each call carries `moss/level` and the calling session in `_meta`, nothing else", async () => {
     const w = await world();
