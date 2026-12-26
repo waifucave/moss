@@ -283,10 +283,16 @@ struct MoveIntoProject: View {
     @State private var listing: ProjectList?
     @State private var failed = false
     @State private var busy = false
+    @State private var host: PairedComputer?
+    @State private var creating = false
+    @State private var made: SessionRow?
     var body: some View {
         NavigationStack {
             List {
                 if let listing {
+                    if target == nil, host != nil {
+                        Button("New project", moss: .peopleAdd) { creating = true }
+                    }
                     if row.codingProject != nil { Button("Remove from project") { move(nil) } }
                     ForEach(listing.projects.filter { (target == nil || target == $0.id) && $0.finishedAt == nil }) { project in
                         Button { move(project.id) } label: {
@@ -296,7 +302,7 @@ struct MoveIntoProject: View {
                             }.frame(minHeight: 44)
                         }.disabled(row.codingProject?.id == project.id || project.offline == true)
                     }
-                    if listing.projects.isEmpty { Text("No projects") }
+                    if listing.projects.isEmpty && host == nil { Text("No projects") }
                 } else if !failed { ProgressView() }
                 if failed { Text("Couldn’t change this session’s project.") }
             }
@@ -304,8 +310,18 @@ struct MoveIntoProject: View {
             .navigationTitle("Move to project").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .task {
+                host = await client.pairedComputer
                 do { listing = try await client.codeProjects() }
                 catch { failed = !Task.isCancelled }
+            }
+            .sheet(isPresented: $creating, onDismiss: {
+                if let made { self.made = nil; move(made.id) }
+            }) {
+                if let host {
+                    ProjectStartSheet(client: client, host: host, sessions: sessions) { lead in
+                        made = lead; creating = false
+                    }
+                }
             }
         }.tint(.primary)
     }
@@ -314,7 +330,10 @@ struct MoveIntoProject: View {
         Task {
             defer { busy = false }
             do { try await client.moveMember(row.id, to: project); await sessions.load(); dismiss() }
-            catch { failed = true }
+            catch {
+                failed = true
+                if let latest = try? await client.codeProjects() { listing = latest }
+            }
         }
     }
 }

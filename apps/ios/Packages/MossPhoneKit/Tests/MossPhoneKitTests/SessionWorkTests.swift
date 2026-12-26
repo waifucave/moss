@@ -3,6 +3,18 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testSplitPatchNeverPairsAcrossContextOrDropsUnmatchedLines() {
+        let rows = PatchPair.rows([
+            .init(old: 1, kind: "del", text: "one"),
+            .init(old: 2, kind: "del", text: "two"),
+            .init(new: 1, kind: "add", text: "both"),
+            .init(old: 3, new: 2, kind: "context", text: "same"),
+            .init(new: 3, kind: "add", text: "three")
+        ])
+        XCTAssertEqual(rows.map { $0.before?.text }, ["one", "two", "same", nil])
+        XCTAssertEqual(rows.map { $0.after?.text }, ["both", nil, "same", "three"])
+    }
+
     func testActionSearchAndOlderEngineChoices() {
         XCTAssertTrue(CodeAction.commandsOnly("  > set"))
         XCTAssertTrue(CodeAction.commandsOnly("/usage"))

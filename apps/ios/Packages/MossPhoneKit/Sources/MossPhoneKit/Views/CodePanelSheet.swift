@@ -142,6 +142,7 @@ private struct SessionPatch: View {
     let changed: () -> Void
     @Environment(SessionsListModel.self) private var model
     @State private var seen: Bool?
+    @State private var split = false
     @State private var updating = false
     @State private var failed = false
 
@@ -150,6 +151,10 @@ private struct SessionPatch: View {
             LazyVStack(alignment: .leading, spacing: 2) {
                 if let from = file.from { Text("From \(from)").foregroundStyle(Theme.subtle) }
                 if let hunks = file.hunks, !hunks.isEmpty {
+                    Picker("Compare lines", selection: $split) {
+                        Text("Unified").tag(false)
+                        Text("Side by side").tag(true)
+                    }.pickerStyle(.segmented).padding(.bottom, 8)
                     ForEach(hunks.indices, id: \.self) { i in
                         let hunk = hunks[i]
                         if let first = hunk.lines.compactMap(\.new).first, first > 1 {
@@ -159,12 +164,16 @@ private struct SessionPatch: View {
                             }
                         }
                         Text(hunk.header).foregroundStyle(Theme.subtle).padding(.vertical, 8)
-                        ForEach(hunk.lines.indices, id: \.self) { n in
-                            let line = hunk.lines[n]
-                            let mark = line.kind == "add" ? "+" : line.kind == "del" ? "−" : " "
-                            Text(verbatim: mark + " " + Sealed.visible(line.text))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(line.kind == "add" ? Color.green.opacity(0.13) : line.kind == "del" ? Color.red.opacity(0.13) : .clear)
+                        if split {
+                            SideBySide(hunk: hunk)
+                        } else {
+                            ForEach(hunk.lines.indices, id: \.self) { n in
+                                let line = hunk.lines[n]
+                                let mark = line.kind == "add" ? "+" : line.kind == "del" ? "−" : " "
+                                Text(verbatim: mark + " " + Sealed.visible(line.text))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(line.kind == "add" ? Color.green.opacity(0.13) : line.kind == "del" ? Color.red.opacity(0.13) : .clear)
+                            }
                         }
                     }
                 } else {
@@ -195,6 +204,59 @@ private struct SessionPatch: View {
             }
         }
         .alert("Couldn’t mark these changes", isPresented: $failed) { Button("OK") {} }
+    }
+}
+
+/// Pair the two runs of a replacement in order. Never pair edits across a context line.
+struct PatchPair {
+    let before, after: SessionChanges.Line?
+    static func rows(_ lines: [SessionChanges.Line]) -> [Self] {
+        var old = [SessionChanges.Line](), new = [SessionChanges.Line](), result = [Self]()
+        func flush() {
+            for i in 0..<max(old.count, new.count) {
+                result.append(Self(before: i < old.count ? old[i] : nil, after: i < new.count ? new[i] : nil))
+            }
+            old.removeAll(keepingCapacity: true)
+            new.removeAll(keepingCapacity: true)
+        }
+        for line in lines {
+            switch line.kind {
+            case "del": old.append(line)
+            case "add": new.append(line)
+            default: flush(); result.append(Self(before: line, after: line))
+            }
+        }
+        flush()
+        return result
+    }
+}
+
+private struct SideBySide: View {
+    let hunk: SessionChanges.Hunk
+    var body: some View {
+        let rows = PatchPair.rows(hunk.lines)
+        ForEach(rows.indices, id: \.self) { i in
+            let pair = rows[i]
+            HStack(alignment: .top, spacing: 5) {
+                cell(pair.before, old: true)
+                Divider()
+                cell(pair.after, old: false)
+            }.font(.footnote.monospaced())
+        }
+    }
+    private func cell(_ line: SessionChanges.Line?, old: Bool) -> some View {
+        let mark = line?.kind == "del" ? "−" : line?.kind == "add" ? "+" : ""
+        let number = old ? line?.old : line?.new
+        let words = Sealed.visible(line?.text ?? "")
+        return HStack(alignment: .top, spacing: 5) {
+            Text(verbatim: mark + (number.map(String.init) ?? "")).foregroundStyle(Theme.subtle)
+            Text(verbatim: words).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
+        .background(mark.isEmpty ? Color.clear : (old ? Color.red : Color.green).opacity(0.13))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((old ? "Before " : "After ") + (number.map(String.init) ?? "") + " " + words)
+        .accessibilityHidden(line == nil)
     }
 }
 
