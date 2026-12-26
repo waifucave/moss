@@ -1474,8 +1474,8 @@ if (bars.length > 0) {
         if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most}; ${backing.at})`);
         else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
         else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
-        // (The small window's bar is a plain ground: nothing under it comes through at all.)
-        if (id.startsWith("screen/small-window")) { if (backing.worst > 0) problems.push(`${theme}/${id}: what lies under the small window's bar shows through it (${backing.worst} of 255)`); }
+        // (The small window's bar is a plain ground: nothing under it comes through, but for one step of a picture's own rounding.)
+        if (id.startsWith("screen/small-window")) { if (backing.worst > 1) problems.push(`${theme}/${id}: what lies under the small window's bar shows through it (${backing.worst} of 255)`); }
         else if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
         if ((backing.ground < 128) !== (theme === "dark")) problems.push(`${theme}/${id}: the bar was measured on a ground of ${backing.ground}, which is not ${theme}`);
         // The check still sees: the same bar without its blur, in the same page, lets the line's edge through far over the limit. Taken in the first
