@@ -1609,8 +1609,8 @@ importers:
   plugins/moss/plugins/trigger-page:
     dependencies:
       '@waifucave/clover-web':
-        specifier: 0.0.153
-        version: 0.0.153
+        specifier: 0.0.155
+        version: 0.0.155
     devDependencies:
       '@types/bun':
         specifier: 1.4.4

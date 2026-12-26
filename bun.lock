@@ -959,7 +959,7 @@
       "name": "@waifucave/moss-plugin-trigger-page",
       "version": "0.0.0",
       "dependencies": {
-        "@waifucave/clover-web": "0.0.153",
+        "@waifucave/clover-web": "0.0.155",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
