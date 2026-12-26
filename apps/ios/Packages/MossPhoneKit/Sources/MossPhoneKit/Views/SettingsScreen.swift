@@ -280,7 +280,7 @@ public struct SettingsScreen: View {
                 }
             }
         }
-        .searchable(text: $query, prompt: "Find a setting")
+        .modifier(FootSearch(words: $query, own: model.app == .moss))
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1015,5 +1015,22 @@ private struct AppIconPickerRow: View {
         }
         .disabled(changing || !UIApplication.shared.supportsAlternateIcons)
         .padding(.vertical, 4)
+    }
+}
+
+/// Settings' search: in MOSS at the page's foot on every device, as the Library's; in MOSS Code where the system puts it.
+private struct FootSearch: ViewModifier {
+    @Binding var words: String
+    let own: Bool
+    @FocusState private var typing: Bool
+    func body(content: Content) -> some View {
+        if own {
+            content
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    PageSearch(words: $words, prompt: "Find a setting", id: "settings-search", typing: $typing)
+                        .padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width)
+                }
+                .scrollDismissesKeyboard(.interactively)
+        } else { content.searchable(text: $words, prompt: "Find a setting") }
     }
 }

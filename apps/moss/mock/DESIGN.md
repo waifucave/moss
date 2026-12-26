@@ -369,6 +369,8 @@ What the Library is (the owner's earlier words, by the controlling session's not
 
 Full screen: MOSS's own and a bot's. iPhone and iPad: over the whole screen instead of a sheet, closed by the cross (a bot's: Done); on a page wider than the reading column the cards stand in it. Mac: MOSS's own filled the window already; a bot's does now as well, the same frame, with "Back to app", and the bot's face and name over the list. A bot's look and name, and MOSS Code's Settings on the phones, stay as they were.
 
+MOSS's search ("Find a setting") stands at the foot on every device, the Library's pill: on the iPhone and the iPad under the cards, on the Mac under the list of sections. In MOSS Code it stays where it was.
+
 ## Memory and Screen (iPhone and iPad, 2026-12-24)
 
 Memory in the bot's settings: its files as rows of a card, each opens to its text in place, read only. Screen: the picture of the bot's page with the rim, under it the page's title, "Live" with a green dot, and the address. With the window filled (iPad, Mac; the owner, 2026-12-25) the picture runs from the window's edge to the signs, without corners or rim, down to its foot, and scrolls where it is taller; on the iPad its title, address and "Live" then stand in the head beside "Screen", on the Mac "Live" stays on the picture and where it comes from under it. To build: neither is served to a phone yet (`memory`, `screenNow` in `EngineClient`).
