@@ -960,6 +960,27 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 
 /** The scenes a run draws: those whose name starts with `only` (or with one of several, parted by commas); with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "paste-picture") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
+    const box = document.querySelector(".composer textarea");
+    const paste = (file) => {
+      const data = new DataTransfer();
+      data.items.add(file);
+      box.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    };
+    const canvas = document.createElement("canvas");
+    canvas.width = 360; canvas.height = 200;
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#f3eddf"; pen.fillRect(0, 0, 360, 200);
+    pen.fillStyle = "#234737"; pen.font = "28px system-ui"; pen.fillText("Shopping list", 20, 45);
+    pen.font = "22px system-ui"; pen.fillText("Basil, tomatoes and pasta", 20, 100);
+    const png = await new Promise((ok) => canvas.toBlob(ok));
+    paste(new File([png], "Shopping list.png", { type: "image/png" }));
+    for (let i = 0; i < 80 && !document.querySelector(".staged img"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!document.querySelector(".staged img")) throw new Error("The pasted picture didn't appear");
+    paste(new File([""], "Empty.png", { type: "image/png" }));
+    for (let i = 0; i < 80 && !document.querySelector(".composer__why"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!document.querySelector(".composer__why")) throw new Error("No reason for the empty picture");
+  })()` }];
   // MOSS's look in one short run: a chat, one read half way, a card, a question, the strip's pages, the settings and a bot's look.
   if (only === "design") return SCENES.filter((x) => ["conversation", "long-scrolled", "question", "ma2-panel", "ma2-panel-routines", "ma2-panel-library", "ma2-panel-names", "ma2-bell", "ma2-file-tabs", "ma2-replies", "ma2-replies-thread", "ma2-replies-held", "settings-screen", "ma2-settings-bot"].includes(x.name))
     // The first window's card takes a moment to say how high it is.
@@ -1300,7 +1321,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : readme ? SIZES.slice(0, 1) : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : only === "paste-picture" ? [{ name: "usual", width: 1512, height: 949 } as const] : readme ? SIZES.slice(0, 1) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);

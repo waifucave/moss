@@ -202,6 +202,42 @@ describe("the MOSS composer", () => {
     expect(within(r.container).getByRole("button", { name: "Remove notes.txt" })).toBeTruthy();
   });
 
+  test("a screenshot pasted during a turn can be sent, and a refused picture stays with the reason", async () => {
+    const fake = fakeBridge();
+    const r = render(view({ ...botA, mood: "thinking" }));
+    await settle();
+    const q = within(r.container);
+    const box = q.getByRole("textbox", { name: "Message Kite" });
+    const file = new File(["png"], "screenshot.png", { type: "image/png" });
+    fake.bridge.dropAttachments = async () => [{ id: "shot", name: file.name, kind: "image" }];
+    await act(async () => { fireEvent.paste(box, { clipboardData: { files: [file] } }); });
+    const send = fake.bridge.send;
+    fake.bridge.send = async () => ({ ok: false, why: "This model can't read pictures." });
+    await act(async () => { fireEvent.click(q.getByRole("button", { name: "Send" })); });
+    const composer = within(r.container.querySelector<HTMLElement>("[data-composer]")!);
+    expect(composer.getByRole("status").textContent).toBe("This model can't read pictures.");
+    expect(q.getByRole("button", { name: "Remove screenshot.png" })).toBeTruthy();
+    fake.bridge.send = send;
+    await act(async () => { fireEvent.click(q.getByRole("button", { name: "Send" })); });
+    expect(fake.sent).toEqual([{ bot: "kite", text: "", images: ["shot"], files: [] }]);
+    expect(composer.queryByRole("status")).toBeNull();
+  });
+
+  test("an empty or failed paste says so in the box", async () => {
+    const { bridge } = fakeBridge();
+    const r = render(view(botA));
+    await settle();
+    const q = within(r.container);
+    const box = q.getByRole("textbox", { name: "Message Kite" });
+    fireEvent.paste(box, { clipboardData: { files: [], types: ["image/png"] } });
+    expect(q.getByRole("status").textContent).toContain("couldn't read");
+    for (const drop of [async () => [], async () => { throw new Error("unavailable"); }, async () => ({ why: "MOSS couldn't read this paste." })]) {
+      bridge.dropAttachments = drop;
+      await act(async () => { fireEvent.paste(box, { clipboardData: { files: [new File(["x"], "image.png")] } }); });
+      expect(q.getByRole("status").textContent).toContain("MOSS couldn't");
+    }
+  });
+
   test("the microphone stands where Send stands while there is nothing to send", async () => {
     fakeBridge();
     const r = render(view(botA));

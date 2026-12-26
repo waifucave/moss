@@ -170,6 +170,17 @@ describe("the conversation", () => {
     expect(await engine.replyThread("juniper", "s_x:999")).toBeUndefined();
   });
 
+  test("pictures go to a model that takes them, with a reason before sending to a text model or exceeding a message's size", async () => {
+    const { engine, e } = await setup([], undefined, { models: [{ id: "openai/gpt-5.4-mini", images: false }, { id: "anthropic/claude-sonnet", images: true }] });
+    const picture = { mediaType: "image/png" as const, data: "iVBORw0KGgo=" };
+    expect(await engine.send("kite", "look", "p1", [picture])).toMatchObject({ ok: false, why: expect.stringContaining("model can't read pictures") });
+    const big = { ...picture, data: "A".repeat(4 * 1024 * 1024) };
+    expect(await engine.send("juniper", "look", "p2", [big, big])).toMatchObject({ ok: false, why: expect.stringContaining("too large") });
+    expect(e.calls().filter((c) => c.method === "user.send")).toHaveLength(0);
+    expect(await engine.send("juniper", "look", "p3", [picture])).toEqual({ ok: true });
+    expect(e.calls().find((c) => c.method === "user.send")?.params).toMatchObject({ images: [picture] });
+  });
+
   test("files go with the words, and the engine's own sentence about a refused file is the reason shown, as it is", async () => {
     const { engine } = await setup();
     expect(await engine.send("kite", "see this", "m2", [], [{ path: "/Users/x/a.pdf" }])).toEqual({ ok: true });

@@ -12,7 +12,7 @@ import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { AccessIcons, MessageId, MessageReactions, MessageReply, pairJoinNotice, type LibraryItem, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import {
-  ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
+  ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, NDJSON_MAX_LINE_BYTES, PICTURE_FRAME_NOTIFICATION, STAGE_IMAGE_B64_MAX_LENGTH, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
 } from "@waifucave/moss-protocol";
 import { CLIENT_ERR, RpcCallError } from "./client";
@@ -1457,14 +1457,38 @@ export class MossEngine {
     const started = Date.now();
     try {
       const answers = replyTo === undefined ? undefined : this.messageIdOf(replyTo);
-      await client.request("user.send", { to: { bot }, text, clientMessageId, ...(answers !== undefined ? { replyTo: answers, ...(on !== undefined ? { replyOn: on } : {}) } : {}), ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) }, 30_000);
+      const params = { to: { bot }, text, clientMessageId, ...(answers !== undefined ? { replyTo: answers, ...(on !== undefined ? { replyOn: on } : {}) } : {}), ...(files.length > 0 ? { files } : {}) };
+      if (images.length) {
+        // Each picture has to fit when staged, and all of them travel in one request. Count the
+        // base64 without making another copy of it. Leave room for the largest request id.
+        const envelope = { jsonrpc: "2.0", id: Number.MAX_SAFE_INTEGER, method: "user.send", params: { ...params, images: images.map(({ mediaType }) => ({ mediaType, data: "" })) } };
+        if (images.some((i) => i.data.length > STAGE_IMAGE_B64_MAX_LENGTH) ||
+            images.reduce((n, i) => n + i.data.length, Buffer.byteLength(JSON.stringify(envelope))) > NDJSON_MAX_LINE_BYTES) {
+          return { ok: false, why: images.length === 1 ? "This picture is too large to send. Try a smaller picture." : "These pictures are too large to send together. Try fewer or smaller pictures." };
+        }
+        // Match the phone's composer. An unlisted model still gets the chance to take a picture.
+        const record = this.records.get(bot);
+        const list = await client.request<{ models: { id: string; images: boolean }[]; default?: string }>("models.list", { session: record?.mainSession }).catch(() => undefined);
+        const current = record?.model ?? list?.default;
+        if (list?.models.find((m) => m.id === current)?.images === false) return { ok: false, why: "This model can't read pictures. Choose another model or remove the picture." };
+      }
+      await client.request("user.send", images.length ? { ...params, images } : params, 30_000);
       return { ok: true };
     } catch (err) {
       // One line: how it failed and after how long, never the error's own words (an engine's error can quote the call).
       const how = err instanceof RpcCallError ? (err.code === CLIENT_ERR.TIMEOUT ? "no answer in time" : err.code === CLIENT_ERR.CLOSED ? "the connection closed" : `the engine refused (code ${err.code})`) : "failed";
       this.log(`send: the engine took nothing (${how}, ${Date.now() - started} ms after the call)`);
       // The engine's plain sentence about a file (too many, too big, a folder, MOSS's own) is shown as it is.
-      if (err instanceof RpcCallError && (err.data as { code?: unknown } | undefined)?.code === "file_reference_invalid") return { ok: false, why: err.message };
+      if (err instanceof RpcCallError) {
+        switch ((err.data as { code?: unknown } | undefined)?.code) {
+          case "file_reference_invalid": return { ok: false, why: err.message };
+          case "image_input_unsupported": return { ok: false, why: "This model can't read pictures. Choose another model or remove the picture." };
+          case "image_too_large": return { ok: false, why: "This picture is too large to send. Try a smaller picture." };
+          case "image_data_invalid": case "image_type_mismatch": case "image_type_unsupported":
+            return { ok: false, why: "MOSS couldn't read this picture. Try a PNG, JPEG or WebP picture." };
+          case "image_reference_invalid": case "image_stage_failed": return { ok: false, why: "MOSS couldn't attach this picture. Try another copy." };
+        }
+      }
       return { ok: false, why: notServed(err) ? "Sending isn't served by this engine yet." : "The engine didn't take the message." };
     }
   }

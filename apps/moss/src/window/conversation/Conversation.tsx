@@ -42,7 +42,7 @@ import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/c
 import { answersWith, BotQuestionCard, optionsIn } from "./BotQuestionCard";
 import { useCardHold } from "../../../../../plugins/moss/plugins/conversation/client/card-hold";
 import { Face, faceMotion, STEADY_FPS } from "../faces/Face";
-import { bridge, dividerTime } from "../bridge";
+import { bridge, dividerTime, receiveFiles } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
@@ -1118,6 +1118,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   }, [text, props.small, props.card?.id]);
   const [images, setImages] = useState<Attached[]>([]);
   const [files, setFiles] = useState<Attached[]>([]);
+  const receiving = useRef(0);
   const [why, setWhy] = useState<string | undefined>(undefined);
   const [holding, setHolding] = useState(false);
   /** The dimmed microphone was pressed: why it is dimmed stands above the box. */
@@ -1146,18 +1147,28 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     return () => { smallStop.current = undefined; };
   });
   const send = async (): Promise<void> => {
+    if (receiving.current > 0) { setWhy("The attachment is still loading. Send again when it appears."); return; }
     const t = text.trim();
     if (t === "" && images.length === 0 && files.length === 0) return;
     // A refusal (the press check's, the engine's) keeps the words and the pictures here and says why; a call that fails outright says
     // so the same way, and pressing Send again is a new press.
     props.leaving.current++;
+    setWhy(undefined);
     // The first message written on a file's page takes the file along, so the bot knows which one is meant.
     // (Only where the app can hand a file of its own on.)
     const about = bridge().handFile !== undefined && props.about !== undefined && told.current !== props.about.name && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
     const plain = images.length === 0 && files.length === 0 && about === undefined && props.answers === undefined;
     const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers, ...(props.on !== undefined ? [props.on] : [])] : about !== undefined ? [about] : []) as [ShownFile?, string?, HeldBubble?])))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
-    if (r.ok) { props.onAnswered?.(); told.current = props.about?.name; setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else { props.leaving.current--; if ("about" in r) told.current = props.about?.name; setWhy(r.why); }
+    if (r.ok) {
+      props.onAnswered?.();
+      told.current = props.about?.name;
+      setText("");
+      // Another picture can arrive while this message is on its way.
+      setImages((now) => now.filter((i) => !images.includes(i)));
+      setFiles((now) => now.filter((f) => !files.includes(f)));
+      bridge().menuAction?.({ bot: props.bot.id, draft: "" });
+    } else { props.leaving.current--; if ("about" in r) told.current = props.about?.name; setWhy(r.why); }
   };
   // What the window keeps (names and ids): a message carries at most 4 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
@@ -1189,6 +1200,32 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     setWhy(said.length > 0 ? said.join(" ") : undefined);
   };
   const { brought, onBrought } = props;
+  const receive = async (files: File[]): Promise<void> => {
+    receiving.current++;
+    const got = await receiveFiles(files);
+    receiving.current--;
+    if (draftBot.current !== props.bot.id) { bridge().releaseAttachments(got.items.map((item) => item.id)); return; }
+    if (got.why !== undefined) setWhy(got.why);
+    else take(got.items);
+  };
+  const paste = (data: DataTransfer | null): boolean => {
+    const files = [...(data?.files ?? [])];
+    if (!files.length) {
+      const items = [...(data?.items ?? [])].filter((i) => i.kind === "file");
+      for (const item of items) {
+        const file = item.getAsFile();
+        if (!file) { setWhy("MOSS couldn't read this paste. Try another copy."); return true; }
+        files.push(file);
+      }
+    }
+    if (!files.length) {
+      if (!data?.types?.some((t) => t === "Files" || t.startsWith("image/"))) return false;
+      setWhy("MOSS couldn't read this paste. Try another copy.");
+      return true;
+    }
+    void receive(files);
+    return true;
+  };
   useEffect(() => {
     if (brought === undefined) return;
     onBrought?.();
@@ -1200,10 +1237,8 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   useEffect(() => {
     if (props.card === undefined) return;
     const onPaste = (e: ClipboardEvent): void => {
-      const pasted = [...(e.clipboardData?.files ?? [])];
-      if (pasted.length === 0 || (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]") !== null)) return;
-      e.preventDefault();
-      void bridge().dropAttachments(pasted).then(take);
+      if (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]") !== null) return;
+      if (paste(e.clipboardData)) e.preventDefault();
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -1242,7 +1277,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     e.stopPropagation();
     const dropped = [...e.dataTransfer.files];
     if (dropped.length === 0) return;
-    void bridge().dropAttachments(dropped).then(take);
+    void receive(dropped);
   };
   return (
     <div ref={props.dock} className="composer" data-composer data-answers={props.answers} data-small={props.small || undefined} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
@@ -1292,12 +1327,8 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
         {props.compact || text !== "" ? null : <span className="composer__line" aria-hidden="true">{MAC ? "⌘" : "Ctrl"}<ReturnSign size={18} />for new line</span>}
         <textarea ref={field} autoFocus={props.compact} rows={1} placeholder={props.answers !== undefined ? "Reply" : `Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} onPaste={(e) => {
           // Files pasted into the box attach like dropped ones; text pasted with them still lands in the field.
-          const pasted = [...(e.clipboardData?.files ?? [])];
-          if (pasted.length === 0) return;
           const data = e.clipboardData;
-          const pastedText = typeof data?.getData === "function" ? data.getData("text/plain") : "";
-          if (pastedText.length === 0) e.preventDefault();
-          void bridge().dropAttachments(pasted).then(take);
+          if (paste(data) && !data?.getData?.("text/plain")) e.preventDefault();
         }} aria-label={`Message ${props.bot.name}`} />
         {/* One of the two: with something to send it is Send, and Escape still stops. */}
         {turnLive && (props.compact || (text.trim() === "" && images.length === 0 && files.length === 0)) ? (

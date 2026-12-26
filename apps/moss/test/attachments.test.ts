@@ -5,12 +5,43 @@ import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PICTURE_MAX_BYTES, PickedAttachments, STORE_FILES_MAX, STORE_IMAGES_MAX } from "../src/main/attachments";
+import { readDrop } from "../src/main/dropped";
+import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-attach-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const file = (name: string, body = "x"): string => { const p = join(dir, name); writeFileSync(p, body); return p; };
 
 describe("the store of picked attachments", () => {
+  test("a screenshot without a path keeps its bytes in main, beside a file with a path", async () => {
+    const a = new PickedAttachments();
+    const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const shot = new File([bytes], "image.png", { type: "image/png" });
+    const path = file("notes.txt");
+    const items = await readDrop([shot, new File([], "notes.txt")], (f) => f === shot ? "" : path);
+    if (!Array.isArray(items)) throw new Error(items.why);
+    const got = await a.takeDrop(items, async () => undefined, () => "thumbnail");
+    if (!Array.isArray(got)) throw new Error(got.why);
+    expect(got).toEqual([{ name: "image.png", kind: "image", preview: "thumbnail", id: expect.any(String) }, { name: "notes.txt", kind: "file", id: expect.any(String) }]);
+    expect(a.images.get(got[0]!.id)).toEqual({ name: "image.png", mediaType: "image/png", data: Buffer.from(bytes).toString("base64") });
+    a.release(got.map((g) => g.id));
+    expect(a.images.size + a.files.size).toBe(0);
+  });
+
+  test("a paste too large to read or stage, an empty picture and an unreadable kind each have a reason", async () => {
+    const a = new PickedAttachments();
+    const picture = (n: number) => new File([new Uint8Array(n)], "image.png", { type: "image/png" });
+    for (const f of [picture(0), picture(PICTURE_MAX_BYTES + 1), new File(["x"], "image.tiff", { type: "image/tiff" })]) {
+      expect(await readDrop([f], () => "")).toMatchObject({ why: expect.stringMatching(/couldn't read|too large/) });
+    }
+    for (const n of [10, STAGE_IMAGE_MAX_BYTES + 1]) {
+      const items = await readDrop([picture(n)], () => "");
+      if (!Array.isArray(items)) throw new Error(items.why);
+      expect(await a.takeDrop(items, async () => undefined, () => undefined)).toMatchObject({ why: expect.stringContaining(n === 10 ? "couldn't read" : "too large") });
+    }
+    expect(a.images.size).toBe(0);
+  });
+
   test("a picture comes with a small one of it where one could be made; a file, and a picture nothing could be made of, with none", async () => {
     const a = new PickedAttachments();
     const small = async (path: string) => (path.endsWith("broken.png") ? Promise.reject(new Error("no")) : "data:image/png;base64,QUJD");

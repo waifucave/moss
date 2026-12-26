@@ -3,6 +3,7 @@
 // (`moss-sealed://card/…`) its own channel, and nothing to any other document. There is no generic call: the page can ask
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { readDrop } from "./dropped";
 import type { Attached, MossBridge, MossView, Message, PictureFrameView, ShowWhat, ShownFile } from "../shared/view";
 
 const where = location.protocol;
@@ -103,7 +104,10 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     fileInFront: (close) => { closeFile = close; ipcRenderer.send("moss:file-in-front", { front: close !== undefined }); },
     pickAttachments: () => ipcRenderer.invoke("moss:pick-attachments"),
     releaseAttachments: (ids) => ipcRenderer.send("moss:release-attachments", { ids }),
-    dropAttachments: (dropped) => ipcRenderer.invoke("moss:drop-attachments", { paths: dropped.map((f) => { try { return webUtils.getPathForFile(f); } catch { return ""; } }).filter((p) => p !== "") }),
+    dropAttachments: async (dropped) => {
+      const items = await readDrop(dropped, (f) => webUtils.getPathForFile(f));
+      return Array.isArray(items) ? ipcRenderer.invoke("moss:drop-attachments", { items }) : items;
+    },
     createBot: (name, model, face, effort, instructions) => ipcRenderer.invoke("moss:create-bot", { name, ...(instructions ? { instructions } : {}), ...(effort ? { effort } : {}), ...(face ? { face } : {}), ...(model !== undefined ? { model } : {}) }),
     placeBot: (bot, to) => ipcRenderer.send("moss:place-bot", { bot, pinned: to.pinned, index: to.index }),
     pinBot: (bot, pinned) => ipcRenderer.send("moss:pin-bot", { bot, pinned }),
