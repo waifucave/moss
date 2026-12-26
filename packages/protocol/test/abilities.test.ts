@@ -47,6 +47,12 @@ test("phone talks use only the five paired audio calls, never the window's strea
   for (const m of phone) expect([m.userOnly, LIVES.get(m.name)?.paired]).toEqual([true, "talk with a session"]);
 });
 
+test("the paired phone's simulator is a viewer only", () => {
+  const methods = [...MOSS_METHODS.values()].filter((m) => /simulator/i.test(m.name) && m.roles.includes("remote"));
+  expect(methods.map((m) => m.name).sort()).toEqual(["session.simulatorFrames", "session.simulators", "session.stopSimulator", "session.watchSimulator"]);
+  for (const m of methods) expect([m.userOnly, LIVES.get(m.name)?.paired]).toEqual([true, "watch an iOS simulator"]);
+});
+
 test("a phone looks at a file of the library small as it opens one, and only reads", () => {
   const calls = ["library.preview", "library.read"].map((name) => MOSS_METHODS.get(name)!);
   for (const m of calls) expect([m.roles, m.userOnly, m.capability]).toEqual([["app", "remote"], true, "conversation.*"]);

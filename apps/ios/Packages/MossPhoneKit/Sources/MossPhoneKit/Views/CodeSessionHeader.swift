@@ -59,6 +59,9 @@ struct CodeSessionHeader: View {
         if let board, board.list != nil {
             panels.append(Entry(title: "Overview", icon: .panel) { board.showing = .overview })
             if board.voiceReady { panels.append(Entry(title: "Voice conversation", icon: .voiceWave) { board.showing = .voice }) }
+            if board.features.contains("simulator") {
+                panels.append(Entry(title: "Device preview", icon: .phone) { board.showing = .simulator })
+            }
             panels.append(Entry(title: "Export session", icon: .share) { board.showing = .export })
             panels.append(Entry(title: "Background tasks", icon: .terminal) { board.showing = .tasks })
             if board.features.contains("terminals") { panels.append(Entry(title: "Terminal", icon: .terminal) { board.showing = .terminal }) }

@@ -210,6 +210,11 @@ most half a second of 24 kHz mono signed 16-bit little-endian PCM per call. Read
 phone to clear waiting playback before playing the next samples. Closing the view, backgrounding the phone or losing the connection
 ends the conversation. The ordinary plugin stream and send-as-user calls remain unavailable to the phone.
 
+With `simulator`, `session.simulators` lists the already running devices that Device Preview can show on the linked Mac running
+the coding session. `session.watchSimulator` takes the session ID and device UDID. Only its connection reads the bounded AVCC
+pieces from `session.simulatorFrames` or ends the watch with `session.stopSimulator`. There is no remote input or installation
+operation. The phone releases the watch when it leaves the picture.
+
 - `agent.startPrivate` starts a private chat on the linked environment. Never substitute an ordinary start. Only that phone's private IDs
   come back with its features. `session.closePrivate` names one of them. The last connection holding those chats may be away for one minute.
 - `terminal.open` takes the session, its environment and the size. The engine supplies the working folder. `terminal.join` follows an agent tab.

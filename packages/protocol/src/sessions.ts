@@ -1012,6 +1012,29 @@ export const SESSIONS_METHODS = {
     result: z.object({ items: z.array(z.object({ n: z.number().int().positive(), name: utf16(255, 1), preview: utf16(PICTURE_PREVIEW_B64_MAX_LENGTH, 1) })).max(8) }),
     doc: "Small checked previews of pictures read by one tool call, just after its step. No original, path or reasoning.",
   }),
+  sessionSimulators: defineMethod({
+    name: "session.simulators", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId }),
+    result: z.object({ devices: z.array(z.object({ udid: utf16(36, 36), name: utf16(256, 1), runtime: utf16(128, 1) })).max(64) }),
+    doc: "The running iOS simulators which the linked Mac can show for this coding session. Nothing is installed or booted.",
+  }),
+  sessionWatchSimulator: defineMethod({
+    name: "session.watchSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId, udid: utf16(36, 36) }),
+    result: z.object({ watch: utf16(64, 1) }),
+    doc: "Watch an already booted simulator using the enabled Device Preview plugin. A phone receives pictures only.",
+  }),
+  sessionSimulatorFrames: defineMethod({
+    name: "session.simulatorFrames", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ watch: utf16(64, 1) }),
+    result: z.object({ data: utf16(350_000).optional(), ended: z.literal(true).optional() }),
+    doc: "Read a bounded base64 piece of the simulator's AVCC stream on this connection. An empty reply just means no new picture.",
+  }),
+  sessionStopSimulator: defineMethod({
+    name: "session.stopSimulator", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ watch: utf16(64, 1) }), result: Ok,
+    doc: "End this phone's preview. The simulator stays running.",
+  }),
   sessionFindFiles: defineMethod({
     name: "session.findFiles", owner: "D", roles: ["remote"], userOnly: true, chat: "reads",
     params: z.strictObject({

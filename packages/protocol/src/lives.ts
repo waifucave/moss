@@ -101,6 +101,7 @@ const LINES: Lines = [
   // (A talk: the microphone, the voice and what is open are this device's. The session may be any of the person's: what they say goes there as their message does.)
   [{ of: "here" }, "talk.open talk.end talk.list talk.allow"],
   [{ of: "here", paired: "talk with a session" }, "talk.phoneReady talk.phoneOpen talk.phoneWrite talk.phoneRead talk.phoneEnd"],
+  [{ of: "here", paired: "watch an iOS simulator" }, "session.simulators session.watchSimulator session.simulatorFrames session.stopSimulator"],
   [{ of: "session", key: "id", older: "end" }, "session.stop"],
   // (A read of one that is away answers from here with why.)
   [{ of: "session", key: "id", older: "work", elseHere: true }, "session.diff session.turnChanges session.changes session.branches session.points session.tasks session.taskSteps session.taskOutput session.servers"],

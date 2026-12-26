@@ -5,10 +5,12 @@ import SwiftUI
 final class WorkBoard {
     enum Place: Identifiable {
         case edits([String]), file(FolderMatches.Hit)
+        case simulator
         case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, voice, detail(SessionWork.Row)
         var id: String {
             switch self {
             case .overview: "overview"
+            case .simulator: "simulator"
             case .edits: "edits"
             case .file(let hit): "file-" + hit.id
             case .tasks: "tasks"
@@ -330,6 +332,7 @@ private struct WorkPanel: View {
             Group {
                 switch place {
                 case .overview: WorkOverview(board: board, controls: controls)
+                case .simulator: DevicePreviewScreen(board: board, environment: controls.row.computer)
                 case .edits(let calls): TurnChangesView(board: board, calls: calls)
                 case .file(let hit):
                     SessionFolder(session: board.id, path: hit.target.folder, openOnLoad: hit.target.file)

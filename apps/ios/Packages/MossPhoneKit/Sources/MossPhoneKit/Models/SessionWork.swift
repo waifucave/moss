@@ -158,6 +158,10 @@ public struct AnswerPins: Decodable, Sendable {
 }
 
 public protocol SessionWorkClient: Sendable {
+    func simulators(_ id: String) async throws -> SimulatorList
+    func watchSimulator(_ id: String, udid: String) async throws -> String
+    func simulatorFrames(_ watch: String) async throws -> SimulatorStreamPart
+    func stopSimulator(_ watch: String) async
     func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges
     func nextMessages(_ id: String) async throws -> [String]
     func exportMessages(_ id: String) async throws -> [ChatMessage]
@@ -184,6 +188,10 @@ public protocol SessionWorkClient: Sendable {
 }
 
 public extension SessionWorkClient {
+    func simulators(_ id: String) async throws -> SimulatorList { throw SessionPanelUnavailable() }
+    func watchSimulator(_ id: String, udid: String) async throws -> String { throw SessionPanelUnavailable() }
+    func simulatorFrames(_ watch: String) async throws -> SimulatorStreamPart { throw SessionPanelUnavailable() }
+    func stopSimulator(_ watch: String) async {}
     func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges { throw SessionPanelUnavailable() }
     func nextMessages(_ id: String) async throws -> [String] { throw SessionPanelUnavailable() }
     func exportMessages(_ id: String) async throws -> [ChatMessage] { throw SessionPanelUnavailable() }

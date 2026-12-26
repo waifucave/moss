@@ -3,6 +3,16 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testReadOnlySimulatorPicturesHandleFragmentedDescriptionsAndFrames() throws {
+        var frames = SimulatorFrames()
+        let config: [UInt8] = [1, 100, 0, 30, 255, 225, 0, 2, 103, 1, 1, 0, 2, 104, 2]
+        XCTAssertEqual(try frames.add(Data([0, 0, 0])), [])
+        XCTAssertEqual(try frames.add(Data([16, 1] + config + [0, 0, 0, 7, 2, 0])), [])
+        let result = try frames.add(Data([0, 0, 2, 101, 3]))
+        XCTAssertEqual(result, [.picture(Data([0, 0, 0, 1, 103, 1, 0, 0, 0, 1, 104, 2, 0, 0, 0, 1, 101, 3]), key: true)])
+        XCTAssertThrowsError(try frames.add(Data([255, 255, 255, 255])))
+    }
+
     func testLibraryPagesKeepSourceSeparateAndDrawBoardAndTableWordsAsText() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

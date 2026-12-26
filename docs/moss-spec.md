@@ -1565,6 +1565,8 @@ the linked environment's Library. The phone chooses a name and format. The envir
 For a voice conversation the person starts on a paired phone, the environment's voice plugin and the existing talk service hold
 the conversation. The phone owns the microphone and speaker. The desktop leaves its audio devices off for that talk. Ending it,
 losing the link or turning off voice ends the streams. Cards and questions still wait for a press.
+On the linked Mac hosting a coding session, an already running iOS simulator can be viewed through the enabled Device Preview
+plugin. The picture stream is separate from the desktop panel and closes with the phone's connection. It provides no input channel.
 
 * **[D]** MOSS Code is the app for chat and code with coding agents, an app like Claude's desktop app, in which the user starts coding agents and sees and works with them in an interface, as Winter's app did (the owner, 2026-11-16, item 100). Claude's own app starts only Claude; MOSS Code starts any agent MOSS supports.
 * **[D] A session is a session with a coding agent the user picks:** any ACP agent MOSS supports (Codex, Claude Code, Cursor, Gemini, Grok, Antigravity, DeepSeek, Devin and the like, §9.3), or MOSS's own coding agent, the built-in backend (`moss-code` after the rename; the spec's earlier "Winter's coding agent"). There is no bot in MOSS Code (but a bot's read-only block on the canvas, §9.5).

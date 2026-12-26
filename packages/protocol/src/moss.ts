@@ -169,6 +169,7 @@ export const PHONE_CODE_CONTROLS: ReadonlySet<string> = new Set([
   "plugin.index.add", "plugin.index.remove", "agent.startPrivate", "session.phoneFeatures", "session.toolPreview",
   "session.findFiles", "library.create",
   "talk.phoneReady", "talk.phoneOpen", "talk.phoneWrite", "talk.phoneRead", "talk.phoneEnd",
+  "session.simulators", "session.watchSimulator", "session.simulatorFrames", "session.stopSimulator",
 ]);
 
 /** What a receiving daemon does with a `peer.call` (lane H's door, B1 of the review):

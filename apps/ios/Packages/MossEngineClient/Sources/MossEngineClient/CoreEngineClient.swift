@@ -1905,6 +1905,27 @@ public actor CoreEngineClient: EngineClient {
             before = previous
         }
     }
+    public func simulators(_ id: String) async throws -> SimulatorList {
+        try JSONDecoder().decode(SimulatorList.self, from: try await boxCall("session.simulators", ["id": id], link()))
+    }
+    public func watchSimulator(_ id: String, udid: String) async throws -> String {
+        struct Answer: Decodable { let watch: String }
+        guard let c = conn, c.state() == .up else { throw SessionPanelUnavailable() }
+        let data = try await boxCall("session.watchSimulator", ["id": id, "udid": udid], c)
+        let watch = try JSONDecoder().decode(Answer.self, from: data).watch
+        guard c === conn, !Task.isCancelled else {
+            _ = try? await boxCall("session.stopSimulator", ["watch": watch], c)
+            throw CancellationError()
+        }
+        return watch
+    }
+    public func simulatorFrames(_ watch: String) async throws -> SimulatorStreamPart {
+        guard let c = conn, c.state() == .up else { throw SessionPanelUnavailable() }
+        return try JSONDecoder().decode(SimulatorStreamPart.self, from: try await boxCall("session.simulatorFrames", ["watch": watch], c))
+    }
+    public func stopSimulator(_ watch: String) async {
+        if let c = conn, c.state() == .up { _ = try? await boxCall("session.stopSimulator", ["watch": watch], c) }
+    }
     public func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges {
         let c = try await link()
         return try JSONDecoder().decode(TurnChanges.self, from: try await boxCall("session.turnChanges", ["id": id, "calls": calls], c))
