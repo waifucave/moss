@@ -3557,6 +3557,14 @@
                   "said": {
                     "type": "string",
                     "maxLength": 1000000
+                  },
+                  "lately": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [

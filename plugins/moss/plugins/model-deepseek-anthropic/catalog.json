@@ -147,6 +147,16 @@
         "messages[].citations"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api-docs.deepseek.com/guides/kv_cache (best effort; cleared a few hours to a few days after its last use)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "deepseek-flash",
       "modelFamily": "deepseek",
       "strength": "medium"
@@ -261,6 +271,16 @@
         "messages[].citations"
       ],
       "status": "candidate",
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {}
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api-docs.deepseek.com/guides/kv_cache (best effort; cleared a few hours to a few days after its last use)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "deepseek-v4-pro",
       "modelFamily": "deepseek",
       "strength": "strong"

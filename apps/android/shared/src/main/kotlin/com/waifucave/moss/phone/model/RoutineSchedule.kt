@@ -3,7 +3,9 @@ package com.waifucave.moss.phone.model
 import org.json.JSONObject
 import java.text.DateFormat
 import java.text.DateFormatSymbols
+import java.time.Instant
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -19,15 +21,18 @@ sealed class RoutineSchedule {
     data class Every(val count: Int, val unit: Unit) : RoutineSchedule()
     /** Days as the engine counts them: 0 is Sunday. */
     data class At(val hour: Int, val minute: Int, val days: Set<Int>) : RoutineSchedule()
+    /** One moment: it runs then, once, and goes from the list. */
+    data class Once(val at: Long) : RoutineSchedule()
     data class Written(val line: String) : RoutineSchedule()
 
     /** The line the engine keeps. */
     val spec: String get() = when (this) {
         is Every -> "every $count${unit.letter}"
         is At -> "$minute $hour * * " + when (days) { EVERY_DAY -> "*"; WEEKDAYS -> "1-5"; else -> days.sorted().joinToString(",") }
+        is Once -> "at ${Instant.ofEpochMilli(at / 1000 * 1000)}"
         is Written -> line.trim()
     }
-    val complete: Boolean get() = when (this) { is Every -> count > 0; is At -> days.isNotEmpty(); is Written -> spec.isNotEmpty() }
+    val complete: Boolean get() = when (this) { is Every -> count > 0; is At -> days.isNotEmpty(); is Once -> at > System.currentTimeMillis(); is Written -> spec.isNotEmpty() }
 
     /** The same in words; a line of any other form is shown as it is written. */
     fun words(locale: Locale = Locale.getDefault()): String = when (this) {
@@ -40,6 +45,7 @@ sealed class RoutineSchedule {
             }
             "$which at ${clock(hour, minute, locale)}"
         }
+        is Once -> "Once, ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(at))}"
         is Written -> line
     }
 
@@ -60,6 +66,8 @@ sealed class RoutineSchedule {
                 val minute = number(f[0], 0..59); val hour = number(f[1], 0..23); val days = days(f[4])
                 if (minute != null && hour != null && days != null) return At(hour, minute, days)
             }
+            // The engine keeps the moment itself, whatever the person's clock said.
+            if (line.startsWith("at ")) runCatching { Instant.parse(line.drop(3).trim()) }.getOrNull()?.let { return Once(it.toEpochMilli()) }
             return Written(line)
         }
         private fun number(s: String, range: IntRange): Int? = s.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toIntOrNull()?.takeIf { it in range }

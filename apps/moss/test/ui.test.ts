@@ -143,7 +143,7 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       }
       // The strip on the right: the live picture, and in its place the routines.
       expect(f.picture).toBe(1);
-      expect(f.panel).toBe(3);
+      expect(f.panel).toBe(5);
       // MOSS registered its own key, said where it is, and reported its presence showing Juniper.
       const methods = e.calls().map((c) => c.method);
       for (const m of ["device.programKey.set", "release.record", "presence.report", "events.subscribe", "card.placement"]) expect(methods, m).toContain(m);

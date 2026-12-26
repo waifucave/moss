@@ -1,5 +1,6 @@
 // The acceptance fake's documented rules (`requestRefusal`): what the real API refuses with a 400 is refused, what its
 // docs accept is accepted. Each case names the rule in fake-anthropic.ts it exercises.
+import { NOT_IN_A_RUN } from "../../packages/core/src/runtime-sdk/turn-loop/copied-chat";
 import { describe, expect, test } from "bun:test";
 import { TITLE_INSTRUCTION } from "../../packages/core/src/agent/titles";
 import { answersTo, netCommand, netCommandCall, newestDirective, repeatsExpanded, requestRefusal, startFakeAnthropic, withoutNotifications } from "./fake-anthropic";
@@ -279,6 +280,8 @@ test("to a bot's person it sends its words with the tool, and reads what it sent
     // Asked again all the same: nothing more. With the person's next words beside the answer: those.
     expect((await ask([...over, { role: "user", content: [result] }])).content[0]).toMatchObject({ type: "text", text: "Nothing to add." });
     expect((await ask([...over, { role: "user", content: [result, { type: "text", text: "and now?" }] }])).content[0]).toMatchObject({ name: "MessagePerson", input: { text: "ACCEPTANCE-REPLY-OK" } });
+    // Refused in a routine's run, in MOSS's own words: what it wanted to send is the report it ends with.
+    expect((await ask([...over, { role: "user", content: [{ ...result, is_error: true, content: NOT_IN_A_RUN.MessagePerson }] }])).content[0]).toMatchObject({ type: "text", text: "REPORT: ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE" });
     expect((await ask([first], [])).content[0]).toMatchObject({ type: "text", text: "ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONE" });
   } finally { fake.close(); }
 });

@@ -1,6 +1,6 @@
 ---
 title: Routines
-description: A routine runs a bot with saved instructions on a schedule or when a webhook arrives. Each is a file you can read and edit. This page covers making one, the file, schedules, webhooks, missed runs and a routine's own approval level.
+description: A routine runs a bot with saved instructions on a schedule or when a webhook arrives. Each is a file you can read and edit. This page covers making one, ones that run once, the ones a bot makes by itself, the file, schedules, webhooks, missed runs and a routine's own approval level.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -11,11 +11,23 @@ A routine runs a bot with saved instructions when something happens: a time come
 
 Ask the bot in your own words: *"Every weekday at 9, sort my Downloads folder and tell me what you moved."* It writes the routine for itself and tells you.
 
+*"Remind me in 20 minutes"* or *"Look on Monday at 9 whether it's in stock"* makes one that runs once. It's gone from the list when it has run. If the environment was off or asleep at that moment, it runs as soon as it's back, and says that it's late.
+
+## Ones your bot makes by itself
+
+A bot also makes routines without being asked, when something comes back or is worth another look: a price, a delivery, a date you mentioned. It tells you in a few words, and the list says why it made each one and how many of its runs brought something. It has five of these at most, and removes them when they have no use any more. It never changes or removes one you asked for unless you say so. If the thing it was for is gone, it may pause it, and you read in the conversation that it did and why.
+
+To stop this, turn off **Starts things by itself** on the bot's page. The routines it made by itself then don't run either.
+
+## What a run knows
+
+A run starts as a copy of your conversation as it is at that moment, so you can say *"keep an eye on that"*. What the run does stays in its own thread, and only its report comes back to the bot. For work that needs nothing from your conversation the bot can leave it out, which costs less when a run finds nothing. The bot decides, and you can tell it which you want. Routines from before December 26 run without the conversation, until they are changed.
+
 ## Reports and quiet runs
 
 Each run has its own thread. The bot gets the report and writes a message in your conversation. If the bot cannot write that message, you get the original result under the routine’s name.
 
-For a quiet run, include a condition in the instructions. Try *“Check the release notes every morning. If there’s no new version, don’t reply.”* The bot can stay silent. You can still open the run in the strip on the right or ask the bot what it found.
+For a quiet run, include a condition in the instructions. Try *“Check the release notes every morning. If there’s no new version, don’t reply.”* The run then says that there is nothing to report, and the conversation doesn't hear of it. You can still open the run in the strip on the right or ask the bot what it found.
 
 ## In the strip on the right
 
@@ -23,7 +35,7 @@ Open the strip with the button at the top right of the bot's conversation. **Rou
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
-- **Edit** changes its name, its schedule, what it does, the model its runs go on, and what a run does [with no internet](#with-no-internet).
+- **Edit** changes its name, its schedule, what it does, the model its runs go on, and what a run does [with no internet](#with-no-internet). **Remove**, at its foot, takes the routine away for good after asking (on a phone it's in the same menu as Edit). What its runs did stays.
 
 ## A routine is a file
 
@@ -46,6 +58,8 @@ Read my inbox and post a short brief.
 - `timezone` is optional, such as `Europe/London`: the zone its schedule is read in.
 - `missed` is what happens to runs missed while the environment was off: `run-once` (the default) runs one of them when it's back, `skip` drops them.
 - `model` and `effort` are optional. By default, the routine uses the bot’s model and effort. To use a different model for this job, choose it under **Edit** or put its full ID in `model`. If it’s unavailable, the run uses the bot’s model and the report says so.
+- `chat` is `true` when each run starts as a copy of your conversation. Without it, a run knows the instructions alone.
+- `own` is there when the bot made it by itself, and says why.
 - `offline` is optional: `wait`, `local` or `skip` ([with no internet](#with-no-internet)).
 - Everything after the second `---` is the instructions.
 
@@ -53,10 +67,11 @@ MOSS adds an `id` line when it first reads a file without one. Keys never go in 
 
 ## Schedules
 
-A `schedule` is either an interval or a cron line:
+A `schedule` is an interval, a cron line or one moment:
 
 | Schedule | Runs |
 | :- | :- |
+| `at 2026-12-27 09:00` | once, at that time |
 | `every 15m` | every 15 minutes (`s`, `m`, `h` and `d` work) |
 | `0 8 * * 1-5` | at 8:00, Monday to Friday |
 | `30 18 * * 0` | at 18:30 on Sundays |

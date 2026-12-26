@@ -12,6 +12,7 @@ export const PHONE_LACKS = {
   picture: { why: "It moves a view in a window of that environment's own app. A phone watches and takes over the same page or screen as a live picture (browser.stream, screen.watch).", calls: "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp" },
   page: { why: "It has no view for the page of a connector's tool; it shows the tool's answer as text.", calls: "mcpApp.open mcpApp.request mcpApp.read" },
   key: { why: "It shows a key, once, to paste at that computer. No key is ever sent to a phone.", calls: "routine.webhookKey" },
+  /** One exception by name: a bot's routine, which a paired phone removes too, after asking (the owner, 2026-12-26). */
   forGood: { why: "What is deleted for good is deleted at a computer, on the card that says what goes.", calls: "session.delete bot.delete" },
   program: { why: "It is what a plugin wrote for whoever mends it, read at a computer.", calls: "plugin.logs" },
   /** Nothing about a phone stands against these. This list only gets shorter. */

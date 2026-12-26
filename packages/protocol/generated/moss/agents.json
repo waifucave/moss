@@ -2743,6 +2743,10 @@
                       "type": "string",
                       "maxLength": 4000
                     },
+                    "nothing": {
+                      "type": "boolean",
+                      "const": true
+                    },
                     "passedOver": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -2966,6 +2970,10 @@
                     "type": "string",
                     "maxLength": 4000
                   },
+                  "nothing": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "passedOver": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
@@ -3054,6 +3062,10 @@
                 "summary": {
                   "type": "string",
                   "maxLength": 4000
+                },
+                "nothing": {
+                  "type": "boolean",
+                  "const": true
                 },
                 "passedOver": {
                   "type": "integer",
@@ -3300,6 +3312,10 @@
                   "summary": {
                     "type": "string",
                     "maxLength": 4000
+                  },
+                  "nothing": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "passedOver": {
                     "type": "integer",
@@ -3599,6 +3615,10 @@
                   "summary": {
                     "type": "string",
                     "maxLength": 4000
+                  },
+                  "nothing": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "passedOver": {
                     "type": "integer",

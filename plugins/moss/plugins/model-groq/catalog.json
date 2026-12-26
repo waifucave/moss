@@ -255,6 +255,19 @@
         "defaultEffort": "medium",
         "continuation": "none"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 7200,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://console.groq.com/docs/prompt-caching (gone after two hours without use; hits are not guaranteed before that)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-oss-120b",
       "modelFamily": "gpt-oss",
       "strength": "medium"
@@ -342,6 +355,19 @@
         "defaultEffort": "medium",
         "continuation": "none"
       },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 7200,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://console.groq.com/docs/prompt-caching (gone after two hours without use; hits are not guaranteed before that)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
+      },
       "canonicalModelId": "gpt-oss-20b",
       "modelFamily": "gpt-oss",
       "strength": "weak"
@@ -428,6 +454,19 @@
         ],
         "defaultEffort": "medium",
         "continuation": "none"
+      },
+      "promptCache": {
+        "value": {
+          "how": "automatic",
+          "life": {
+            "atMostSeconds": 7200,
+            "renewedByRead": true
+          }
+        },
+        "source": "official-doc",
+        "sourceRef": "https://console.groq.com/docs/prompt-caching (gone after two hours without use; hits are not guaranteed before that)",
+        "confidence": "declared",
+        "observedAt": "2026-12-26T00:00:00Z"
       },
       "canonicalModelId": "gpt-oss-safeguard-20b",
       "modelFamily": "gpt-oss",

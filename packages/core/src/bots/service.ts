@@ -79,6 +79,7 @@ import { moveInputs, pendingPluginBots } from "./move";
 import { botOrderFile, readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
+import { ENDING_QUESTION, endingOf, wantedToSay } from "../routines/ending";
 import type { OutboxHooks } from "../links/outbox";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
@@ -123,6 +124,10 @@ export interface BotSessionContext {
   /** The session this one was started from (a side thread's bot conversation): an attached session starts on its parent's
    *  current computer. */
   readonly parentSession?: string;
+  /** The bot's conversation this session begins as a copy of (a routine's run that is to know it, `runtime-sdk/turn-loop/copied-chat.ts`). */
+  readonly copyOf?: string;
+  /** That copy is of what MOSS keeps of the conversation, in words, not of what the model has read. */
+  readonly copyInWords?: true;
   /** The device an attached session acts on, as recorded for it (`attachedComputer` of its meta); absent: its own computer. */
   readonly attachedComputer?: string;
   /** The session attached to another computer (a device id): the host records it, so a restart and a takeover keep it. */
@@ -226,6 +231,8 @@ interface RoutineResultNotice {
   failed: boolean;
   at?: number;
   note?: string;
+  lately?: string;
+  unasked?: true;
 }
 
 /** Why a bot stopped running here: switched off, or let go of for good (archived, or its plugin removed). */
@@ -279,6 +286,10 @@ export interface BotServiceOptions {
   relay?: BotRelay;
   /** Whether a session's cached prompt has expired (compaction.ts); without it, always. */
   cacheCold?(sessionId: string): boolean;
+  /** A copy of a bot's conversation begins to run on its model; the answer says it is over (`CacheTimedCompaction.reading`). */
+  copyReads?(mainSession: string): (used: boolean) => void;
+  /** Whether a conversation is so long that a copy of it would soon have to shorten itself (`routines/copy-cost.ts` `COPY_FULL`). */
+  nearlyFull?(mainSession: string, model: string): boolean;
   /** The user's home folder, which the folder tree names `home/<this computer>/` (§9.1); the OS's by default. */
   userHome?: string;
   /** Background agents and coding sessions a restart left dormant, handed over at start to be reattached (lane K's
@@ -338,6 +349,14 @@ export interface SideThreadRun {
   onSession?(id: string): void;
   /** Its result stays with whoever ran it: nothing of it is posted (a look, `own-work.ts`). */
   quiet?: true;
+  /** Of a routine its bot made in a turn nobody asked for (`TurnInput` `unasked`). */
+  unasked?: true;
+  /** The run begins as a copy of the bot's conversation as it is then. */
+  chat?: boolean;
+  /** Its report comes whatever it says: a reminder the person asked for. Otherwise one that has nothing to say is reported to nobody (`routines/ending.ts`). */
+  always?: boolean;
+  /** What its bot reads with the report, for it alone. */
+  lately?(): string;
 }
 
 /** How long a hand-back waits for the bots' running turns to end before it gives up (they stay here). */
@@ -819,12 +838,21 @@ export class BotService {
     if (run.level !== undefined) this.#sideLevels.set(session, run.level);
     const startedAt = this.#o.clock.now();
     const shellMode = this.#newShellMode();
+    // A copy of a conversation that is nearly full would shorten itself, at every run anew: the conversation is shortened first, once, for itself too. Where that
+    // can't be now (a turn runs), the run gets it as MOSS keeps it in words.
+    // (On another environment than the one that runs the bot only those words are there.)
+    let inWords = run.chat === true && computer !== this.#runner();
+    if (run.chat === true && !inWords && this.#o.nearlyFull?.(live.mainSession, chosen.model) === true) {
+      inWords = host.turnOrigin(live.mainSession) !== undefined || await host.compact(live.mainSession, "full").then((r) => r !== "compacted", () => true);
+    }
+    // (Another model or effort reads the conversation for itself.)
+    const readOver = run.chat === true && !inWords && chosen.model === eff.model && chosen.effort === eff.effort ? this.#o.copyReads?.(live.mainSession) : undefined;
     host.open({
       id: session, kind: "side-thread", bot: id, parent: live.mainSession, computer, title: run.name, routine: run.routine,
       model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }), shellMode,
-    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode)));
+    }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode, undefined, run.chat !== true ? undefined : inWords ? "words" : "copy")));
     run.onSession?.(session);
-    const ended = new Promise<TurnEnd>((resolve) => {
+    const turnOver = (): Promise<TurnEnd> => new Promise<TurnEnd>((resolve) => {
       const off = host.subscribe(session, (r) => {
         // Lost its connection and waits for it (`local-model/offline.ts`): the run isn't over, it goes on when the connection is back.
         if (r.type === "turn_ended" && r.end.held === true) return;
@@ -837,8 +865,21 @@ export class BotService {
         }
       });
     });
-    await host.deliver(session, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text: run.text });
-    const end = await ended;
+    const turn = async (text: string): Promise<TurnEnd> => {
+      const ended = turnOver();
+      await host.deliver(session, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text, ...(run.unasked === true ? { unasked: true as const } : {}) });
+      return ended;
+    };
+    let end = await turn(run.text), nothing = false;
+    // A routine that comes back says with its last message whether there is something for the conversation; one that says neither is asked, once.
+    if (end.reason === "end_turn" && run.always !== true && run.lately !== undefined) {
+      // What it tried to send the person and couldn't is its report, where its last message holds none: "I've told them" would lose it.
+      const wanted = endingOf(end.text) === undefined ? wantedToSay(host.history(session)) : "";
+      const ending = endingOf(end.text) ?? (wanted === "" ? undefined : { report: wanted }) ?? await turn(ENDING_QUESTION).then((r) => (r.reason === "end_turn" && (r.text ?? "").trim() !== "" ? endingOf(r.text) : undefined), () => undefined);
+      if (ending !== undefined && "nothing" in ending) nothing = true;
+      else if (ending !== undefined && ending.report !== "") end = { ...end, text: ending.report };
+    }
+    readOver?.(end.reason === "end_turn");
     const text = sideThreadResult(end), said = sideThreadSaid(end);
     // Only a turn that ended on its own went well; a refusal, a failure (a timeout among them), a stop or a cut-off
     // didn't (lane G's routineFailed).
@@ -847,16 +888,16 @@ export class BotService {
     // The report goes to the bot's conversation as a notification it writes up itself (to the computer running the
     // bot, wherever that is: the host forwards it, review S1); one id per side thread's result, so the restart
     // sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
-    if (run.quiet !== true) await this.#postRoutineResult(live.mainSession, {
+    if (run.quiet !== true && !nothing) await this.#postRoutineResult(live.mainSession, {
       routine: run.routine, name: run.name, sideThread: session, text, ...(said === undefined ? {} : { said }), failed, at: endedAt,
-      ...(chosen.note === undefined ? {} : { note: chosen.note }),
+      ...(chosen.note === undefined ? {} : { note: chosen.note }), ...(run.lately === undefined || failed ? {} : { lately: run.lately() }), ...(run.unasked === true ? { unasked: true as const } : {}),
     });
     await host.stop(session, "the run ended");
     this.#sideModels.delete(session);
     this.#sideLevels.delete(session);
     return {
       routine: run.routine, session, startedAt, endedAt: this.#o.clock.now(),
-      outcome: failed ? "failed" : "done", summary: said ?? text,
+      outcome: failed ? "failed" : "done", summary: nothing ? "Nothing to report." : said ?? text, ...(nothing ? { nothing: true as const } : {}),
     };
   }
 
@@ -904,7 +945,7 @@ export class BotService {
     try {
       const { seq } = await host.deliver(mainSession, {
         from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, ...(n.said === undefined ? {} : { said: n.said }), failed: n.failed,
-        notify: true, ...(n.at === undefined ? {} : { at: n.at }), ...(n.note === undefined ? {} : { note: n.note }),
+        notify: true, ...(n.at === undefined ? {} : { at: n.at }), ...(n.note === undefined ? {} : { note: n.note }), ...(n.lately === undefined ? {} : { lately: n.lately }), ...(n.unasked === true ? { unasked: true as const } : {}),
         deliveryId: routineResultId(n.sideThread),
       } as DeliveredInput);
       // A deduped retry records nothing new: seed the watch with the first record's seq, which its turn names.
@@ -1856,7 +1897,7 @@ export class BotService {
     return newSessionShellMode(this.#o.shellMode?.());
   }
 
-  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string): BotSessionContext {
+  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string, copy?: "copy" | "words"): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
     // A bot's conversation moves with the environment that runs the bots, and its context lives on: read now, never as it was when it
@@ -1873,7 +1914,7 @@ export class BotService {
       visitedChanged: (visited: readonly string[]) => {
         try { this.#o.host.setAttachedVisited?.(sessionId, visited); } catch { /* a session that has ended records nothing */ }
       },
-      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}),
+      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}), ...(copy === undefined ? {} : { copyOf: live.mainSession, ...(copy === "words" ? { copyInWords: true as const } : {}) }),
       botId: live.id,
       sessionId,
       kind,

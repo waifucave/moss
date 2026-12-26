@@ -95,7 +95,7 @@ export const ACTION_PLACES: Readonly<Record<string, Record<SettingsAppName, Plac
   "bot.order": moss("app"), "bot.setOrder": moss("app"), "bot.restore": moss("archived"), "bot.delete": moss("bot"),
   "session.delete": both("app"),
   "home.erase": both("account"), "account.signOut": both("account"),
-  "routine.list": moss("app"), "routine.get": moss("app"), "routine.edit": moss("app"),
+  "routine.list": moss("app"), "routine.get": moss("app"), "routine.edit": moss("app"), "routine.remove": moss("app"),
   "plugin.field": both("plugins"), "plugin.list": both("plugins"), "plugin.setEnabled": both("plugins"), "plugin.remove": both("plugins"),
   "plugin.index.search": both("app"), "plugin.connector.list": both("app"), "plugin.install": both("app"),
   "plugin.auth.list": both("keys"), "plugin.auth.signIn": both("keys"), "plugin.auth.signOut": both("keys"),

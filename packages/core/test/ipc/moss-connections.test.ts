@@ -347,7 +347,7 @@ describe("MOSS connections (C-M1)", () => {
     const host = await Client.connect(b.socketPath);
     expect((await host.hello("app", b.appToken, { surface: "host" })).result?.surface).toBe("host");
     const before = b.calls.filter((c) => c.method === "routine.get").length;
-    for (const method of ["routine.get", "routine.edit"]) {
+    for (const method of ["routine.get", "routine.edit", "routine.remove"]) {
       const r = await host.request(method, method === "routine.get" ? { bot: "alpha", id: "r_abcdefgh" } : { bot: "alpha", id: "r_abcdefgh", patch: { paused: true } });
       expect(r.error).toMatchObject({ code: MOSS_ERR.NOT_THE_USER });
       expect(String(r.error?.message)).toContain("the host draws only on the screen");

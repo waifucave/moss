@@ -47,6 +47,7 @@ A routine is a Markdown file: its triggers and settings in the frontmatter, its 
 
 - **A change to a bot's stored files or prompt touches every existing bot.** Read what is there in the old form too; the one-time moves are in `bots/move.ts` and `bots/default-bot-refresh.ts`.
 - **Who may write what is a rule, not a habit.** The core reads files a bot can write (its `MEMORY.md`, its instructions) as plain files of its own folder only, never through a link, and with a size limit.
+- **How long a chat stays cached is its model's own time** (`sessions/cache-life.ts`, from the SDK catalog's `promptCache`): an hour on Claude, which a bot's chat asks for; thirty minutes on GPT; what the maker states elsewhere. A chat over 100,000 tokens is shortened just before that time is up, and on no clock where the maker states none. Coding sessions and subagents keep the maker's default. A copy of a chat asks for the chat's own time (`botChatCacheLife`).
 - Prompt text costs every turn, and changing it empties the model's cache. Keep it short.
 - A bot's settings page, the settings list and `EditBot` show the same fields under the same ids (`settings-list/`). Add a field once, there.
 - Timers use the injected clock (`contracts/clock.ts`), so tests don't wait.

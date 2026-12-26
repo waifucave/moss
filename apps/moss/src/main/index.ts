@@ -1222,6 +1222,12 @@ function wireBridge(): void {
     if (!personPressed(w)) return { ok: false, why: "A routine is changed only right after your own key press or click." };
     return engine.editRoutine(bot, id, patch);
   });
+  handle("moss:remove-routine", (w, a) => {
+    const bot = str(a.bot, 64), id = str(a.id, 128);
+    if (bot === undefined || id === undefined) return { ok: false, why: "No routine." };
+    if (!personPressed(w)) return { ok: false, why: "A routine is removed only right after your own click." };
+    return engine.removeRoutine(bot, id);
+  });
   handle("moss:bot-home", (_w, a) => {
     const bot = str(a.bot, 64);
     const path = a.path === "" ? "" : str(a.path, 1024);

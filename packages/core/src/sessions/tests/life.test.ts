@@ -8,8 +8,7 @@ import type { ApprovalDecision, ApprovalRequest } from "../../contracts/approval
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { DeliveredInput, SessionRecord, UserInput } from "../../contracts/session-host";
-import { setAccountProvidersSource } from "../../runtime-sdk/account-use";
-import { CacheTimedCompaction, compactionPolicyFor, DEFAULT_COMPACTION_POLICY, HOUR_COMPACTION_POLICY } from "../compaction";
+import { CacheTimedCompaction, DEFAULT_COMPACTION_POLICY } from "../compaction";
 import { COMPACTION_HOLD_MAX_MS, CORE_ONLY_EVENT_TYPES, DurableSessionHost, interruptedCallOutput, type CompactReason } from "../durable-host";
 import { SessionGrants, USER_BROWSER_PARTITION_GRANT } from "../grants";
 import { acpRecordEvent, projectRecords } from "../wire";
@@ -297,12 +296,76 @@ describe("cache-timed compaction (§6.3, §6.1)", () => {
     timed.close();
   });
 
-  test("a model reached with the person's MOSS account is kept for an hour, so its cache counts as cold only then; every other has the usual numbers", () => {
-    setAccountProvidersSource(() => new Set(["moss-cloud"]));
-    try {
-      expect(compactionPolicyFor("moss-cloud/claude-haiku-5-5")).toEqual(HOUR_COMPACTION_POLICY);
-      for (const other of ["anthropic/claude-haiku-5-5", "nonsense", undefined]) expect(compactionPolicyFor(other)).toEqual(DEFAULT_COMPACTION_POLICY);
-    } finally { setAccountProvidersSource(undefined); }
+  test("a bot given another model meanwhile isn't shortened by the time of the one before; on one whose maker states no life it is shortened by no time", async () => {
+    const { host, clock } = hostOn();
+    const d = openBot(host);
+    let policy = { cacheTtlMs: 60 * 60_000, thresholdTokens: 100_000, leadMs: 60_000, timed: true };
+    const timed = new CacheTimedCompaction({ host, clock, policy: () => policy });
+    await host.deliver("b_alpha", fromBot);
+    await flush();
+    d.end(usage(150_000));
+    await flush();
+    policy = { ...policy, cacheTtlMs: 30 * 60_000 };
+    clock.advance(60 * 60_000);
+    await flush();
+    expect(d.compactions).toHaveLength(0);
+    policy = { ...policy, timed: false };
+    await host.deliver("b_alpha", fromBot);
+    await flush();
+    d.end(usage(150_000));
+    await flush();
+    expect(timed.dueAt("b_alpha")).toBeUndefined();
+    expect(timed.cacheCold("b_alpha")).toBe(false);
+    clock.advance(30 * 60_000);
+    expect(timed.cacheCold("b_alpha")).toBe(true);
+    timed.close();
+  });
+
+  test("after a restart the time is set again once the bots, and so their models, are known", async () => {
+    const home = tempHome();
+    const clock = new FakeClock();
+    const first = hostOn(home, clock);
+    const d = openBot(first.host);
+    await first.host.deliver("b_alpha", fromBot);
+    await flush();
+    d.end(usage(120_000));
+    await flush();
+    const ended = clock.now();
+    await first.host.close();
+    clock.advance(10_000);
+    const again = hostOn(home, clock);
+    openBot(again.host);
+    let known = false;
+    const timed = new CacheTimedCompaction({ host: again.host, clock, policy: () => ({ cacheTtlMs: 60 * 60_000, thresholdTokens: 100_000, leadMs: 60_000, timed: known }) });
+    expect(timed.dueAt("b_alpha")).toBeUndefined();
+    known = true;
+    timed.rearm();
+    expect(timed.dueAt("b_alpha")).toBe(ended + 59 * 60_000);
+    timed.close();
+  });
+
+  test("a copy of the conversation that runs uses its cache: nothing compacts meanwhile, and the cache lives on from its last call", async () => {
+    const { host, clock } = hostOn();
+    const d = openBot(host);
+    const timed = new CacheTimedCompaction({ host, clock });
+    const { cacheTtlMs, leadMs } = DEFAULT_COMPACTION_POLICY;
+    await host.deliver("b_alpha", fromBot);
+    await flush();
+    d.end(usage(130_000));
+    await flush();
+    expect(timed.contextOf("b_alpha")).toBe(130_000);
+    clock.advance(60_000);
+    const over = timed.reading("b_alpha");
+    clock.advance(cacheTtlMs);
+    await flush();
+    expect([timed.dueAt("b_alpha"), d.compactions.length]).toEqual([undefined, 0]);
+    over(true);
+    expect([timed.cacheCold("b_alpha"), timed.dueAt("b_alpha")]).toEqual([false, clock.now() + cacheTtlMs - leadMs]);
+    // One that made no call leaves it as old as it was.
+    clock.advance(1_000);
+    timed.reading("b_alpha")(false);
+    expect(timed.dueAt("b_alpha")).toBe(clock.now() - 1_000 + cacheTtlMs - leadMs);
+    timed.close();
   });
 
   test("a dropped one is tried again after the turn the user's message started", async () => {

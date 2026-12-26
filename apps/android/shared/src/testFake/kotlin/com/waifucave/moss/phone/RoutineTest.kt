@@ -40,6 +40,25 @@ class RoutineTest {
         assertFalse(RoutineSchedule.At(9, 0, emptySet()).complete)
     }
 
+    @Test fun oneThatRunsOnceIsItsMomentInWordsAndBack() {
+        val line = "at 2026-12-27T08:00:00Z"
+        val s = RoutineSchedule.of(line)
+        assertEquals(RoutineSchedule.Once(1_798_358_400_000), s)
+        assertEquals(line, s.spec)
+        assertEquals(s, RoutineSchedule.of("at 2026-12-27T08:00:00.000Z"))
+        assertTrue(s.words(Locale.UK).startsWith("Once, "))
+        assertEquals(RoutineSchedule.Written("at noon"), RoutineSchedule.of("at noon"))
+        assertFalse(RoutineSchedule.Once(0).complete)
+    }
+
+    @Test fun aRemovedOneIsGone() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val m = loaded(fake)
+        m.remove(m.routines!![1])
+        assertEquals(listOf("morning"), m.routines!!.map { it.id })
+        assertEquals("routine.remove", fake.hostCalls.last().first)
+    }
+
     @Test fun anEnvironmentThatIsOffIsNamedUnderTheList() = runTest {
         val fake = FakeEngineClient(Scenario.quiet)
         assertNull(loaded(fake).away)

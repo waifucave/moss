@@ -534,7 +534,7 @@ export const DEVICES_METHODS = {
          *  refuses them, and the result is shown as it is instead (`#postRoutineResult`). */
         z.strictObject({
           from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional(),
-          notify: z.boolean().optional(), at: Timestamp.optional(), note: utf16(2_000).optional(), said: utf16(1_000_000).optional(),
+          notify: z.boolean().optional(), at: Timestamp.optional(), note: utf16(2_000).optional(), said: utf16(1_000_000).optional(), lately: utf16(4_000).optional(), unasked: z.literal(true).optional(),
         }),
         /** An agent's final report reaching its bot. */
         z.strictObject({

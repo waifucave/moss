@@ -6,7 +6,7 @@ import { MOSS_EVENTS, MOSS_METHODS, allowedEvents, allowedMethods } from "../src
 
 describe("windowOnly methods and the roles beside app", () => {
   const SETTINGS = ["coding.get", "coding.list", "coding.set", "reads.deny", "reads.list", "reads.remove", "secret.remove", "secret.save", "secret.saved"];
-  const ROUTINES = ["routine.edit", "routine.get"];
+  const ROUTINES = ["routine.edit", "routine.get", "routine.remove"];
   test("only notices, private entry, private files, saved secrets and routines list remote beside app on windowOnly methods", () => {
     const wider = [...MOSS_METHODS.values()].filter((m) => m.windowOnly === true && m.roles.some((r) => r !== "app"));
     expect(wider.map((m) => m.name).sort()).toEqual(["notices.dismiss", "notices.list", "notices.seen", "secret.pending", "secret.submit", ...SETTINGS, ...ROUTINES].sort());

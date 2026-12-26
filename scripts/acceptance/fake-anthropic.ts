@@ -114,6 +114,11 @@ type Message = { role: string; content: string | Block[] };
 /** A bot messages its person with this tool; what it writes beside that stays its own (spec §6.4). So whatever the fake would say to a bot's person it sends
  *  with it, as the last thing of its turn, and reads the conversation as if those calls were its plain words. */
 const SAY_TOOL = "MessagePerson", SAY_CALL = "toolu_acceptance_say_";
+/** The words of its last MessagePerson. */
+const sayWords = (messages: readonly { role: string; content: unknown }[]): string => {
+  const calls = messages.filter((m) => m.role === "assistant" && Array.isArray(m.content)).flatMap((m) => m.content as { type?: unknown; id?: unknown; input?: { text?: unknown } }[]).filter((b) => b.type === "tool_use" && isSay(b.id));
+  return String(calls.at(-1)?.input?.text ?? "");
+};
 const isSay = (id: unknown): boolean => String(id ?? "").startsWith(SAY_CALL);
 export function saysAsWords(messages: readonly Message[]): Message[] {
   return messages.flatMap((m) => {
@@ -764,7 +769,10 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         record.toolUse = glossary;
       }
       record.answered = stop === "tool_use" ? "tool_use" : "text";
-      if (said1) { content = [{ type: "text", text: "Nothing to add." }]; stop = "end_turn"; record.answered = "text"; }
+      // Refused in a routine's run (nothing goes out from there): it writes what it wanted to send as the run's report, as it is told to.
+      const notSent = said1 && (lastSent as (Block & { content?: unknown })[]).some((b) => JSON.stringify(b.content ?? "").includes("beginning with REPORT:"));
+      if (notSent) { content = [{ type: "text", text: `REPORT: ${sayWords(body.messages ?? [])}` }]; stop = "end_turn"; record.answered = "text"; }
+      else if (said1) { content = [{ type: "text", text: "Nothing to add." }]; stop = "end_turn"; record.answered = "text"; }
       else if (stop === "end_turn" && record.tools.includes(SAY_TOOL) && content.length === 1 && String(content[0]!.text ?? "") !== "") {
         content = [{ type: "tool_use", id: `${SAY_CALL}${n}`, name: SAY_TOOL, input: { text: content[0]!.text, ends_turn: true } }];
         stop = "tool_use";

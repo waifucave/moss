@@ -54,6 +54,12 @@ describeWithEmbeddedRuntime("the Anthropic wire, through the strict fake", (spaw
     }
 
     const asked = fake.requests.filter((r) => r.path.endsWith("/messages"));
+    // A bot's chat on Claude asks for its cache to live an hour: every mark, its instructions' and its messages'.
+    for (const r of asked) {
+      const marks = [...JSON.stringify(r.body).matchAll(/"cache_control":(\{[^}]*\})/g)].map((m) => JSON.parse(m[1]!) as { ttl?: string });
+      expect(marks.length).toBeGreaterThan(1);
+      expect(marks.every((m) => m.ttl === "1h")).toBe(true);
+    }
     expect(asked.length).toBeGreaterThanOrEqual(4);
     expect(asked.map((r) => r.refused ?? "accepted")).toEqual(asked.map(() => "accepted"));
     for (const r of asked) {
