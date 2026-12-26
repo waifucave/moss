@@ -50,7 +50,7 @@
 //   ACCEPTANCE-STREAM → a reply of about 300 words streamed two words at a time, 40 ms apart (about 6 s), ending
 //                       `ACCEPTANCE-STREAM-DONE`: what a long reply costs the window while it streams
 //   ACCEPTANCE-STREAM-<n> → the same, n times as long, ending in plain words (an agent at work for a while, with no command)
-//   ACCEPTANCE-FAIL-<id> → a turn that fails: a 400 `invalid_request_error` (nothing the runtime retries), until the run
+//   ACCEPTANCE-FAIL-<id> → a turn that fails: a 400 `invalid_request_error` (CONFLICT… gives 409, HISTORY… a bad tool result), until the run
 //                       calls `heal(<id>)`; then the text `ACCEPTANCE-REPLY-OK ACCEPTANCE-FAIL-<id>` (Try again's step)
 //   ACCEPTANCE-COUNTED (anywhere in the conversation, beside another directive or alone) → the answer's `usage` is the request's own size, a token
 //                       for four characters, as a provider counts it; without it every request counts 10 (the context card's rows)
@@ -445,8 +445,9 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       }
       const failTag = /ACCEPTANCE-FAIL-([A-Z0-9]+)/.exec(said)?.[1];
       if (failTag !== undefined && !healed.has(failTag) && result === undefined) {
-        // A failure the runtime does not retry (a retried one would only wait): the turn ends in an error.
         record.answered = "failed";
+        if (failTag.startsWith("CONFLICT")) return Response.json({ type: "error", error: { type: "conflict_error", message: "Another request is in progress." } }, { status: 409, headers: { "Retry-After": "0" } });
+        if (failTag.startsWith("HISTORY")) return Response.json({ type: "error", error: { type: "invalid_request_error", message: "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true." } }, { status: 400 });
         return Response.json({ type: "error", error: { type: "invalid_request_error", message: "ACCEPTANCE scripted failure" } }, { status: 400 });
       }
       const id = `msg_acceptance_${++n}`;

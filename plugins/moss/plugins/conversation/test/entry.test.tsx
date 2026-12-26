@@ -28,6 +28,9 @@ describe("project", () => {
       expect(note).not.toHaveProperty("shorten");
     }
     expect(project(round("network")).items[0]).toMatchObject({ retry: true });
+    expect(project(round("retry_still_failed")).items[0]).not.toHaveProperty("retry");
+    const saved = [ev("turn_started"), ev("agent_error", { code: "malformed_request", message: "why", detail: "tool_result" }), ev("turn_completed", { stopReason: "error" })];
+    expect(project([...saved, ...round("server")]).items).toMatchObject([{ kind: "note", failureDetail: "tool_result" }, { kind: "note", retry: true }]);
   });
   test("a failed turn shows one line: the engine's reason when it gave one (before or after the turn's end), the plain line when not", () => {
     const lines = (events: CoreEvent[]) => project(events).items.filter((i) => i.kind === "note").map((i) => (i as { text: string }).text);

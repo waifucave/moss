@@ -255,6 +255,7 @@ export const S = {
   /** The failed turn's note: send the message that began it again. */
   tryAgain: "Try again",
   shortenChat: "Shorten chat",
+  failureDetails: "Details",
   shorteningChat: "Shortening chat",
   shortenedChat: "Chat shortened. Send a message to continue.",
   shortenFailed: "MOSS couldn't shorten this chat. Send a shorter message or use a new chat.",

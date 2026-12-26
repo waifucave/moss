@@ -74,6 +74,7 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
         {again.state === "shortened" ? S.shortenedChat : item.text}
       </span>
       <DeliveryMark delivery={item.delivery} />
+      {item.failureDetail && <details><summary>{S.failureDetails}</summary>{item.failureDetail}</details>}
       {tryAgain && (
         <>
           <button

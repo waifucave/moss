@@ -295,6 +295,7 @@ export interface Message {
   why?: true;
   /** Latest failed turn only. No button for a permanent error. */
   recovery?: "shorten" | "none";
+  failureDetail?: string;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */

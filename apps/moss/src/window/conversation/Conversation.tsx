@@ -13,7 +13,7 @@
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
 import { createContext, Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { oneFailureLine } from "./failureLine";
+import { oneFailureLine, withNewestError } from "./failureLine";
 import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Link";
@@ -480,7 +480,7 @@ export function Conversation(props: { /** While the window is small: where the m
   }, [all, inIt]);
   // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
   // An answer lights the menu bar dot; the panel's own button opens the conversation.
-  const shown = props.compact ? [] : all;
+  const shown = props.compact ? [] : withNewestError(all);
   const asking = messages.findLast((m) => m.from === "question" && m.question?.state === "pending")?.question;
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
@@ -878,7 +878,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? "You" : props.askerName} took this message back</div></div>;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
-  if (m.from === "note" && props.bot !== undefined && m.recovery !== "none") return <FailedNote text={m.text} bot={props.bot} shorten={m.recovery === "shorten"} />;
+  if (m.from === "note" && (m.failed || m.why)) return <FailedNote text={m.text} detail={m.failureDetail} bot={m.recovery === "none" ? undefined : props.bot} shorten={m.recovery === "shorten"} />;
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
@@ -1069,10 +1069,10 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
 /** A file's kind from its name, in a word ("PDF", "Image", "File"). */
 /** A failed turn's note with Try again: one press sends the same words once more; the button goes once they are sent
  *  (the next message is no longer this note). */
-function FailedNote(props: { text: string; bot: string; shorten: boolean }) {
+function FailedNote(props: { text: string; detail: string | undefined; bot: string | undefined; shorten: boolean }) {
   const [state, setState] = useState<"ready" | "sending" | "shortened" | { why: string }>("ready");
   const again = async (): Promise<void> => {
-    if (state !== "ready") return;
+    if (state !== "ready" || !props.bot) return;
     setState("sending");
     try {
       const r = await bridge().retry(props.bot, props.shorten ? "shorten" : undefined);
@@ -1080,9 +1080,11 @@ function FailedNote(props: { text: string; bot: string; shorten: boolean }) {
     } catch { setState({ why: "MOSS lost the connection. Check the chat before continuing." }); }
   };
   return (
-    <div className="note note--failed" data-bubble="note" data-failed>
-      <span>{state === "shortened" ? "Chat shortened. Send a message to continue." : props.text}</span>
-      {state === "ready" ? <button type="button" className="text-button" data-try-again={props.shorten ? undefined : true} data-shorten={props.shorten || undefined} onClick={() => void again()}>{props.shorten ? "Shorten chat" : "Try again"}</button> : null}
+    <div className="error-card" data-bubble="note" data-failed>
+      <MossIcon name="alert" size={18} />
+      <span role="alert" className="error-card__words">{state === "shortened" ? "Chat shortened. Send a message to continue." : props.text}</span>
+      {props.bot && state === "ready" ? <button type="button" className="text-button" data-try-again={props.shorten ? undefined : true} data-shorten={props.shorten || undefined} onClick={() => void again()}>{props.shorten ? "Shorten chat" : "Try again"}</button> : null}
+      {props.detail && <details><summary>Details</summary>{props.detail}</details>}
       {state === "sending" ? <span className="muted" data-try-again-sending>{props.shorten ? "Shortening chat" : "Sending…"}</span> : null}
       {typeof state === "object" ? <span className="composer__why" role="status">{state.why}</span> : null}
     </div>

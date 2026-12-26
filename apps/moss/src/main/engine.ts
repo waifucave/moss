@@ -171,7 +171,9 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   if (e.type === "agent_error" && typeof e.message === "string") {
     const shorten = e.code === "malformed_request" || e.code === "context_overflow";
     const retry = e.code === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(String(e.code));
-    return { id, from: "note", text: e.message.slice(0, 500), at, why: true, ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
+    const detail = (e.code === "malformed_request" || e.code === "history_still_invalid") && typeof e.detail === "string" ? e.detail.slice(0, 300) : undefined;
+    return { id, from: "note", text: e.message.trim() ? e.message.slice(0, 500) : "Something went wrong.", at, why: true, failed: true,
+      ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // No internet: the model MOSS runs itself answered, or the message waits.
   if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };

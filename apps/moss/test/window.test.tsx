@@ -760,6 +760,30 @@ describe("MOSS's window", () => {
     } finally { r.unmount(); }
   });
 
+  test("one alert in a bot chat, gone after a message, the next failure has its own words", async () => {
+    const failure = (id: string, text: string) => [
+      { id, from: "note" as const, text, failed: true as const, why: true as const, recovery: "shorten" as const, failureDetail: "tool_result", at: 1 },
+      { id: id + ":failed", from: "note" as const, text: "Failed", failed: true as const, at: 2 },
+    ];
+    messageTo = [];
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: failure("f", "First") });
+    const cards = () => [...r.container.querySelectorAll("[data-failed] [role=alert]")].map((e) => e.textContent);
+    expect(cards()).toEqual(["First"]);
+    expect(r.container.querySelector("details")?.open).toBe(false);
+    const alert = r.container.querySelector("[role=alert]");
+    await act(async () => { for (const f of messageTo) {
+      f("juniper", { from: "note", id: "delivery", text: "Offline", at: 2 });
+      f("juniper", { from: "note", id: "end:failed", text: "Failed", failed: true, at: 2 });
+    } });
+    expect(r.container.querySelector("[role=alert]")).toBe(alert);
+    expect(cards()).toEqual(["First"]);
+    for (const m of [{ id: "after", from: "user", text: "Next", at: 3 }, ...failure("n", "Second"), { id: "done", from: "bot", text: "Done", at: 5 }]) {
+      await act(async () => { for (const f of messageTo) f("juniper", m as never); });
+      expect(cards()).toEqual(m.from === "note" ? ["Second"] : []);
+    }
+    r.unmount();
+  });
+
   test("the latest history error can shorten once, and a repeated refusal never resends", async () => {
     const why = { id: "why", from: "note" as const, text: "MOSS couldn't send this chat.", at: Date.now(), why: true as const };
     const end = { id: "end", from: "note" as const, text: "Failed", at: Date.now(), failed: true as const };

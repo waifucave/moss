@@ -84,6 +84,23 @@ describe("what the fake records as offered", () => {
 });
 
 describe("what the fake acts on: the newest directive in the user text", () => {
+  test("a rejected history and a temporary conflict have distinct remedies", async () => {
+    const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/moss", writeContent: "x" });
+    try {
+      const send = (id: string) => fetch(`${fake.url}/v1/messages`, {
+        method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" },
+        body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 10, messages: [u("ACCEPTANCE-FAIL-" + id)] }),
+      });
+      const history = await send("HISTORY123");
+      expect(history.status).toBe(400);
+      expect(await history.text()).toContain("messages.84.content.0.tool_result");
+      expect((await send("CONFLICT123")).status).toBe(409);
+      fake.heal("CONFLICT123");
+      expect(await (await send("CONFLICT123")).text()).toContain("ACCEPTANCE-REPLY-OK ACCEPTANCE-FAIL-CONFLICT123");
+      expect((await send("123")).status).toBe(400);
+    } finally { fake.close(); }
+  });
+
   test("an unanswered message before the newest one doesn't steer it", () => {
     expect(newestDirective("ACCEPTANCE-SLOW-AB12CD keep going\n\nACCEPTANCE-TAG-0F1E2D3C say hello after the upgrade")).toBe("ACCEPTANCE-TAG-0F1E2D3C say hello after the upgrade");
     expect(newestDirective("ACCEPTANCE-TAG-0F1E2D3C say hi\nACCEPTANCE-SLOW-AB12CD keep going")).toBe("ACCEPTANCE-SLOW-AB12CD keep going");

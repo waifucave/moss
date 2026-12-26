@@ -207,6 +207,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   /** What the engine said about this turn's failure (the provider's reason, or MOSS's): the failed turn's one line. */
   let failedWhy: string | undefined;
   let failureCode: string | undefined;
+  let failureDetail: string | undefined;
   /** The messages that can carry a delivery mark, by the seq of the event each was first shown as. */
   const marked = new Map<number, ConversationItem & { delivery?: Delivery }>();
   /** Routine runs whose report arrived as a notification (not drawn): the bot's next written reply carries the
@@ -282,6 +283,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         failedNote = undefined;
         failedWhy = undefined;
         failureCode = undefined;
+        failureDetail = undefined;
         turn = { running: true, phase: "thinking" };
         startedAt = num(e.ts);
         break;
@@ -514,7 +516,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         streaming = undefined;
         for (const it of items) if (it.kind === "tool" && (it.call.status === "running" || it.call.status === "waiting")) it.call.status = "interrupted";
         // One line: the reason the engine gave just before the turn's end, or the plain one when it gave none.
-        if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? "The turn ended with an error.", tone: "error" });
+        if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? "The turn ended with an error.", tone: "error", ...(failureDetail ? { failureDetail } : {}) });
         failedWhy = undefined;
         turn = { running: false };
         break;
@@ -529,7 +531,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const words = str(e.message)?.trim();
         if (!words) break;
         failureCode = str(e.code);
-        if (failedNote !== undefined && items.at(-1) === failedNote) failedNote.text = words;
+        failureDetail = failureCode === "malformed_request" || failureCode === "history_still_invalid" ? str(e.detail) : undefined;
+        if (failedNote !== undefined && items.at(-1) === failedNote) {
+          failedNote.text = words;
+          if (failureDetail) failedNote.failureDetail = failureDetail;
+          else delete failedNote.failureDetail;
+        }
         else failedWhy = words;
         break;
       }

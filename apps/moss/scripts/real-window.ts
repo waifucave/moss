@@ -38,7 +38,7 @@ if (failures) {
   if (dock.status !== 0) console.log("The runner's Dock could not be hidden", dock.stderr);
 }
 let bad = 0;
-for (const theme of ["light", "dark"] as const) {
+for (const theme of ["light", "dark"] as const) for (const long of failures ? [false, true] : [false]) {
   const home = mkdtempSync(join(tmpdir(), "moss-real-"));
   let pid: number | undefined;
   // MOSS as a person opens it: nothing drives the window (a shown one takes no debugging port), the look is the one the engine keeps.
@@ -46,15 +46,16 @@ for (const theme of ["light", "dark"] as const) {
   const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_RENDER_SCENES: "native-day" };
   if (failures) {
     env.MOSS_PROVIDER_PICTURE = theme;
+    if (long) env.MOSS_PROVIDER_LONG = "1";
     const bot = "luna";
     engine.setTalk(bot, []);
     engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: "Luna", since: Date.now() });
-    const long = "Your organization has reached its monthly spending limit for this workspace. The account owner can review the billing settings, increase the budget or add credit before the next billing period begins. No funds were taken for this last call.";
-    for (const [question, code] of [["Check the receipts for April.", "billing"], ["Which ones are still missing?", "malformed_request"]] as const) {
-      engine.say(bot, { type: "user_message", text: question, clientName: "MOSS" });
-      engine.say(bot, { type: "agent_error", code, message: failureWords(code, code === "billing" ? "HTTP 402 — " + long : undefined, "anthropic") });
-      engine.say(bot, { type: "turn_completed", stopReason: "error", inputTokens: 0, outputTokens: 0 });
-    }
+    engine.say(bot, { type: "user_message", text: "Check the receipts for April.", clientName: "MOSS" });
+    engine.say(bot, { type: "assistant_message", text: "I found six receipts in the April folder." });
+    engine.say(bot, { type: "user_message", text: "Which ones are still missing?", clientName: "MOSS" });
+    if (long) engine.say(bot, { type: "agent_error", code: "billing", message: failureWords("billing", "HTTP 402 — Your organization has reached its monthly spending limit for this workspace. The account owner can review the billing settings, increase the budget or add credit before the next billing period begins. No funds were taken for this last call.", "anthropic") });
+    else engine.say(bot, { type: "agent_error", code: "malformed_request", message: failureWords("malformed_request"), detail: "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true." });
+    engine.say(bot, { type: "turn_completed", stopReason: "error", inputTokens: 0, outputTokens: 0 });
   }
   delete env.MOSS_PROFILE;
   delete env.ELECTRON_RUN_AS_NODE;
@@ -74,7 +75,7 @@ for (const theme of ["light", "dark"] as const) {
       const { x, y, width, height } = JSON.parse(readFileSync(marker, "utf8"));
       console.log("Chat ready", theme, x, y, width, height);
       if (width !== 1512 || height !== 949) throw new Error("The app did not fill the laptop display");
-      const shot = spawnSync("screencapture", ["-x", "-t", "png", "-R" + x + "," + y + ",1512,949", join(out, "provider-words-" + theme + ".png")], { timeout: 30_000 });
+      const shot = spawnSync("screencapture", ["-x", "-t", "png", "-R" + x + "," + y + ",1512,949", join(out, "provider-words-" + (long ? "long-" : "") + theme + ".png")], { timeout: 30_000 });
       if (shot.status !== 0) throw new Error("Could not capture the chat");
       continue;
     }
