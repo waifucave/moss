@@ -352,6 +352,8 @@ Built with the engine's session list as it is: `botAgents` without a bot gives e
 
 ## The Library (all devices, the owner's word, 2026-12-24)
 
+**The Mac's is another now** (the owner, 2026-12-26, passed on by the controlling session): "The library on moss bot app should be the same library moss code has like Claude's with all the files from every session/agent whatever". On the Mac it becomes MOSS Code's own page, with the files of every session and agent; what is said below about its look on the Mac is the mockup's alone. The grid, the blocks, the tabs and the search at the foot stay for the iPhone, the iPad and Android.
+
 Every file that was sent, by any bot, no longer the open bot's alone ("library at the top should be like a grid", "should have a search bar on bottom", "maybe filter for file types or bots").
 
 | What | How |
