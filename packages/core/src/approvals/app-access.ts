@@ -89,6 +89,8 @@ export interface AccessAsker {
   icon?: () => Promise<string | null>;
   /** Its conversation is on another environment: the card shows there. */
   there?: AccessThere;
+  /** A routine's own run: over by the time a later word comes, and read by nobody. */
+  quiet?: true;
 }
 
 /** Where the card of another environment's conversation shows: there. Each question is asked again as it comes (one that is open already
@@ -104,6 +106,9 @@ export interface AccessThere {
   offer?(q: { ask: string; id: string; name: string; why: CardWhy }): Promise<void>;
   unoffer?(ask: string): void;
   word?(what: BrowserWord, id: string, name: string): void;
+  /** The conversation waits for the person to unlock this environment's screen, or no longer; `really`: they did (screen-lock.ts). Left out with an
+   *  environment that is older. */
+  lock?(waits: boolean, really?: boolean): void;
 }
 
 /** One row of the list in Settings. */
@@ -306,6 +311,8 @@ export interface AppAccessOptions {
   tell?: (session: string, text: string) => void;
   /** The list changed: Settings reads it again. */
   changed?: () => void;
+  /** The app may be used: the environment is made ready for it, or the line the act is refused with (screen-lock.ts). */
+  ready?: (q: AccessQuestion, who: AccessAsker) => Promise<string | undefined>;
   /** An act was let through; and the conversation's turn, or itself, ended (at-work.ts). */
   acted?: (q: AccessQuestion, who: AccessAsker) => void;
   ended?: (session: string) => void;
@@ -375,9 +382,12 @@ export class AppAccess {
   }
 
   /** One question. Never rejects: anything unclear is "no answer yet". */
-  async ask(q: AccessQuestion, who: AccessAsker): Promise<AccessAnswer> {
+  async ask(q: AccessQuestion, who: AccessAsker): Promise<AccessAnswer | { refused: string }> {
     const answer = await this.#answer(q, who);
-    if (answer === "accept") this.#o.acted?.(q, who);
+    if (answer !== "accept") return answer;
+    const refused = await this.#o.ready?.(q, who);
+    if (refused !== undefined) return { refused };
+    this.#o.acted?.(q, who);
     return answer;
   }
 
@@ -493,6 +503,9 @@ export class AppAccess {
       if (open.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: open.cardId });
     }
   }
+
+  /** Whether the person refused this one for good. */
+  refused(id: string): boolean { return this.#rows.get(id)?.answer === "refuse"; }
 
   /** Whether a conversation's call now running may only look. */
   readOnly(session: string): boolean { return this.#readOnly.has(session); }

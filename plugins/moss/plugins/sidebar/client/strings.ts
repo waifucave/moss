@@ -108,7 +108,7 @@ export const S = {
   /** Nobody has to answer anything: it goes on by itself. */
   talks: "You are talking with it",
   endTalk: "End the talk",
-  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
+  waitsForApp: (app: string, locked?: boolean) => (locked === true ? `Waiting until you unlock ${app}` : `Waiting until you stop using ${app}`),
   agentStatus: {
     running: "Running",
     "needs-you": "Needs you",

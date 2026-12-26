@@ -48,6 +48,8 @@ export const SessionWaiting = z.object({
   /** The app the person is using themselves, by the name they call it ("Chrome"): the session goes on with it by itself once they have
    *  stopped. Nobody has to answer anything, so it is no `needsYou`. */
   app: utf16(200, 1).optional(),
+  /** With `app`: that is an environment whose screen is locked, and it goes on once the person has unlocked it. */
+  locked: z.literal(true).optional(),
 });
 export type SessionWaiting = z.infer<typeof SessionWaiting>;
 
