@@ -7080,7 +7080,8 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     let launches = 0;
     const openApp = async (): Promise<void> => {
       const port = freePort();
-      proc = startChild(launches++ === 0 ? "unit-app" : `unit-app-${launches}`, app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
+      const scale = custom && process.env.MOSS_OFFICE_AUTHOR_PICTURES === "1" ? ["--force-device-scale-factor=2"] : [];
+      proc = startChild(launches++ === 0 ? "unit-app" : `unit-app-${launches}`, app.exe, [...app.args, ...scale, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
       await until("the window's DevTools port", 120_000, async () => {
         if (!alive(proc!.proc)) fail(`the app exited (${proc!.proc.exitCode ?? proc!.proc.signalCode}): ${lastLines(proc!.log)}`);
         try { cdp = await Cdp.connect(port); return true; } catch { return undefined; }
