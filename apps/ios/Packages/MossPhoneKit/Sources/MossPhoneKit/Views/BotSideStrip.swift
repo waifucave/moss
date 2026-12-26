@@ -48,7 +48,7 @@ struct BotSideStrip: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 0) {
                         if shownFile != nil {
-                            Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).frame(width: 36, height: 44).contentShape(.rect) }
+                            Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 36, height: 44).contentShape(.rect) }
                                 .sideRow("All files", id: "side-all-files", selected: false).padding(.leading, -12)
                         }
                         Text(shownFile?.name ?? entry.rawValue).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
@@ -57,7 +57,7 @@ struct BotSideStrip: View {
                             HStack(spacing: 6) { Circle().fill(.green).frame(width: 7, height: 7); Text("Live").font(.footnote) }.fixedSize().padding(.leading, 14)
                         }
                         Spacer(minLength: 8)
-                        Button { full.toggle() } label: { MossGlyph(full ? .collapse : .expand, size: 22).frame(width: 44, height: 44).contentShape(.circle) }
+                        Button { full.toggle() } label: { MossGlyph(full ? .collapse : .expand, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.circle) }
                             .sideRow(full ? "Back beside the chat" : "Fill the window", id: "side-full", selected: false)
                     }
                     .frame(height: 44)
@@ -97,7 +97,7 @@ struct BotSideStrip: View {
     /// The icon keeps its place in the row while the name beside it comes and goes.
     private func label(_ icon: MossIcon, _ name: String) -> some View {
         HStack(spacing: 12) {
-            MossGlyph(icon, size: 22)
+            MossGlyph(icon, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
             if entry == nil {
                 Text(name).lineLimit(1).minimumScaleFactor(0.7).transition(.opacity)
                 Spacer(minLength: 0)
