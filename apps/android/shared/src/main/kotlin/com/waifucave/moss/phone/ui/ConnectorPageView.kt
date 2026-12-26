@@ -89,6 +89,8 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
     private fun view(context: Context, page: ConnectorPage) = PressedWebView(MutableContextWrapper(context)).apply {
         layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        // Typed into, also right after a touch.
+        isFocusable = true; isFocusableInTouchMode = true
         isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false; overScrollMode = WebView.OVER_SCROLL_NEVER
         settings.apply {
             javaScriptEnabled = true

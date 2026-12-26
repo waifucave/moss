@@ -55,7 +55,7 @@ import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-d
 
 // The handler helpers are shared with every lane's methods (rpc/handler.ts, H-M1's ask).
 export { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
-import { placeOf, windowWords } from "../mcp-apps/window-words";
+import { pagePlaceOf, windowWords } from "../mcp-apps/window-words";
 import { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
 
 export interface SessionsMethodsDeps {
@@ -599,7 +599,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
     // (One carried here from another environment is checked as that: its device's signature, and which environment brought it.)
     [M.sessionSend.name]: async (raw, ctx) => {
-      const place = placeOf(ctx), written = (raw as { message?: { clientMessageId?: unknown } } | null)?.message?.clientMessageId;
+      const place = pagePlaceOf(ctx), written = (raw as { message?: { clientMessageId?: unknown } } | null)?.message?.clientMessageId;
       if (place !== undefined && typeof written === "string") windowWords.heard(written, place);
       if (ctx.from === undefined) return send(raw, ctx);
       if (deps.sentThere === undefined) throw new ContractError("refused", "This environment takes no message from another one yet. Try again in a moment.");

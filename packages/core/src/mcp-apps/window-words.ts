@@ -18,7 +18,7 @@ const KEPT = 2_000;
 export type Place = "window" | "phone" | "moss";
 
 /** Where a call came from, of those; undefined: from none that shows a page. */
-export const placeOf = (c: { caller: Caller; window?: true | undefined; pages?: true | undefined }): Place | undefined =>
+export const pagePlaceOf = (c: { caller: Caller; window?: true | undefined; pages?: true | undefined }): Place | undefined =>
   c.window === true ? "window" : c.pages !== true ? undefined : isPhoneCaller(c.caller) ? "phone" : "moss";
 
 export class WindowWords {

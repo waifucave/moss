@@ -10,7 +10,7 @@ import type { z } from "zod";
 import type { AgentBackend } from "../contracts/agent-backend";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { ContractError } from "../contracts/common";
-import { placeOf, windowWords } from "../mcp-apps/window-words";
+import { pagePlaceOf, windowWords } from "../mcp-apps/window-words";
 import { MethodError, toMethodError, type MethodContext } from "../rpc/handler";
 import type { OneDoorOptions } from "../links/one-door";
 import { isPhoneCaller, requirePairedPhone } from "../rpc/phone-door";
@@ -188,9 +188,9 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
   /** A chat (`agents/chat.ts`): MOSS's own agent, on the environment it is started on. */
   const older = (computer: string, what: string): ContractError => new ContractError("refused", `${computer}'s MOSS is older, so ${what} can't be started on it from here. Update MOSS there.`, { about: "environment" });
   /** The id of the message a session begins with; one written in a window, or a phone, that can show a tool's page is known by it. */
-  const firstWords = (ctx: { caller: Extract<Caller, { kind: "user" }>; once?: string | undefined; window?: true | undefined; pages?: true | undefined }): string => {
+  const firstWords = (ctx: { caller: Caller; once?: string | undefined; window?: true | undefined; pages?: true | undefined }): string => {
     const id = ctx.once ?? randomUUID();
-    const place = placeOf(ctx);
+    const place = pagePlaceOf(ctx);
     if (place !== undefined) windowWords.heard(id, place);
     return id;
   };

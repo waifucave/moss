@@ -46,23 +46,8 @@ class ConnectorPageTest {
         return find(ui.rootInActiveWindow)
     }
     private fun at(text: String): Rect? = node(text)?.let { n -> Rect().also(n::getBoundsInScreen) }
-    /** A keyboard's way to it: Tab until it has the focus. */
-    private fun tabTo(text: String) {
-        val way = mutableListOf(focused())
-        repeat(30) {
-            key(KeyEvent.KEYCODE_TAB)
-            compose.waitForIdle()
-            SystemClock.sleep(200)
-            if (node(text)?.isFocused == true) return
-            way.add(focused())
-        }
-        throw AssertionError("Tab never came to $text; the focus went: ${way.joinToString(" > ")}")
-    }
-    private fun focused(): String {
-        val n = ui.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        val view = compose.runOnIdle { compose.activity.currentFocus?.javaClass?.simpleName }
-        return "$view/${n?.className?.toString()?.substringAfterLast('.')}:${(n?.text ?: n?.contentDescription ?: "").toString().take(20)}"
-    }
+    /** The view that has the keyboard. */
+    private fun typesInto(): String? = compose.runOnIdle { compose.activity.currentFocus?.javaClass?.simpleName }
     private fun says(text: String): Rect {
         var found: Rect? = null
         compose.waitUntil("the page to say $text", 30_000) { found = at(text); found != null }
@@ -111,7 +96,9 @@ class ConnectorPageTest {
         touch(says("Next week"))
         says("Walks, week 2")
         // By touch in the light, by keys in the dark: what the page tells the bot goes only after the person did it.
-        if (dark) { tabTo("Tell the bot"); key(KeyEvent.KEYCODE_ENTER) } else touch(says("Tell the bot"))
+        // Touched, the page has the keyboard: from the button that was touched Tab goes to the next one, and Enter presses it.
+        compose.waitUntil("the page to have the keyboard, which ${typesInto()} has", 5_000) { typesInto() == "PressedWebView" }
+        if (dark) { key(KeyEvent.KEYCODE_TAB); SystemClock.sleep(300); key(KeyEvent.KEYCODE_ENTER) } else touch(says("Tell the bot"))
         says("Told")
         shot("$name-used")
     }
