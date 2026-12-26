@@ -160,9 +160,9 @@ Click a block to write to that session without leaving the canvas, or open it in
 
 ## The cards
 
-Each agent runs as its own program, with its own sign-in and its own sandbox; MOSS doesn't wrap it in another. It starts the agent in a mode where the agent asks before risky actions, and every permission the agent asks for goes through your [level](/docs/approvals/#the-levels) for that environment: answered on its own where the level allows, otherwise shown to you as a card, the same cards MOSS shows for its bots. A model never answers them.
+Each agent runs as its own program, with its own sign-in; MOSS doesn't wrap it in a sandbox of its own. It puts the agent in the permission mode of its own that fits the session's [level](/docs/approvals/#the-levels), and every permission the agent asks for goes through that level: answered at once where the level allows, read by MOSS's safety reviewer where it checks, otherwise shown to you as a card, the same cards MOSS shows for its bots.
 
-MOSS also tells each agent's sandbox to keep away from MOSS's own settings, keys and plugins, in that agent's own format. An agent that has no sandbox on an environment, or one whose sandbox MOSS hasn't checked there, starts only after you OK it, on a card that says what that means.
+MOSS's own agent works as a bot does: from **Ask before risky actions** up its commands run as your own would, below that in [a sandbox](/docs/sandbox/). Another agent that has no sandbox on an environment, or one whose sandbox MOSS hasn't checked there, starts only after you OK it, on a card that says what that means.
 
 ## Sessions that talk to each other
 

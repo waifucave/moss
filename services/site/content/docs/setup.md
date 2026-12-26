@@ -5,7 +5,7 @@ description: MOSS has a small model of its own, and works best with yours. This 
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts. From then on, where your environment can run it, it answers with no account and no internet. For everything else a bot talks through a model provider you add: an account or API key of your own, a model server running on your own environment, or [MOSS Cloud](#moss-cloud), which needs no key and gives you an amount to use each day. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
+MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts. From then on, where your environment can run it, it answers with no account and no internet. For everything else a bot talks through a model provider you add: an account or API key of your own or a model server running on your own environment. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
 
 ## The setup guide
 
@@ -16,8 +16,6 @@ For a fresh setup, choose **I’m new**.
 ### Step 1. Choose a provider
 
 Choose a suggested provider or open **More providers** and search. Sign in through the browser or enter the provider’s API key in the setup form. For Anthropic, use an API key. A Claude subscription won’t work here.
-
-With no key and no subscription, choose **MOSS Cloud** and sign in with Discord or Google.
 
 If you use a local model server such as Ollama or LM Studio, start it and press **Check again**. If it has no models, add one on the server first.
 
@@ -34,7 +32,7 @@ Open the model row and pick a model. If the model offers effort levels, open **A
 
 ## Adding or changing a provider later
 
-In Settings, **Keys and sign-ins** lists the providers and voices you connected, each marked **Key saved** or **Signed in**. **Add a provider** finds another one by name, [MOSS Cloud](#moss-cloud) first.
+In Settings, **Keys and sign-ins** lists the providers and voices you connected, each marked **Key saved** or **Signed in**. **Add a provider** finds another one by name.
 
 - **Replace key** puts a new key in place of the old one.
 - **Remove key** and **Sign out** take a key or a sign-in away. A card asks you first.
@@ -45,6 +43,8 @@ If your default model's provider is signed out (a key removed, a sign-in that la
 Claude Opus 5.6 needs 30-day data retention. If your Anthropic organisation doesn't allow that, Anthropic refuses the model: a chat that runs on your default model then offers Claude Opus 5.5, which works without it, and one press makes it your default and answers your message. A bot or session with Claude Opus 5.6 as its own model keeps it and says what is wrong.
 
 ## MOSS Cloud
+
+**Not open yet.** MOSS Cloud isn't offered in the apps today. This section says how it is meant to work.
 
 MOSS Cloud is one model, Claude Haiku 5.5, that you use with your WaifuCave account, with no key and no subscription. How much you can use is new each day, at midnight UTC, and counts for your account over all your environments; when many people use it, each one's share of a day is smaller. If it is all you have added, it becomes your default model.
 

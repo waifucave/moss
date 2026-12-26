@@ -76,11 +76,11 @@ export function botId(name: string): string {
   return name.toLowerCase();
 }
 
-/** The next time it is `hour`:`minute` on a day `days` allows (0 Sunday), after `now`. */
+/** The next time it is `hour`:`minute` on a day `days` allows (0 Sunday), after `now`; at least an hour away, since in the minute before it a routine's time reads "now". */
 function nextAt(now: number, hour: number, minute: number, days: readonly number[] = [0, 1, 2, 3, 4, 5, 6]): number {
   const d = new Date(now);
   d.setHours(hour, minute, 0, 0);
-  while (d.getTime() <= now || !days.includes(d.getDay())) d.setDate(d.getDate() + 1);
+  while (d.getTime() <= now + 3_600_000 || !days.includes(d.getDay())) d.setDate(d.getDate() + 1);
   return d.getTime();
 }
 

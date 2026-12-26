@@ -45,7 +45,7 @@ The strip on the left has a face for each bot. Rest the pointer on one to read i
 
 ## When it needs you
 
-Before a bot does something its level doesn't let it do alone, such as deleting files or pressing *Book* on a website, it asks on a card. The card takes the place of its message box until you answer, one at a time. If you're looking at another bot, the bell at the top right has a dot and lists it, and the bot's face gets an orange dot. On Windows and Linux another bot's card shows in a strip at the top of the window instead.
+Before a bot does something its level doesn't let it do alone, such as deleting something for good or pressing *Book* on a website, it asks on a card. The card takes the place of its message box until you answer, one at a time. If you're looking at another bot, the bell at the top right has a dot and lists it, and the bot's face gets an orange dot. On Windows and Linux another bot's card shows in a strip at the top of the window instead.
 
 When it only has a question, the choices stand in the conversation. Press one, or write your own answer in the message box. If you're in another app, it shows on the island at the top of your screen.
 
@@ -55,7 +55,7 @@ When it only has a question, the choices stand in the conversation. Press one, o
 
 Ask *“Every weekday at 9, sort my Downloads folder. Tell me what you moved. If nothing moved, don’t reply.”* The [routine](/docs/routines/) runs in its own thread. The bot reads the report and can write a summary or stay quiet.
 
-A routine can also start when a webhook arrives. It uses the environment’s approval level unless you set one for the routine. A higher level needs your approval.
+A routine can also start when a web page changes or a webhook arrives. It uses the environment’s approval level unless you set one for the routine. A higher level needs your approval.
 
 ## What it does on its own
 
