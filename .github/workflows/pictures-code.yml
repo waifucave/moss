@@ -228,10 +228,11 @@ jobs:
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
           mkdir -p "$TMPDIR"
           probe=apps/desktop/scripts/full-window-probe.ts
-          if [ "$FULL_WINDOW_SCENES" = large-home ] || [ "$FULL_WINDOW_SCENES" = profile-home ]; then
+          if [ "$FULL_WINDOW_SCENES" = large-home ] || [ "$FULL_WINDOW_SCENES" = profile-home ] || [ "$FULL_WINDOW_SCENES" = instant-home ]; then
             (cd apps/moss && bun run build --test-build)
             probe=scripts/large-home/run.ts
             if [ "$FULL_WINDOW_SCENES" = profile-home ]; then export MEASURE_STORES=1; fi
+            if [ "$FULL_WINDOW_SCENES" = instant-home ]; then export MEASURE_INSTANT=1; fi
           elif [ "$FULL_WINDOW_SCENES" = new-session ]; then
             probe=scripts/large-home/new-session.ts
           fi

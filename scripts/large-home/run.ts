@@ -142,7 +142,32 @@ export async function run(ctx: Context) {
       const { sessions } = await client.request<{ sessions: { id: string; status: string }[] }>("session.list", {});
       return sessions.filter(s => working.includes(s.id) && s.status === "prompting").length;
     };
-    await measure("ten replies", async () => {
+    if (process.env.MEASURE_INSTANT) {
+      // Unlike the overlap test below, wait for ten distinct answers in the histories.
+      // Send a second round to the same ten to separate startup from the cost of a turn.
+      for (const round of ["COLD", "WARM"]) await measure("ten " + round, async () => {
+        const from = ctx.fake.requests.length;
+        const sent = Date.now();
+        const tag = (i: number) => "ACCEPTANCE-TAG-" + round + i;
+        const requests = () => ctx.fake.requests.slice(from).filter(r => r.stream && !r.job);
+        const seen = new Map<number, number>();
+        await time("ten_" + round.toLowerCase(), async () => {
+          await Promise.all(working.map((id, i) => client.request("session.send", { id, message: { text: tag(i), clientMessageId: crypto.randomUUID() } }, 60_000)));
+          await until("ten " + round + " answers", async () => {
+            if (!requests().length) return;
+            const { sessions } = await client.request<{ sessions: { id: string; status: string }[] }>("session.list", {});
+            await Promise.all(working.map(async (id, i) => {
+              if (seen.has(i) || !sessions.some(s => s.id === id && s.status === "idle")) return;
+              const { events } = await client.request<{ events: { type: string; text?: string }[] }>("session.history", { id, limit: 30 });
+              if (events.some(e => e.type === "assistant_message" && e.text?.includes("ACCEPTANCE-REPLY-OK " + tag(i)))) seen.set(i, Date.now() - sent);
+            }));
+            return seen.size === working.length ? true : undefined;
+          }, 250);
+        });
+        report(round + "_requests_ms", requests().map(r => (r.at ?? sent) - sent));
+        report(round + "_answers_ms", working.map((_, i) => seen.get(i)));
+      });
+    } else await measure("ten replies", async () => {
       const from = ctx.fake.requests.length;
       const sent = Date.now();
       const streams = () => ctx.fake.requests.slice(from).filter(r => r.stream && r.answered === "stream" && !r.job);
