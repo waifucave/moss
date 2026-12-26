@@ -164,11 +164,11 @@ private struct ZoomedPage: View {
     @ObservationIgnored private var held = false
     @ObservationIgnored private var clock: Any?
     @ObservationIgnored private var ending: Task<Void, Never>?
+    @ObservationIgnored private var ended = false
 
     init(_ url: URL) { player = AVPlayer(url: url) }
 
     func begin() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         clock = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
                 guard let self, !self.held else { return }
@@ -185,7 +185,10 @@ private struct ZoomedPage: View {
             }
         }
         Task { if let all = try? await player.currentItem?.asset.load(.duration), all.isNumeric { length = all.seconds } }
-        press()
+        Task {
+            await FilmSound.take()
+            if !ended, !runs { press() }
+        }
     }
     func press() {
         if runs { player.pause(); runs = false; return }
@@ -205,11 +208,26 @@ private struct ZoomedPage: View {
         player.seek(to: CMTime(seconds: second, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
     func end() {
+        ended = true
         player.pause()
         if let clock { player.removeTimeObserver(clock) }
         clock = nil
         ending?.cancel()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        FilmSound.giveBack()
+    }
+}
+
+/// The phone's sound for a film, asked for and given back one after the other and never on the main thread: the system can take a second for either,
+/// and the page stood still for as long.
+private enum FilmSound {
+    private static let line = DispatchQueue(label: "film-sound", qos: .userInitiated)
+    static func take() async {
+        await withCheckedContinuation { done in
+            line.async { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback); done.resume() }
+        }
+    }
+    static func giveBack() {
+        line.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
 }
 
