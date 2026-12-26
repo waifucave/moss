@@ -104,7 +104,8 @@ final class LongConversationUITests: XCTestCase {
 
     /// "Show earlier messages": they come in above, and the messages on the screen stay where they are.
     func testEarlierMessagesComeInAboveWhatIsRead() {
-        let app = numbered(["-paged", "YES"])
+        // It opens at its top, where the button is: swiping there through 60 messages took most of the test. The second time it is swiped to.
+        let app = numbered(["-paged", "YES", "-scrollTop"])
         let page = app.scrollViews["conversation-transcript"], button = app.buttons["Show earlier messages"], top = app.descendants(matching: .any)["bot-top"].firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 3)
