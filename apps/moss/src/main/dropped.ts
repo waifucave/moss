@@ -1,0 +1,29 @@
+// The sandboxed preload can read a pasted File only while it has that File. A fresh
+// screenshot has no path. Keep the two forms in order and send nothing back to the page
+// but what main took (names, ids and thumbnails) or one reason it couldn't take them.
+export const PICTURE_MAX_BYTES = 10 * 1024 * 1024;
+export type PastedPicture = { name: string; mediaType: "image/png" | "image/jpeg" | "image/webp"; bytes: Uint8Array };
+export type Dropped = string | PastedPicture;
+export const UNREADABLE = "MOSS couldn't read the attachment. Try pasting it again.";
+
+export async function readDrop(files: readonly File[], pathOf: (file: File) => string): Promise<Dropped[] | { why: string }> {
+  const items: Dropped[] = [];
+  let pictures = 0;
+  for (const file of files) {
+    let path = "";
+    try { path = pathOf(file); } catch { /* The file may have only bytes. */ }
+    if (path) { items.push(path); continue; }
+    const mediaType = file.type;
+    if (mediaType !== "image/png" && mediaType !== "image/jpeg" && mediaType !== "image/webp") {
+      return { why: "MOSS couldn't read this paste. Try a PNG, JPEG or WebP picture." };
+    }
+    if (++pictures > 4) return { why: "Paste up to 4 pictures at a time." };
+    if (file.size > PICTURE_MAX_BYTES) return { why: "This picture is too large to paste. Attach it as a file instead." };
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!bytes.length) return { why: UNREADABLE };
+      items.push({ name: file.name || "Picture", mediaType, bytes });
+    } catch { return { why: UNREADABLE }; }
+  }
+  return items;
+}

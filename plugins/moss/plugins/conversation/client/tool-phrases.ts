@@ -36,7 +36,7 @@ const BY_WORD: Record<string, Record<string, Phrase>> = (() => {
     Terminal: { list: p("checked", "checking", "check", "the terminals", "the terminals # times"), read: p("read", "reading", "read", "a terminal", "a terminal # times"), open: p("opened", "opening", "open", "a terminal", "# terminals") },
     Panel: { show: p("put", "putting", "put", "something beside the conversation", "# things beside the conversation"), close: p("took", "taking", "take", "back what it showed", "back what it showed # times") },
     Sessions: {
-      list: sessions, read: sessions, search: sessions, start: session("started", "starting", "start"), propose: session("proposed", "proposing", "propose"), rename: session("renamed", "renaming", "rename"), pin: session("pinned", "pinning", "pin"),
+      list: sessions, read: sessions, search: sessions, start: session("tried to start", "starting", "start"), propose: session("proposed", "proposing", "propose"), rename: session("renamed", "renaming", "rename"), pin: session("pinned", "pinning", "pin"),
       unpin: session("unpinned", "unpinning", "unpin"), group: session("grouped", "grouping", "group"), archive: session("archived", "archiving", "archive"), unarchive: session("brought back", "bringing back", "bring back"),
       model: p("changed", "changing", "change", "a session's model", "the model of # sessions"), watch: session("watched", "watching", "watch"), unwatch: session("stopped watching", "ending the watch on", "stop watching"),
     },
@@ -62,6 +62,8 @@ export function doesByWord(name: string, args: { do?: unknown }): string | undef
 
 /** The core tools (spec §6.7) and the tools we ship under `mcp__moss__` (spec §5.3). */
 const PHRASES: Record<string, Phrase> = {
+  "does:startFailed": p("couldn't start", "starting", "start", "a session", "# sessions"),
+  "does:taskUnsent": p("couldn't send", "sending", "send", "the task to the new session", "tasks to # new sessions"),
   exec: p("ran", "running", "run", "a script", "# scripts"),
   Bash: p("ran", "running", "run", "a command", "# commands"),
   PowerShell: p("ran", "running", "run", "a PowerShell command", "# PowerShell commands"),

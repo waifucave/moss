@@ -43,7 +43,7 @@ export function buildTimeline(items: readonly ConversationItem[], now: SharedTim
       day = key;
       units.push({ type: "day", key: `day:${key}`, label: dayLabel(item.at, now, format) });
     }
-    if (item.kind === "tool" && item.call.started !== undefined) {
+    if (item.kind === "tool" && item.call.started !== undefined && item.call.status !== "interrupted") {
       units.push({ type: "session", key: `session:${item.id}`, ...item.call.started });
       continue;
     }

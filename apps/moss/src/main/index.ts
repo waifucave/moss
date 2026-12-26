@@ -903,6 +903,9 @@ const attachments = new PickedAttachments();
 const PICKED_SIDE = 480;
 async function smallPicture(path: string): Promise<string | undefined> {
   const image = process.platform === "linux" ? nativeImage.createFromPath(path) : await nativeImage.createThumbnailFromPath(path, { width: PICKED_SIDE, height: PICKED_SIDE });
+  return pickedPreview(image);
+}
+function pickedPreview(image: Electron.NativeImage): string | undefined {
   if (image.isEmpty()) return undefined;
   const { width, height } = image.getSize();
   return (Math.max(width, height) <= PICKED_SIDE ? image : image.resize(width >= height ? { width: PICKED_SIDE } : { height: PICKED_SIDE })).toDataURL();
@@ -1097,6 +1100,7 @@ function wireBridge(): void {
     const images = ids.flatMap((id) => { const p = attachments.images.get(id); return p === undefined ? [] : [p]; });
     const fileIds = Array.isArray(a.files) ? a.files.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
     const files = fileIds.flatMap((id) => { const f = attachments.files.get(id); return f === undefined ? [] : [f]; });
+    if (images.length !== ids.length || files.length !== fileIds.length) return { ok: false, why: "An attachment is no longer available. Remove it and attach it again." };
     if (bot === undefined || (text === "" && images.length === 0 && files.length === 0)) return { ok: false, why: "Nothing to send." };
     const pressed = pressOf(w, "send");
     if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
@@ -1172,10 +1176,9 @@ function wireBridge(): void {
     if (r.canceled) return [];
     return takeAll(r.filePaths.slice(0, STORE_FILES_MAX));
   });
-  // Files dropped on the composer: the preload read each one's path (`webUtils.getPathForFile`); main takes them as the dialog's.
+  // A pasted screenshot may have only bytes. Its thumbnail goes back, and the original stays here until Send.
   handle("moss:drop-attachments", (_w, a) => {
-    const paths = Array.isArray(a.paths) ? a.paths.filter((x): x is string => typeof x === "string").slice(0, STORE_FILES_MAX) : [];
-    return takeAll(paths);
+    return attachments.takeDrop(Array.isArray(a.items) ? a.items : [], smallPicture, (bytes) => pickedPreview(nativeImage.createFromBuffer(bytes)));
   });
   // A chip's x, or a composer going away: main lets go of what it kept for these ids.
   on("moss:release-attachments", (_w, a) => {

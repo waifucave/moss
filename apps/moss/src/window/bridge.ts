@@ -1,6 +1,6 @@
 // The window's side of MOSS's fixed bridge (shared/view.ts `MossBridge`, preload.ts): the only way the page reaches
 // anything. There is no generic call.
-import type { MossBridge } from "../shared/view";
+import type { Attached, MossBridge } from "../shared/view";
 
 declare global {
   interface Window {
@@ -12,6 +12,16 @@ export function bridge(): MossBridge {
   const b = window.moss;
   if (b === undefined) throw new Error("MOSS's bridge isn't here");
   return b;
+}
+
+export async function receiveFiles(files: readonly File[]): Promise<{ items: Attached[]; why?: string }> {
+  try {
+    const got = await bridge().dropAttachments(files);
+    if (!Array.isArray(got)) return { items: [], why: got.why };
+    if (got.length >= files.length) return { items: got };
+    if (got.length) bridge().releaseAttachments(got.map((item) => item.id));
+  } catch { /* The same line if the window lost contact with main. */ }
+  return { items: [], why: "MOSS couldn't attach that. Try again." };
 }
 
 /** A time beside a row or a bubble: "now", minutes, the hour today, the day this week, else the date. A time to come

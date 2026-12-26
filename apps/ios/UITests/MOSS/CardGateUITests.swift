@@ -311,6 +311,7 @@ final class CardGateUITests: XCTestCase {
         sleep(2)
         XCTAssertTrue(deny.isHittable)
         XCTAssertFalse(bar.textViews.firstMatch.exists || bar.textFields.firstMatch.exists, "a field stands beside the card")
+        XCTAssertFalse(bar.staticTexts["kept-draft"].exists)
         deny.tap()
         XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
         sleep(1)
@@ -326,8 +327,12 @@ final class CardGateUITests: XCTestCase {
         sleep(4)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists, "it is in sight whole")
         XCTAssertTrue(allow.isEnabled); XCTAssertTrue(deny.isHittable)
+        let kept = bar.staticTexts["kept-draft"].firstMatch
+        XCTAssertTrue(kept.waitForExistence(timeout: 10))
+        XCTAssertEqual(kept.label, "Your draft is kept until you answer")
         deny.tap()
         XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(kept.waitForNonExistence(timeout: 10))
         sleep(1)
         let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
         XCTAssertTrue((field.value as? String ?? "").hasPrefix("Could you also write up"), "the draft is there: \(field.value ?? "")")

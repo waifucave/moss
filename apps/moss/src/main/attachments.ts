@@ -9,6 +9,9 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, extname, isAbsolute } from "node:path";
+import { STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
+import { PICTURE_MAX_BYTES, UNREADABLE, type Dropped } from "./dropped";
+export { PICTURE_MAX_BYTES } from "./dropped";
 
 export type PickedImage = { name: string; mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string };
 export type PickedFile = { name: string; path: string };
@@ -17,7 +20,6 @@ export interface Taken { id: string; name: string; kind: "image" | "file"; note?
 /** The store's bounds: twice what one message may carry (the window caps a message at 4 pictures and 10 files). */
 export const STORE_IMAGES_MAX = 8;
 export const STORE_FILES_MAX = 20;
-export const PICTURE_MAX_BYTES = 10 * 1024 * 1024;
 
 export class PickedAttachments {
   readonly images = new Map<string, PickedImage>();
@@ -29,21 +31,46 @@ export class PickedAttachments {
     const name = basename(path);
     const ext = extname(path).toLowerCase();
     const mediaType = ext === ".png" ? "image/png" as const : ext === ".webp" ? "image/webp" as const : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" as const : undefined;
-    const id = randomUUID();
     let note: string | undefined;
     if (mediaType !== undefined) {
       let bytes: Buffer | undefined;
       try { bytes = readFileSync(path); } catch { bytes = undefined; }
       if (bytes !== undefined && bytes.length <= PICTURE_MAX_BYTES) {
-        this.images.set(id, { name, mediaType, data: bytes.toString("base64") });
-        while (this.images.size > STORE_IMAGES_MAX) this.images.delete(this.images.keys().next().value!);
-        return { id, name, kind: "image" };
+        return this.keepImage({ name, mediaType, data: bytes.toString("base64") });
       }
       if (bytes !== undefined) note = `“${name}” is over 10 MB, so it goes as a file, not as a picture.`;
     }
+    const id = randomUUID();
     this.files.set(id, { name, path });
     while (this.files.size > STORE_FILES_MAX) this.files.delete(this.files.keys().next().value!);
     return { id, name, kind: "file", ...(note === undefined ? {} : { note }) };
+  }
+
+  private keepImage(image: PickedImage): Taken {
+    const id = randomUUID();
+    this.images.set(id, image);
+    while (this.images.size > STORE_IMAGES_MAX) this.images.delete(this.images.keys().next().value!);
+    return { id, name: image.name, kind: "image" };
+  }
+
+  async takeDrop(items: readonly Dropped[], small: (path: string) => Promise<string | undefined>, thumbnail: (bytes: Buffer) => string | undefined): Promise<Taken[] | { why: string }> {
+    if (items.length > STORE_FILES_MAX) return { why: "Try attaching fewer files at once." };
+    const got: Taken[] = [];
+    const refuse = (why: string) => { this.release(got.map((t) => t.id)); return { why }; };
+    for (const item of items) {
+      if (typeof item === "string") {
+        const taken = await this.takeShown(item, small);
+        if (!taken) return refuse(UNREADABLE);
+        got.push(taken);
+      } else {
+        if (item.bytes.length > STAGE_IMAGE_MAX_BYTES) return refuse("This picture is too large to paste. Try a smaller picture.");
+        const bytes = Buffer.from(item.bytes);
+        const preview = thumbnail(bytes);
+        if (preview === undefined) return refuse("MOSS couldn't read this picture. Try another copy.");
+        got.push({ ...this.keepImage({ name: item.name, mediaType: item.mediaType, data: bytes.toString("base64") }), preview });
+      }
+    }
+    return got;
   }
 
   /** The same, with a small picture of one that goes as a picture. `small` makes it (Electron's, in main); none made is none shown. */

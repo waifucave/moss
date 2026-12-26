@@ -60,6 +60,27 @@ test("a session the agent started itself is a row of its own too, with its id on
   expect(units([{ ...call, argsJson: JSON.stringify({ do: "list" }) }]).map((u) => u.type)).toEqual(["tools"]);
 });
 
+test("a start reads as an attempt until the tool confirms the new session", () => {
+  const call = { type: "tool_call", seq: 1, ts: T, callId: "c1", name: "mcp__Sessions", argsJson: JSON.stringify({ do: "start", task: "Count the lamps." }) };
+  const result = (output: string, isError = true) => ({ type: "tool_result", seq: 2, ts: T, callId: "c1", output, isError });
+  const { rerender } = render(show([call]));
+  expect(screen.getByText("Starting a session")).toBeDefined();
+  for (const output of ["Sessions is not loaded.", "Declined.", "The environment is offline."]) {
+    rerender(show([call, result(output)]));
+    expect(screen.getByText("Couldn't start a session")).toBeDefined();
+    expect(screen.queryByText("Started a session")).toBeNull();
+  }
+  rerender(show([call, result("No confirmation.", false)]));
+  expect(screen.getByText("Tried to start a session")).toBeDefined();
+  rerender(show([call, { type: "turn_completed", seq: 2, ts: T, stopReason: "aborted" }]));
+  expect(screen.getByText("Tried to start a session (1 stopped)")).toBeDefined();
+  expect(screen.queryByText("Starting a session")).toBeNull();
+  rerender(show([call, result("Session agent_9 is there, but your task didn't reach it: busy.")]));
+  expect(screen.getByText("Couldn't send the task to the new session")).toBeDefined();
+  rerender(show([call, result("Session agent_9 works on it now.", false)]));
+  expect(screen.getByText("Started a session")).toBeDefined();
+});
+
 test("where it works, in the person's words", () => {
   expect(placeOf("home/Studio/work/shop")).toEqual({ folder: "shop", environment: "Studio" });
   expect(placeOf("home/Studio")).toEqual({ folder: "Studio", environment: "Studio" });

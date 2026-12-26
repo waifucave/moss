@@ -118,6 +118,11 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     { phrase: "which of the atlases is the oldest?", title: "The oldest atlas", rounds: [{ text: "The one with the green back: its last map is of 1871, and the harbour has no pier yet. The one beside it only looks older, because its cover is from another book.", pace: 0 }] },
     { phrase: "what do the herons eat in the cold months?", title: "Herons in the cold months", rounds: [{ text: "Mostly what still moves near the bank: small fish where the brook doesn’t freeze, and voles on the meadow. In a long frost they stand at the mill, where the water stays open.\n\nTwo of them stayed here last year.", pace: 0 }] },
     { phrase: "let somebody press the leaves meanwhile", rounds: [{ calls: [{ tool: "Glossary", input: { load: "Sessions" } }], pace: 0 }, { calls: [{ tool: "Sessions", input: { do: "start", title: PRESSER, task: "PRESS THE LEAVES: sort the leaves by their trees, press them between two boards and write the names under them." } }], pace: 0 }, { text: "Somebody is at it now, at the small table.", pace: 0 }] },
+    { phrase: "make a separate list of the maps", rounds: [
+      { calls: [{ tool: "Glossary", input: { load: "Sessions" } }], pace: 0 },
+      { calls: [{ tool: "Sessions", input: { do: "start", title: "Maps of the valley", task: "" } }], pace: 0 },
+      { text: "I left the task blank. I'll write it out before I try again.", pace: 0 },
+    ] },
     { phrase: "PRESS THE LEAVES", title: PRESSER, rounds: [
       { text: "I begin with the big ones, since they take the longest to dry. The maple goes to the bottom, where the weight is.", calls: [bash("ls", "See which leaves there are"), bash("wc -l README.md", "Count the empty pages")], pace: 0 },
       { text: "The birch leaves are too wet still. They lie on the stove for a moment, not longer, or they curl at the edges.", calls: [bash("date", "Look at the clock")], pace: 0 },
@@ -298,6 +303,11 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   });
   await scene("task-open", 60_000, async () => { await press("the first task", ".cl-tasks [aria-expanded]", HELPERS[0]); await sleep(1_500); await shoot("task-open", end); });
   // One with a conversation of its own to read: a session this one starts.
+  await scene("session-not-started", 120_000, async () => {
+    await send(work, "Please make a separate list of the maps.");
+    await until("the refused start", 90_000, () => doc(".cl-conv-tools__sentence", "Couldn't start a session"));
+    await shoot("session-not-started", end);
+  });
   await scene("agent-transcript", 150_000, async () => {
     await send(work, "let somebody press the leaves meanwhile");
     await until("its row", 90_000, () => doc(".cl-tasks__toggle", PRESSER)).catch(async (e: unknown) => {

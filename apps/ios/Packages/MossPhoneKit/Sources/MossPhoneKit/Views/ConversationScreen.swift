@@ -450,7 +450,7 @@ public struct ConversationScreen: View {
                                 // Deleted on the computer: nothing to send to.
                                 EmptyView()
                             } else if model.kind != .bot, asking == nil, let q = model.question {
-                                if !model.handed.isEmpty { HandedLine(model: model, behindQuestion: true) }
+                                KeptDraftLine(model: model)
                                 // An agent's question can be skipped where its environment takes a skip.
                                 Group {
                                     if let plan = q.questions.first?.plan {

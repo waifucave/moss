@@ -637,6 +637,17 @@ fun ConversationScreen(
                         }
                     }
                     val q = drawn.question.takeIf { bot == null }
+                    // The draft stays out of sight while a question or a permission card has the field's place.
+                    if (!model.gone && (q != null || boxCard != null)) {
+                        val landing = LocalLanding.current
+                        val kept = "Your draft is kept until you answer"
+                        if (landing != null && landing.standsIn(model)) {
+                            HandedStrip(kept) { landing.choosing = true }
+                        } else if (model.draft.isNotBlank() || model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()) {
+                            Text(kept, style = MossType.footnote, color = c.secondary,
+                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 20.dp, vertical = 4.dp).testTag("kept-draft"))
+                        }
+                    }
                     // Deleted on the computer: nothing to send to.
                     if (model.gone) {
                         Spacer(Modifier.height(4.dp))

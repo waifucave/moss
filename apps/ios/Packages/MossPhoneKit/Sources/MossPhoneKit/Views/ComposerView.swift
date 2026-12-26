@@ -175,7 +175,8 @@ struct ComposerView: View {
             if let box = model.box, !box.waiting.isEmpty {
                 WaitingMessages(messages: box.waiting, joins: box.joins, sendNow: { m in Task { await model.sendNow(m) } }, takeBack: { m in Task { await model.takeBack(m) } })
             }
-            if !model.handed.isEmpty { HandedLine(model: model) }
+            if asking != nil { KeptDraftLine(model: model) }
+            else if !model.handed.isEmpty { HandedLine(model: model) }
             if twoRow, hasAttachments { stagedStrip }
             if case let rows = model.commandRows, !rows.isEmpty {
                 CommandList(rows: rows) { c in

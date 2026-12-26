@@ -34,6 +34,7 @@ export const S = {
   typeInTerminal: "Type in terminal",
   openedTerminal: (title: string) => `Opened a terminal: ${title}`,
   startingSession: "Starting a session",
+  newSession: "New session",
   needsYou: "Needs you",
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
   /** A session of another environment that is only listed here: that one can't be reached now. */

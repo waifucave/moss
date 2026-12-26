@@ -39,6 +39,33 @@ How each program is read, with its traps, is at the top of its reader: Codex's r
 - A row read twice counts once: each has a unique `dedupe` key. Only two kinds of row are ever replaced: estimates made from Claude Code's statistics, and OpenCode's days.
 - In `usage.db` MOSS's own rows carry the source `winter`. That is stored data; leave it.
 
+### Amazon Bedrock
+
+On 2026-12-26 all 18 Bedrock rows in the pinned provider catalog (0.0.156) lack `pricing`. Usage can show their token counts only. The SDK's `packages/provider-catalog/PROVENANCE.md` deliberately leaves reseller rows unpriced. A price for the same model bought directly from its maker would describe a different bill.
+
+The missing entries belong in the SDK's `packages/provider-catalog/overlay/pricing.json`. Each needs [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) for the matching model, inference profile and region. Record standard input and output USD per million tokens, applicable cache rates and any context tiers in `value`, with `source: "official-doc"`, the table and scope in `sourceRef`, `confidence` and the date checked in `observedAt`. Where a single rate can't describe the available regions, keep the cost unknown until the catalog and the usage row can distinguish them.
+
+```text
+bedrock/amazon.nova-lite-v1:0
+bedrock/amazon.nova-micro-v1:0
+bedrock/amazon.nova-premier-v1:0
+bedrock/amazon.nova-pro-v1:0
+bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0
+bedrock/anthropic.claude-haiku-4-5
+bedrock/anthropic.claude-opus-4-6
+bedrock/anthropic.claude-opus-4-7
+bedrock/anthropic.claude-sonnet-4-5
+bedrock/anthropic.claude-sonnet-4-6
+bedrock/global.anthropic.claude-fable-5-2
+bedrock/global.anthropic.claude-haiku-5-5
+bedrock/global.anthropic.claude-opus-5-5
+bedrock/global.anthropic.claude-opus-5-6
+bedrock/global.anthropic.claude-sonnet-5-5
+bedrock/global.anthropic.claude-sonnet-5-6
+bedrock/openai.gpt-oss-120b-1:0
+bedrock/us.amazon.nova-2-lite-v1:0
+```
+
 ## Plan alarms
 
 An alarm belongs to one window of one plan and a percentage. It fires once, on the first fresh reading that reaches it, never on an older or stale one. The fired row stays until a client acknowledges it, so a restart loses none. Setting and listing them are still calls of the older protocol (`usage.alarms.*`).
