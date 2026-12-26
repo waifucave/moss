@@ -276,7 +276,7 @@ struct SessionFolder: View {
             await open(selection)
             self.selection = nil
         }
-        .quickLookPreview($preview)
+        .modifier(MadeFilePreview(file: $preview))
         .onChange(of: preview) { _, value in if value == nil { clear() } }
         .onDisappear { if preview == nil { clear() } }
         .alert(failureMessage, isPresented: $failed) { Button("OK") {} }
@@ -339,7 +339,8 @@ struct SessionFolder: View {
                 failureMessage = "This file can’t be previewed here."
                 throw SessionPanelUnavailable()
             }
-            let displayName = media || name.lowercased().hasSuffix(".txt") ? name : String(name.prefix(56)) + ".txt"
+            let made = ["html", "htm", "whiteboard", "datapage"].contains((name as NSString).pathExtension.lowercased())
+            let displayName = media || made || name.lowercased().hasSuffix(".txt") ? name : String(name.prefix(56)) + ".txt"
             let url = dir.appendingPathComponent(displayName)
             try Task.checkCancellation()
             try await Task.detached(priority: .userInitiated) { [data] in

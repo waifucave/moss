@@ -3,6 +3,27 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testLibraryPagesKeepSourceSeparateAndDrawBoardAndTableWordsAsText() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func open(_ ext: String, _ text: String) throws -> MadeContent {
+            let file = directory.appendingPathComponent("Example." + ext)
+            try Data(text.utf8).write(to: file)
+            return try MadeContent.open(file)
+        }
+        let table = try open("datapage", #"{"version":1,"columns":["Tasks"],"rows":[["<item>"],[2]]}"#)
+        XCTAssertTrue(table.preview.contains("&lt;item&gt;"))
+        XCTAssertTrue(table.text.contains("<item>"))
+        let board = try open("whiteboard", #"{"version":1,"items":[{"kind":"note","id":"a","text":"One & two","x":0,"y":0,"w":150,"h":60}],"arrows":[]}"#)
+        XCTAssertTrue(board.preview.contains("One &amp; two"))
+        XCTAssertTrue(board.preview.contains("viewBox="))
+        let page = try open("html", "<h1>A report</h1>")
+        XCTAssertTrue(page.preview.contains("default-src 'none'"))
+        XCTAssertEqual(page.text, "<h1>A report</h1>")
+        XCTAssertThrowsError(try open("whiteboard", "{}"))
+    }
+
     func testSessionHistorySkipsArchivedSessionsAndDropsForwardAfterAnotherChoice() throws {
         var trail = SessionTrail()
         var rows = ["a", "b", "c", "d"].map { SessionRow(id: $0, computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1) }

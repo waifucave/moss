@@ -218,7 +218,7 @@ private struct OutputLink: View {
             }.frame(minHeight: 44)
         }
         .accessibilityLabel(Sealed.visible(item.name))
-        .quickLookPreview($file)
+        .modifier(MadeFilePreview(file: $file))
         .alert("Couldn’t open this output", isPresented: $failed) { Button("OK") {} }
     }
 }

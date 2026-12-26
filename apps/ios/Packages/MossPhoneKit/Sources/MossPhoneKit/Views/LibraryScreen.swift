@@ -182,7 +182,7 @@ struct LibraryScreen: View {
         }) {
             NewLibraryDocument(model: model) { made = $0; newFile = false }
         }
-        .quickLookPreview($open)
+        .modifier(MadeFilePreview(file: $open))
         .modifier(AsksBeforeLarge(kept: model.kept))
         .alert(model.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
             Button("Delete", role: .destructive) { Task { await model.delete(item) } }
