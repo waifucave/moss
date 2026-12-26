@@ -2611,7 +2611,7 @@
             ]
           },
           "images": {
-            "maxItems": 4,
+            "maxItems": 8,
             "type": "array",
             "items": {
               "type": "object",

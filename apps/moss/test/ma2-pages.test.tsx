@@ -1580,6 +1580,16 @@ describe("a bot's memory", () => {
 });
 
 describe("making a bot", () => {
+  test("the model chosen at setup is selected even when it isn't first in the provider's list", async () => {
+    const { engine } = await setup();
+    const view = { ...engine.view(), setup: { ready: true, dismissed: true, providers: ["anthropic"], missing: [], default: { model: "anthropic/claude-haiku", source: "chosen" as const } } };
+    const r = render(h(BotList, { view, page: { page: "plugins" }, onPage: () => {} }));
+    await click(r.container.querySelector('[aria-label="New bot"]'));
+    await until(() => r.container.querySelector("[data-new-bot-model]") !== null);
+    expect(r.container.querySelector<HTMLSelectElement>("[data-new-bot-model]")!.value).toBe("anthropic/claude-haiku");
+    r.unmount();
+  });
+
   test("the new bot previews all materials and saves Glass", async () => {
     const { e, engine } = await setup();
     const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {} }));

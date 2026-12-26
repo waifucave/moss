@@ -1,10 +1,8 @@
-// The test build's two runs (scripts/build.ts --test-build only; index.ts calls them behind the compile-time
-// `__MOSS_TEST_BUILD__`, so a real build carries neither): the UI test's smoke (draw the window offscreen against the
-// test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
-// PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
+// Test build only (scripts/build.ts --test-build, the compile-time __MOSS_TEST_BUILD__ in index.ts).
+// The smoke and render runs are headless. Only the hosted Mac's native window check uses a visible window.
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
@@ -12,6 +10,32 @@ import { SMALL_MIN, SMALL_SIZE } from "@waifucave/moss-app-release/small-window"
 import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The hosted Mac's visible-window run. Keep its usual capture first, then ask macOS for its own
+ * full-screen transition. No debugging port on a visible window. */
+export async function nativeDay(win: BrowserWindow, home: string): Promise<void> {
+  if (process.platform !== "darwin" || process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") return;
+  const mark = (name: string) => join(home, "native-" + name);
+  if (!await until(() => existsSync(mark("start")), 120_000)) return;
+  const entered = new Promise<void>(resolve => win.once("enter-full-screen", () => resolve()));
+  win.setFullScreen(true);
+  await entered;
+  for (const [name, scale] of [["full", 1], ["large", 1.5]] as const) {
+    win.webContents.setZoomFactor(scale);
+    // setZoomFactor returns before the renderer reflows. A snapshot of the old frame would
+    // also fit, and the two pictures would show the same text size.
+    const [width, height] = win.getContentSize();
+    const fits = await until(async () => win.isFullScreen() && await win.webContents.executeJavaScript(`(() => {
+      if (Math.abs(innerWidth * ${scale} - ${width}) > 2 || Math.abs(innerHeight * ${scale} - ${height}) > 2) return false;
+      const fits = sel => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; };
+      return document.documentElement.scrollWidth <= innerWidth + 1 && ['[data-bot-row]', '[data-composer] textarea', '[data-talk]', '[data-find-open]', '.bell > button'].every(fits);
+    })()`), 10_000);
+    await win.webContents.executeJavaScript("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+    await win.webContents.capturePage();
+    writeFileSync(mark(name), fits ? "fits" : "overflow");
+    if (!await until(() => existsSync(mark(name + "-taken")), 30_000)) return;
+  }
+}
 
 async function until(what: () => boolean | Promise<boolean>, ms: number): Promise<boolean> {
   const end = Date.now() + ms;
