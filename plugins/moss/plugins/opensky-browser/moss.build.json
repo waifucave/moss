@@ -4,7 +4,7 @@
   "fetch": {
     "linux-x64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/eb8b56861a92db77228db8637a6aa6030ecaf760.tar.gz",
+        "url": "https://github.com/waifucave/opensky/archive/225aeb606cc3966e05cb90ca7695cd3ec6f9f1e9.tar.gz",
         "sha256": "2b694cdc1f1be9a67c3a4a22dae2dd0bd4dcf8b4359202079638340795b5b4d6",
         "into": "runtime",
         "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
@@ -13,7 +13,7 @@
     ],
     "linux-arm64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/eb8b56861a92db77228db8637a6aa6030ecaf760.tar.gz",
+        "url": "https://github.com/waifucave/opensky/archive/225aeb606cc3966e05cb90ca7695cd3ec6f9f1e9.tar.gz",
         "sha256": "2b694cdc1f1be9a67c3a4a22dae2dd0bd4dcf8b4359202079638340795b5b4d6",
         "into": "runtime",
         "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
@@ -22,7 +22,7 @@
     ],
     "windows-x64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/eb8b56861a92db77228db8637a6aa6030ecaf760.tar.gz",
+        "url": "https://github.com/waifucave/opensky/archive/225aeb606cc3966e05cb90ca7695cd3ec6f9f1e9.tar.gz",
         "sha256": "2b694cdc1f1be9a67c3a4a22dae2dd0bd4dcf8b4359202079638340795b5b4d6",
         "into": "runtime",
         "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
