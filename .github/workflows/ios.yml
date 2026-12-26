@@ -418,6 +418,11 @@ jobs:
             [ -f "$RUNNER_TEMP/ui-quick-$app.log" ] && python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui-quick-$app.log" || true
           done
           echo "Wallpaper programs, each put last as it started:"; cat "$RUNNER_TEMP/wallpapers.txt" || true
+      - name: When iOS drew its wallpapers (one look)
+        if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
+        continue-on-error: true
+        timeout-minutes: 4
+        run: xcrun simctl spawn "$SIM" log show --last 45m --style compact --predicate 'process == "PosterBoard" AND category == "Prewarm" AND (eventMessage CONTAINS "Starting prewarm" OR eventMessage CONTAINS "execution time" OR eventMessage CONTAINS "completed")' | cut -c1-300 | head -60
       - name: Selected UI tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
         run: |
