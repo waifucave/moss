@@ -12,7 +12,7 @@ import { writeCredentialMaterial } from "../../src/auth/credential-material";
 import { createInternalProviderView } from "../../src/providers/internal-view";
 import { createInternalRouter, isInternalRefusal, type InternalRouter } from "../../src/providers/internal-router";
 import type { ModelTag } from "../../src/runtime-sdk/model-tag";
-import { mossLightWriter, mossSessionTitles } from "../../src/agent/titles";
+import { mossLabelWriter, mossLightWriter, mossSessionTitles } from "../../src/agent/titles";
 import { Settings, setModelRole } from "../../src/settings";
 
 const settingsWith = (model: string, extra: Record<string, unknown> = {}): Settings => Settings.parse({ schemaVersion: 3, provider: { model }, ...extra });
@@ -136,5 +136,17 @@ describe("a session's title on its own family's light model", () => {
     expect(await w.write("Suggest", "ANSWER:\nDone", 40)).toBe("0123456789".repeat(4));
     expect(stopped).toBe(true);
     expect(sent.map(({ signal: _s, ...x }) => x)).toEqual([{ model: "light", instructions: "Suggest", input: [{ type: "message", role: "user", content: "ANSWER:\nDone" }], tools: [] }]);
+  });
+});
+
+describe("the labels of a session's work: the session's own provider or none", () => {
+  test("a session's own provider writes them; one with no key, a model nobody knows, titles pinned to another provider and titles turned off have none", async () => {
+    const r = await routerWith(["anthropic", "openai"]);
+    const s = settingsWith("anthropic/claude-opus-5-5");
+    const has = (settings: Settings, model?: string) => mossLabelWriter(r, () => settings)(model) !== undefined;
+    expect([has(s), has(s, "openai/gpt-6.1-terra"), has(s, "groq/llama-4"), has(s, "openai/not-a-model"), has(s, "opus")]).toEqual([true, true, false, false, false]);
+    const pinned = settingsWith("anthropic/claude-opus-5-5", { titles: { model: "anthropic/claude-haiku-5-5" } });
+    expect([has(pinned), has(pinned, "openai/gpt-6.1-terra")]).toEqual([true, false]);
+    expect(has(settingsWith("anthropic/claude-opus-5-5", { titles: { enabled: false } }))).toBe(false);
   });
 });

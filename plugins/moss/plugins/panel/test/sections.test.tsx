@@ -77,7 +77,8 @@ describe("the overview's sections", () => {
       point(g, "pointerDown", 10);
       point(g, "pointerMove", 70);
       point(g, "pointerUp", 70);
-      await after(0);
+      // Well before the slide of 180 ms would be over.
+      await after(20);
       expect(ids().slice(0, 2)).toEqual([before[1]!, before[0]!]);
       expect(document.querySelector("[data-held]")).toBeNull();
     } finally { window.matchMedia = was; }

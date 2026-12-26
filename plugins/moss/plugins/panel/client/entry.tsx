@@ -8,12 +8,13 @@
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
 import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useWorkLabels } from "@waifucave/moss-plugin-sdk/work-labels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keptOf, orderOf } from "./order";
-import { SessionView } from "./SessionView";
+import { FEW_TASKS, SessionView } from "./SessionView";
 import { S } from "./strings";
 import { TasksPanel } from "./TasksPanel";
-import { GATHER, isOver, readInside, rowsOf, useTasks } from "./tasks";
+import { GATHER, isOver, rawOnes, readInside, rowsOf, useTasks, withLabels } from "./tasks";
 import type { SessionKind, SessionTaskRow, SessionViewProps, TasksPanelProps } from "./types";
 
 /** `session.changes`, as the core answers it. */
@@ -178,6 +179,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const waiting = data.connectors?.items?.filter((c) => c.canSignIn).map((c) => c.plugin).join(" ");
   useEffect(() => setSigningIn(undefined), [props.session, waiting]);
   useEffect(() => { setCreating(false); setProblem(undefined); setUnopened(undefined); }, [props.session, data.changes?.label]);
+  const plain = rowsOf(beside, nameOf);
+  const rows = withLabels(plain, useWorkLabels(core, props.session, kind === "coding" ? rawOnes(plain.filter((t) => !isOver(t)).slice(0, FEW_TASKS)) : []));
   const s = data.session;
   if (!s) return null;
   const computer = data.computers.find((c) => c.name === s.computer);
@@ -211,7 +214,6 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
     core!.call("session.createPr", { id: s.id, ...(draft ? { draft } : {}) }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))).finally(() => setCreating(false));
   };
   // A coding session's tasks have a panel of their own: the overview shows the first few that run, and the way there.
-  const rows = rowsOf(beside, nameOf);
   const panel = kind === "coding" && props.onOpenPanel !== undefined;
   const changes = data.changes;
   return (
@@ -261,8 +263,9 @@ export function SessionTasks({ props }: { props: { session?: string; tools?: HTM
   const nameOf = useBackendNames();
   const id = props.session;
   const beside = useTasks(api, core, id, true);
+  const plain = rowsOf(beside, nameOf);
+  const rows = withLabels(plain, useWorkLabels(core, id, rawOnes(plain)));
   if (id === undefined || core === undefined || beside.turn === 0) return null;
-  const rows = rowsOf(beside, nameOf);
   const act = (call: Promise<unknown>) => void call.catch(() => undefined).then(beside.again);
   return (
     <TasksPanel

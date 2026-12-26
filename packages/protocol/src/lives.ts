@@ -83,7 +83,7 @@ const LINES: Lines = [
   [{ of: "session", key: "session", first: "press", writes: true }, "terminal.write terminal.close"],
   [{ of: "session", key: "session", writes: true }, "terminal.runLine"],
   [{ of: "session", key: "session", elseHere: true }, "models.list"],
-  [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context"],
+  [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context session.labels"],
   [{ of: "session", key: "id", by: "copy" }, "session.get session.attach session.detach session.history session.openQuestions session.nextMessages"],
   [{ of: "session", by: "copy" }, "session.list session.links"],
   [{ of: "session", key: "id", by: "told" }, "session.read session.organize session.pin session.pins session.setIcon"],

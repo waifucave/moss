@@ -41,7 +41,7 @@ import type { SessionPr, SessionTaskRow, SessionViewProps } from "./types";
 
 /** The rows drawn before "Show more". */
 const FEW = 3;
-const FEW_TASKS = 4;
+export const FEW_TASKS = 4;
 
 /** The first few of a list, and the rest behind one press. */
 function Some<T>({ items, few, row }: { items: readonly T[]; few: number; row: (item: T) => ReactNode }) {
@@ -154,7 +154,7 @@ export function SessionView(props: SessionViewProps) {
         aria-current={props.openAgent === a.id || undefined}
         disabled={a.opens === false && openTasks === undefined}
         onClick={() => (a.opens === false ? openTasks?.() : props.onOpenAgent?.(a.session ?? a.id))}
-        title={[a.title, a.backend].filter(Boolean).join(" · ")}
+        title={[a.full ?? a.title, a.backend].filter(Boolean).join(" · ")}
       >
         {a.command ? <IconCommand /> : <IconAgent />}
         <span className="cl-session__name">{a.title}</span>

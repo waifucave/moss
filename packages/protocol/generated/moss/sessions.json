@@ -5981,6 +5981,91 @@
         "additionalProperties": false
       }
     },
+    "session.labels": {
+      "doc": "Two to five words for a coding session's work where a list would show a cut-off command or prompt: a background command, an agent, a step the agent gave no words for. Made by the light model that writes titles on the session's own provider, one small request each and at most 20 an hour in a session, kept with the session; it answers at once and never waits for the model. None for an outside agent's session, while titles are off, or for words that are short already: the plain text stands.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "of": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 160,
+              "pattern": "^(call|task):",
+              "minLength": 6
+            }
+          },
+          "make": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "id",
+          "of"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "labels": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "of": {
+                  "type": "string",
+                  "maxLength": 160,
+                  "minLength": 6
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
+              },
+              "required": [
+                "of",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "making": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 160,
+              "minLength": 6
+            }
+          }
+        },
+        "required": [
+          "labels",
+          "making"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.context": {
       "doc": "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known. `place` says where the conversation is made short; `compacting` and `compactedAt` that it is, or was. With `parts`, what fills it: the messages, the prompt, the tools, memory files, skills and agents, with their names, as the agent last said it.",
       "owner": "D",

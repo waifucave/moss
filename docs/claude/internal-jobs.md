@@ -20,6 +20,10 @@ The light models are listed per family in `FAMILY_LIGHT_MODELS` (`family-default
 
 The reviewer (the command safety check and the plugin Review) is a safety gate and has one more rung: where the default's family has no light model on the default's own provider it runs on the DEFAULT MODEL ITSELF on that provider (`internalRoleOwnDefault`, said once in the log); where even that cannot run (the provider holds no key, the default is not in the catalog) the hook ASKS on a card and the plugin Review says no review could be run. `allow()` stays only for a home with no provider at all (`ReviewerNoRunnableModel.structural`, the reason `no-internal-credential`). It never crosses to another provider.
 
+## Labels of a session's work
+
+`session.labels` (`sessions/work-labels.ts`) gives a background command, an agent or a step its agent gave no words for a label of two to five words, on the same light model as titles (`mossLabelWriter`, `agent/titles.ts`), with two limits titles don't have: only on the provider of the session's own model (no label for an outside agent's session, or with titles pinned to another provider), and at most 20 requests an hour in a session and 60 in all, one at a time. A window asks for the lines it shows; the engine reads the words from its own records, answers at once with what it has, and keeps labels in `labels.json` beside the session. Words that are short already, work older than half an hour and titles turned off make no request.
+
 ## Effort
 
 `internalWireEffortFor` (internal-provider.ts) maps a role's effort onto the row it will call, since the SDK's `mapEffort` refuses one outside the row's vocabulary. `"none"`: no vocabulary → nothing sent; the row lists `"none"` → sent; a reasoning row without a `"none"` tier → its LOWEST declared tier (`REASONING_EFFORTS`), never dropped (dropping lets the provider's higher default apply). Else `internalEffortNoEscalationFor` (`runtime-sdk/provider-selection.ts`): the row's `defaultEffort` only when no heavier than asked, otherwise dropped. Never UP.
