@@ -178,10 +178,6 @@ struct FakeHostSettings {
         case "routine.runNow":
             guard routines.contains(where: { $0.id == id && $0.state == "active" }) else { throw Refused(words: "the routine is paused") }
             return .json(json(["session": "s_side_1"]))
-        case "routine.remove":
-            guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == "alpha" else { throw Refused(words: "no routine \(id) of this bot on this environment") }
-            routines.remove(at: i)
-            return .json(json([String: Any]()))
         case "routine.get", "routine.edit":
             guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == "alpha" else { throw Refused(words: "no routine \(id) of this bot on this environment") }
             if let patch = p["patch"] as? [String: Any] {

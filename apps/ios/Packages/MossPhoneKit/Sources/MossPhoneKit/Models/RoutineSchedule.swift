@@ -140,5 +140,4 @@ extension HostRequest where Answer == PhoneRoutine {
 }
 extension HostRequest where Answer == Void {
     public static func runRoutine(_ id: String) -> Self { make("routine.runNow", ["id": id]) { _, _ in } }
-    public static func removeRoutine(_ id: String, bot: String) -> Self { make("routine.remove", ["bot": bot, "id": id]) { _, _ in } }
 }

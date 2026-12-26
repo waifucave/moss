@@ -68,7 +68,7 @@ internal class FakeHostSettings(name: String, now: Long) {
         Device("phone00000000003", "My phone", "phone", apps = listOf("moss", "code"), online = true, isCaller = true),
     )
     private val muted = mutableListOf<String>()
-    val routines = mutableListOf(
+    val routines = listOf(
         Routine("morning", "Morning brief", "active", "0 9 * * 1-5", "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", now + 23 * 3_600_000, now - 3_600_000, own = "You said the mornings are hectic."),
         Routine("week", "Weekly review", "paused", "0 17 * * 5", "Look over the week's notes and list what is still open."),
     )
@@ -105,7 +105,6 @@ internal class FakeHostSettings(name: String, now: Long) {
                 if (routines.none { it.id == id && it.state == "active" }) throw SettingsRefused("the routine is paused")
                 answer("session" to "s_side_1")
             }
-            "routine.remove" -> { if (!routines.removeAll { it.id == id }) throw SettingsRefused("no routine $id of this bot on this environment"); answer() }
             "routine.get", "routine.edit" -> {
                 val r = routines.firstOrNull { it.id == id } ?: throw SettingsRefused("no routine $id of this bot on this environment")
                 p.optJSONObject("patch")?.let { patch ->

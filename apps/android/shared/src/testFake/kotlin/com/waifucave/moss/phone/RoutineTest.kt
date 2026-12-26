@@ -51,14 +51,6 @@ class RoutineTest {
         assertFalse(RoutineSchedule.Once(0).complete)
     }
 
-    @Test fun aRemovedOneIsGone() = runTest {
-        val fake = FakeEngineClient(Scenario.quiet)
-        val m = loaded(fake)
-        m.remove(m.routines!![1])
-        assertEquals(listOf("morning"), m.routines!!.map { it.id })
-        assertEquals("routine.remove", fake.hostCalls.last().first)
-    }
-
     @Test fun anEnvironmentThatIsOffIsNamedUnderTheList() = runTest {
         val fake = FakeEngineClient(Scenario.quiet)
         assertNull(loaded(fake).away)

@@ -11974,12 +11974,11 @@
       }
     },
     "routine.remove": {
-      "doc": "Takes a routine of the bot away for good, its file and its list of runs; the runs' own sessions stay. The person's window and their paired phone only.",
+      "doc": "Takes a routine of the bot away for good, its file and its list of runs; the runs' own sessions stay. The person's window only: a paired phone asks the bot.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app",
-        "remote"
+        "app"
       ],
       "userOnly": true,
       "windowOnly": true,

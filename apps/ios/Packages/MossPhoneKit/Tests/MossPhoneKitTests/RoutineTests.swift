@@ -39,12 +39,13 @@ final class RoutineTests: XCTestCase {
         XCTAssertFalse(RoutineSchedule.once(.distantPast).complete)
     }
 
-    func testARemovedOneIsGoneAndOneItsBotMadeSaysWhy() async throws {
+    func testRemovingIsAskedOfTheBotAndOneItsBotMadeSaysWhy() async throws {
         let fake = FakeEngineClient(scenario: .quiet), m = await loaded(fake)
-        await m.remove(m.routines![1])
-        XCTAssertEqual(m.routines?.map(\.id), ["morning"])
-        let calls = await fake.hostCalls
-        XCTAssertEqual(calls.last?.method, "routine.remove"); XCTAssertEqual(calls.last?.params, #"{"bot":"alpha","id":"weekly"}"#)
+        let asked = await m.ask(m.routines![1], "remove")
+        XCTAssertTrue(asked)
+        XCTAssertEqual(m.routines?.map(\.id), ["morning", "weekly"])
+        let text = await fake.sent.last?.text
+        XCTAssertEqual(text, #"Please remove the routine named "Weekly review"."#)
         let own = try JSONDecoder().decode(PhoneRoutine.self, from: Data(#"{"id":"r","bot":"alpha","name":"Parcel","state":"active","triggers":[],"own":"You wait for it","lately":{"runs":9,"brought":2}}"#.utf8))
         XCTAssertEqual(own.own, "You wait for it"); XCTAssertEqual(own.lately, .init(runs: 9, brought: 2))
     }

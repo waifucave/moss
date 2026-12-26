@@ -1640,10 +1640,10 @@ export const SESSIONS_METHODS = {
     doc: "One routine of the bot on this computer with its instructions, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
   }),
   routineRemove: defineMethod({
-    name: "routine.remove", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    name: "routine.remove", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
     chat: { action: "routine.remove" },
     params: z.object({ bot: BotId, id: utf16(128, 1) }), result: z.object({}),
-    doc: "Takes a routine of the bot away for good, its file and its list of runs; the runs' own sessions stay. The person's window and their paired phone only.",
+    doc: "Takes a routine of the bot away for good, its file and its list of runs; the runs' own sessions stay. The person's window only: a paired phone asks the bot.",
   }),
   routineEdit: defineMethod({
     name: "routine.edit", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,

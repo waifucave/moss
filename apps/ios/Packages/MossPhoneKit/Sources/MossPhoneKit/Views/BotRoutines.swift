@@ -10,7 +10,6 @@ struct BotRoutines: View {
     let own: Bool
     @State private var model: RoutinesModel
     @State private var editing: RoutineEditModel?
-    @State private var going: PhoneRoutine?
     @Environment(\.botControls) private var controls
     @Environment(\.settingsOpensAt) private var opensAt
 
@@ -58,9 +57,6 @@ struct BotRoutines: View {
                 if opensAt == "routine-edit", editing == nil, let first = model.routines?.first { editing = RoutineEditModel(first, in: model) }
             }
             .refreshable { await model.load() }
-            .confirmationDialog(going.map { "Remove “\(Sealed.visible($0.name))”?" } ?? "", isPresented: Binding(get: { going != nil }, set: { if !$0 { going = nil } }), titleVisibility: .visible, presenting: going) { r in
-                Button("Remove", role: .destructive) { Task { await model.remove(r) } }
-            } message: { _ in Text("It doesn’t run any more. What its runs did stays.") }
             .sheet(item: $editing) { RoutineEditor(model: $0, bot: bot) { editing = nil } }
     }
 
@@ -114,7 +110,7 @@ struct BotRoutines: View {
                     if r.state == "paused" { Button("Resume") { Task { await model.pause(r, false) } } }
                     if r.editable { Button("Edit") { editing = RoutineEditModel(r, in: model) } }
                     else { Button("Ask \(bot.name) about it") { onChat() } }
-                    if r.state != "duplicate" { Button("Remove", role: .destructive) { going = r } }
+                    if r.state != "duplicate" { Button("Ask \(bot.name) to remove it") { ask(r, "remove") } }
                 }
             } label: {
                 // Its room is the label's own: the menu and the button the system draws in it are then one element with one name.

@@ -35,11 +35,6 @@ public final class RoutinesModel {
     public func pause(_ r: PhoneRoutine, _ paused: Bool) async {
         await change(r) { keep(try await client.host(.editRoutine(r.id, bot: bot.id, RoutinePatch(paused: paused)))) }
     }
-    /// It goes for good: its file and its list of runs.
-    public func remove(_ r: PhoneRoutine) async {
-        if await change(r, { try await client.host(.removeRoutine(r.id, bot: bot.id)) }) { routines?.removeAll { $0.id == r.id } }
-    }
-
     @discardableResult
     private func change(_ r: PhoneRoutine, _ call: () async throws -> Void) async -> Bool {
         guard busy == nil else { return false }

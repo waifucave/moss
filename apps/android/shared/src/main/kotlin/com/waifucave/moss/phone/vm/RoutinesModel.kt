@@ -46,9 +46,6 @@ class RoutinesModel(val bot: Bot, internal val client: EngineClient) {
         if (change(r) { client.host(HostCalls.runRoutine(r.id)) }) notes = notes + (r.id to "Running now. ${bot.name} tells you when it's done.")
     }
     suspend fun pause(r: PhoneRoutine, paused: Boolean) { change(r) { keep(client.host(HostCalls.editRoutine(r.id, bot.id, RoutinePatch(paused = paused)))) } }
-    /** It goes for good: its file and its list of runs. */
-    suspend fun remove(r: PhoneRoutine) { if (change(r) { client.host(HostCalls.removeRoutine(r.id, bot.id)) }) routines = routines?.filter { it.id != r.id } }
-
     private suspend fun change(r: PhoneRoutine, call: suspend () -> Unit): Boolean {
         if (busy != null) return false
         busy = r.id; notes = notes - r.id
