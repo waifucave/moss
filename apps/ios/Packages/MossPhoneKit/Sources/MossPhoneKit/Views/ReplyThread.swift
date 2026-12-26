@@ -213,8 +213,8 @@ struct ThreadOver: View {
             return (m.id, min(max(from, above), below) - to.minY)
         })
     }
-    /// How far down the page's soft edge reaches.
-    static let edge: CGFloat = 92
+    /// How far down the page's soft edge reaches, from the top of the screen, where the scroll begins.
+    static let edge: CGFloat = 142
     static func place(of piece: String, in message: String) -> String { message + "/" + piece }
     /// The bubble that is held to be answered stays in sight, however long its message is.
     private func sight(_ page: ScrollViewProxy) {

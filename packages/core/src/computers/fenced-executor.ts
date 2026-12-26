@@ -28,6 +28,7 @@ import { mkdirNoLinks } from "../fence/fenced-process";
 import { pathWithin } from "../fence/fold";
 import { peerFolderDenies, peerFolderFor, peerFolderLookOffLoop, type PeerFloorOptions, type PeerOutsideDeps, type PeerWriteFolder } from "../fence/peer-floor";
 import { openEnv } from "../fence/open-env";
+import { backgroundTimeoutMs } from "../fence/command-timeout";
 import { OPEN_SPAWNER, type EndProblems, type FencedRunResult, type FencedSpawner } from "../fence/spawn";
 import { shellRefusal } from "../tree/peer-open";
 import type { ToolExecutor, ToolRunContext } from "../tree/service";
@@ -36,8 +37,6 @@ import type { ToolExecutor, ToolRunContext } from "../tree/service";
 export const BASH_DEFAULT_TIMEOUT_MS = 120_000;
 /** The longest a Bash call may ask for (Claude Code's limit). */
 export const BASH_MAX_TIMEOUT_MS = 600_000;
-/** A background run's limit: a timer's longest (about 24.8 days); in effect, until it ends or is cancelled. */
-export const BASH_BACKGROUND_TIMEOUT_MS = 2_147_000_000;
 
 export interface FencedExecutorOptions {
   /** Lane C's fenced process for this computer (`fencedSpawner({ fence })`); never `FENCED_SPAWN_NOT_YET`. */
@@ -229,7 +228,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       const background = (i as { background?: unknown }).background === true && ctx.background === true;
       const asked = typeof i.timeoutMs === "number" && Number.isInteger(i.timeoutMs) && i.timeoutMs > 0 ? i.timeoutMs : BASH_DEFAULT_TIMEOUT_MS;
       // A background run is under no default timeout (it ends, is cancelled, or the link to its caller drops).
-      const timeoutMs = background ? BASH_BACKGROUND_TIMEOUT_MS : Math.min(asked, BASH_MAX_TIMEOUT_MS);
+      const timeoutMs = background ? backgroundTimeoutMs(i.timeoutMs) : Math.min(asked, BASH_MAX_TIMEOUT_MS);
       // A run that keeps its stdin open or runs long streams as it goes, and holds nothing more for the caller than the
       // result's own capped copy; any other run gives its output once, at its end, as before.
       let streamed = { stdout: false, stderr: false };

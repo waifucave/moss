@@ -131,6 +131,9 @@ interface EngineClient {
     suspend fun cards(): List<Card>
     /** `children`: with an approve of a plugin OK card, the ids of the checkboxes ticked (signed with the answer); else none. */
     suspend fun answer(card: Card, option: CardOption, children: List<String> = emptyList())
+    /** A screen's password goes once through the core's private call, before the signed answer. Null from enter means accepted. */
+    suspend fun unlockAbout(card: String): UnlockAbout?
+    suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String?
     /** The engine's answer to which cards this app shows: a setting of the client's answer, never a split the screens hard-code. */
     suspend fun shows(card: Card, app: PhoneApp): Boolean
 

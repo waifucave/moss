@@ -262,7 +262,7 @@ export class TreeDoor {
     }
     let r: TreeToolResult;
     try {
-      // A command that keeps its input open and has no time limit of its own (`startRoutedCall`).
+      // A command that keeps its input open and has no default time limit (`startRoutedCall`).
       r = await tools.run(name, input, run === undefined ? treeCtx : { ...treeCtx, stdin: true, background: true, onOutput: run.onOutput });
     } catch (e) {
       // The link dropped under a command already running there: its own plain line (the holder stopped it).
@@ -325,7 +325,7 @@ export class TreeDoor {
     return out;
   }
 
-  /** A Bash call through the door that stays open: it runs with `stdin: true` and no time limit of its own (the carrier's `tool.run`),
+  /** A Bash call through the door that stays open: it runs with `stdin: true` and no default time limit (the carrier's `tool.run`),
    *  its output comes to `opts.onOutput` as it arrives, and `input` feeds it (`tool.input`). It goes exactly where `dispatchRoutedCall`
    *  sends the same call (the plugins' hooks, the router, this computer's floor, the pause and the lease, the level, the holder's own
    *  judgement and cards, the read rules there), and the card flow is the same: `done` settles after the person's answer. `opts.signal`

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
 import android.text.InputType
+import android.text.method.PasswordTransformationMethod
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -23,6 +24,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.DialogWindowProvider
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.SecretPrompt
 import com.waifucave.moss.phone.vm.PrivateRequests
@@ -41,11 +43,12 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 /** The private fields on screen, by window: the last to go takes the protection with it. */
 private val secureHolds = java.util.WeakHashMap<android.view.Window, Int>()
 
-/** Do not create the native input until the activity window has screenshot protection. */
+/** Do not create the native input until its window (including a sheet over the activity) has screenshot protection. */
 @Composable
 internal fun secureEntryWindow(needed: Boolean): Boolean {
     if (!needed) return false
-    val window = LocalView.current.context.activity()?.window ?: return false
+    val view = LocalView.current
+    val window = (view.parent as? DialogWindowProvider)?.window ?: view.context.activity()?.window ?: return false
     var ready by remember(window) { mutableStateOf(false) }
     DisposableEffect(window) {
         val flag = WindowManager.LayoutParams.FLAG_SECURE
@@ -80,7 +83,17 @@ internal class PrivateField(context: Context, label: String = "Private value") :
         if (!hasWindowFocus) wipe()
         super.onWindowFocusChanged(hasWindowFocus)
     }
-    fun wipe() { text?.clear(); clearFocus() }
+    var revealed by mutableStateOf(false)
+        private set
+    fun reveal(show: Boolean) {
+        if (show == revealed) return
+        val cursor = selectionEnd
+        // Change only the drawing. The keyboard still sees a password, even while the person reads it.
+        transformationMethod = if (show) null else PasswordTransformationMethod.getInstance()
+        if (cursor >= 0) setSelection(cursor.coerceAtMost(length()))
+        revealed = show
+    }
+    fun wipe() { reveal(false); setText(""); clearFocus() }
     fun take(): String? {
         val value = text?.takeIf { it.length in 1..8192 }?.toString()
         wipe()
@@ -90,19 +103,28 @@ internal class PrivateField(context: Context, label: String = "Private value") :
 
 internal fun View.hasPrivateFocus() = rootView.findFocus() is PrivateField
 
-internal class FieldSlot { var field: PrivateField? = null }
+internal class FieldSlot { var field by mutableStateOf<PrivateField?>(null) }
 
-/** The entry card's field where Settings asks for a key: nothing else on the page holds what is typed. `take` it from the slot, once. */
+/** The private field in Settings and on unlock cards. Only the native input holds what is typed. */
 @Composable
-internal fun PrivateKeyField(slot: FieldSlot, label: String, hint: String, modifier: Modifier = Modifier) {
+internal fun PrivateKeyField(slot: FieldSlot, label: String, hint: String, modifier: Modifier = Modifier, showPassword: Boolean = false, enabled: Boolean = true) {
     val c = MossTheme.colors
     val active = secureEntryWindow(true) && inFront()
     DisposableEffect(slot) { onDispose { slot.field?.wipe(); slot.field = null } }
-    Box(modifier.heightIn(min = 44.dp).background(c.softButton, RoundedCornerShape(10.dp)), contentAlignment = Alignment.CenterStart) {
+    // The light message box itself wears softButton. Give its field the same contrast on either ground.
+    val fill = if (showPassword) c.text.copy(alpha = 0.07f) else c.softButton
+    Row(modifier.heightIn(min = 44.dp).background(fill, RoundedCornerShape(10.dp)), verticalAlignment = Alignment.CenterVertically) {
         if (active) AndroidView(factory = { context ->
             PrivateField(context, hint).also { it.background = null; it.textSize = 16f; it.typeface = android.graphics.Typeface.DEFAULT; it.contentDescription = label; slot.field = it }
-        }, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).testTag("private-field"), onReset = null, onRelease = { it.wipe(); if (slot.field === it) slot.field = null },
-            update = { it.setTextColor(c.text.toArgb()); it.setHintTextColor(c.secondary.toArgb()) })
+        }, modifier = Modifier.weight(1f).padding(horizontal = 6.dp).testTag("private-field"), onReset = null, onRelease = { it.wipe(); if (slot.field === it) slot.field = null },
+            update = { it.isEnabled = enabled; it.setTextColor(c.text.toArgb()); it.setHintTextColor(c.secondary.toArgb()) })
+        if (showPassword && active) {
+            val field = slot.field
+            val shown = field?.revealed == true
+            IconButton(onClick = { field?.reveal(!shown) }, enabled = enabled && field != null) {
+                Icon(if (shown) MossIcon.EyeOff.vector else MossIcon.Eye.vector, if (shown) "Hide password" else "Show password", tint = c.quiet)
+            }
+        }
     }
 }
 

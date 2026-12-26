@@ -17,6 +17,7 @@ import { basename, dirname, join } from "node:path";
 import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
 import { pathWithin } from "../fence/fold";
+import { backgroundTimeoutMs } from "../fence/command-timeout";
 import { TOOL_INPUT_MAX_BYTES, type Caller, type Level, type SessionKind, type SignedCardAnswer } from "@waifucave/moss-protocol";
 import { TOOL_INPUT_CLOSED } from "./tool-input";
 import { strictestLevel } from "../contracts/approval-broker";
@@ -638,7 +639,8 @@ export class TreeTools {
       const ends = [...direct.sources.map((x) => x.path), direct.to].map((p) => this.#o.tree.computersFor([p])[0]!);
       if (ends.some((e) => e !== loc.computer)) return this.#transfer(direct, ctx, as, loc.computer, cwd);
     }
-    const timeoutMs = num(i.timeout);
+    // The existing peer protocol spells no deadline as background with the timeout omitted.
+    const timeoutMs = ctx.background === true ? backgroundTimeoutMs(i.timeout) || undefined : num(i.timeout);
     const shell = callShell(i.shell, ctx.attached === true, c?.os);
     const input = { command, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(shell === undefined ? {} : { shell }), ...(ctx.stdin === true ? { stdin: true } : {}), ...(ctx.background === true ? { background: true } : {}) };
     const output = ctx.onOutput ?? (() => {});
@@ -671,7 +673,7 @@ export class TreeTools {
         session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input, level, ...askedParam(this.#o.asked, as), ...fenceParam(this.#o.fence),
         ...((answer ?? ctx.answer) === undefined ? {} : { answer: answer ?? ctx.answer }),
       }, { priority: "control" }));
-      const older = ctx.background === true && (r.output as { timedOut?: unknown } | null)?.timedOut === true;
+      const older = ctx.background === true && timeoutMs === undefined && (r.output as { timedOut?: unknown } | null)?.timedOut === true;
       return { ...r, computer: loc.computer, cwd, ...(older ? { output: { ...(r.output as object), note: TIMED_OUT_OLDER_HOLDER } } : {}), ...(movesFolder(command) ? { movedInside: true as const } : {}) };
     } catch (e) {
       // Only a link going down stops the holder's open commands (service.ts). A connection can end

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BATTERY_TEXT, METERED_TEXT, whyNotNow } from "../../src/local-model/moment";
+import { BATTERY_TEXT, METERED_TEXT, onBattery, whyNotNow } from "../../src/local-model/moment";
 import { cleanUp, temp } from "./helpers";
 
 afterEach(cleanUp);
@@ -11,6 +11,21 @@ const tools = (says: Record<string, string>) => async (argv: string[]) => { cons
 describe("a good moment", () => {
   const mac = (flags: string, power: string) => whyNotNow("darwin", tools({ "get default": "   route to: default\n  interface: en0\n", "-v en0": `en0: flags=8863<UP,BROADCAST>\n\teflags=${flags}\n`, batt: power }));
   const AC = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t12%; charging; present: true", LOW = AC.replace("AC Power", "Battery Power");
+
+  test("running on a full battery still counts, charging and a mouse's battery don't", async () => {
+    expect(await onBattery("darwin", tools({ batt: LOW.replace("12%", "99%") }))).toBe(true);
+    expect(await onBattery("darwin", tools({ batt: AC }))).toBe(false);
+    expect(await onBattery("win32", tools({ Win32_Battery: "battery=1,99\r\n" }))).toBe(true);
+    expect(await onBattery("win32", tools({ Win32_Battery: "battery=2,12\r\n" }))).toBe(false);
+    const supplies = temp(), dir = join(supplies, "BAT0");
+    mkdirSync(dir);
+    for (const [k, v] of Object.entries({ type: "Battery", scope: "Device", status: "Discharging", capacity: "99" })) writeFileSync(join(dir, k), v);
+    expect(await onBattery("linux", tools({}), supplies)).toBe(false);
+    writeFileSync(join(dir, "scope"), "System");
+    expect(await onBattery("linux", tools({}), supplies)).toBe(true);
+    writeFileSync(join(dir, "status"), "Charging");
+    expect(await onBattery("linux", tools({}), supplies)).toBe(false);
+  });
 
   test("a Mac: a hotspot, Low Data Mode, a low battery that isn't charging", async () => {
     expect(await mac("442008d0<ADV_REPORT,ACCEPT_RTADV,TXSTART>", AC)).toBeUndefined();

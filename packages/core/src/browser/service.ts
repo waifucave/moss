@@ -18,6 +18,7 @@ import {
   type ScreenshotFormat, type TabOwner, type TabPlace, type TabView, type Viewport,
 } from "./contract";
 import { checkProxySetting, DEFAULT_PROXY_SETTING } from "./proxy";
+import { PublicPages } from "./public-page";
 import type { ApprovalRequest } from "../contracts/approval-broker";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { BrowserError, checkCdpMethod, checkPoint, checkViewport, partitionFor, sameOwner } from "./policy";
@@ -76,7 +77,7 @@ export function peerSessionId(device: string, session: string): string {
 
 /** The app's side of the browser, as lane E's transport hands it to the core. */
 export interface AppTabPort {
-  open(args: { id: string; owner: TabOwner; url?: string; place: TabPlace }): Promise<TabView>;
+  open(args: { id: string; owner: TabOwner; url?: string; place: TabPlace; publicPage?: string[] }): Promise<TabView>;
   command(id: string, command: AppTabCommand): Promise<unknown>;
   list(): Promise<TabView[]>;
   /** `app.browser.configure`: the proxy setting and the bots allowed their LAN (R13, R14). */
@@ -181,6 +182,7 @@ const PHONE_TAB_GONE: ReadonlySet<string> = new Set(["no_app", "no_tab", "tab_cl
 const NO_APP = "the MOSS app isn't running on this environment, so neither is its browser; it starts again by itself";
 
 export class BrowserService {
+  readonly publicPages: PublicPages;
   private readonly entries = new Map<string, Entry>();
   private readonly now: () => number;
   private readonly newId: () => string;
@@ -196,6 +198,7 @@ export class BrowserService {
   constructor(private readonly opts: BrowserServiceOptions) {
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? (() => `tab_${randomBytes(9).toString("base64url")}`);
+    this.publicPages = new PublicPages({ app: opts.app, newId: this.newId });
     this.network = checkNetwork(opts.network ?? { proxy: DEFAULT_PROXY_SETTING, lanBots: [] });
     this.remote = opts.peers !== undefined ? new RemoteBrowsers(opts.peers, (e) => this.emit(e)) : undefined;
     const transport = opts.streams?.transport ?? opts.peers?.transport;
@@ -348,6 +351,7 @@ export class BrowserService {
 
   /** Stops listening to other computers. */
   dispose(): void {
+    this.publicPages.dispose();
     this.offDevices?.();
     this.streams?.close();
     this.remote?.dispose();
@@ -610,6 +614,7 @@ export class BrowserService {
     // A tab closed earlier in the same batch stays closed: a later `changed` for it is stale (the second review).
     const closedNow = new Set<string>();
     for (const event of events) {
+      if (this.publicPages.report(event)) continue;
       switch (event.kind) {
         case "changed": {
           if (closedNow.has(event.tab.id)) break;

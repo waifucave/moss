@@ -2,7 +2,8 @@
 // conversation and its side threads, over the embedded agent runtime (one Bun Worker per session, `embedded.ts`).
 // Owner: lane A. Lane D's `BotService` gets one per session from `botDriverFactory` (its `DriverFactory`).
 //
-// * **One runtime per session, kept between turns.** The session's input is a host prompt queue: each turn pushes the
+// * **One runtime per session.** A bot's chat lets it go after 15 idle minutes, keeping its instructions while the
+//   cache lives. The session's input is a host prompt queue: each turn pushes the
 //   message that starts it, and what folds in is pushed while the turn runs, so the runtime takes it after its next
 //   tool call (agent SDK 0.0.44's fold, `fold.ts`). A push the runtime didn't fold before its turn ended runs as the
 //   runtime's next turn, which the same host turn covers: the host turn ends once every push has been answered.
@@ -57,6 +58,8 @@ import { strictestLevel } from "../../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
 import type { BotSessionContext } from "../../bots/service";
+import type { Clock } from "../../contracts/clock";
+import { SystemClock } from "../../clock/system-clock";
 import { writeJsonAtomic } from "../../sessions/atomic-file";
 import { botChatCacheLife } from "../../sessions/cache-life";
 import { createProjector, type Projector } from "../../projector";
@@ -494,6 +497,8 @@ export interface BotDriverDeps {
   env?: Record<string, string>;
   /** How long `stop` waits for the runtime to end. */
   stopGraceMs?: number;
+  /** A test can move just the clock for a chat's rest, or shorten it. */
+  rest?: { clock: Pick<Clock, "setTimeout" | "clearTimeout">; ms?: number };
   /** How often a session with background tasks looks at the pause (`PAUSE_POLL_MS`); a test's seam. */
   pausePollMs?: number;
   /** How long a tool call waits for the pause to lift before it's refused (`TOOL_HOLD_MS`); a test's seam. */
@@ -702,6 +707,7 @@ export function isUnknownTask(err: unknown): boolean {
 
 /** How often a session with background tasks looks at the pause switch (it has no event for it). */
 const PAUSE_POLL_MS = 1_000;
+const CHAT_REST_MS = 15 * 60_000;
 
 /** `sudo`'s own words where a program may not gain privileges. */
 const NO_NEW_PRIVILEGES = /no new privileges/i;
@@ -1031,6 +1037,10 @@ export class BotSessionDriver implements SessionDriver {
   /** The runs that copy this conversation now, and whether it was opened for them alone: no turn came since (`copyOver`). */
   #chatCopies = 0;
   #onlyForCopies = false;
+  /** The whole host turn (including its open, hooks and continuations), and compactions, also while opening. */
+  #working = 0;
+  #cancelRest: (() => void) | undefined;
+  readonly #restClock: Pick<Clock, "setTimeout" | "clearTimeout">;
   /** The conversation this run is a copy of. */
   #copiedFrom: string | undefined;
   #builtAhead = false;
@@ -1102,7 +1112,7 @@ export class BotSessionDriver implements SessionDriver {
 
   /** A run that is a copy of its bot's conversation: the conversation it began with, once its runtime opened; null: there was none to copy here. */
   #copied: CopiedChat | null | undefined;
-  /** What this conversation's runtime was opened with, for a copy of it. */
+  /** What this conversation's runtime was opened with, for a copy or for the chat itself after a rest. */
   #builtPrompt: Omit<CopiedChat, "from"> | undefined;
   /** An open for a copy and a turn's own open never go at once. */
   #opening: Promise<unknown> = Promise.resolve();
@@ -1110,6 +1120,7 @@ export class BotSessionDriver implements SessionDriver {
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
     this.#ctx = ctx;
     this.#d = deps;
+    this.#restClock = deps.rest?.clock ?? new SystemClock();
     if (ctx.kind === "bot" && deps.small === undefined) deps.chats?.set(ctx.sessionId, this);
     this.#fileFence = deps.fileFence?.(ctx);
     this.#stoppedWrites = deps.stoppedWrites?.(ctx, () => this.#origin);
@@ -2460,7 +2471,7 @@ export class BotSessionDriver implements SessionDriver {
     for (const name of now ?? []) if (!before.has(name)) this.#d.pluginDrops!.dropped(name, this.#ctx.botId);
   }
 
-  async #open(hostSandbox?: { settings: SandboxSettingsConfig | undefined; person?: PersonReadRules | undefined }, lease?: NetworkLease): Promise<Incarnation> {
+  async #open(hostSandbox?: { settings: SandboxSettingsConfig | undefined; person?: PersonReadRules | undefined }, lease?: NetworkLease, kept?: Omit<CopiedChat, "from">): Promise<Incarnation> {
     const ctx = this.#ctx;
     const bot = ctx.current();
     const small = this.#d.small;
@@ -2498,7 +2509,12 @@ export class BotSessionDriver implements SessionDriver {
     const person = hostSandbox !== undefined ? hostSandbox.person : this.#d.readRules?.();
     this.#builtPerson = person?.signature;
     this.#builtAhead = this.#startsThings();
-    const systemPrompt = small !== undefined ? small.prompt(ctx) : copied !== undefined && copied.open === this.#openNow() ? copied.prompt : harnessPrompt({
+    // A resumed chat keeps exactly its cached beginning, including the memory and environments as they stood.
+    // Only an actual copy gets the routine's behaviour and shares another session's cache key.
+    const previous = copied ?? (resume ? kept : undefined);
+    const open = this.#openNow();
+    const reuse = previous !== undefined && previous.open === open;
+    const systemPrompt = small !== undefined ? small.prompt(ctx) : reuse ? previous.prompt : harnessPrompt({
       bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: ownThread ? inOwnThread(bot.instructions) : bot.instructions },
       ...(ownThread ? { ownThread: true as const } : {}), ...(ownThread && this.#builtAhead ? { ahead: true as const } : {}),
       kind: asBot ? "bot" : ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(this.#router === undefined ? undefined : { shell: this.#router.shell }),
@@ -2510,9 +2526,11 @@ export class BotSessionDriver implements SessionDriver {
       mcpServers: promptServers,
       ...(others().some((t) => t.name === SUGGEST_NAME) && asBot ? { proposes: true as const } : {}),
       folders: this.#stoppedWrites === undefined ? "tool" : "moss",
-      ...(this.#openNow() ? { open: true } : {}),
+      ...(open ? { open: true } : {}),
     });
-    this.#builtMcp = copied === undefined ? mcpFingerprint(promptServers) : new Map(copied.mcp);
+    // Keep track of notices already given in the chat. A server's new words still come at the end, once.
+    if (copied !== undefined) this.#builtMcp = new Map(copied.mcp);
+    else if (!reuse) this.#builtMcp = mcpFingerprint(promptServers);
     const glossary = glossaryTool({
       searchLoads: () => addsToolsAtEnd(this.#builtModel === undefined ? bot.model : modelOf(this.#builtModel)),
       modelName: names.model,
@@ -2591,7 +2609,7 @@ export class BotSessionDriver implements SessionDriver {
                 return child;
               },
               save: (task, markdown) => saveBackgroundReport(this.#d.home, cwd, task, markdown),
-              wake: (w) => ctx.wake!(w),
+              wake: (w) => { this.#restWhenIdle(); return ctx.wake!(w); },
             });
           });
           return runner.run(server, name, input, { ...call, as });
@@ -2739,10 +2757,11 @@ export class BotSessionDriver implements SessionDriver {
       takeToolDisplay: (callId) => displays.take(callId),
       takeToolApp: (callId) => apps.take(callId),
     });
-    this.#builtPrompt = { prompt: systemPrompt, mcp: this.#builtMcp, ownThread, exec: this.#builtExec, open: this.#openNow() };
+    this.#builtPrompt = { prompt: systemPrompt, mcp: reuse ? previous.mcp : this.#builtMcp, ownThread, exec: this.#builtExec, open };
     const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, resumed: resume, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
+    if (reuse && kept !== undefined) count("bot runtime resumed with its cached prompt");
     return inc;
   }
 
@@ -2800,9 +2819,12 @@ export class BotSessionDriver implements SessionDriver {
       }
     } finally {
       inc.closed = true;
-      if (this.#inc === inc) this.#inc = undefined;
+      if (this.#inc === inc) {
+        this.#cancelRest?.();
+        this.#inc = undefined;
+      }
       const t = this.#turn;
-      if (t !== undefined && !t.ended) t.finish({ reason: t.interrupted ? "interrupted" : this.#stopped ? "stopped" : "failed", failure: "crashed", text: "the runtime ended during the turn" });
+      if (t?.inc === inc && !t.ended) t.finish({ reason: t.interrupted ? "interrupted" : this.#stopped ? "stopped" : "failed", failure: "crashed", text: "the runtime ended during the turn" });
     }
   }
 
@@ -2820,9 +2842,10 @@ export class BotSessionDriver implements SessionDriver {
   async copyBase(): Promise<CopiedChat | undefined> {
     if (this.#stopped || this.#d.small !== undefined || !(await this.#hasTranscript(this.#readState().backendSessionId))) return undefined;
     this.#chatCopies++;
+    this.#cancelRest?.();
     try {
       // A turn that runs has it open; between turns it is brought up to what the next one would do first. (That asks the model nothing.)
-      if (this.#turn === undefined || this.#turn.ended) { if (this.#inc === undefined) this.#onlyForCopies = true; await this.#openAlone(); }
+      if (this.#turn === undefined || this.#turn.ended) await this.#openAlone(true);
       if (this.#builtPrompt !== undefined && !this.#stopped) return { ...this.#builtPrompt, from: this.#readState().backendSessionId };
     } catch (err) { this.copyOver(); throw err; }
     this.copyOver();
@@ -2832,17 +2855,48 @@ export class BotSessionDriver implements SessionDriver {
   /** A run that began as a copy is over. Where the conversation was asleep before and had no turn since, it goes back to sleep: a quiet routine leaves no runtime open. */
   copyOver(): void {
     this.#chatCopies = Math.max(0, this.#chatCopies - 1);
-    const rest = async (): Promise<void> => {
-      const inc = this.#inc;
-      if (!this.#onlyForCopies || this.#chatCopies > 0 || inc === undefined || inc.tasks.size > 0) return;
-      this.#onlyForCopies = false;
-      await this.#closeIncarnation(inc, "end");
-    };
-    this.#opening = this.#opening.then(rest).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: its runtime, opened for a copy, didn't close: ${err instanceof Error ? err.message : String(err)}`));
+    this.#restWhenIdle();
   }
 
-  #openAlone(): Promise<Incarnation> {
-    const open = this.#opening.then(() => this.#ensureOpen());
+  async #whileWorking<T>(work: () => Promise<T>): Promise<T> {
+    this.#working++;
+    this.#cancelRest?.();
+    try { return await work(); }
+    finally {
+      this.#working--;
+      this.#restWhenIdle();
+    }
+  }
+
+  /** A copy alone gives the runtime back at once. Otherwise the last thing to finish starts a full rest.
+   *  Even a timer that fired can be cancelled until the close starts. From then on an open waits behind it. */
+  #restWhenIdle(): void {
+    this.#cancelRest?.();
+    const inc = this.#inc;
+    if (this.#ctx.kind !== "bot" || this.#d.small !== undefined || this.#stopped || inc === undefined || inc.closed || inc.life.closing ||
+        this.#working || this.#chatCopies || inc.tasks.size || this.#children.running) return;
+    const close = () => {
+      this.#opening = this.#opening.then(async () => {
+        if (this.#cancelRest !== cancel || this.#inc !== inc) return;
+        this.#cancelRest = undefined;
+        this.#onlyForCopies = false;
+        await this.#closeIncarnation(inc, "end");
+      }).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: its idle runtime didn't close: ${err instanceof Error ? err.message : String(err)}`));
+    };
+    const timer = this.#onlyForCopies ? undefined : this.#restClock.setTimeout(close, this.#d.rest?.ms ?? CHAT_REST_MS);
+    const cancel = () => {
+      this.#cancelRest = undefined;
+      if (timer !== undefined) this.#restClock.clearTimeout(timer);
+    };
+    this.#cancelRest = cancel;
+    if (timer === undefined) close();
+  }
+
+  #openAlone(forCopy = false): Promise<Incarnation> {
+    const open = this.#opening.then(() => {
+      if (forCopy && this.#inc === undefined && !this.#working) this.#onlyForCopies = true;
+      return this.#ensureOpen();
+    });
     this.#opening = open.catch(() => {});
     return open;
   }
@@ -3167,29 +3221,33 @@ export class BotSessionDriver implements SessionDriver {
       throw err;
     }
     const open = this.#inc !== undefined && !this.#inc.closed;
-    let sandboxChanged = open && canonicalSandbox(settings) !== this.#builtSandbox;
+    // A warm chat that let its runtime go gets the very same checks as a live one. Only the live one
+    // can defer a change for running tasks or take a change of effort in place.
+    const kept = !open && this.#ctx.kind === "bot" && this.#d.small === undefined && !coldCache && !this.#rebuild ? this.#builtPrompt : undefined;
+    const check = open || kept !== undefined;
+    let sandboxChanged = check && canonicalSandbox(settings) !== this.#builtSandbox;
     // Only the scratch entries' `home/` literals moved (drawn from the engine's records where live folders are on: another session of
     // this MOSS came or went): held back while the runtime runs background work, which a reopen would end (a server a command started).
     // Each command's own sandbox is drawn fresh with them (the per-command sandbox); the runtime takes the new list once that work ends.
-    if (sandboxChanged && this.#inc!.tasks.size > 0 && sandboxLessEntryHomes(settings) === this.#builtSandboxLoose) {
+    if (sandboxChanged && this.#inc?.tasks.size && sandboxLessEntryHomes(settings) === this.#builtSandboxLoose) {
       const now = canonicalSandbox(settings);
       if (this.#sandboxHeldSaid !== now) this.#log(`bot driver ${this.#ctx.sessionId}: only the scratch entries' home/ denies changed; it reopens once its background work ends`);
       this.#sandboxHeldSaid = now;
       sandboxChanged = false;
     }
-    const personChanged = open && (person?.signature ?? "") !== (this.#builtPerson ?? "");
+    const personChanged = check && (person?.signature ?? "") !== (this.#builtPerson ?? "");
     // The bot's model now (a model switch, its manifest's or the user's): a new model reopens the runtime, resuming
     // the transcript, with its own provider and credential allowlist. One that can't be read is taken as changed.
     // An effort change alone goes to the open runtime live (`setEffort`, applied at its next quiescent boundary,
     // which a turn start is): the model, its provider and its allowlist are unchanged, so nothing reopens. A runtime
     // without it, or one that refuses the level, reopens with it.
     let modelChanged = false;
-    if (open) {
+    if (check) {
       try {
         const bot = this.#ctx.current();
         const now = modelKey(bot);
         if (now !== this.#builtModel) {
-          modelChanged = !(this.#builtModel !== undefined && modelOf(this.#builtModel) === bot.model && await this.#setEffortLive(this.#inc!, bot.effort));
+          modelChanged = !(this.#builtModel !== undefined && modelOf(this.#builtModel) === bot.model && (!open || await this.#setEffortLive(this.#inc!, bot.effort)));
           if (!modelChanged) this.#builtModel = now;
         }
       } catch { modelChanged = true; }
@@ -3198,7 +3256,7 @@ export class BotSessionDriver implements SessionDriver {
     // the old set is closed first, so no tool of a server that went keeps answering.
     let serversChanged = false;
     try {
-      serversChanged = open && this.#serversChanged();
+      serversChanged = check && this.#serversChanged();
     } catch (err) {
       this.#log(`bot driver ${this.#ctx.sessionId}: its MCP servers could not be read: ${err instanceof Error ? err.message : String(err)}`);
       if (this.#inc !== undefined) {
@@ -3210,10 +3268,10 @@ export class BotSessionDriver implements SessionDriver {
     // Its own provider's key moved. Held back while the runtime runs background work (a shell, a monitor, an agent),
     // which a reopen would end, unless the provider became unusable (`absent`): its next turn's error then says why.
     let catalogChanged = false;
-    if (open && this.#builtCatalog !== undefined) {
+    if (check && this.#builtCatalog !== undefined) {
       const now = this.#catalogKey(this.#builtCatalog.provider);
       if (now !== this.#builtCatalog.key) {
-        if (this.#inc!.tasks.size > 0 && now !== "absent") {
+        if (this.#inc?.tasks.size && now !== "absent") {
           if (this.#catalogHeldSaid !== now) this.#log(`bot driver ${this.#ctx.sessionId}: its provider ${this.#builtCatalog.provider} changed; it reopens once its background work ends`);
           this.#catalogHeldSaid = now;
         } else {
@@ -3224,13 +3282,13 @@ export class BotSessionDriver implements SessionDriver {
     // Its instructions now: an edit reaches the next turn, not only the next compaction (which refuses a conversation
     // inside its retention window). Held back while background work runs, which a reopen would end.
     let instructionsChanged = false;
-    if (open && this.#builtInstructions !== undefined) {
+    if (check && this.#builtInstructions !== undefined) {
       let now: string | undefined;
       try {
         now = this.#ctx.current().instructions;
       } catch { now = undefined; }
       if (now !== undefined && now !== this.#builtInstructions) {
-        if (this.#inc!.tasks.size > 0) {
+        if (this.#inc?.tasks.size) {
           if (this.#instructionsHeldSaid !== now) this.#log(`bot driver ${this.#ctx.sessionId}: its instructions changed; it reopens once its background work ends`);
           this.#instructionsHeldSaid = now;
         } else {
@@ -3238,10 +3296,11 @@ export class BotSessionDriver implements SessionDriver {
         }
       }
     }
-    const toolsChanged = open && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages() || (this.#ownThread && this.#builtAhead !== this.#startsThings()));
+    const toolsChanged = check && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages() || (this.#ownThread && this.#builtAhead !== this.#startsThings()));
     // The local model's small context is nearly full: its next turn starts a new, short conversation.
     const smallFull = open && this.#smallFull;
-    if (open && !this.#rebuild && !coldCache && !sandboxChanged && !personChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged && !toolsChanged && !smallFull) return this.#inc!;
+    const rebuild = this.#rebuild || coldCache || sandboxChanged || personChanged || modelChanged || serversChanged || catalogChanged || instructionsChanged || toolsChanged || smallFull;
+    if (open && !rebuild) return this.#inc!;
     // How many reopens a turn pays for, and why (the engine's totals line): one count each, fixed names, never a path or a key.
     const first = !open && this.#generation === 0;
     count(first ? "bot runtime opened" : "bot runtime reopened");
@@ -3266,7 +3325,9 @@ export class BotSessionDriver implements SessionDriver {
     // else (`stop()`, `release()`, a reopen) gives it back.
     const lease: NetworkLease | undefined = this.#d.localNetwork === undefined ? undefined : { claimed: false };
     try {
-      this.#inc = await this.#open({ settings, person }, lease);
+      // An unsuccessful open can leave its comparisons half updated. Only a successful one saves a prompt.
+      this.#builtPrompt = undefined;
+      this.#inc = await during("bot runtime: open", () => this.#open({ settings, person }, lease, rebuild ? undefined : kept));
     } finally {
       if (lease !== undefined && !lease.claimed) this.#d.localNetwork?.close(this.#ctx.sessionId, lease);
     }
@@ -3364,6 +3425,7 @@ export class BotSessionDriver implements SessionDriver {
   /** Tells the observer how many background tasks the session runs now. */
   #tasksChanged(inc: Incarnation): void {
     if (this.#inc !== undefined && this.#inc !== inc) return;
+    this.#restWhenIdle();
     try { this.#d.observe?.tasks?.(this.#ctx, inc.tasks.size); } catch { /* an observer never fails the session */ }
     this.#d.mountWrites?.tasksNow?.(this.#ctx.sessionId, [...inc.tasks]);
   }
@@ -3420,6 +3482,11 @@ export class BotSessionDriver implements SessionDriver {
 
   async turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
     if (this.#stopped) return { reason: "stopped" };
+    this.#onlyForCopies = false;
+    return this.#whileWorking(() => this.#runTurn(input, ctl));
+  }
+
+  async #runTurn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
     count("bot turn started");
     this.#origin = ctl.origin;
     this.#started = input;
@@ -3429,7 +3496,6 @@ export class BotSessionDriver implements SessionDriver {
     const silent = await this.#d.mcp?.settled?.(ctl.signal, this.#ctx).catch(() => undefined) ?? [];
     const loading = this.#d.mcp?.takeFirstTurnLeft?.() ?? [];
     try {
-      this.#onlyForCopies = false;
       inc = await this.#openAlone();
     } catch (err) {
       if (this.#stopped) return { reason: "stopped" };
@@ -3521,7 +3587,7 @@ export class BotSessionDriver implements SessionDriver {
       if (notes.length === 0) break;
       if (end.reason !== "end_turn" || ctl.signal.aborted || this.#stopped) break;
       try {
-        inc = await this.#ensureOpen();
+        inc = await this.#openAlone();
       } catch (err) {
         end = { reason: "failed", failure: "error", text: `the runtime could not open again: ${err instanceof Error ? err.message : String(err)}` };
         break;
@@ -3754,20 +3820,28 @@ export class BotSessionDriver implements SessionDriver {
     // A compaction is a model request: none while the pause holds or this computer doesn't run the bot (lane D's host
     // asks `mayStart` first too).
     if (!this.#ctx.mayAct()) return { compacted: false };
+    return this.#whileWorking(() => this.#compact(req.signal));
+  }
+
+  async #compact(signal: AbortSignal): Promise<{ compacted: boolean }> {
     const state = this.#readState();
     if (this.#inc === undefined && !(await this.#hasTranscript(state.backendSessionId))) return { compacted: false };
-    const inc = await this.#ensureOpen();
-    if (this.#stopped) return { compacted: false };
-    if (typeof inc.query.compact !== "function") return { compacted: false };
+    const inc = await this.#openAlone();
+    if (this.#stopped || signal.aborted) return { compacted: false };
+    const shorten = inc.query.compact?.bind(inc.query);
+    if (shorten === undefined) return { compacted: false };
     await this.#hooks.compactBefore(this.#hookSession).catch(() => {});
+    if (signal.aborted) return { compacted: false };
     let off: (() => void) | undefined;
     const aborted = new Promise<"aborted">((resolve) => {
       const on = () => resolve("aborted");
-      req.signal.addEventListener("abort", on, { once: true });
-      off = () => req.signal.removeEventListener("abort", on);
+      signal.addEventListener("abort", on, { once: true });
+      off = () => signal.removeEventListener("abort", on);
     });
     try {
-      const r = await Promise.race([inc.query.compact().then(() => "done" as const), aborted]);
+      // The host can move on before the runtime's own compaction settles.
+      const compact = this.#whileWorking(() => during("bot runtime: compaction", shorten));
+      const r = await Promise.race([compact.then(() => "done" as const), aborted]);
       if (r === "aborted") return { compacted: false };
     } catch (err) {
       this.#log(`bot driver ${this.#ctx.sessionId}: compaction failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -3785,6 +3859,7 @@ export class BotSessionDriver implements SessionDriver {
   async stop(): Promise<void> {
     if (this.#stopped) return;
     this.#stopped = true;
+    this.#cancelRest?.();
     if (this.#d.chats?.get(this.#ctx.sessionId) === this) this.#d.chats.delete(this.#ctx.sessionId);
     await this.interrupt();
     const inc = this.#inc;
@@ -3803,6 +3878,7 @@ export class BotSessionDriver implements SessionDriver {
 
   /** Lets the runtime go without ending the session (a shutdown): it resumes with the next daemon. */
   async release(): Promise<void> {
+    this.#cancelRest?.();
     this.#children.stopAll();
     if (this.#d.chats?.get(this.#ctx.sessionId) === this) this.#d.chats.delete(this.#ctx.sessionId);
     const inc = this.#inc;

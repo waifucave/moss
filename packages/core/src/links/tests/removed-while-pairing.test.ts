@@ -16,6 +16,7 @@ import { HandshakeClient } from "../handshake";
 import { type FakeHandshake, startFakeHandshake } from "../handshake-fake";
 import { MemoryNetwork } from "../memory-wire";
 import { type DeviceLinks, startDeviceLinks } from "../node";
+import { ALPN_LINK, WireOffline } from "../wire";
 
 let stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -221,6 +222,34 @@ for (const third of [true, false]) {
     expect([hs.groups.get(now.id)!.members.has(key), a.has(d), await refused(d, a)]).toEqual([false, false, "refused"]);
   }, 60_000);
 }
+
+test("the Mini learns it was removed even when its first link comes after the removal", async () => {
+  const { ds: [a, d] } = await start(true, "Studio", "Mini");
+  // The pairing has its own connection. Only the Mini can dial an ordinary link, after Studio removed it.
+  const links = gate();
+  for (const x of [a, d]) {
+    const endpoint = x.net.endpoint(x.links.key.publicKey);
+    const dial = endpoint.dial.bind(endpoint);
+    endpoint.dial = async (target, opts) => {
+      if (opts.alpn === ALPN_LINK) {
+        if (x === a) throw new WireOffline("the Mini is offline");
+        await links.wait();
+      }
+      return dial(target, opts);
+    };
+  }
+  const { join: held, done } = await removedBeforeItsJoin(a, d);
+  d.before = () => undefined;
+  held.open();
+  await done;
+  await d.links.pairing.settled();
+  expect(d.has(a)).toBe(true);
+  expect(d.links.registry.belong().aware).not.toContain(a.id);
+  expect(a.links.registry.toldAtDoor(d.id)).toBe(true);
+  links.open();
+  await waitFor(() => !d.has(a) && d.links.registry.group() === undefined, "the Mini to have left after its first dial");
+  expect(await refused(d, a)).toBe("refused");
+}, 40_000);
 
 test("an older MOSS's rules: the other computer is asked once for a removal's last step, also when it is looked at twice", async () => {
   const { hs, ds: [a, b, d] } = await start(false, "Studio", "Laptop", "Mini");

@@ -27,16 +27,13 @@ import { withPersonReads } from "../fence/person-fence";
 import type { PersonReadRules } from "../fence/person-reads";
 import { openEnv } from "../fence/open-env";
 import { OPEN_SPAWNER, type FencedRun, type FencedSpawner } from "../fence/spawn";
-import { WIN_SHELL_BACKGROUND_MAX_MS } from "../fence/win-shell-tools";
 import { sessionFileStem } from "../sessions/ids";
 import { botPaths } from "./paths";
 
 /** The most of a run's output the bot's message carries: the Bash tool's inline size (the agent runtime's `INLINE_CAP`). */
 export const OUTPUT_MAX = 30_000;
-/** How long an allowed command may run: the limit of the engine's own background commands (`WIN_SHELL_BACKGROUND_MAX_MS`,
- *  a day). (The agent runtime's background Bash on macOS and Linux ends at its call's Bash timeout, at most ten minutes;
- *  this is not that limit.) */
-export const APPROVED_RUN_MAX_MS = WIN_SHELL_BACKGROUND_MAX_MS;
+/** Existing limit for commands originally requested in the foreground and run after approval. */
+export const APPROVED_RUN_MAX_MS = 24 * 3_600_000;
 /** How much of a run's output the engine's log keeps; past it, one line says the rest was dropped. */
 export const LOG_CAP = 64 * 1024 * 1024;
 

@@ -1,7 +1,7 @@
 // Two paired computers on a LAN with no internet and no directory, both restarted: each keeps, beside the registry, the
 // addresses its authenticated links were seen on, and dials them at its next start. The file is a place to knock and
 // nothing more: a dial still has to prove the paired device's key.
-import { fileWritesSettled } from "../../file-writes";
+import { fileLanded, fileWritesSettled } from "../../file-writes";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -133,11 +133,14 @@ describe("two environments that both restart with no directory", () => {
     await waitFor(() => isUp(a, b.links.key.id) && isUp(b, a.links.key.id));
     // Each recorded where the other was reached, once its hello was done.
     await waitFor(() => recorded(a.home, b.links.key.id).length > 0 && recorded(b.home, a.links.key.id).length > 0);
-    expect(recorded(a.home, b.links.key.id)).toEqual([B_ADDR]);
-    expect(recorded(b.home, a.links.key.id)).toEqual([A_ADDR]);
     const ids = { a: a.links.key.id, b: b.links.key.id };
     await a.links.close();
     await b.links.close();
+    // recorded() also sees queued text. Like daemon shutdown, finish the writes before a restart
+    // checks the files on disk (KnownAddresses.open stats each file before reading it).
+    await Promise.all([fileLanded(knownAddressesFile(a.home)), fileLanded(knownAddressesFile(b.home))]);
+    expect(recorded(a.home, ids.b)).toEqual([B_ADDR]);
+    expect(recorded(b.home, ids.a)).toEqual([A_ADDR]);
     return { a, b, ids };
   }
 
@@ -200,6 +203,7 @@ describe("two environments that both restart with no directory", () => {
     expect(recorded(a.home, ids.b)).toEqual([B_ADDR]);
     await a2.links.registry.revoke(ids.b, "unpaired");
     expect(recorded(a.home, ids.b)).toEqual([]);
+    await fileLanded(knownAddressesFile(a.home));
     expect(readFileSync(knownAddressesFile(a.home), "utf8")).not.toContain(B_ADDR);
     // And an entry left in the file for a device the registry no longer holds is dropped at the next start.
     writeFileSync(knownAddressesFile(b.home), JSON.stringify({ version: 1, devices: { [ids.a]: [A_ADDR], ghost: ["10.9.9.9:1"] } }));
@@ -219,6 +223,7 @@ describe("two environments that both restart with no directory", () => {
     const a2 = await daemon(net, "Studio", a.home, a.store);
     const eveEndpoint = net.endpoint(eve.publicKey);
     // Studio dials the recorded address, finds a device with another key there, and makes no link with it.
+    expect(a2.links.whereIs(ids.b).addrs).toContain(B_ADDR);
     await expect(a2.links.transport.connect(ids.b)).rejects.toThrow(/isn't the one dialled/);
     expect(isUp(a2, ids.b)).toBe(false);
     expect(a2.links.registry.get(eve.id)).toBeUndefined();

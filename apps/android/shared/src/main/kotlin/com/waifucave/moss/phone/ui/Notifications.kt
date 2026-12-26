@@ -85,7 +85,7 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
                         changed = card.id in cards.changed, wait = cards.waitLeft(card), waitKey = cards.armedAt[card.id], onOpen = { f -> cards.open(card, f) },
                         onScrolled = { o, e -> cards.scrolled(card, o, e) }, refusal = cards.refusals[card.id],
                         ticked = { cards.isTicked(it, card) }, onTick = { cards.toggle(it, card) },
-                        boxesSeen = cards.boxesSeen[card.id + "#" + card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, card) }, accent = accent(card), icons = cards.icons, boxed = true, titled = false)
+                        boxesSeen = cards.boxesSeen[card.id + "#" + card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, card) }, accent = accent(card), model = cards, boxed = true, titled = false)
                 }
             }
             items(notices.notices, key = { "notice-" + it.id }) { n ->

@@ -11,6 +11,7 @@ import { session as sessions, type Session, type WebContents } from "electron";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isBrowserUrlAllowed } from "./contract";
+import { pageRequestAllowed } from "./network";
 
 /** WebRTC never sends UDP outside a proxy, as in the app's own windows (lane E, S9 and the E-M0 review's B3): no
  *  local address reaches a page, and no page probes the local network over UDP. Tabs get no camera or microphone
@@ -31,7 +32,7 @@ const viewportFiles = new Set<string>();
 let viewportSession: Session | undefined;
 
 /** Locks down a tab session: the same set of rules every time, whichever tab or window of the browser's uses it. */
-export function hardenSession(session: Session): void {
+export function hardenSession(session: Session, publicPage?: readonly string[]): void {
   if (tabSessions.has(session)) return;
   tabSessions.add(session);
   // A bot's page raises nothing the person would see: no permission is ever granted (camera, notifications,
@@ -43,7 +44,9 @@ export function hardenSession(session: Session): void {
   // Every request, the main frame's and every subresource's: refused schemes never load.
   // (A `file:` load from a web page never reaches the network service, and Chromium refuses it anyway; each page also
   // refuses navigations itself, `guardPage`.)
-  session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !isBrowserUrlAllowed(details.url) }));
+  session.webRequest.onBeforeRequest((details, callback) => callback({
+    cancel: !isBrowserUrlAllowed(details.url) || (publicPage !== undefined && !pageRequestAllowed(details.url, details.resourceType, publicPage)),
+  }));
   // Downloads have nowhere to go yet (a bot's scratch folder comes with lane C's fenced set): refused.
   session.on("will-download", (event) => event.preventDefault());
   noSpellchecker(session);
@@ -66,9 +69,9 @@ function noSpellchecker(session: Session): void {
  *  listener for its owner, `127.0.0.1:<port>`), before a tab is made in it. Loopback goes through it too
  *  (`<-loopback>`: Chromium otherwise sends loopback direct). A proxy that can't be set fails the open: nothing loads
  *  with an unknown network path. The proxy is a fixed one, so neither the system's settings nor WPAD are consulted. */
-export async function prepareTabSession(partition: string, proxy: string): Promise<Session> {
+export async function prepareTabSession(partition: string, proxy: string, publicPage?: readonly string[]): Promise<Session> {
   const session = sessions.fromPartition(partition);
-  hardenSession(session);
+  hardenSession(session, publicPage);
   let current = proxies.get(session);
   if (current === undefined || current.rules !== proxy) {
     const entry = { rules: proxy, done: false, ready: Promise.resolve() };

@@ -6,9 +6,9 @@
 // and every command, here or on another computer, is a row of the runtime's one process table through the kit's `remote()`: the
 // starter's output is fed into the row's output file, its input and its stop go through the row, and its end closes it. An answer's
 // output is read back from that file at the offset the last answer reached. The starters stay MOSS's (the fenced spawn and the door),
-// so where and under which sandbox a command runs is unchanged; and the waits stay MOSS's (Codex's, below), since a command has no
-// time limit and an empty poll may wait up to 300 s, while the kit's own `exec_command` limits a command to 10 minutes and its
-// `write_stdin` waits 10 s at most. `moss-exec-tools.ts` talks to the table only through `ProcessTable` and `ShellCommand` below,
+// so where and under which sandbox a command runs is unchanged. The waits stay MOSS's (Codex's, below), since an empty poll
+// may wait up to 300 s, while the kit's own `write_stdin` waits 10 s at most.
+// `moss-exec-tools.ts` talks to the table only through `ProcessTable` and `ShellCommand` below,
 // and its answers are the texts they were (`exec-tools-bounds.test.ts` holds them word for word).
 import { randomUUID } from "node:crypto";
 import { open, rm, stat } from "node:fs/promises";

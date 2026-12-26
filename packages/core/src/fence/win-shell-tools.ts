@@ -24,10 +24,10 @@
 //  - it ends when the fenced set grows past what it was started under (the spawner's rule 8c, `onFenceGrew`, looked at
 //    every 5 s): a protected place that appears later is never open to it for longer than that. One that was there, and
 //    shut to it, when it started doesn't end it: the profile grant's refresh (rule 8b), which waits for every command to
-//    end, then waits for this one too, up to its longest life, and each command stamps that place itself meanwhile;
+//    end, then waits for this one too, and each command stamps that place itself meanwhile;
 //  - the daemon ends a conversation's background commands when the bots are paused or this computer stops running
 //    them, when its bot is removed or archived, when the approval level drops below the one it started under, and
-//    when the conversation is deleted (`endWindowsBackground`); and each lives at most `WIN_SHELL_BACKGROUND_MAX_MS`.
+//    when the conversation is deleted (`endWindowsBackground`). Only an explicit timeout sets a deadline.
 //
 // What these don't do that the runtime's Bash does on macOS and Linux (reported, not hidden): Monitor and the runtime's
 // TaskOutput over them (the bot reads the log with Read), and the working folder carried from one call to the next
@@ -39,6 +39,7 @@ import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { LEVELS, type Caller, type Level, type SessionKind } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import { isOpenSandbox } from "./open-level";
+import { BACKGROUND_MAX_MS, backgroundTimeoutMs } from "./command-timeout";
 import type { FencedSpawner } from "./spawn";
 import { blocking, count, point } from "../loop-watch";
 import { SANDBOX_POOL_SIZE } from "./win-sandbox";
@@ -48,12 +49,11 @@ import { NO_PERSON_READ_RULES, personReadDenies, personReadRulesNotice, type Per
 export const WIN_SHELL_DEFAULT_TIMEOUT_MS = 120_000;
 export const WIN_SHELL_MAX_TIMEOUT_MS = 600_000;
 
-/** Rule B's bounds: running background commands per session, how long one may run, and how much of its output the
+/** Rule B's bounds: running background commands per session and how much of each command's output the
  *  log keeps (past it, one line says the rest was dropped). */
 export const WIN_SHELL_BACKGROUND_PER_SESSION = 2;
 /** Running background commands in the whole engine: the pool less the two accounts kept for ordinary commands. */
 export const WIN_SHELL_BACKGROUND_ENGINE = SANDBOX_POOL_SIZE - 2;
-export const WIN_SHELL_BACKGROUND_MAX_MS = 24 * 3_600_000;
 export const WIN_SHELL_BACKGROUND_LOG_CAP = 64 * 1024 * 1024;
 
 /** A running background command (rule B). */
@@ -199,7 +199,7 @@ const INPUT_SCHEMA: Record<string, unknown> = {
   type: "object",
   properties: {
     command: { type: "string", description: "The command to run" },
-    timeout: { type: "number", description: `Optional timeout in milliseconds (max ${WIN_SHELL_MAX_TIMEOUT_MS})` },
+    timeout: { type: "number", description: `Milliseconds. Foreground max ${WIN_SHELL_MAX_TIMEOUT_MS}. Background has no limit unless set (max ${BACKGROUND_MAX_MS}).` },
     description: { type: "string", description: "A short description of what the command does" },
     run_in_background: { type: "boolean", description: "Run the command in the background: the call answers at once with its task id and a log file to Read; you are told when it ends, and TaskStop stops it" },
     dangerouslyDisableSandbox: { type: "boolean", description: "Ask the user, on a card, to run this one command outside the sandbox's folder limits" },
@@ -323,14 +323,14 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       // Rule E: only a bot's own conversation's command leaves the sandbox, and only past its card (the driver's
       // PreToolUse hook sends it there); anywhere else the flag is refused, whatever it says.
       if (escape && !open && o.kind !== "bot") return { text: `${name}: this session's commands never leave the sandbox`, isError: true };
-      const asked = typeof i.timeout === "number" && Number.isFinite(i.timeout) && i.timeout > 0 ? Math.floor(i.timeout) : WIN_SHELL_DEFAULT_TIMEOUT_MS;
+      const asked = typeof i.timeout === "number" && Number.isFinite(i.timeout) && i.timeout > 0 ? Math.max(1, Math.floor(i.timeout)) : WIN_SHELL_DEFAULT_TIMEOUT_MS;
       const sandbox = open ? base : escape ? escapedSandbox(base, o) : base;
       const cwd = o.cwd();
       // The person's Read deny rules, read now: they hold for this command and for an escaped one too.
       const rules = o.personReadRules?.() ?? NO_PERSON_READ_RULES;
       const person = personReadDenies(rules);
       if (o.onPersonReadRules !== undefined) { const n = personReadRulesNotice(rules, toldRules); if (n !== null) o.onPersonReadRules(n); }
-      if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, person, i.description);
+      if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, person, backgroundTimeoutMs(i.timeout), i.description);
       point("win shell tool: run asked");
       const r = await o.spawner.run({
         command: i.command, cwd, env: tempOf(o, cwd, sandbox), timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
@@ -349,7 +349,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     },
   });
   /** Rule B: start a background command and answer at once (or with the refusal, when it comes within a second). */
-  const startBackground = async (name: string, shell: "bash" | "powershell", command: string, cwd: string, sandbox: SandboxSettingsConfig, person: readonly string[], description?: unknown): Promise<CoreToolResult> => {
+  const startBackground = async (name: string, shell: "bash" | "powershell", command: string, cwd: string, sandbox: SandboxSettingsConfig, person: readonly string[], timeoutMs: number, description?: unknown): Promise<CoreToolResult> => {
     const id = `win_bg_${randomBytes(4).toString("hex")}`;
     // The log is kept in the daemon's own folder under the MOSS home. It is made new with an exclusive create (which
     // never follows a link at its name) and written only through the handle that made it, never re-opened by its path;
@@ -377,7 +377,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     const abort = new AbortController();
     try { backgroundWatch?.started(o.caller.sessionId, id, command); } catch { /* a report never stops the command */ }
     const run = o.spawner.run({
-      command, cwd, env: tempOf(o, cwd, sandbox), timeoutMs: WIN_SHELL_BACKGROUND_MAX_MS,
+      command, cwd, env: tempOf(o, cwd, sandbox), timeoutMs,
       who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}), ...(isOpenSandbox(sandbox) ? { network: true } : {}), signal: abort.signal, onOutput: (t) => onOutput(t),
       // Rule 8c: what the fence protects grew while it ran; it ends, and the bot is told to run it again.
       onFenceGrew: () => {
@@ -398,7 +398,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     try { o.tasks?.started(id, label); } catch { /* a report never stops the command */ }
     const finished = run.then(async (r) => {
       const status: "completed" | "failed" | "stopped" = abort.signal.aborted ? "stopped" : r.kind === "exited" && r.code === 0 ? "completed" : "failed";
-      const how = r.kind === "refused" ? `was refused: ${r.reason}` : abort.signal.aborted ? (task.why === undefined ? "was stopped" : `was stopped: ${task.why}`) : r.kind === "timeout" ? `ran past ${WIN_SHELL_BACKGROUND_MAX_MS / 3_600_000} hours and was ended` : `exited with code ${r.code}`;
+      const how = r.kind === "refused" ? `was refused: ${r.reason}` : abort.signal.aborted ? (task.why === undefined ? "was stopped" : `was stopped: ${task.why}`) : r.kind === "timeout" ? `ran past its ${timeoutMs} ms limit and was ended` : `exited with code ${r.code}`;
       put(`\n[moss: the command ${how}]\n`);
       try { closeSync(fd); } catch { /* closed */ }
       background.delete(id);
@@ -443,7 +443,7 @@ export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<Win
     "Parameters:",
     "- `command`: what to run.",
     "- `description`: a few words on what it does, for the user.",
-    `- \`timeout\`: milliseconds before it is ended (default ${WIN_SHELL_DEFAULT_TIMEOUT_MS}, at most ${WIN_SHELL_MAX_TIMEOUT_MS}).`,
+    `- \`timeout\`: milliseconds. Foreground defaults to ${WIN_SHELL_DEFAULT_TIMEOUT_MS}, at most ${WIN_SHELL_MAX_TIMEOUT_MS}. Background has no limit unless set, at most ${BACKGROUND_MAX_MS}.`,
     o.wake === undefined
       ? "- `run_in_background`: not available in this session; every command runs in the foreground."
       : `- \`run_in_background\`: for something long (a server, a watch, a long build): the call answers at once with a task id and a log file; read the log with Read, you are told when it ends, and TaskStop with the id stops it. At most ${WIN_SHELL_BACKGROUND_PER_SESSION} at once in a conversation, and fewer when the environment is busy.`,

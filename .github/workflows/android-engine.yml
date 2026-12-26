@@ -228,7 +228,22 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
-          script: gradle --no-daemon --stacktrace --continue $VERIFY_ARGS :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest ; status=$? ; adb logcat -d -s MossE2E:V CodeE2E:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
+          script: gradle --no-daemon --stacktrace --continue $VERIFY_ARGS :moss:connectedRealDebugAndroidTest :code:connectedRealDebugAndroidTest :moss:connectedFakeDebugAndroidTest ; status=$? ; adb logcat -d -s MossE2E:V CodeE2E:V MossEngine:V TestRunner:V AndroidRuntime:E '*:F' > "$RUNNER_TEMP/logcat.txt" ; exit $status
+      - name: The fake app's empty unlock cards on the emulator
+        if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          dir=apps/android/moss/build/outputs/connected_android_test_additional_output
+          for card in unlock unlock-kept unlock-wrong; do
+            for theme in light dark; do
+              name="moss-card-$card-$theme.png"
+              png=$(find "$dir" -name "$name" -type f -print -quit)
+              test -s "$png"
+              echo "@@BEGIN after $name $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
+              base64 -w 76 "$png" | sed 's/^/@@D /'
+              echo "@@END $name"
+            done
+          done
       - name: Logs
         if: always()
         run: |

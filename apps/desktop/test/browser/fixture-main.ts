@@ -450,6 +450,17 @@ async function main(): Promise<void> {
   // network filter, still wins.
   const strict = createBrowserHost({ ...hostOpts, newId: () => `tab_s${++n}`, screenReader: { override: false }, network: { log: netLog } });
   await strict.start();
+  await step("a public read gets a temporary offscreen tab of its own, outside the browser panel", async () => {
+    const id = "tab_read", page = await strict.open({ id, owner: { kind: "plugin", plugin: "moss/trigger-page" }, place: "headless", publicPage: [] });
+    try {
+      const fixture = "<body><script>document.body.innerHTML = '<h2>Tickets</h2><p>12 left</p>'</script>";
+      await strict.command(id, { kind: "navigate", url: "data:text/html," + encodeURIComponent(fixture) });
+      const words = await until(() => evalIn(strict, id, "document.querySelector('p')?.innerText"));
+      const temporary = page.partition === "page-tab_read" && !session.fromPartition(page.partition).isPersistent();
+      const hidden = visibleWindows([appWindow]) === 0 && !strict.list().some((t) => t.id === id);
+      return { ok: words === "12 left" && temporary && hidden, detail: { words, temporary, hidden } };
+    } finally { await strict.command(id, { kind: "close" }); }
+  });
   await step("R13: a bot's tab reaches no loopback address, by number or by name; a coding session's does; neither reaches the metadata address (its proxy wins over --no-proxy-server)", async () => {
     // A refused load ends at once in an error page, so 4 s is plenty to see it stay refused. A load that should work
     // gets 20 s: the coding session's tab is the first in a new persistent partition, and on a busy Windows runner

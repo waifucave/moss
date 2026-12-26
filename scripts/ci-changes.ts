@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { planFor } from "./ci/plan";
+import { partsOf, sensitiveParts } from "./ci/short-first";
 import { legacyAreasFor } from "./ci/queue-map";
 import { acceptanceUnitsFor, ACCEPTANCE_ALL, unitsWithRowsIn } from "./ci/acceptance-scope";
 import { ON_GITHUB } from "./ci/acceptance-units";
@@ -387,6 +388,8 @@ export type OwnOutput = (typeof OWN_OUTPUTS)[number];
  *   mac_off    the Mac jobs left out while their Linux legs run, space separated (a job reads it with `contains`, so an empty one leaves nothing out)
  *   mac_units  a JSON list: the acceptance units that run on a Mac (`acceptance`, `acceptance-packaged`); the others read `acceptance_units` as before */
 export const OWN_MAC_OUTPUTS = ["mac_off", "mac_units"] as const;
+/** Reporting and scheduling only. Never change which areas, platforms or units the lane needs. */
+export const AT_ONCE_OUTPUTS = ["at_once", "parts", "long_too", "expected_jobs"] as const;
 
 /** What builds, packages or seals, and the workflows an own run takes only for their OWN sources (rule 4). An own run keeps an area of
  *  this list only when the scoped map takes it AND a changed path is in its list here. */
@@ -988,7 +991,8 @@ if (import.meta.main) {
   const also = alsoDispatchFor(changed ?? parkedDiff);
   // (a scope the run lowered to own says so first: which scope really ran)
   const lowered = flag("--lowered") ?? "";
-  const named = lowered === "" ? scoped.scope : `${lowered}; ${scoped.scope}`;
+  const atOnce = own !== undefined && argv.includes("--at-once");
+  const named = (lowered ? lowered + "; " : "") + (atOnce ? "SHORT TESTS AT ONCE; " : "") + scoped.scope;
   const scope = also.length === 0 ? named : `${named}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
   const lines = [
     ...CI_AREA_NAMES.map((a) => `${a}=${areas[a]}`),
@@ -1001,7 +1005,18 @@ if (import.meta.main) {
   ];
   console.log(changed === undefined ? "ci-changes: every area" : `ci-changes: ${changed.length} file(s) changed`);
   if (own) {
-    const plan = planFor({ ...areas, ...own.outputs }, units, "workflow_dispatch", "all", undefined, own.mac);
+    const plan = planFor({ ...areas, ...own.outputs, at_once: atOnce }, units, "workflow_dispatch", "all", undefined, own.mac);
+    if (atOnce) {
+      const parts = partsOf(plan.names);
+      const longToo = sensitiveParts(changed).join(", ");
+      // Every selected id in the final gate has to succeed. Its other ids are deliberately skipped.
+      const expected = plan.jobs.map((j) => j.id).filter((id) => !["gate", "lane-gate", "preview-device", "swift-cowork-launcher", "libkrun-queue"].includes(id));
+      lines.push("at_once=true", `parts=${JSON.stringify(parts)}`, `long_too=${longToo}`, `expected_jobs=${JSON.stringify(expected)}`);
+      const summary = [`### ${parts.short.length} short checks, ${parts.long.length} long checks`,
+        "The short result is progress only. The run needs both parts.", ...(longToo ? [`Wait for the long checks before joining changes to ${longToo}.`] : []),
+        "", "#### Short", ...parts.short.map((n) => "- " + n), "", "#### Long", ...parts.long.map((n) => "- " + n), ""].join("\n");
+      if (process.env.GITHUB_OUTPUT && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+    }
     const omitted = plan.skipped.map((job) => {
       const reason = ["acceptance-upgrade", "bridge-proof", "transfer-speed", "win-peer-probe", "acceptance-windows"].includes(job) ? "separate manual dispatch"
         : job.includes("computers") || job.endsWith("-packaged") ? "computers unit not selected"

@@ -31,6 +31,8 @@ function available(servers: readonly BotMcpServer[], name: string): boolean {
 export class BackgroundChildren {
   readonly #running = new Map<string, AbortController>();
 
+  get running(): boolean { return this.#running.size > 0; }
+
   stop(id: string): boolean {
     const task = this.#running.get(id);
     task?.abort("Stopped by TaskStop.");

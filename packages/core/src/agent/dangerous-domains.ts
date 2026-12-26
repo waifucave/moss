@@ -223,7 +223,7 @@ export function dangerousHostMatch(host: unknown, entries: readonly string[]): s
  * nothing. Computed only when the value actually carries a non-ASCII character, so the common path
  * pays nothing; an unconvertible value is returned unchanged rather than dropped.
  */
-function asciiDomain(domain: string): string {
+export function asciiDomain(domain: string): string {
   if (!/[^\u0000-\u007f]/.test(domain)) return domain;
   try {
     const host = new URL(`https://${domain}`).hostname;

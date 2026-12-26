@@ -11,24 +11,34 @@ import { join } from "node:path";
 const ROUNDS = 10;
 
 export function typedSwap(electron: () => string): void {
-  test("typed while one page takes another's place: all of it arrives, in order", async () => {
+  const run = async (focusDuringEdit: boolean) => {
     const dir = mkdtempSync(join(tmpdir(), "moss-typed-"));
     try {
       const js = async (name: string) => (await (await Bun.build({ entrypoints: [join(import.meta.dir, "typed-swap", name)], target: "browser", ...{ macros: false } })).outputs[0]!.text()).replaceAll("</script", "<\\/script");
       const input = join(dir, "in.json"), out = join(dir, "out.json");
-      writeFileSync(input, JSON.stringify({ rounds: ROUNDS, root: await js("root.ts"), page: await js("page.ts") }));
+      writeFileSync(input, JSON.stringify({ focusDuringEdit, rounds: focusDuringEdit ? 0 : ROUNDS, root: await js("root.ts"), page: await js("page.ts") }));
       const env: NodeJS.ProcessEnv = { ...process.env, MOSS_TYPED_IN: input, MOSS_TYPED_OUT: out };
       delete env.ELECTRON_RUN_AS_NODE;
-      const r = spawnSync(electron(), [`--user-data-dir=${join(dir, "user-data")}`, "--site-per-process", join(import.meta.dir, "typed-swap", "main.mjs")], { env, encoding: "utf8", timeout: 200_000, killSignal: "SIGKILL" });
+      const r = spawnSync(electron(), [`--user-data-dir=${join(dir, "user-data")}`, "--site-per-process", join(import.meta.dir, "typed-swap", "main.mjs")], { env, encoding: "utf8", timeout: focusDuringEdit ? 20_000 : 200_000, killSignal: "SIGKILL" });
       expect(existsSync(out), `status ${String(r.status)}, signal ${String(r.signal)}\n${`${r.stdout ?? ""}${r.stderr ?? ""}`.slice(-2_000)}`).toBe(true);
-      const rounds = JSON.parse(readFileSync(out, "utf8")) as { typed: string; got: string }[];
-      expect(rounds).toHaveLength(ROUNDS);
-      for (const { typed } of rounds) expect(typed.length).toBeGreaterThan(20);
-      const accents = rounds.reduce((n, x) => n + x.typed.split("é").length - 1, 0), cut = rounds.reduce((n, x) => n + x.got.split("´é").length - 1, 0);
-      console.log(`accents through the change: ${accents - cut} of ${accents} whole`);
-      expect(rounds.filter((x) => x.got.replaceAll("´é", "é") !== x.typed)).toEqual([]);
+      return JSON.parse(readFileSync(out, "utf8")) as { edit?: unknown; rounds: { typed: string; got: string }[] };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  };
+
+  test("the new box asks for focus during the old box's last edit: the 3 lands in the old box, the 4 in the new one", async () => {
+    const { edit, rounds } = await run(true);
+    const got = "🙂é01234";
+    expect(edit, JSON.stringify(rounds)).toEqual({ before: "🙂é012", after: "🙂é0123", got, start: got.length, end: got.length });
+  }, 30_000);
+
+  test("typed while one page takes another's place: all of it arrives, in order", async () => {
+    const { rounds } = await run(false);
+    expect(rounds).toHaveLength(ROUNDS);
+    for (const { typed } of rounds) expect(typed.length).toBeGreaterThan(20);
+    const accents = rounds.reduce((n, x) => n + x.typed.split("é").length - 1, 0), cut = rounds.reduce((n, x) => n + x.got.split("´é").length - 1, 0);
+    console.log(`accents through the change: ${accents - cut} of ${accents} whole`);
+    expect(rounds.filter((x) => x.got.replaceAll("´é", "é") !== x.typed)).toEqual([]);
   }, 240_000);
 }

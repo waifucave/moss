@@ -17,13 +17,14 @@
 // `resting` only records the place (the shell draws on demand; it has no `stopPainting`). Streams are JPEG frames from
 // `Page.startScreencast` (no WebCodecs here).
 import { mkdirSync } from "node:fs";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   AGENT_VIEWPORT, isBrowserUrlAllowed, isCdpMethodAllowed, type AppTabCommand, type AppTabEvent, type Screenshot, type ScreenshotFormat,
   type StreamChunk, type StreamCodec, type TabOwner, type TabPlace, type TabView, type Viewport,
 } from "../contract";
-import { policyFor as defaultPolicyFor, type AddressPolicy, type NetworkFilter } from "../network";
+import { pageRequestAllowed, policyFor as defaultPolicyFor, type AddressPolicy, type NetworkFilter } from "../network";
 import { checkProxySetting, proxyRoutes, readSystemProxy, type RunCommand } from "../proxy";
 import type { BrowserNetworkConfig } from "../contract";
 import { BrowserError, checkCdpMethod, checkViewport, partitionFor } from "../policy";
@@ -96,6 +97,8 @@ export function screencastSettings(kbps: number | undefined): { quality: number;
 interface Profile {
   name: string;
   owner: TabOwner;
+  /** One read, one temporary profile. */
+  publicPage?: string[];
   /** The proxy rules it was started with. */
   proxy: string;
   conn: CdpConnection;
@@ -165,13 +168,14 @@ export class HeadlessBrowser implements AppTabPort {
   // AppTabPort
   // -----------------------------------------------------------------------------------------------
 
-  async open(args: { id: string; owner: TabOwner; url?: string; place: TabPlace }): Promise<TabView> {
+  async open(args: { id: string; owner: TabOwner; url?: string; place: TabPlace; publicPage?: string[] }): Promise<TabView> {
     if (this.down) throw new Error("the headless browser is shut down");
     if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
     profileName(args.owner); // refuses a bad owner before anything starts
     if (args.url !== undefined && !isBrowserUrlAllowed(args.url)) throw new Error(`the browser doesn't open ${args.url}`);
     if (args.place === "shown") throw new Error(SHOWN_REFUSED);
-    const profile = await this.profile(args.owner);
+    if (args.publicPage !== undefined && (args.owner.kind !== "plugin" || args.url !== undefined)) throw new Error("a public page starts in a plugin's blank tab");
+    const profile = args.publicPage === undefined ? await this.profile(args.owner) : await this.start(`page-${args.id}`, args.owner, args.publicPage);
     if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
     const tab = await this.newTarget(profile, args.id);
     if (args.url !== undefined) this.navigate(tab, args.url);
@@ -208,7 +212,7 @@ export class HeadlessBrowser implements AppTabPort {
   }
 
   async list(): Promise<TabView[]> {
-    return [...this.tabs.values()].filter((t) => !t.closed).map((t) => this.view(t));
+    return [...this.tabs.values()].filter((t) => !t.closed && !t.profile.publicPage).map((t) => this.view(t));
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -241,7 +245,7 @@ export class HeadlessBrowser implements AppTabPort {
   async refreshPolicies(): Promise<string[]> {
     const reopened: string[] = [];
     for (const profile of [...this.profiles.values()]) {
-      if (profile.leaving || profile.conn.closed) continue;
+      if (profile.leaving || profile.conn.closed || profile.publicPage) continue;
       const proxy = await this.opts.network.proxyFor(this.policyFor(profile.owner));
       if (proxy === profile.proxy) continue;
       this.log(`the network policy of ${profile.name} changed: restarting its browser`);
@@ -319,7 +323,7 @@ export class HeadlessBrowser implements AppTabPort {
     return starting;
   }
 
-  private async start(name: string, owner: TabOwner): Promise<Profile> {
+  private async start(name: string, owner: TabOwner, publicPage?: string[]): Promise<Profile> {
     // Checked again before every start: no pin, no browser; a changed install is never run (install.ts).
     // What launches is a private copy of the verified install, checked itself (install.ts `stageForLaunch`): nothing
     // can swap a file between the check and the launch. A test's own `install` is launched as it is.
@@ -333,9 +337,16 @@ export class HeadlessBrowser implements AppTabPort {
       bin = staged.bin;
       release = staged.release;
     }
-    const proxy = await this.opts.network.proxyFor(this.policyFor(owner));
-    const dir = profileDir(this.opts.dir, owner);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const proxy = publicPage ? await this.opts.network.publicPageProxy(publicPage) : await this.opts.network.proxyFor(this.policyFor(owner));
+    let dir = profileDir(this.opts.dir, owner);
+    if (publicPage) {
+      const parent = join(this.opts.dir, "profiles");
+      await mkdir(parent, { recursive: true, mode: 0o700 });
+      const temp = await mkdtemp(join(parent, "page-"));
+      dir = temp;
+      const stagedRelease = release;
+      release = () => { stagedRelease(); void rm(temp, { recursive: true, force: true }).catch(() => this.log("the temporary browser folder couldn't be removed")); };
+    } else mkdirSync(dir, { recursive: true, mode: 0o700 });
     mkdirSync(join(this.opts.dir, "home"), { recursive: true, mode: 0o700 });
     const env = browserEnv(this.opts.dir);
     if (process.platform === "win32") for (const d of windowsBrowserDirs(env)) mkdirSync(d, { recursive: true });
@@ -350,7 +361,7 @@ export class HeadlessBrowser implements AppTabPort {
       throw e;
     });
     conn.onClose(() => release());
-    const profile: Profile = { name, owner, proxy, conn, tabs: new Set(), unclaimed: new Map(), claims: new Map(), creating: 0, leaving: false };
+    const profile: Profile = { name, owner, proxy, conn, tabs: new Set(), unclaimed: new Map(), claims: new Map(), creating: 0, leaving: false, ...(publicPage ? { publicPage } : {}) };
     conn.on((e) => this.onEvent(profile, e));
     conn.onClose((why) => this.gone(profile, why));
     try {
@@ -400,6 +411,12 @@ export class HeadlessBrowser implements AppTabPort {
   private maybeIdle(profile: Profile): void {
     if (profile.tabs.size > 0 || profile.leaving) return;
     clearTimeout(profile.idle);
+    if (profile.publicPage) {
+      profile.leaving = true;
+      this.profiles.delete(profile.name);
+      void profile.conn.close().catch(() => undefined);
+      return;
+    }
     profile.idle = setTimeout(() => {
       if (profile.tabs.size > 0 || profile.creating > 0) return;
       profile.leaving = true;
@@ -486,6 +503,10 @@ export class HeadlessBrowser implements AppTabPort {
 
   private async adoptPopup(profile: Profile, a: Attached): Promise<void> {
     if (profile.leaving || profile.conn.closed) return;
+    if (profile.publicPage) {
+      await profile.conn.send("Target.closeTarget", { targetId: a.targetId }, undefined, this.callMs).catch(() => undefined);
+      return;
+    }
     const id = this.opts.newId?.() ?? `tab_${randomBytes(9).toString("base64url")}`;
     const tab: Tab = {
       id, owner: profile.owner, profile, targetId: a.targetId, sessionId: a.sessionId, url: a.url || "about:blank", title: a.title,
@@ -751,6 +772,7 @@ export class HeadlessBrowser implements AppTabPort {
         return;
     }
     // Only the allow list's events reach the API, as in the app.
+    if (profile.publicPage && e.method !== "Page.frameNavigated" && !(e.method === "Network.responseReceived" && p.type === "Document")) return;
     if (isAllowedEvent(e.method)) this.queue({ kind: "cdp", id: tab.id, method: e.method, params: p });
   }
 
@@ -761,7 +783,7 @@ export class HeadlessBrowser implements AppTabPort {
         // The URL rule, for every request in the profile however it started.
         const request = p.request as { url?: string; urlFragment?: string } | undefined;
         const url = `${request?.url ?? ""}${request?.urlFragment ?? ""}`;
-        const allowed = isBrowserUrlAllowed(url);
+        const allowed = isBrowserUrlAllowed(url) && (!profile.publicPage || pageRequestAllowed(url, String(p.resourceType), profile.publicPage));
         void profile.conn.send(allowed ? "Fetch.continueRequest" : "Fetch.failRequest", allowed ? { requestId: p.requestId } : { requestId: p.requestId, errorReason: "BlockedByClient" }, undefined, this.callMs).catch(() => undefined);
         if (!allowed) this.log(`refused a ${url.split(":")[0]?.slice(0, 32) ?? "?"}: request in ${profile.name}`);
         return;
@@ -838,7 +860,7 @@ export class HeadlessBrowser implements AppTabPort {
       id: tab.id,
       computer: this.opts.computer,
       owner: tab.owner,
-      partition: partitionFor(tab.owner),
+      partition: tab.profile.publicPage ? tab.profile.name : partitionFor(tab.owner),
       url: tab.url || "about:blank",
       title: tab.title,
       place: tab.place,
@@ -850,7 +872,7 @@ export class HeadlessBrowser implements AppTabPort {
   }
 
   private changed(tab: Tab): void {
-    if (!tab.closed) this.queue({ kind: "changed", tab: this.view(tab) });
+    if (!tab.closed && !tab.profile.publicPage) this.queue({ kind: "changed", tab: this.view(tab) });
   }
 
   private queue(event: AppTabEvent): void {

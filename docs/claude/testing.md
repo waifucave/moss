@@ -34,6 +34,8 @@ The whole check runs on GitHub. On your own computer, run only the tests of what
 
 ```sh
 scripts/ci/lane start       # push this branch and start its own run
+scripts/ci/lane start --at-once  # same own checks, selected systems start together
+scripts/ci/lane short       # one progress report for that run
 scripts/ci/lane wait        # wait for it: each job, its time, and what the run covered
 scripts/ci/lane failures    # the failing steps and the error lines of their logs
 scripts/ci/lane result      # the result from the commit's checks alone
@@ -50,13 +52,15 @@ scripts/ci/lane rerun       # only the failed jobs, once
 | `--scoped` | Every area you touched with all its checks, and the acceptance units the change reaches |
 | `--all` | Every job except the parked ones: the old Chrome extension's native host and Cowork's launcher, which run when their own sources change |
 | A push to `lane-int/moss` | The quick checks only. Its scope line says `TIP CHECKS ONLY, NOT A FULL RUN` |
-| Full | Everything, on every system: in main's merge queue, and on `lane-int/moss` about twice a day (`.github/workflows/nightly-lane-int.yml`) |
+| Full | Everything, on every system: in main's merge queue, and on `lane-int/moss` throughout the day (`.github/workflows/nightly-lane-int.yml`) |
 
 - **A green own run is not a full run.** It says what it covered. Repeat that when you report it.
-- `lane gate` is the result to read on a branch. It leaves out the four Windows jobs that `gate`, in the merge queue, needs.
+- Read the finished run and both gates. `lane gate` leaves out most Windows jobs. The overall `gate` counts them too. `lane wait` returns success only when the run and both gates succeeded.
 - `scripts/ci/plan.ts --base <rev>` says beforehand how many checks and Macs a change starts.
 - A path that no area knows, CI's own definition, the toolchain and a lockfile start much more.
-- An own run starts no Mac until its quick Linux jobs are green. When only a Mac can answer: `scripts/ci/lane start --only macos --units packages/core/<...>.darwin.test.ts`, or `--only acceptance --units <unit>`.
+- By default an own run starts no Mac until its quick Linux jobs are green. When only a Mac can answer: `scripts/ci/lane start --only macos --units packages/core/<...>.darwin.test.ts`, or `--only acceptance --units <unit>`.
+- `--at-once` lets the selected Macs start beside Linux and Windows. It keeps the same jobs and adds one Linux runner to report progress. The `changes` summary lists the short and long checks. A short check has a median time under 15 minutes by job and matrix leg. Unmeasured jobs stay short. Jobs waiting for a built package count as long. Queue time can make either part take longer.
+- `lane short` and `lane wait` name failures as they appear. “Short part green, long part still running” is partial progress. `lane short` exits 3 while incomplete, 1 on a failure and 0 only for the successful finished run. Wait for the long checks before joining changes to device links, the sandbox, engine startup, the plugin host, permission cards or conversation storage and sync.
 - An own run also leaves some jobs to the merge queue and the all-day run, each said with its reason in its scope line (`scripts/ci-changes.ts`, above `QUIET_UNITS`):
   - the two standard-user suites on Windows, when of the sandbox's sources only the approval checks changed, or only CI's own files or a lockfile did (then the fence's guard too), unless what runs the suites changed;
   - the acceptance units `media`, `creative`, `acp` and `surface-copy-host`, when only files every unit shares changed;

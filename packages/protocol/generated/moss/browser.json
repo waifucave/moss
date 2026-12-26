@@ -2168,6 +2168,12 @@
               "shown",
               "resting"
             ]
+          },
+          "publicPage": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

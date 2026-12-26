@@ -26,6 +26,7 @@ function keptIn(folder: string | undefined): { read(): Record<string, Kept>; wri
 export function start(api: Api): void {
   watch = new PageWatch({
     fetch: (url, init) => api.net.fetch(url, init),
+    page: (url) => api.net.page(url),
     now: () => Date.now(),
     after: (ms, fn) => { const t = setTimeout(fn, Math.min(ms, 2 ** 31 - 1)); return () => clearTimeout(t); },
     fire: (routine, text) => api.routines.fire(routine, "page", text),
