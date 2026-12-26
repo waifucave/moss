@@ -64,6 +64,11 @@ on:
         description: "Only the walk: a whole day with MOSS Code, measured and pictured at every step (before a release)"
         type: boolean
         default: false
+      workday:
+        description: "With walk_only, check outcomes in the window and after restarts (off keeps the original walk)"
+        type: choice
+        options: ["off", all, turns, workspace, organize, recovery]
+        default: "off"
       walk_on:
         description: "The walk's system"
         type: choice
@@ -322,11 +327,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [morning, several, breaks]
+        part: ${{ fromJSON(inputs.workday == 'all' && '["turns","workspace","organize","recovery"]' || inputs.workday && inputs.workday != 'off' && format('["{0}"]', inputs.workday) || '["morning","several","breaks"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
       WALK_PART: ${{ matrix.part }}
+      WALK_SCRIPT: ${{ inputs.workday && inputs.workday != 'off' && 'real-day-probe' || 'walk-probe' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Name the runner "Studio"
@@ -360,12 +366,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/seams" "$RUNNER_TEMP/walk-logs" "$RUNNER_TEMP/walk-out" "$RUNNER_TEMP/walk-bin"
           printf 'light' > "$RUNNER_TEMP/seams/appearance"; printf 'front' > "$RUNNER_TEMP/seams/front"; : > "$RUNNER_TEMP/seams/size"; : > "$RUNNER_TEMP/seams/quit"
           s="$RUNNER_TEMP/seams"
-          export PROBE_APP_ENV="{\"MOSS_TEST_HANG_STACK_FILE\":\"$RUNNER_TEMP/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_PICK_FILES\":\"@ROOT@/files.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
+          export PROBE_APP_ENV="{\"MOSS_TEST_KEY_FILE\":\"$s/keys\",\"MOSS_TEST_HANG_STACK_FILE\":\"$RUNNER_TEMP/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_PICK_FILES\":\"@ROOT@/files.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
           export PROBE_LOGS="$RUNNER_TEMP/walk-logs" PICTURES_OUT="$RUNNER_TEMP/walk-out" PROBE_PATH_FIRST="$RUNNER_TEMP/walk-bin" PROBE_HOME_IN_USER=1
           printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v bun)" "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs" > "$PROBE_PATH_FIRST/gh"; chmod +x "$PROBE_PATH_FIRST/gh"
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
           mkdir -p "$TMPDIR"
-          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/walk-probe.ts
+          bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
       - name: The engine's and the app's last log lines
         if: ${{ !cancelled() }}
         run: |
@@ -396,11 +402,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [morning, several, breaks]
+        part: ${{ fromJSON(inputs.workday == 'all' && '["turns","workspace","organize","recovery"]' || inputs.workday && inputs.workday != 'off' && format('["{0}"]', inputs.workday) || '["morning","several","breaks"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
       WALK_PART: ${{ matrix.part }}
+      WALK_SCRIPT: ${{ inputs.workday && inputs.workday != 'off' && 'real-day-probe' || 'walk-probe' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Windows Defender off the work folders, the image's own toolkits and toolchains out of the way (this runner only)
@@ -454,16 +461,16 @@ jobs:
           mkdir -p "$t/seams" "$t/walk-logs" "$t/walk-out" "$t/walk-bin" "$t/probe-tmp"
           printf 'light' > "$t/seams/appearance"; printf 'front' > "$t/seams/front"; : > "$t/seams/size"; : > "$t/seams/quit"
           s="$t/seams"
-          export PROBE_APP_ENV="{\"MOSS_TEST_HANG_STACK_FILE\":\"$t/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_PICK_FILES\":\"@ROOT@/files.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
+          export PROBE_APP_ENV="{\"MOSS_TEST_KEY_FILE\":\"$s/keys\",\"MOSS_TEST_HANG_STACK_FILE\":\"$t/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_PICK_FILES\":\"@ROOT@/files.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
           export PROBE_LOGS="$t/walk-logs" PICTURES_OUT="$t/walk-out" PROBE_PATH_FIRST="$t/walk-bin" PROBE_HOME_IN_USER=1
           if [ "$SYSTEM" = windows ]; then
             export TEMP="$(cygpath -w "$t/probe-tmp")" TMP="$(cygpath -w "$t/probe-tmp")"
             printf '@"%s" "%s" %%*\r\n' "$(cygpath -w "$(command -v bun)")" "$(cygpath -w "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs")" > "$t/walk-bin/gh.cmd"
-            bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/walk-probe.ts
+            bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
           else
             export TMPDIR="$t/probe-tmp"
             printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v bun)" "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs" > "$t/walk-bin/gh"; chmod +x "$t/walk-bin/gh"
-            xvfb-run -a -s "-screen 0 2400x1400x24" scripts/with-private-secret-service.sh bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/walk-probe.ts
+            xvfb-run -a -s "-screen 0 2400x1400x24" scripts/with-private-secret-service.sh bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
           fi
       - name: The engine's and the app's last log lines
         if: ${{ !cancelled() }}

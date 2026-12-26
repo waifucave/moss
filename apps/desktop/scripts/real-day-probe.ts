@@ -1,0 +1,448 @@
+// A workday with the acceptance app, its engine and the walk's local provider. On pictures-code.yml choose walk_only and workday=all.
+// Each check ends on something observable (the reply, the file, the selected row), including after the engine or the app comes back.
+// The folder picker, keyboard and Quit use the acceptance build's own seams. Nothing reads a clipboard or reaches a real repository.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Cdp } from "../../../scripts/acceptance/cdp";
+import type { MossClient } from "../../../scripts/acceptance/client";
+import { startWalkModel, type Turn } from "./walk-model";
+
+interface WindowClients { cdp: Cdp; rpc: MossClient }
+interface Day extends WindowClients {
+  home: string; root: string; logs: string; dummyKey: string; fake: { url: string; close(): void };
+  again: {
+    crashEngine(): Promise<void>; startEngine(): Promise<MossClient>;
+    closeApp(quit: () => void): Promise<boolean>; openApp(): Promise<WindowClients>;
+  };
+}
+
+const part = process.env.WALK_PART;
+const J = JSON.stringify;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const box = ".cl-composer__field", stop = ".cl-composer__stop", menu = "[role^=menuitem]";
+const answer = ".cl-conv-bot:not([data-streaming]) .cl-conv-md";
+const first = "Count the orchard trees", second = "Inspect the cider press";
+const firstReply = "There are twelve pear trees.", secondReply = "The press is ready.";
+const draft = "Save two pears for Friday";
+const side = "What about the last row?";
+const job = "Count the fruit slowly";
+const queued = "Check this list";
+const choose = "Choose a basket";
+const plan = "Plan the delivery";
+const modify = "Update the number of crates";
+const report = "The crates are counted.";
+const note = "Which pears are ripe?";
+const again = "Read the harvest notes";
+
+async function until<T>(label: string, probe: () => Promise<T | undefined | false>, ms = 20_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await probe();
+    if (v !== undefined && v !== false) return v;
+    if (Date.now() >= end) throw new Error(`No ${label} within ${ms / 1000}s`);
+    await sleep(180);
+  }
+}
+
+export async function run(ctx: Day): Promise<void> {
+  let { cdp, rpc } = ctx;
+  const output = process.env.PICTURES_OUT!;
+  mkdirSync(output, { recursive: true });
+  const dir = join(ctx.root, "user", "work", "orchard");
+  mkdirSync(dir, { recursive: true });
+  const root = realpathSync(dir);
+  const crate = join(root, "crates.txt");
+  writeFileSync(crate, "twelve\n");
+  writeFileSync(join(root, "harvest.md"), "# Harvest\n\nAutumn pears\n");
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Studio", "-c", "user.email=studio@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: root, stdio: "ignore" });
+  git("init", "-b", "main"); git("add", "."); git("commit", "-m", "Orchard");
+  git("checkout", "-b", "fix/cart-total");
+  git("remote", "add", "origin", "https://github.com/example-shop/web-app.git");
+  const seam = (name: string, text: string) => {
+    const path = JSON.parse(process.env.PROBE_APP_ENV!.replaceAll("@ROOT@", ctx.root.replaceAll("\\", "/")))[`MOSS_TEST_${name}`];
+    if (!path) throw new Error(`Missing acceptance input ${name}`);
+    writeFileSync(path, text);
+  };
+  seam("PICK", root + "\n");
+  seam("WINDOW_SIZE_FILE", "1512x949");
+  let refuse = true;
+  const turns: Turn[] = [
+    { phrase: first, title: "Pear trees", rounds: [{ text: firstReply }] },
+    { phrase: second, title: "Cider press", rounds: [{ text: secondReply }] },
+    { phrase: side, rounds: [{ text: "There are three in that row." }] },
+    { phrase: job, rounds: [{ wait: 75_000, text: "The long count ended." }] },
+    { phrase: queued, rounds: [{ text: "The list is here." }] },
+    { phrase: "Use the short list", rounds: [{ text: "Using the short list." }] },
+    { phrase: choose, rounds: [{ calls: [{ tool: "AskUserQuestion", input: { questions: [
+      { header: "Basket", question: "Which basket?", multiSelect: false, options: [{ label: "Willow", description: "Light" }, { label: "Oak", description: "Strong" }] },
+    ] } }] }, { text: "One basket reserved." }] },
+    { phrase: modify, rounds: [{ calls: [{ tool: "Write", input: { file_path: join(root, "count.txt"), content: "fourteen\n" } }] }, { text: report }] },
+    { phrase: plan, rounds: [{ calls: [{ tool: "EnterPlanMode", input: {} }] }, { calls: [{ tool: "ExitPlanMode", input: { plan: "Pack two boxes. Carry them to the shed." } }] }, { text: "Starting with two boxes." }] },
+    { phrase: "Ask a helper", rounds: [{ calls: [{ tool: "Agent", input: { description: "Inspect pears", prompt: "Check for windfalls", subagent_type: "general-purpose" } }] }, { text: "Inspection over." }] },
+    { phrase: "Check for windfalls", rounds: [{ wait: 5_000, text: "None on the ground." }] },
+    { phrase: "Run the timer", rounds: [{ calls: [{ tool: "Bash", input: { command: "sleep 30", description: "Time the packing", run_in_background: true } }] }, { text: "Timing the packing." }] },
+    { phrase: note, rounds: () => refuse ? { refuse: { status: 400, type: "invalid_request_error", message: "The harvest list is unavailable" } } : { text: "The green pears are ripe." } },
+    { phrase: again, rounds: [{ text: "Ready for picking." }] },
+    { phrase: "Check the storehouse", rounds: [{ text: "The door is open." }] },
+  ];
+  ctx.fake.close();
+  const model = await until("provider port", async () => {
+    try { return startWalkModel(Number(new URL(ctx.fake.url).port), () => turns, console.log); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e; }
+  });
+  let doc = "";
+  const page = async <T>(js: string) => await cdp.evaluate(doc, js) as T;
+  const shown = (sel: string, text = "") => page<boolean>(`[...document.querySelectorAll(${J(sel)})].some(e=>e.getClientRects().length && e.getBoundingClientRect().width && (e.innerText || e.getAttribute('aria-label') || '').includes(${J(text)}))`).catch(() => false);
+  const see = (sel: string, text = "", ms?: number) => until(`${sel} ${text}`, () => shown(sel, text), ms);
+  const value = (sel: string) => page<string | undefined>(`document.querySelector(${J(sel)})?.value`);
+  const holds = (sel: string, words: string) => until(`matching draft in ${sel}`, async () => await value(sel) === words, 8_000);
+  const press = async (sel: string, text?: string) => {
+    const at = await until(`${sel} ${text ?? ""}`, () => cdp.centerOf(doc, sel, text).catch(() => undefined));
+    await cdp.click(doc, at.x, at.y);
+  };
+  const write = async (sel: string, words: string) => {
+    await press(sel);
+    await cdp.send("Input.insertText", { text: words }, doc);
+    await holds(sel, words);
+  };
+  const key = async (key: string, code: number, modifiers = 0, text?: string) => {
+    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", {
+      type, key, code: key.length === 1 ? "Key" + key.toUpperCase() : key, windowsVirtualKeyCode: code, modifiers, ...(type === "keyDown" && text ? { text } : {}),
+    }, doc);
+  };
+  // As in agent-terminal-step, an acceptance press reaches main and the focused frame. Wait for main to see that key before typing it.
+  let n = 0;
+  const input = async (k: string, mod = false) => {
+    const name = k === "Enter" ? "Return" : k;
+    const modifiers = mod ? [process.platform === "darwin" ? "meta" : "control"] : [];
+    const count = () => [join(ctx.home, "logs", "app.log"), join(ctx.logs, "app.log")].map((p) => existsSync(p) ? readFileSync(p, "utf8") : "").join("").split(`keys: pressed ${[...modifiers, name].join("+")} in the window`).length;
+    const before = count();
+    seam("KEY_FILE", J({ n: ++n, key: name, modifiers }));
+    await until("window key", async () => count() > before, 10_000);
+    await key(k, k === "Enter" ? 13 : k.toUpperCase().charCodeAt(0), mod ? process.platform === "darwin" ? 4 : 2 : 0, k === "Enter" ? "\r" : k);
+  };
+  const findWindow = async () => {
+    doc = await until("window", async () => {
+      for (const d of await cdp.documents()) {
+        const at = await cdp.centerOf(d.session, "[data-moss-welcome=skip]").catch(() => undefined);
+        if (at) { await cdp.click(d.session, at.x, at.y); return undefined; }
+      }
+      for (const d of await cdp.documents()) if (await cdp.evaluate(d.session, "!!document.querySelector('.cl-sidebar__action')").catch(() => false)) return d.session;
+    }, 90_000);
+    const code = ".cl-sidebar__switch-option[aria-pressed=false][aria-label^=Code]";
+    if (await shown(code)) await press(code);
+  };
+  const picture = async (name: string) => {
+    const win = (await cdp.documents()).find((d) => d.url === "moss-core://app/");
+    if (!win) throw new Error("Missing app page");
+    const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 87 }, win.session);
+    writeFileSync(join(output, `${part}-${name}.jpg`), Buffer.from(shot.data, "base64"));
+  };
+  let passed = 0, total = 0;
+  const row = async (id: string, did: string, expected: string, act: () => Promise<unknown>) => {
+    total++;
+    const t = Date.now();
+    let happened = "";
+    try { await act(); passed++; }
+    catch (e) { happened = (e instanceof Error ? e.message : "Check failed").slice(0, 170); }
+    console.log("DAY " + J({ id, did, expected, happened: happened || expected, ok: !happened, ms: Date.now() - t }));
+    await picture(id).catch(() => console.log(`No picture for ${id}`));
+    return !happened;
+  };
+  const current = () => page<string | undefined>("document.querySelector('.cl-sidebar__row[aria-current][data-session]')?.dataset.session");
+  const open = async (id: string) => {
+    const at = await until("session in the sidebar", () => cdp.sessionRowCenter(doc, id), 45_000);
+    await cdp.click(doc, at.x, at.y);
+    await until("the chosen session", async () => await current() === id);
+    await see(box);
+  };
+  const start = async (prompt: string) => {
+    const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
+    return (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work/orchard`, model: "anthropic/claude-opus-5-5", prompt }, 90_000)).session;
+  };
+  const ask = async (words: string) => { await write(box, words); await press(".cl-composer__send:not(:disabled)"); };
+  const done = async (reply: string) => {
+    await see(answer, reply, 60_000);
+    await until("end of turn", async () => await shown(box) && !(await shown(stop)));
+  };
+  const attach = async () => {
+    seam("PICK_FILES", crate + "\n");
+    await press("button[aria-label=Add]");
+    await press(menu, "Add files or pictures");
+    await see(".cl-composer__attachment", "crates.txt");
+  };
+  const paste = async (name: string) => {
+    await press(box);
+    await page(`(() => {const files=new DataTransfer();files.items.add(new File([${J(name)}],${J(name)},{type:"text/plain"}));return document.activeElement.dispatchEvent(new ClipboardEvent("paste",{bubbles:true,cancelable:true,clipboardData:files}));})()`);
+    await see(".cl-composer__attachment", name);
+  };
+  const panel = async (kind: string) => {
+    if (await shown(".cl-panel-tabs__new")) { await press(".cl-panel-tabs__new"); await press(`[data-panel-option="${kind}"]`); }
+    else await press(`[data-shortcut="${kind}"]`);
+  };
+  const restart = async (which: "app" | "engine") => {
+    if (which === "app") {
+      const quit = await ctx.again.closeApp(() => seam("QUIT_FILE", "quit"));
+      seam("QUIT_FILE", "");
+      ({ cdp, rpc } = await ctx.again.openApp());
+      await findWindow();
+      if (!quit) throw new Error("Quit did not finish in 20s");
+    } else {
+      await ctx.again.crashEngine();
+      rpc = await ctx.again.startEngine();
+      await findWindow();
+    }
+  };
+  try {
+    const id = "moss/model-anthropic";
+    const auth = await until("provider", () => rpc.request<{ auth: { method: string; index: number }[] }>("plugin.auth.list", { id }).catch(() => undefined), 90_000);
+    await rpc.request("plugin.auth.signIn", { id, index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
+    await findWindow();
+    if (part === "turns") await messages();
+    else if (part === "workspace") await workspace();
+    else if (part === "organize") await organize();
+    else if (part === "recovery") await recovery();
+    else throw new Error("Unknown part");
+    console.log(`DAY ${part}: ${passed}/${total} held`);
+    if (passed !== total) throw new Error(`${total - passed} workday checks failed`);
+  } finally { model.stop(); }
+
+  async function messages() {
+    await row("new", "Open a folder in New session", "Orchard is selected", async () => {
+      await press(".cl-sidebar__action", "New session");
+      await press("[data-start=folder]"); await press(menu, "Open a folder");
+      await see("[data-start=folder]", "orchard");
+    });
+    await row("first", "Send the first message", "A new conversation answers", async () => {
+      await write(".cv-start__field", first); await press(".cv-start__send:not(:disabled)"); await done(firstReply);
+    });
+    await row("attach", "Pick crates.txt and paste pears.txt", "Both files appear in the box", async () => {
+      await attach(); await paste("pears.txt"); await see(".cl-composer__attachment", "crates.txt");
+    });
+    await row("sent", "Send both files", "Both appear on the message and leave the box", async () => {
+      await ask(queued); await done("The list is here.");
+      for (const f of ["crates.txt", "pears.txt"]) await see(".cl-conv-user", f);
+      if (await shown(".cl-composer__attachment")) throw new Error("An attachment was left behind");
+    });
+    await row("slow", "Begin the long count", "Stop appears while the provider waits", async () => { await ask(job); await see(stop); });
+    for (const [i, name] of ["apples.txt", "plums.txt"].entries()) {
+      await row("queue-" + i, "Queue the same words with " + name, "Another waiting row and an empty box", async () => {
+        await paste(name); await write(box, queued); await input("Enter", true);
+        await see(`.cl-composer__waits:nth-child(${i + 1})`, queued);
+        await holds(box, "");
+      });
+    }
+    await row("edit", "Edit the second waiting message", "Only plums.txt comes back with the words", async () => {
+      await press(".cl-composer__waits:nth-child(2) button", "=Edit");
+      await holds(box, queued);
+      await see(".cl-composer__attachment", "plums.txt");
+      if (await shown(".cl-composer__attachment", "apples.txt")) throw new Error("Another message's file came back");
+    });
+    await row("steer", "Send the edited message during the count", "The words join the conversation, leaving one waiting message", async () => {
+      await press(".cl-composer__send"); await holds(box, "");
+      await see(".cl-composer__waits", queued);
+      await until("steer in the conversation", async () => await page<number>("document.querySelectorAll('.cl-conv-user').length") >= 4);
+    });
+    await row("take-back", "Take back the remaining message", "The queue empties", async () => {
+      await press(".cl-composer__waits button", "=Take back");
+      await until("empty queue", async () => !(await shown(".cl-composer__waits")));
+    });
+    await row("stop", "Stop and give a new instruction", "A new answer arrives without the stopped count", async () => {
+      await press(stop); await until("idle composer", async () => !(await shown(stop)));
+      await ask("Use the short list"); await done("Using the short list.");
+      if (await shown(answer, "The long count ended.")) throw new Error("The stopped count finished");
+    });
+    await row("question", "Choose Willow on a question card", "The answer is recorded and the agent continues", async () => {
+      await ask(choose); await press(".cl-conv-ask__option", "Willow"); await see(".cl-conv-answered", "Willow"); await done("One basket reserved.");
+    });
+    await row("permission", "Allow one write", "The requested file appears with the exact contents", async () => {
+      await ask(modify);
+      const card = await until("permission card", async () => (await cdp.documents()).find((d) => d.url.startsWith("moss-sealed://card/")), 90_000);
+      const at = await until("Allow once", async () => {
+        for (const label of ["=Allow once", "=Approve", "=Allow"]) {
+          const c = await cdp.centerOf(card.session, "button:not(:disabled)", label);
+          if (c) return c;
+        }
+      });
+      await sleep(1200); // As on the walk, give the sealed card time to be read.
+      await cdp.click(card.session, at.x, at.y);
+      await done(report);
+      if (readFileSync(join(root, "count.txt"), "utf8") !== "fourteen\n") throw new Error("Wrong count on disk");
+    });
+    await row("rewind", "Select the write under /rewind and confirm", "The new file is gone and the conversation is still here", async () => {
+      await write(box, "/rewind"); await press(".cl-slash__row", "rewind"); await press(".cl-slash__row", modify);
+      await see(".cl-go-back__file", "count.txt"); await press(".cl-go-back button:not(:disabled)", "=Take back");
+      await until("rewound folder", async () => !existsSync(join(root, "count.txt"))); await see(answer, report);
+    });
+    await row("plan", "Ask for a plan and press Start", "The plan is shown before work begins", async () => {
+      await ask(plan); await see(".cl-conv-plan__text", "Pack two boxes");
+      await press(".cl-conv-plan button", "=Start"); await done("Starting with two boxes.");
+    });
+    await row("agent", "Ask for a helper", "Its own request reaches the provider and the parent completes", async () => {
+      await ask("Ask a helper");
+      await until("helper request", async () => model.asked().some((m) => m.kind === "turn" && m.said === "Check for windfalls"), 60_000);
+      await done("Inspection over.");
+    });
+    await row("background", "Leave a timer running", "The turn finishes with a background command still visible", async () => {
+      await ask("Run the timer"); await done("Timing the packing."); await see(".cl-conv-working__beside");
+    });
+  }
+
+  async function workspace() {
+    const a = await start(first), b = await start(second);
+    await open(a); await done(firstReply);
+    await row("switch", "Type and switch sessions four times", "Each has its own reply and draft", async () => {
+      await write(box, draft); await open(b); await done(secondReply); await holds(box, "");
+      await open(a); await open(b); await open(a); await holds(box, draft); await see(answer, firstReply);
+    });
+    await row("search", "Find cider press and open the result", "The second session is selected", async () => {
+      await press(".cl-sidebar__action", "Search"); await write(".cl-search__field", "cider press");
+      await press(".cl-search__row", "Cider press");
+      await until("cider press selected", async () => await current() === b); await see(answer, secondReply);
+    });
+    await key("Escape", 27);
+    await open(a);
+    await row("files", "Open crates.txt in Files", "Its original contents appear", async () => {
+      await panel("files"); await press(".cl-files__row", "crates.txt"); await see(".cl-files__viewer", "twelve");
+    });
+    await row("editor", "Select harvest.md", "The document or a choice of editors appears", async () => {
+      await press(".cl-files__row", "harvest.md");
+      await until("document or editor choice", async () => await shown(".cl-files__viewer", "Autumn pears") || await shown("[data-open-with]") || await shown("[data-panel-tab]", "harvest.md"));
+    });
+    await row("diff", "Open Changes after the count changes on disk", "The diff shows the new count", async () => {
+      writeFileSync(crate, "fourteen\n"); await panel("diff"); await see(".cl-diff", "fourteen");
+    });
+    await row("pr", "Open the session overview", "The local stand-in shows pull request 41 and its check count", async () => {
+      if (!(await shown(".cl-session"))) await press(".cl-panel-toggle[aria-label=Session]");
+      await see(".cl-session__pr", "41", 60_000); await see(".cl-session__pr [data-checks=running]", "3/5");
+    });
+    await row("terminal", "Run pwd in a terminal", "The shell prints the work folder", async () => {
+      await panel("terminal"); await see(".cl-term__screen"); await press(".cl-term__screen");
+      for (const k of ["p", "w", "d", "Enter"]) await input(k);
+      await until("folder in terminal output", async () => page<boolean>("document.querySelector('.cl-term__screen')?.innerText.split('pwd').at(1)?.includes('orchard')"));
+    });
+    await row("browser", "Visit a local page in the browser", "The page is requested and its title appears", async () => {
+      let requested = false;
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() {
+        requested = true;
+        return new Response("<title>Pear calendar</title>September", { headers: { "content-type": "text/html" } });
+      } });
+      try {
+        await panel("browser"); await write(".cl-browser__address", `http://127.0.0.1:${server.port}/`); await key("Enter", 13, 0, "\r");
+        await until("local page", async () => requested && await shown("[data-panel-tab]", "Pear calendar"));
+      } finally { void server.stop(true); }
+    });
+    await row("window", "Open the other session in its own window", "Two app windows, with the other reply in the new one", async () => {
+      const c = await cdp.sessionRowCenter(doc, b);
+      if (!c) throw new Error("Missing session row");
+      for (const type of ["mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "right", clickCount: 1 }, doc);
+      await press(menu, "Open in"); await press(menu, "window of its own");
+      await until("second window and reply", async () => {
+        const docs = await cdp.documents();
+        if (docs.filter((d) => d.url === "moss-core://app/").length < 2) return false;
+        for (const d of docs) if (d.session !== doc && await cdp.evaluate(d.session, `document.querySelector('.cl-conv')?.innerText.includes(${J(secondReply)})`).catch(() => false)) return true;
+      }, 45_000);
+      await holds(box, draft);
+    });
+  }
+
+  async function organize() {
+    const a = await start(first), b = await start(second);
+    await open(a); await done(firstReply);
+    const field = ".cl-side__field";
+    await row("side", "Ask about the first answer and start typing", "The quote and question stand together", async () => {
+      await press("[data-beside=side]"); await write(field, side); await see(".cl-side__about", firstReply);
+    });
+    await row("side-back", "Visit the other session and return", "The unfinished question and its quote both return", async () => {
+      await open(b); await done(secondReply); await open(a); await see(".cl-side__about", firstReply); await holds(field, side);
+    });
+    await row("side-send", "Finish the side question", "A separate reply appears beside the original", async () => {
+      if (await value(field) === "") await write(field, side);
+      await press(".cl-side__send:not(:disabled)"); await see(".cl-side .cl-conv-md", "There are three in that row.", 60_000); await see(answer, firstReply);
+    });
+    await row("branch", "Continue from the first answer in this folder", "A different session contains the answer", async () => {
+      await press("[data-beside=branch]");
+      await until("folder choice or new session", async () => await shown("[data-place=folder]") || !!(await current()) && await current() !== a);
+      if (await shown("[data-place=folder]")) await press("[data-place=folder]");
+      await until("branched session", async () => { const id = await current(); return !!id && id !== a && id !== b; }, 60_000);
+      await see(answer, firstReply);
+    });
+    await key("Escape", 27);
+    const folder = async () => {
+      const pick = ".cv-project__folders .cv-start__pill";
+      if (!(await shown(pick, "orchard"))) { await press(pick); await press(menu, "Open a folder"); }
+      await see(pick, "orchard");
+    };
+    await row("project", "Make a project in the orchard folder", "Its main conversation opens and its named card is listed", async () => {
+      await press(".cl-sidebar__action", "Projects"); await press(".cv-projects button", "New project");
+      await write("#cv-project-name", "Pear harvest"); await write("#cv-project-goal", "Fill twelve baskets"); await folder();
+      await press(".cv-project__button[data-main]:not(:disabled)");
+      await see(".cl-project-tools", "", 60_000); await press(".cl-sidebar__action", "Projects"); await see(".cv-projects__card", "Pear harvest");
+    });
+    await key("Escape", 27);
+    await row("routine", "Create a weekday routine", "Its row names the orchard folder", async () => {
+      await press(".cl-sidebar__action", "Routines"); await press(".cv-projects button", "New routine");
+      await write("#cv-routine-name", "Morning check"); await write("#cv-routine-told", "Check the storehouse"); await folder();
+      await press(".cv-project__button[data-main]:not(:disabled)"); await see(".cv-routine", "Morning check"); await see(".cv-routine", "orchard");
+    });
+    await row("run", "Run the routine now", "A run appears and the provider gets its instruction", async () => {
+      await press(".cv-routine .cv-start__icon"); await press(menu, "Run now"); await press(".cv-routine .cv-projects__open");
+      await see(".cv-routine__run", "", 45_000);
+      await until("routine request", async () => model.asked().some((m) => m.kind === "turn" && m.said === "Check the storehouse"), 45_000);
+    });
+    await row("pause", "Pause the routine", "The menu now offers Resume", async () => {
+      await press(".cv-routine .cv-start__icon"); await press(menu, "Pause"); await see(".cv-routine", "Paused");
+      await press(".cv-routine .cv-start__icon"); await see(menu, "Resume");
+    });
+  }
+
+  async function recovery() {
+    const a = await start(first);
+    await open(a); await done(firstReply);
+    await row("fail", "Ask while the provider refuses", "The turn offers Try again", async () => {
+      await ask(note); await see(".cl-conv-note button", "Try again", 60_000);
+    });
+    refuse = false;
+    await row("retry", "Use Try again after service returns", "The same question gets its answer", async () => {
+      await press(".cl-conv-note button", "Try again"); await done("The green pears are ripe.");
+    });
+    await row("network", "Send while the local provider is unreachable, then restore it", "The turn recovers or offers Try again and finishes", async () => {
+      model.gone(true);
+      try { await ask(again); await see(".cl-conv-user", again); await sleep(3500); }
+      finally { model.gone(false); }
+      await until("answer or retry", async () => await shown(answer, "Ready for picking.") || await shown(".cl-conv-note button", "Try again"), 90_000);
+      if (await shown(".cl-conv-note button", "Try again")) await press(".cl-conv-note button", "Try again");
+      await done("Ready for picking.");
+    });
+    await row("prepare", "Leave a draft, a picked file and a side question in progress", "Both boxes are filled", async () => {
+      await write(box, draft); await attach(); await press("[data-beside=side]"); await write(".cl-side__field", side); await holds(box, draft);
+    });
+    for (const which of ["engine", "app"] as const) {
+      await row(which + "-main", "Restart the " + which + " with work open", "The right session, reply, file and main draft return", async () => {
+        await restart(which);
+        await until("original session", async () => await current() === a, 60_000);
+        await see(answer, firstReply); await holds(box, draft); await see(".cl-composer__attachment", "crates.txt");
+      });
+      await row(which + "-side", "Read the side question after the " + which + " restart", "Both the question and its quoted answer are intact", async () => {
+        await see(".cl-side__field"); await holds(".cl-side__field", side); await see(".cl-side__about", firstReply);
+      });
+      if (await value(".cl-side__field") === "") await write(".cl-side__field", side);
+    }
+    const b = await start(second); await open(b); await done(secondReply);
+    for (const which of ["app", "engine"] as const) {
+      await row(which + "-working", "Restart the " + which + " during the long count", "Its message is present once and the session takes a fresh instruction", async () => {
+        await ask(job); await see(stop); await see(".cl-conv-user", job);
+        const count = () => page<number>(`[...document.querySelectorAll('.cl-conv-user')].filter(e => e.innerText.includes(${J(job)})).length`);
+        const sent = await count();
+        await restart(which);
+        await until("working session", async () => await current() === b, 60_000);
+        await see(".cl-conv-user", job);
+        if (await count() !== sent) throw new Error("Message count changed");
+        if (await shown(stop)) { await press(stop); await until("idle composer", async () => !(await shown(stop))); }
+        const prompt = which === "app" ? "Use the short list" : again;
+        await ask(prompt); await done(which === "app" ? "Using the short list." : "Ready for picking.");
+      });
+    }
+  }
+}
