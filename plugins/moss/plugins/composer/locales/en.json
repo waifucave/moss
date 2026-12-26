@@ -306,6 +306,13 @@
     "moss.composer.hint.stop": "Press Escape to stop the agent.",
     "moss.composer.slash.skills": "Skills",
     "moss.composer.slash.allSkills": "All skills",
-    "moss.composer.slash.allCommands": "All commands"
+    "moss.composer.slash.allCommands": "All commands",
+    "moss.composer.dynamic.noArgs": "/{display} takes nothing after its name.",
+    "moss.composer.dynamic.badJson": "/{display} couldn't read that as JSON.",
+    "moss.composer.dynamic.jsonExample": "/{display} takes its arguments as JSON, such as {\"name\": \"value\"}.",
+    "moss.composer.dynamic.done": "Done.",
+    "moss.composer.dynamic.notRun": "The command didn't run.",
+    "moss.composer.dynamic.number": "/{display} takes a number.",
+    "moss.composer.dynamic.boolean": "/{display} takes true or false."
   }
 }

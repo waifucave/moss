@@ -301,6 +301,13 @@
     "moss.composer.hint.stop": "Escapeでエージェントを停止します。",
     "moss.composer.slash.skills": "スキル",
     "moss.composer.slash.allSkills": "すべてのスキル",
-    "moss.composer.slash.allCommands": "すべてのコマンド"
+    "moss.composer.slash.allCommands": "すべてのコマンド",
+    "moss.composer.dynamic.noArgs": "/{display} の後には何も入力できません。",
+    "moss.composer.dynamic.badJson": "/{display} でJSONを読み取れませんでした。",
+    "moss.composer.dynamic.jsonExample": "/{display} の引数は {\"name\": \"value\"} のようなJSONで指定してください。",
+    "moss.composer.dynamic.done": "完了しました。",
+    "moss.composer.dynamic.notRun": "コマンドを実行できませんでした。",
+    "moss.composer.dynamic.number": "/{display} には数値を指定してください。",
+    "moss.composer.dynamic.boolean": "/{display} には true か false を指定してください。"
   }
 }
