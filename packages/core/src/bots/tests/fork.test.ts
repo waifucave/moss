@@ -169,6 +169,35 @@ describe("a task given to a copy", () => {
   });
 });
 
+describe("a bot that leaves while a task runs", () => {
+  test("switched off, the task ends; back again, the bot hears it once", async () => {
+    const b = await talking();
+    const one = await task(b, "Compare the insurers");
+    await b.registry.setEnabled("alpha", false);
+    await b.bots.settled();
+    await flush();
+    expect([b.host.get(one.session)?.status, one.driver.stopped]).toEqual(["stopped", true]);
+    await b.registry.setEnabled("alpha", true);
+    await b.bots.settled();
+    await flush();
+    expect(heard(b)).toMatchObject([{ agent: one.session, stopReason: "stopped" }]);
+    await b.shutdown();
+  });
+
+  test("deleted, the task ends with it and nothing is told to a conversation that is gone", async () => {
+    const b = await boot({ home: tempDir(), clock: new FakeClock(), plugins: [], botSource: "records" });
+    const id = String((await b.bots.createBot({ name: "Nova", instructions: "You are Nova." }, { kind: "user" })).id), mainSession = `b_${id}`;
+    await flush();
+    const { session } = await b.bots.fork(mainSession, { title: "Compare the insurers", text: "Compare them." });
+    await flush();
+    const driver = b.drivers.for(session);
+    await b.bots.deleteBot(id);
+    await flush();
+    expect([driver.stopped, b.host.get(session), b.host.get(mainSession)]).toEqual([true, undefined, undefined]);
+    await b.shutdown();
+  });
+});
+
 describe("a task that is cut off", () => {
   const once = (b: Up, session: string) => {
     expect(heard(b).map((h) => [h.agent, h.stopReason])).toEqual([[session, "cancelled"]]);

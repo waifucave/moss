@@ -98,8 +98,27 @@ describe("a copy with a task", () => {
     expect(asksOf(w, "Read the rows")[0]!.text).toContain("Compare them.");
     // The person's app: two blocks with their titles, and no word of the reports.
     const seen = await w.events(w.bot);
+    // The lists the apps draw from hold both, by title and state, also after their end: the desktop's, and the phones', which name no kinds.
+    for (const asked of [{ kinds: ["agent", "coding", "side-thread"] }, {}]) {
+      const rows = ((await app!.request("session.list", asked)).sessions as Record<string, unknown>[]).filter((s) => s["backend"] === "fork");
+      expect(rows.map((s) => [s["kind"], s["title"], s["status"]]).sort()).toEqual([["side-thread", "Compare the rows", "stopped"], ["side-thread", "Read the rows", "stopped"]]);
+    }
     expect(seen.filter((e) => e.type === "agent_opened").map((e) => e.title)).toEqual(["Compare the rows", "Read the rows"]);
     expect(JSON.stringify(seen)).not.toContain("REPORT");
+  }, LIMIT);
+
+  test("begun in a step the person's next message cuts short, it still begins, with every call before it answered", async () => {
+    const w = await engine();
+    await talk(w);
+    await start(w, "Look into row-three", [{ calls: [fork("Compare the rows", "Compare them."), waiting(w, "never")] }], { "Compare the rows": [{ say: "REPORT: Row-two is longer." }] });
+    await w.until("the task", () => forks(w).length === 1);
+    await w.turn(w.bot, "Never mind that wait", { say: "" });
+    await w.until("the report", () => inputs(w).length === 1);
+    const { messages } = asksOf(w, "Compare the rows")[0]!.body, all = messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
+    const answered = new Set(all.filter((b) => b.type === "tool_result").map((b) => b.tool_use_id));
+    expect(all.filter((b) => b.type === "tool_use" && !answered.has(b.id))).toEqual([]);
+    expect(JSON.stringify(messages.at(-1))).toContain("Compare them.");
+    expect(inputs(w)[0]!.text).toBe("Row-two is longer.");
   }, LIMIT);
 
   test("writes to nobody, asks nobody, starts no agent and no copy: each is refused in words, with no card, and what it wanted to say is in its report", async () => {

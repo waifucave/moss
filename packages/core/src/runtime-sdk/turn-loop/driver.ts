@@ -2832,9 +2832,15 @@ export class BotSessionDriver implements SessionDriver {
       }
     } finally {
       inc.closed = true;
+      // A copy that waited for what it had started (`goesOn`) would wait for good: it hears that it is gone, and goes on.
+      const lost = this.#inc === inc && !this.#stopped && !inc.life.closing && this.#ctx.task !== undefined && (this.#turn === undefined || this.#turn.ended) ? [...inc.tasks][0] : undefined;
       if (this.#inc === inc) {
         this.#cancelRest?.();
         this.#inc = undefined;
+      }
+      if (lost !== undefined) {
+        const ctx = this.#ctx as WakeContext;
+        void Promise.resolve().then(() => ctx.wake?.({ task: lost, status: "stopped", text: "What you had left running ended with the program that ran it." })).catch((err: unknown) => this.#log(`bot driver ${ctx.sessionId}: the host refused the wake for what was lost: ${err instanceof Error ? err.message : String(err)}`));
       }
       const t = this.#turn;
       if (t?.inc === inc && !t.ended) t.finish({ reason: t.interrupted ? "interrupted" : this.#stopped ? "stopped" : "failed", failure: "crashed", text: "the runtime ended during the turn" });

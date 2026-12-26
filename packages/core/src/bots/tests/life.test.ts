@@ -6,6 +6,7 @@ import { existsSync, linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } f
 import { join } from "node:path";
 import { DEVICES_METHODS, MOSS_ERR, SESSIONS_METHODS as M, userMessageHashInput, userMessageSigningInput, type Caller } from "@waifucave/moss-protocol";
 import { ContractError, isContractError } from "../../contracts/common";
+import { wireDeliveryId } from "../../links/outbox";
 import { mountSessionDoors } from "../../links/bot-relay";
 import { fenceContextFor, homeAllows } from "../../contracts/fence";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
@@ -87,7 +88,9 @@ async function twoComputers(opts: { holder?: "Studio" | "Laptop"; main?: "Studio
     },
     deliver: async (computer, session, input) => {
       const to = sides[computer as "Studio" | "Laptop"]!;
-      return deliveryDoor(to, computer, names)({ id: session, computer: from, input }, devices[from]!);
+      // (The delivery's id goes beside the message, as the link sends it: links/outbox.ts, links/bot-relay.ts.)
+      const { deliveryId, ...message } = input as typeof input & { deliveryId?: string };
+      return deliveryDoor(to, computer, names)({ id: session, computer: from, input: message, ...(deliveryId === undefined ? {} : { deliveryId: wireDeliveryId(deliveryId) }) }, devices[from]!);
     },
   });
   for (const name of ["Studio", "Laptop"] as const) {
@@ -223,6 +226,33 @@ describe("the main environment (§6.4, the lease faked until H-M2)", () => {
     expect(laptop.drivers.for("b_alpha").turns.map((t) => t.input.from)).toEqual(["bot"]);
     expect(existsSync(join(botPaths(laptop.home, "alpha").memory, "MEMORY.md"))).toBe(true);
     expect(laptop.host.history("b_alpha").at(-1)!.epoch).toBe(2);
+  });
+
+  test("a task given to a copy goes on where it began when another environment takes the bot over, and its report reaches the bot there, once", async () => {
+    const { clock, authority, leases, studio, laptop } = await twoComputers({ holder: "Studio" });
+    await studio.host.sendUser("b_alpha", { text: "compare them", device: "devstudio000000000", sentAt: clock.now(), clientMessageId: "f" });
+    await flush();
+    const { session } = await studio.bots.fork("b_alpha", { title: "Compare the insurers", text: "Compare them." });
+    await flush();
+    studio.drivers.for("b_alpha").end({ text: "On it." });
+    await flush();
+    authority.cutOff("devstudio000000000");
+    clock.advance(authority.ttlMs);
+    await flush();
+    await studio.bots.settled();
+    authority.cutOff("devstudio000000000", false);
+    await leases.Laptop.acquire();
+    await flush();
+    await laptop.bots.settled();
+    expect(studio.host.get(session)?.status).toBe("prompting");
+    studio.drivers.for(session).end({ text: "REPORT: The second is the cheapest." });
+    for (let i = 0; i < 5; i++) { await flush(); clock.advance(1_000); }
+    await flush();
+    const told = laptop.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.requeues === undefined ? [r.input] : []));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ from: "notice" });
+    for (const part of [session, "Compare the insurers", "The second is the cheapest."]) expect((told[0] as { text: string }).text).toContain(part);
+    expect(laptop.drivers.for("b_alpha").turns).toHaveLength(1);
   });
 
   test("lane J's hooks: where each bot runs, and a session's scratch folder as a tree path", async () => {
