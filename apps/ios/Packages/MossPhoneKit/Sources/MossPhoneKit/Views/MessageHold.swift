@@ -60,17 +60,8 @@ struct Holds<Content: View>: View {
                 .background { PlaceReader(place: place) }
                 .backgroundPreferenceValue(Text.LayoutKey.self) { texts in GeometryReader { room in let _ = links.read(texts, in: room); Color.clear } }
                 .gesture(HoldPress { press(at: $0) })
-                .overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) {
-                    HStack(spacing: -4) {
-                        if let theirs = piece.theirs { ReactionMark(emoji: theirs, yours: false) }
-                        if let reaction {
-                            // The finger gets the free space beside and under it; over it are the message's own words.
-                            ReactionMark(emoji: reaction).padding(EdgeInsets(top: 0, leading: 7, bottom: 6, trailing: 7)).contentShape(.rect).onTapGesture { react(nil, piece, model) }
-                                .padding(EdgeInsets(top: 0, leading: -7, bottom: -6, trailing: -7)).transition(.scale(scale: 0.4).combined(with: .opacity))
-                        }
-                    }
-                    .offset(x: piece.outgoing ? -8 : 8, y: 14)
-                }
+                // Its reactions are lifted with it.
+                .overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) { react(nil, piece, model) }.opacity(held == nil ? 1 : 0) }
                 .padding(.bottom, reaction == nil && piece.theirs == nil ? 0 : 16)
                 .animation(values.accessibilityReduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0.2), value: reaction)
                 .accessibilityAction(named: "Copy") { copy(piece) }
@@ -86,7 +77,25 @@ struct Holds<Content: View>: View {
                         }
                     }
                 }
+        } else if let piece, piece.own != nil || piece.theirs != nil {
+            // In its thread nothing is held or pressed, and the reactions stand there as they do in the chat.
+            content.overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) }.padding(.bottom, 16)
         } else { content }
+    }
+
+    /// The reactions it has, under its outer corner; `takeAway`: a tap on the person's own.
+    private func marks(_ piece: HeldPiece, takeAway: (() -> Void)? = nil) -> some View {
+        HStack(spacing: -4) {
+            if let theirs = piece.theirs { ReactionMark(emoji: theirs, yours: false) }
+            if let own = piece.own {
+                if let takeAway {
+                    // The finger gets the free space beside and under it; over it are the message's own words.
+                    ReactionMark(emoji: own).padding(EdgeInsets(top: 0, leading: 7, bottom: 6, trailing: 7)).contentShape(.rect).onTapGesture(perform: takeAway)
+                        .padding(EdgeInsets(top: 0, leading: -7, bottom: -6, trailing: -7)).transition(.scale(scale: 0.4).combined(with: .opacity))
+                } else { ReactionMark(emoji: own, stands: true) }
+            }
+        }
+        .offset(x: piece.outgoing ? -8 : 8, y: 14)
     }
 
     private func press(at point: CGPoint) {
@@ -169,11 +178,13 @@ final class StillPress: UIGestureRecognizer {
 struct ReactionMark: View {
     let emoji: String
     var yours = true
+    /// It can't be taken away here.
+    var stands = false
     var body: some View {
         Text(emoji).font(.system(size: 15)).frame(width: 30, height: 26)
             .background(Theme.cardGround, in: Capsule()).overlay { Capsule().strokeBorder(BubbleRim.colour, lineWidth: 1) }
             .overlay { Capsule().stroke(Color(uiColor: .systemBackground), lineWidth: 2).padding(-1) }
-            .accessibilityLabel((yours ? "Your reaction: " : "Its reaction: ") + emoji).accessibilityAddTraits(yours ? .isButton : [])
+            .accessibilityLabel((yours ? "Your reaction: " : "Its reaction: ") + emoji).accessibilityAddTraits(yours && !stands ? .isButton : [])
     }
 }
 

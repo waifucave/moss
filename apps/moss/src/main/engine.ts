@@ -29,7 +29,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, LibraryPage, LibraryRow, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, LibraryPage, LibraryRow, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -1555,6 +1555,12 @@ export class MossEngine {
     return r.entries.map((e) => ({ path: e.path, size: e.size, modifiedAt: e.modifiedAt }));
   }
 
+  async botLooks(bot: string): Promise<{ looks: BotLookRow[]; next?: number } | { waiting: true }> {
+    const id = this.records.get(bot)?.mainSession;
+    const r = id === undefined ? undefined : await this.act<{ looks: BotLookRow[]; next?: number }>("bot.looks", { id }, "Reading what a bot did by itself");
+    return r?.ok === true ? r.value : { waiting: true };
+  }
+
   async memoryFile(bot: string, path: string): Promise<{ text: string } | { ok: false; why: string }> {
     const r = await this.act<{ text: string }>("memory.read", { bot, path }, "Reading a memory file");
     return r.ok ? { text: r.value.text } : r;
@@ -1943,7 +1949,7 @@ export class MossEngine {
     const b = r?.bots.find((x) => x.id === id) ?? (this.records.get(id) as BotRecordView | undefined);
     if (b === undefined || (r !== undefined && !this.records.has(id) && this.removedBots.has(id))) return { waiting: true };
     const isDefault = b.madeBy?.kind === "default" || (b.madeBy?.kind === "move" && b.madeBy.plugin === "alpha");
-    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
+    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.ownWork !== undefined ? { ownWork: b.ownWork } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
   }
 
   async botInstructions(id: string): Promise<{ text: string } | { waiting: true }> {

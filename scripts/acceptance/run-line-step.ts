@@ -41,7 +41,7 @@ export async function runLineStep(ctx: ExampleCtx): Promise<string> {
     }
     return undefined;
   };
-  const under = async (i: number): Promise<string> => (await page<string>(`b[${i}].parentElement.querySelector('.cl-conv-shell__said')?.innerText ?? ''`)) ?? "";
+  const under = async (i: number): Promise<string> => (await page<string>(`b[${i}].parentElement.querySelector('.cl-conv-shell__under')?.innerText ?? ''`)) ?? "";
   const press = async (what: string, selector: string, nth = 0): Promise<void> => {
     const at = await until(what, 30_000, async () => {
       for (const d of await treeDocs(cdp)) {
@@ -85,7 +85,7 @@ export async function runLineStep(ctx: ExampleCtx): Promise<string> {
     await until("what it asks, under the block, with the way to answer", 30_000, async () => ((await under(0)).includes("Go on? [y/N]") && (await page<number>("b[0].parentElement.querySelectorAll('.cl-conv-shell__type').length")) === 1 ? true : undefined), () => under(0));
     if ((await page<string>("b[0].querySelector('[data-run]').dataset.run")) !== "running") fail("Run didn't turn into the sign of a command that runs");
     if ((await page<boolean>("document.querySelector('.cl-window__panel') !== null")) === true) fail("the closed panel opened by itself");
-    const gaps = await page<number[]>("(() => { const r = (s) => b[0].parentElement.querySelector(s).getBoundingClientRect(), said = r('.cl-conv-shell__said'), code = b[0].getBoundingClientRect(); return [said.top - code.bottom, r('.cl-conv-shell__type').top - said.bottom, said.width - code.width]; })()") ?? [];
+    const gaps = await page<number[]>("(() => { const r = (s) => b[0].parentElement.querySelector(s).getBoundingClientRect(), said = r('.cl-conv-shell__under'), code = b[0].getBoundingClientRect(); return [said.top - code.bottom, r('.cl-conv-shell__type').top - said.bottom, said.width - code.width]; })()") ?? [];
     if (gaps.length !== 3 || Math.abs(gaps[0]! - 5) > 1 || Math.abs(gaps[1]! - 5) > 1 || Math.abs(gaps[2]!) > 1) fail(`the output and the button stand ${JSON.stringify(gaps)} from what is over them`);
     await shot("run-line-waits");
     done.push("the press ran it in a terminal named after it, and its question stands under the block, in a panel still closed");
@@ -110,7 +110,7 @@ export async function runLineStep(ctx: ExampleCtx): Promise<string> {
     await key("Return", { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
     await until("its end under the block, and Run there again", 30_000, async () => ((await under(0)).includes("Failed with code 1") && (await page<string>("b[0].querySelector('[data-run]').dataset.run")) === "rest" ? true : undefined), () => under(0));
     if (readFileSync(file, "utf8").trim() !== "y") fail(`the session's folder has ${JSON.stringify(readFileSync(file, "utf8"))}`);
-    await until("its red line, red under the block", 10_000, async () => ((await page<number>("b[0].parentElement.querySelectorAll('.cl-conv-shell__said [data-style=error]').length")) === 1 ? true : undefined), () => under(0));
+    await until("its red line, red under the block", 10_000, async () => ((await page<number>("b[0].parentElement.querySelectorAll('.cl-conv-shell__under [data-style=error]').length")) === 1 ? true : undefined), () => under(0));
     await shot("run-line-failed");
     done.push("Type in terminal put the cursor there, the answer reached it in the session's folder, and the block says it failed");
 

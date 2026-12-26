@@ -67,9 +67,14 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            native/link -> target
-            native/phone-core -> target
+          shared-key: on-main-link
+          workspaces: native/link -> target
+          save-if: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: on-main-phone-tests
+          workspaces: native/phone-core -> target
+          save-if: false
       - name: Build moss-link
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
       - name: Install dependencies
@@ -107,9 +112,14 @@ jobs:
           targets: x86_64-linux-android,aarch64-linux-android,armv7-linux-androideabi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            native/link -> target
-            native/phone-core -> target
+          shared-key: on-main-link
+          workspaces: native/link -> target
+          save-if: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: on-main-phone-android
+          workspaces: native/phone-core -> target
+          save-if: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -198,9 +208,14 @@ jobs:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            native/link -> target
-            native/phone-core -> target
+          shared-key: on-main-link
+          workspaces: native/link -> target
+          save-if: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: on-main-phone-ios-macos-15
+          workspaces: native/phone-core -> target
+          save-if: false
       - name: Build the XCFramework and the Swift bindings
         run: |
           cd native/phone-core

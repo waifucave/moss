@@ -306,6 +306,14 @@ jobs:
       - name: What kept the Mac busy
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui.log"
+      # Not in every part: iOS picks the moment, or none before the part ends. A test that stands still in those two minutes is not at fault.
+      - name: When iOS drew its wallpapers
+        if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          DRAWN="$(xcrun simctl spawn "$SIM" log show --last 60m --style compact --predicate 'process == "PosterBoard" AND category == "Prewarm" AND (eventMessage CONTAINS "Starting prewarm" OR eventMessage CONTAINS "SnapshotGallery; execution time")' | grep -F "PosterBoard[" | cut -c1-260 || true)"
+          echo "WALLPAPERS DRAWN: ${DRAWN:-nothing about it in the log}"
       - name: Every test of this part has a result
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"
@@ -394,6 +402,9 @@ jobs:
               return 1
             fi
           }
+          python3 -I Scripts/mac-busy.py sample "$RUNNER_TEMP/busy.jsonl" &
+          BUSY=$!
+          trap 'kill "$BUSY" 2>/dev/null || true' EXIT
           rc=0
           if [ "${#moss_args[@]}" -gt 0 ]; then
             run_scheme MOSS "$RUNNER_TEMP/ui-quick-moss.log" "$RUNNER_TEMP/quick-moss.xcresult" "${moss_args[@]}" || rc=1
@@ -402,6 +413,12 @@ jobs:
             run_scheme MOSSCode "$RUNNER_TEMP/ui-quick-code.log" "$RUNNER_TEMP/quick-code.xcresult" "${code_args[@]}" || rc=1
           fi
           exit "$rc"
+      - name: What kept the Mac busy
+        if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
+        run: |
+          for app in moss code; do
+            [ -f "$RUNNER_TEMP/ui-quick-$app.log" ] && python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui-quick-$app.log" || true
+          done
       - name: Selected UI tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
         run: |

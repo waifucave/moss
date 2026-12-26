@@ -22,6 +22,7 @@ import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
 import { barProblem, edgeProblem } from "./bar-look";
 import type { MossClient } from "./client";
+import { desktopLogin } from "./desktop-login";
 import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
 
@@ -408,9 +409,10 @@ export class MossWindow {
    *  press reached no sealed page; `no-pointer` / `opening`: it wasn't taking a press yet) presses once more, and so does this: ONE
    *  more press, logged as "landed on retry"; a second miss fails the row. A press refused for cause (`covered`, a refused answer)
    *  is never made again. Every press says how it went (`acceptance: sealed press (MOSS): …`), so the rate stays visible. */
-  async pressApprove(cardId: string): Promise<string> {
+  /** `option`: that answer of the card's own, by its id (the card that asks about an app or the screen has Always allow in view and Allow behind "More options"). */
+  async pressApprove(cardId: string, option?: string): Promise<string> {
     const doc = await this.cardFrame(cardId);
-    const sel = ".seal-button[data-kind=approve]:not([data-remember])";
+    const sel = option !== undefined ? `.seal-button[data-option=${JSON.stringify(option)}]` : ".seal-button[data-kind=approve]:not([data-remember])";
     const tried: string[] = [];
     // A card grows to its own height once its frame draws, and a list that scrolls may move under it: the person waits
     // for it to settle, scrolls the button into view and presses.
@@ -1569,12 +1571,22 @@ async function smallRow(s: UnitState): Promise<string> {
   const look = () => s.w.eval<{ size: string; small: boolean; stop: boolean; box: boolean }>("(() => { const has = (q) => (document.querySelector(q)?.getClientRects().length ?? 0) > 0; return { size: innerWidth + 'x' + innerHeight, small: document.querySelector('.window')?.hasAttribute('data-small') === true, stop: has('.small-stop'), box: has('.composer__box') }; })()");
   const own = await look();
   if (own.small || own.stop) s.x.fail(`before anything the window is ${JSON.stringify(own)}`);
-  await s.c.request("settings.set", { computer: here, id: "opensky:foreground", value: "always" });
+  const running = async () => (await s.c.request<{ session?: { status?: string } }>("session.get", { id: a.mainSession })).session?.status;
   try {
+    desktopLogin();
+    // Nobody was asked about the screen in this home yet: she looks, her card asks, and the person allows it for good in MOSS's window.
+    const before = await cardIds(s.c);
+    await sendInMoss(s, "MOSS", callText("js", { code: "await cua.screen.getScreenshot({ emit: false }); nodeRepl.write('SEEN');", timeout_ms: 60_000 }));
+    const card = await newCard(s, before, "her card about the screen", (k) => k.session === a.mainSession);
+    const always = card.options.find((o) => o.id === "always")?.id ?? s.x.fail(`the card about the screen has no Always allow: ${JSON.stringify(card.options)}`);
+    await s.w.pressApprove(card.id, always);
+    // (She hears of the answer, which can be a turn of its own.)
+    let quiet = 0;
+    await s.x.until("her turn over after the answer", 60_000, async () => { quiet = (await running()) === "idle" ? quiet + 1 : 0; return quiet >= 5 ? true : undefined; }, 400);
+    await s.x.until("MOSS's window at its own size before the turn", 20_000, async () => { const now = await look(); return !now.small && now.size === own.size ? true : undefined; }, 250);
     await sendInMoss(s, "MOSS", callText("js", { code: "await cua.screen.getScreenshot({ emit: false }); await new Promise((r) => setTimeout(r, 60_000)); nodeRepl.write('LOOKED');", timeout_ms: 90_000 }));
     const small = await s.x.until("MOSS's window small", 40_000, async () => { const now = await look(); return now.small && now.size !== own.size ? now : undefined; }, 250);
     if (small.size !== "380x520" || !small.stop || !small.box) s.x.fail(`small, the window is ${JSON.stringify(small)}`);
-    const running = async () => (await s.c.request<{ session?: { status?: string } }>("session.get", { id: a.mainSession })).session?.status;
     if (await running() !== "prompting") s.x.fail(`the turn isn't running before Stop (${await running()})`);
     await s.w.click(".small-stop");
     const pressed = Date.now();

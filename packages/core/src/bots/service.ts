@@ -51,6 +51,7 @@ import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDri
 import type { DurableSessionHost, PersonsInput } from "../sessions/durable-host";
 import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
+import { isOwnWork } from "./own-work";
 import { visualAnswersOn } from "./visual-answers";
 import { withBotReplies } from "./basic-replies";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
@@ -267,6 +268,8 @@ export interface BotServiceOptions {
   records?: BotRecordStore;
   /** Whether the move offers the default bot (Alpha, default-bot.ts); true unless a test of something else says no. */
   defaultBot?: boolean;
+  /** A bot's empty conversation opened: whether the bot begins by itself, so its greeting isn't written (`own-work.ts`). */
+  opened?(id: string): Promise<"began" | "owed" | "no">;
   /** Built with this gate's `mayStart` and its main computer's `epoch` (wiring.ts does both). */
   host: DurableSessionHost;
   /** When bots may think here: the runner (lane H's lease) and the pause switch. */
@@ -333,6 +336,8 @@ export interface SideThreadRun {
   effort?: string;
   /** Told the side thread's id as the run starts (`routine.runNow` answers with it). */
   onSession?(id: string): void;
+  /** Its result stays with whoever ran it: nothing of it is posted (a look, `own-work.ts`). */
+  quiet?: true;
 }
 
 /** How long a hand-back waits for the bots' running turns to end before it gives up (they stay here). */
@@ -621,7 +626,7 @@ export class BotService {
     live.offSummary?.();
     this.#bots.delete(id);
     rmSync(readMarkFile(this.#o.home, id), { force: true });
-    await this.#add(id, live.plugin);
+    await this.#add(id, live.plugin, true);
   }
 
   paths(id: string): BotPaths {
@@ -842,7 +847,7 @@ export class BotService {
     // The report goes to the bot's conversation as a notification it writes up itself (to the computer running the
     // bot, wherever that is: the host forwards it, review S1); one id per side thread's result, so the restart
     // sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
-    await this.#postRoutineResult(live.mainSession, {
+    if (run.quiet !== true) await this.#postRoutineResult(live.mainSession, {
       routine: run.routine, name: run.name, sideThread: session, text, ...(said === undefined ? {} : { said }), failed, at: endedAt,
       ...(chosen.note === undefined ? {} : { note: chosen.note }),
     });
@@ -1020,7 +1025,7 @@ export class BotService {
       if (r.type === "input") {
         if (r.requeues !== undefined) requeued.add(r.requeues);
         const input = r.input;
-        if (input.from !== "routine") continue;
+        if (input.from !== "routine" || input.own !== undefined) continue;
         if (input.notify === true) {
           if (r.requeues === undefined) pending.set(input.sideThread, {
             routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text,
@@ -1569,7 +1574,8 @@ export class BotService {
     return { ...bot, bundled: { model: model !== undefined && model.default === choice.model } };
   }
 
-  async #add(id: string, plugin?: PluginBot): Promise<void> {
+  /** `cleared`: the person emptied its conversation, which opens again with the written greeting and no new beginning. */
+  async #add(id: string, plugin?: PluginBot, cleared?: true): Promise<void> {
     const live: Live = { id, ...(plugin === undefined ? {} : { plugin }), mainSession: mainSessionIdFor(id) };
     const bot = { id };
     this.#folders(id);
@@ -1618,7 +1624,9 @@ export class BotService {
     // after its meta was lost holds more, and gets none).
     const greeting = plugin?.greeting ?? this.#o.records?.get(id)?.greeting;
     // A record bot's greeting is the runner's to write: a copy here takes the runner's.
-    if (host.length(live.mainSession) <= 1 && greeting !== undefined && (plugin !== undefined || this.#remoteRunner() === undefined)) {
+    // A new bot begins by itself instead (`own-work.ts`), where it can.
+    const began = plugin === undefined && cleared !== true && host.length(live.mainSession) <= 1 && this.#remoteRunner() === undefined ? await this.#o.opened?.(id) : undefined;
+    if (began !== "began" && host.length(live.mainSession) <= 1 && greeting !== undefined && (plugin !== undefined || this.#remoteRunner() === undefined)) {
       host.recordCore(live.mainSession, { type: "assistant_message", threadId: live.mainSession, text: greeting, greeting: true });
     }
     if (plugin === undefined) this.#followSummary(live);
@@ -1637,7 +1645,7 @@ export class BotService {
       if (host.isAttached(s.id) || s.status === "stopped" || s.status === "failed" || host.runsElsewhere(s.id)) continue;
       try {
         const main = host.get(mainSession);
-        if (s.routine !== undefined && main !== undefined) {
+        if (s.routine !== undefined && !isOwnWork(s.routine) && main !== undefined) {
           // As a finished run's report: a notification the bot writes up, or the raw result shown when it cannot
           // (the conversation stopped or failed included, `#postRoutineResult`).
           await this.#postRoutineResult(mainSession, {

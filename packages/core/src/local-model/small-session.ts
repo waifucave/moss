@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { readMemoryIndex } from "../bots/prompt";
 import type { SmallSession } from "../runtime-sdk/turn-loop/driver";
 import { attachPicture } from "./pictures";
-import { earlierBlock, earlierMessages, fittedResult, RENEW_AT_TOKENS, SMALL_CORE_TOOLS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "./profile";
+import { earlierBlock, earlierMessages, fittedResult, inFewWords, RENEW_AT_TOKENS, SMALL_CORE_TOOLS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "./profile";
 
 export function smallSession(o: { home: string; os: "macos" | "windows" | "linux"; records(sessionId: string): readonly { type: string }[] }): SmallSession {
   return {
@@ -25,6 +25,7 @@ export function smallSession(o: { home: string; os: "macos" | "windows" | "linux
     tools: SMALL_TOOLS,
     toolWords: SMALL_TOOL_WORDS,
     coreTools: SMALL_CORE_TOOLS,
+    coreWords: inFewWords,
     picture: (n, path) => `[Image #${n}]: ${attachPicture(path)}`,
     renewAt: RENEW_AT_TOKENS,
     fitted: fittedResult,

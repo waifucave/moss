@@ -26,6 +26,17 @@ const turn = (t: number): CoreEvent[] => [
   { type: "assistant_message", seq: t * 6 + 5, ts: 1_000 + t, text: `answer ${t}.` },
 ] as unknown as CoreEvent[];
 const log = (turns: number) => Array.from({ length: turns }, (_, t) => turn(t)).flat();
+/** Turns of many steps, which stand in one line: as many events as a long session has, and little to draw. */
+const longLog = (turns: number, steps: number) => Array.from({ length: turns }, (_, t) => {
+  const seq = t * (steps * 2 + 2), ts = 1_000 + t;
+  return [
+    { type: "user_message", seq, ts, text: `question ${t}.` },
+    ...Array.from({ length: steps }, (_, i) => [
+      { type: "tool_call", seq: seq + 1 + i * 2, ts, callId: `${t}-${i}`, name: "Read", input: { file_path: `/x/${t}-${i}.txt` } }, { type: "tool_result", seq: seq + 2 + i * 2, ts, callId: `${t}-${i}`, output: "ok" },
+    ]).flat(),
+    { type: "assistant_message", seq: seq + steps * 2 + 1, ts, text: `answer ${t}.` },
+  ];
+}).flat() as unknown as CoreEvent[];
 
 /** A row's height goes by its name, so it is the same from the first drawing on (an answer's words come a moment after its row). */
 const heightOf = (el: Element): number => el.classList.contains("cl-conv__unit") ? 40 + (Number(/\d+/.exec((el as HTMLElement).dataset.key ?? "")?.[0] ?? 0) % 5) * 30 : LINE;
@@ -276,10 +287,13 @@ const kept = async (at: boolean, was?: string) => {
 };
 
 test("a window that loads anew has the reader where they were, far back too; one who was at the end stands at the end", async () => {
+  const all = longLog(90, 9);
   // The page goes and another takes its place, as when a plugin is installed: nothing unmounts, and what was kept is there for the new one.
-  const anew = async () => { const kept = Object.entries({ ...sessionStorage }); cleanup(); for (const [k, v] of kept) sessionStorage.setItem(k, v as string); scrolled = 0; await open(300); };
-  await open(300);
+  const anew = async () => { const kept = Object.entries({ ...sessionStorage }); cleanup(); for (const [k, v] of kept) sessionStorage.setItem(k, v as string); scrolled = 0; await open(0, {}, { all }); };
+  await open(0, {}, { all });
+  const first = parts().length;
   for (let i = 0; i < 3; i++) await scrollTo(0);
+  expect(parts().length).toBeGreaterThan(first * 2);
   // Where they stood on the way is kept too, when that took long enough: only the place after it is the one they are at.
   for (let i = 0; i < 10; i++) await beat();
   const was = keptPlace();
@@ -299,13 +313,20 @@ test("a window that loads anew has the reader where they were, far back too; one
 });
 
 test("back at the end after reading far back, only the newest part is kept, from a question on", async () => {
-  const s = await open(1_000, { at: { seq: 0, ask: 1 } });
-  expect(parts().length).toBeGreaterThan(2_900);
+  // As much is kept as a session has events, however little of it is drawn: a few turns of forty steps each.
+  const all = longLog(60, 40);
+  expect(all.length).toBeGreaterThan(KEPT_AT_END * 2);
+  const s = await open(0, { at: { seq: 0, ask: 1 } }, { all });
+  expect(rowOf("question 0.")).toBeDefined();
+  const read = parts().length;
   await scrollTo(whole());
   await beat();
-  expect(parts().length).toBeLessThan(KEPT_AT_END);
+  expect(parts().length).toBeLessThan(read / 2);
+  // The kept events begin within turn 35, which is kept from its question on.
+  expect(Math.floor((all.length - KEPT_AT_END) / 82)).toBe(35);
+  expect(parts().find((el) => el.classList.contains("cl-conv__unit"))!.textContent).toContain("question 35.");
   expect(viewportOf().scrollTop).toBe(whole() - SIGHT);
-  expect(rowOf("answer 999.")).toBeDefined();
+  expect(rowOf("answer 59.")).toBeDefined();
   // And it can be read back over again.
   const asked = s.asked.length;
   await scrollTo(200);

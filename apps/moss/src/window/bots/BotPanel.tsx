@@ -16,12 +16,13 @@ import { SettingsFrame, type SettingsTab } from "../../../../../plugins/moss/plu
 import { AttachRow } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import { BOT_TAB_ICONS, IconPlugin } from "../../../../../plugins/moss/plugins/settings/client/icons";
 import { Card, Pending, Waiting } from "../settings/card";
+import { OwnWork } from "./OwnWork";
 import { modelRowText, type BotEdit, type BotFace, type BotRecordRow, type BotRow, type BotSetting, type MemoryFileRow, type ModelRow } from "../../shared/view";
 
 /** MOSS's own tabs of a bot's panel, in their order; every open starts at the first. */
-export const BOT_TABS = ["model", "visual-answers", "instructions", "memory", "archive"] as const;
+export const BOT_TABS = ["model", "visual-answers", "own-work", "instructions", "memory", "archive"] as const;
 export type BuiltInTab = (typeof BOT_TABS)[number];
-export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { model: "Model", "visual-answers": "Visual answers", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
+export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { model: "Model", "visual-answers": "Visual answers", "own-work": "On its own", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
 /** A plugin's tab: `plugin:` and the plugin's id. */
 export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
 
@@ -103,6 +104,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
   const help: Partial<Record<BuiltInTab, string>> = {
     model: next,
     "visual-answers": `Replies can include links, photos, maps and sessions. ${next}`,
+    "own-work": `${name} looks a few times a day for something useful to do for you. It writes only when it has something, and asks before anything that can't be undone.`,
     instructions: `Who the bot is, how it talks, what it cares about. ${next}`,
     memory: `What ${name} keeps in its memory folder, read only.`,
   };
@@ -169,6 +171,8 @@ function BuiltIn(props: {
           </div>
         </section>
       );
+    case "own-work":
+      return <OwnWork rec={rec} edit={edit} />;
     case "instructions":
       return (
         <section className="settings-section" data-settings="instructions">

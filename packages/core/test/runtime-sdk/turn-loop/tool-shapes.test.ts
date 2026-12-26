@@ -65,7 +65,7 @@ const HELD = [
 ];
 /** Files that hand on tools made elsewhere (a plugin's, the runtime's) or put a held one on a list, and make none of their own. */
 const PASSES_ON = [
-  "agents/plugin-reach.ts", "computer-use/browser/engine.ts", "computers/mcp-listing.ts", "computers/mcp.ts", "daemon.ts", "glossary/index.ts", "mcp-apps/bridge.ts",
+  "agents/plugin-reach.ts", "computer-use/browser/engine.ts", "computers/mcp-listing.ts", "computers/mcp.ts", "daemon.ts", "glossary/index.ts", "local-model/profile.ts", "mcp-apps/bridge.ts",
   "runtime-sdk/turn-loop/driver.ts", "runtime-sdk/turn-loop/plugin-mcp.ts", "runtime-sdk/turn-loop/servers.ts",
 ];
 

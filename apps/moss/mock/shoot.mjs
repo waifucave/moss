@@ -2,7 +2,7 @@
 // answered, a style and a part saved are drawn without the page starting again.
 //
 //   node apps/moss/mock/shoot.mjs <out dir>      with serve.ts running on 4178
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,8 @@ const site = "http://127.0.0.1:4178/";
 const browser = await chromium.launch();
 const errors = [];
 const page = await browser.newPage({ viewport: { width: 1728, height: 1000 }, colorScheme: "light" });
+// A size that settles a frame later is a notice of the browser's, no error: the server's own error window would stand over the page for it.
+await page.addInitScript(() => window.addEventListener("error", (e) => { if (e.message.startsWith("ResizeObserver loop")) e.stopImmediatePropagation(); }, true));
 page.on("pageerror", (e) => errors.push(`${e.message}`));
 page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
 const mac = () => page.frames().find((f) => f.url().endsWith("/app"));
@@ -45,6 +47,38 @@ try {
     await open({ look, mac: size });
     await shot(`mac-${size}-${look}`);
   }
+  // A file is let go of on the card that stands in the message box, as the browser itself does it: it is said over the card, which stays where it
+  // was, and lies in the box once the card is answered.
+  const wire = await page.context().newCDPSession(page);
+  const cardAt = async () => { const r = await (await mac().locator(".box-card iframe").elementHandle()).boundingBox(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; };
+  // (An answered card is gone for good, so each look has one of its own.)
+  for (const [look, bot, no, name] of [["light", "pip", "Deny", "Quarterly report.pdf"], ["dark", "wren", "Don't send", `${"The report of the quarter with everything that belongs to it ".repeat(3).trim()}.pdf`]]) {
+    const paper = join(out, name);
+    writeFileSync(paper, "%PDF-1.4\n");
+    await open({ look });
+    await press(`[data-bot-row="${bot}"]`);
+    await mac().locator(".box-card iframe").waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(1_200);
+    const at = await cardAt(), data = { items: [], files: [paper], dragOperationsMask: 1 };
+    await wire.send("Input.dispatchDragEvent", { type: "dragEnter", x: at.x, y: at.y - 320, data });
+    for (const y of [at.y - 300, at.y, at.y]) { await wire.send("Input.dispatchDragEvent", { type: "dragOver", x: at.x, y, data }); await page.waitForTimeout(120); }
+    await wire.send("Input.dispatchDragEvent", { type: "drop", x: at.x, y: at.y, data });
+    const line = mac().locator(".composer__kept");
+    await line.waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(600);
+    check(`${look}: the file is said over the card`, (await line.locator("span").allTextContents()).join(" ") === `${name} goes with your next message`);
+    check(`${look}: the line is no wider than the box`, await mac().evaluate(() => document.querySelector(".composer__kept").getBoundingClientRect().width <= document.querySelector(".composer__box").getBoundingClientRect().width));
+    const now = await cardAt();
+    check(`${look}: the card stays where it was (${JSON.stringify(at)}, ${JSON.stringify(now)})`, Math.abs(at.x - now.x) <= 1 && Math.abs(at.y - now.y) <= 1);
+    await shot(`file-over-card-${look}`);
+    await mac().frameLocator(".box-card iframe").getByRole("button", { name: no }).click();
+    await mac().locator(".composer .staged__item").waitFor({ timeout: 10_000 });
+    check(`${look}: it lies in the box once the card is answered`, await line.count() === 0);
+    await page.waitForTimeout(600);
+    await shot(`file-after-card-${look}`);
+    rmSync(paper);
+  }
+
   await open({});
   await press('[data-bot-row="juniper"]');
   await mac().locator(".conversation__who", { hasText: "Juniper" }).waitFor({ timeout: 10_000 });
@@ -57,15 +91,15 @@ try {
 
   // A style and a part, saved while the mockup stands open: both are drawn at once, and the page is still the same one.
   await mac().evaluate(() => { window.sameOne = true; });
-  const style = join(here, "../src/window/window.css"), part = join(here, "../src/window/list/Finder.tsx");
+  const style = join(here, "../src/window/window.css"), part = join(here, "../src/window/Bell.tsx");
   const styleWas = readFileSync(style, "utf8"), partWas = readFileSync(part, "utf8");
-  writeFileSync(style, `${styleWas}\n.list { width: 90px; }\n`);
+  writeFileSync(style, `${styleWas}\n.window { --saved: now; }\n`);
   let drawn = false;
-  for (let i = 0; i < 50 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().evaluate(() => getComputedStyle(document.querySelector(".list")).width === "90px"); }
+  for (let i = 0; i < 50 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().evaluate(() => getComputedStyle(document.querySelector(".window")).getPropertyValue("--saved").trim() === "now"); }
   check("a saved style is drawn at once", drawn);
-  writeFileSync(part, partWas.replace('placeholder="Search"', 'placeholder="Find a bot"'));
+  writeFileSync(part, partWas.replace('title="Notifications"', 'title="What is new"'));
   drawn = false;
-  for (let i = 0; i < 80 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().locator('.finder input[placeholder="Find a bot"]').count().catch(() => 0) > 0; }
+  for (let i = 0; i < 80 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().locator('.round-button[title="What is new"]').count().catch(() => 0) > 0; }
   check("a saved part is drawn at once", drawn);
   check("neither starts the page again", await mac().evaluate(() => window.sameOne === true));
   writeFileSync(style, styleWas);

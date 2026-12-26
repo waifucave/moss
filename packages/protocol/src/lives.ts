@@ -93,7 +93,7 @@ const LINES: Lines = [
   [{ of: "here" }, "user.send"],
   // (A bot's conversation alone has reactions; the log is written where the bots run.)
   [{ of: "session", key: "id", bot: true }, "session.react"],
-  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread"],
+  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread bot.looks"],
   // (A tool's page, shown in the window here: its connector and its approvals are where the session is kept.)
   [{ of: "session", key: "session" }, "mcpApp.open mcpApp.request"],
   // (The page itself, of a connector that runs on another environment than the session.)

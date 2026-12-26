@@ -2,10 +2,12 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
+  <group android:pivotX="54" android:pivotY="54" android:scaleX="0.864" android:scaleY="0.864">
     <path android:fillColor="#F2A81C" android:pathData="M54,24 75,32.4 84,54 75,75.6 54,84 33,75.6 24,54 33,32.4 Z" />
     <path android:fillColor="#FFF7CC" android:fillAlpha="0.72" android:pathData="M33,32.4 54,24 75,32.4 62.4,52.2 Z" />
     <path android:fillColor="#FFF5C3" android:fillAlpha="0.36" android:pathData="M62.4,52.2 75,32.4 84,54 75,75.6 Z" />
     <path android:fillColor="#CE5700" android:fillAlpha="0.36" android:pathData="M24,54 62.4,52.2 54,84 33,75.6 Z" />
     <path android:strokeColor="#221D1C" android:strokeWidth="3.6" android:fillColor="#00000000"
         android:pathData="M22.8,54.6 L61.8,52.2 L75.6,30 M61.8,52.2 L53.4,85.8" />
+  </group>
 </vector>

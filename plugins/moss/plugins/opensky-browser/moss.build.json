@@ -4,8 +4,8 @@
   "fetch": {
     "linux-x64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/7163653925416b4a26b5498ea45437985e65eaeb.tar.gz",
-        "sha256": "0a51d8fce3d30a646fae96407464695a81820b816556d881ceed829c12dae2fe",
+        "url": "https://github.com/waifucave/opensky/archive/50df3c005e7bae7f60559851f9376f0d9f2776bd.tar.gz",
+        "sha256": "cfb7a8039a3a5f39ed4a14c7bf620ffca3a9ff4fa935c478a276c31f06d85b24",
         "into": "runtime",
         "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
         "exclude": ["src/browser/playwright-launch.mjs"]
@@ -13,8 +13,8 @@
     ],
     "linux-arm64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/7163653925416b4a26b5498ea45437985e65eaeb.tar.gz",
-        "sha256": "0a51d8fce3d30a646fae96407464695a81820b816556d881ceed829c12dae2fe",
+        "url": "https://github.com/waifucave/opensky/archive/50df3c005e7bae7f60559851f9376f0d9f2776bd.tar.gz",
+        "sha256": "cfb7a8039a3a5f39ed4a14c7bf620ffca3a9ff4fa935c478a276c31f06d85b24",
         "into": "runtime",
         "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
         "exclude": ["src/browser/playwright-launch.mjs"]
@@ -22,8 +22,8 @@
     ],
     "windows-x64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/7163653925416b4a26b5498ea45437985e65eaeb.tar.gz",
-        "sha256": "0a51d8fce3d30a646fae96407464695a81820b816556d881ceed829c12dae2fe",
+        "url": "https://github.com/waifucave/opensky/archive/50df3c005e7bae7f60559851f9376f0d9f2776bd.tar.gz",
+        "sha256": "cfb7a8039a3a5f39ed4a14c7bf620ffca3a9ff4fa935c478a276c31f06d85b24",
         "into": "runtime",
         "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
         "exclude": ["src/browser/playwright-launch.mjs"]

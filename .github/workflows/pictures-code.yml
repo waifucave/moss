@@ -37,6 +37,15 @@ on:
         type: boolean
         default: false
 
+      full_window_only:
+        description: "Only the window as large as a laptop's screen (1512 x 949 at scale 2), with its own buttons and glass, on a Mac's own screen"
+        type: boolean
+        default: false
+      full_window_scenes:
+        description: "Its scenes by name, with commas (empty: all)"
+        type: string
+        default: ""
+
       page_only:
         description: "Only a connector's page (MCP Apps) in the conversation, in a real window: light, dark, narrow, larger, after a restart"
         type: boolean
@@ -67,7 +76,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.page_only && 'page' || inputs.glass_windows && 'windows' || inputs.walk_only && format('walk-{0}', inputs.walk_on) || 'mac' }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
+  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.full_window_only && 'full-window' || inputs.page_only && 'page' || inputs.glass_windows && 'windows' || inputs.walk_only && format('walk-{0}', inputs.walk_on) || 'mac' }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -106,7 +115,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON(inputs.page_only && '["page"]' || inputs.glass_only && '["glass"]' || '["review","readme","glass"]') }}
+        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON(inputs.full_window_only && '["full-window"]' || inputs.page_only && '["page"]' || inputs.glass_only && '["glass"]' || '["review","readme","glass"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
@@ -131,12 +140,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-
-      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ~/Library/Caches/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -193,9 +196,37 @@ jobs:
           mkdir -p "$TMPDIR"
           bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/page-probe.ts
 
+      # The runner is given a screen of a laptop's size (1512 x 982 points at scale 2); the window fills it under the menu bar.
+      - name: Photograph the full window (MOSS Code in a real window)
+        id: full
+        if: ${{ matrix.mode == 'full-window' }}
+        continue-on-error: true
+        timeout-minutes: 50
+        env:
+          FULL_WINDOW_SCENES: ${{ inputs.full_window_scenes }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
+          export PROBE_LOGS="$RUNNER_TEMP/pc-logs" PICTURES_OUT="$RUNNER_TEMP/pc-out" PROBE_REAL_WINDOW=1
+          defaults write com.apple.universalaccess reduceTransparency -bool false || true
+          # As on a laptop with its own trackpad: the Dock out of the way, scroll bars only while something scrolls.
+          defaults write com.apple.dock autohide -bool true && killall Dock || true
+          defaults write -g AppleShowScrollBars -string WhenScrolling || true
+          export DESKTOP_PICTURE="$RUNNER_TEMP/desktop-picture"
+          swiftc apps/desktop/scripts/desktop-picture.swift -o "$DESKTOP_PICTURE"
+          clang -fobjc-arc -framework Cocoa apps/desktop/scripts/pictures-screen.m -o "$RUNNER_TEMP/pictures-screen"
+          "$RUNNER_TEMP/pictures-screen" > "$RUNNER_TEMP/screen.txt" 2>&1 &
+          screen=$!
+          for i in $(seq 1 30); do grep -q READY "$RUNNER_TEMP/screen.txt" && break; sleep 1; done
+          cat "$RUNNER_TEMP/screen.txt"
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
+          mkdir -p "$TMPDIR"
+          code=0; bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/full-window-probe.ts || code=$?
+          kill "$screen" || true
+          exit "$code"
+
       - name: Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)
         id: pictures
-        if: ${{ matrix.mode != 'glass' && matrix.mode != 'page' }}
+        if: ${{ matrix.mode != 'glass' && matrix.mode != 'page' && matrix.mode != 'full-window' }}
         continue-on-error: true
         timeout-minutes: 50
         run: |
@@ -257,11 +288,13 @@ jobs:
           PICTURES: ${{ steps.pictures.outcome }}
           GLASS: ${{ steps.glass.outcome }}
           PAGE: ${{ steps.page.outcome }}
+          FULL: ${{ steps.full.outcome }}
         run: |
           bad=0
           [ "$TYPECHECK" != failure ] || { echo "::error::the step 'Typecheck the pictures probe (apps/desktop's tools)' failed"; bad=1; }
           [ "$GLASS" != failure ] || { echo "::error::the step 'Photograph the glass (MOSS Code in a real window)' failed"; bad=1; }
           [ "$PAGE" != failure ] || { echo "::error::the step 'Photograph a connector's page (MOSS Code in a real window)' failed"; bad=1; }
+          [ "$FULL" != failure ] || { echo "::error::the step 'Photograph the full window (MOSS Code in a real window)' failed"; bad=1; }
           [ "$PICTURES" != failure ] || { echo "::error::the step 'Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)' failed"; bad=1; }
           exit "$bad"
 
@@ -292,11 +325,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ~/Library/Caches/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
       - name: Install dependencies
         run: bun install --frozen-lockfile
         env:

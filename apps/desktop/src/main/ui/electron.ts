@@ -696,6 +696,9 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   on("moss:hold", (event, a) => {
     if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held, a.survivesQuit === true);
   });
+  on("moss:typing", (event, a) => {
+    if (typeof a.on === "boolean") runtime.typing(sender(event).frame, a.on);
+  });
   on("moss:release", (event, a) => {
     if (!Array.isArray(a.mounts)) return;
     runtime.release(sender(event).frame, a.mounts.filter((m): m is string => typeof m === "string").slice(0, 1000));

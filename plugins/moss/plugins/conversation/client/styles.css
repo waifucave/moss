@@ -431,7 +431,8 @@
   text-decoration: underline;
 }
 
-.cl-conv__extra:empty {
+/* (A place for plugins with none in it is drawn too, and says so.) */
+.cl-conv__extra:is(:empty, :has(> [data-moss-empty]:only-child)) {
   display: none;
 }
 
