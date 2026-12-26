@@ -526,13 +526,20 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (r.state !== "active") throw new RpcError(-32600, `the routine ${r.id} is ${r.state}`);
         return { session: `s_side_${r.id}` };
       }
+      case "routine.remove": {
+        piece("routines", method);
+        const list = routinesFor(String(params.bot)), i = list.findIndex((x) => x.id === params.id);
+        if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
+        list.splice(i, 1);
+        return {};
+      }
       case "routine.edit": {
         piece("routines", method);
         const list = routinesFor(String(params.bot));
         const i = list.findIndex((x) => x.id === params.id);
         if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
         const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; model?: string | null; effort?: string | null };
-        if (patch.schedule !== undefined && !/^(every \d+[smhd]|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
+        if (patch.schedule !== undefined && !/^(every \d+[smhd]|in \d+[smhd]|at \S+Z|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };
         if (patch.name !== undefined) r.name = patch.name;
         if (patch.schedule !== undefined) r.triggers = [{ type: "schedule", summary: patch.schedule }, ...r.triggers.filter((t) => t.type !== "schedule")];

@@ -23,7 +23,7 @@ import { mintRoutineId, parseRoutine, routineFileName, serializeRoutine } from "
 import { environmentOf, PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
 import { timeWords } from "../clock/time-words";
 import { ROUTINES_OFFLINE } from "../local-model/offline";
-import { parseWhen } from "./once";
+import { parseWhen, type WhenSpec } from "./once";
 import { firesBetween } from "./zone";
 import { isTimeZone } from "./zone";
 
@@ -34,6 +34,8 @@ export interface RoutineToolDeps {
   routines: Pick<RoutineEngine, "rescan" | "webhook" | "get" | "webhooksAvailable" | "list" | "read" | "edit" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed">;
   /** Whether the bot may make routines by itself: its switch "Starts things by itself". */
   mayOwn?(bot: string): boolean;
+  /** What a run that knows the conversation costs, where it is worth a word (`copy-cost.ts`). */
+  copyCost?(bot: string, spec: WhenSpec, model: string | undefined): string | undefined;
   /** The computers a routine may go to, and each one's level (lane J's registry). */
   computers(): { name: string; level: Level }[];
   environments?: EnvironmentNames;
@@ -109,7 +111,14 @@ async function ownRoutines(doing: Exclude<(typeof DOING)[number], "create">, i: 
   // A run that works at a lower level than the routine changes nothing of what the routine does at its own.
   const mine = caller.level?.();
   if (mine !== undefined && levelAbove(routine.level as Level, mine)) return fail(`Not changed: the routine works at ${routine.level}, above the level you work at now (${mine}).`);
-  return yes(`Changed.\n${lineOf(await routines.edit(id, caller.bot, { ...set, ...chat, ...(routine.state === "paused" ? { paused: false } : {}), ...(caller.unasked?.() === true ? { unasked: true as const } : {}) }), deps)}`);
+  const changed = await routines.edit(id, caller.bot, { ...set, ...chat, ...(routine.state === "paused" ? { paused: false } : {}), ...(caller.unasked?.() === true ? { unasked: true as const } : {}) });
+  const cost = set["schedule"] !== undefined || chat.chat === true || set["model"] !== undefined ? costOf(deps, caller.bot, id) : undefined;
+  return yes(`Changed.\n${lineOf(changed, deps)}${cost === undefined ? "" : `\n${cost}`}`);
+}
+
+function costOf(deps: RoutineToolDeps, bot: string, id: string): string | undefined {
+  const r = deps.routines.file(id), spec = r?.triggers.flatMap((t) => (t.type === "schedule" && "parsed" in t ? [t.parsed] : []))[0];
+  return r?.chat === true && spec !== undefined ? deps.copyCost?.(bot, spec, r.model) : undefined;
 }
 
 /** Why a schedule is too close together for a routine the bot makes by itself. */
@@ -129,15 +138,15 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
     description: [
       "Routines are how you come back to something by yourself: saved instructions that run later beside your conversation, in a side thread of yours, once or again and again. `list` them,",
       "`read` one with its last runs, `create`, `change`, `pause` (a change starts it again) or `remove` one.\n\n",
-      "When: `in 20m` or `at 2026-12-27 09:00` for once (a reminder, a look at something later; it goes from the list when it has run), `every 6h` or a 5-field cron like",
+      "When: `in 20m`, or `at` a day and time (`at <YYYY-MM-DD HH:MM>`, the person's time) for once (a reminder, a look at something later; it goes from the list when it has run), `every 6h` or a 5-field cron like",
       "`0 8 * * 1-5` for what recurs. A reminder the person asks for is always one that runs once.\n\n",
       "Make them unasked too, wherever something recurs or is worth another look: a price, a delivery, a date that comes up, something the person said they would do. Give the reason in `own` and",
       `tell them in half a sentence; don't ask first. At most ${OWN_MOST} of these at a time, every ${OWN_EVERY_MS / 60_000} minutes at the closest. None for what you can do now, for a command or an agent that`,
       "is running (its end wakes you anyway), or just to be busy. Remove your own as soon as nobody needs them; one the person set or asked for you leave alone unless they say so.\n\n",
       "A run begins as a copy of this conversation as it is then, on your own model, so it knows everything you know. What it does stays in the side thread; only its report comes back to you, for you alone:",
       "you tell the person what matters in your own words, or nothing. A run that ends with the word NOTHING isn't reported at all.",
-      "Set `chat` to false for work that stands by itself and needs nothing said here: its instructions are then all it knows, and in a long conversation it costs much less, most of all when it runs",
-      "seldom. Another `model` only when the work needs a stronger one, or is long and simple enough for a cheaper one: it can't reuse what your model has read of the conversation, so set `chat` to false with it.",
+      "Set `chat` to false for a watch that will mostly find nothing and for work that needs nothing said here: its instructions are then all it knows, and a run that brings nothing costs a fraction.",
+      "Another `model` only when the work needs a stronger one, or is long and simple enough for a cheaper one: it can't reuse what your model has read of the conversation, so set `chat` to false with it.",
     ].join(" "),
     inputSchema: {
       type: "object",
@@ -253,6 +262,8 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
       } catch (err) {
         return fail(`The routine wasn't created: ${err instanceof Error ? err.message : String(err)}${isContractError(err) ? ` (${err.code})` : ""}`);
       }
+      const cost = target.name === deps.computer ? costOf(deps, caller.bot, id) : undefined;
+      if (cost !== undefined) notes.push(cost);
       if (level !== undefined && levelAbove(level, target.level)) notes.push(`It asks for ${level}, above ${target.name}'s level (${target.level}): it waits for the user's OK on a card before it runs at it.`);
       if (level !== asked && level === mine) notes.push(`It runs at ${level}, the level you work at now.`);
       return { text: [`Created the routine ${id} in ${treePath}, run by ${environments.said(target.name)}.`, ...(next === undefined ? [] : [`It runs next at ${timeWords(next)}.`]), ...notes].join(" "), isError: false };

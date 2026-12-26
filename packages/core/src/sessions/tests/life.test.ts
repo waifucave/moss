@@ -305,6 +305,30 @@ describe("cache-timed compaction (§6.3, §6.1)", () => {
     } finally { setAccountProvidersSource(undefined); }
   });
 
+  test("a copy of the conversation that runs uses its cache: nothing compacts meanwhile, and the cache lives on from its last call", async () => {
+    const { host, clock } = hostOn();
+    const d = openBot(host);
+    const timed = new CacheTimedCompaction({ host, clock });
+    const { cacheTtlMs, leadMs } = DEFAULT_COMPACTION_POLICY;
+    await host.deliver("b_alpha", fromBot);
+    await flush();
+    d.end(usage(130_000));
+    await flush();
+    expect(timed.contextOf("b_alpha")).toBe(130_000);
+    clock.advance(60_000);
+    const over = timed.reading("b_alpha");
+    clock.advance(cacheTtlMs);
+    await flush();
+    expect([timed.dueAt("b_alpha"), d.compactions.length]).toEqual([undefined, 0]);
+    over(true);
+    expect([timed.cacheCold("b_alpha"), timed.dueAt("b_alpha")]).toEqual([false, clock.now() + cacheTtlMs - leadMs]);
+    // One that made no call leaves it as old as it was.
+    clock.advance(1_000);
+    timed.reading("b_alpha")(false);
+    expect(timed.dueAt("b_alpha")).toBe(clock.now() - 1_000 + cacheTtlMs - leadMs);
+    timed.close();
+  });
+
   test("a dropped one is tried again after the turn the user's message started", async () => {
     const { host, clock } = hostOn();
     const d = openBot(host);

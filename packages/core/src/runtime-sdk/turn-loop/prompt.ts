@@ -246,11 +246,15 @@ export const PROPOSE_LINE = "- When what the user asks is in an account or a ser
 /** Said where the level opens the environment (`fence/open-level.ts`): true of the commands, the file tools and every agent it starts. */
 export const OPEN_LINE = "- You work here as the user does: your shell commands run without a sandbox, in any folder, with the network and with the user's own signed-in tools (`git`, `gh`, `ssh`, cloud tools), and your file tools reach any folder too. Ordinary work runs at once. Unless the level is fully automatic, where nobody is asked, MOSS looks at anything else before it runs and asks the user on a card only for what is really risky: deleting or overwriting what can't be taken back, sending or publishing something, keys, money, system settings. So look before you delete or overwrite what you didn't make, and never put a key or a password in a message or a file others see. The same holds for the agents you start.";
 
-const howYouWork = (folders: FolderRequests, proposes = false, open = false): string => [
+/** Said where the bot talks by its tools: it looks after things by itself (the owner, 2026-12-26). When, how many and how they are kept is `Routine`'s own to say. */
+export const AHEAD_LINE = "- Look ahead by yourself. When something recurs or is worth another look later (a price, a delivery, a date, something the user said they would do), make a routine for it with Routine without being asked, and say so in half a sentence. Remove it once nobody needs it.";
+
+const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahead = false): string => [
   "<harness>",
   "How you work:",
   "- Your tools are listed with their descriptions. Some tools, skills and agent definitions aren't loaded yet: find them with Glossary (query) and load them with Glossary (load) before you use them.",
   ...(proposes ? [PROPOSE_LINE] : []),
+  ...(ahead ? [AHEAD_LINE] : []),
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
   "- When a choice is the user's to make, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with what doesn't depend on the answer, or end your turn; the answer arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
   "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session, and TaskStop stops a background agent.",
@@ -277,7 +281,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
   const instructions = defuseTags(i.bot.instructions.trim());
   return [
     whoBlock(i),
-    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true),
+    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true, i.ownThread === true),
     SAFETY,
     ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock(false, i.open === true)] : []),
     "<bot-instructions>",

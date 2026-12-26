@@ -1104,7 +1104,8 @@ export class RoutineEngine {
       }
       const quiet = l.routine.own === undefined && once ? 0 : this.lately(id).quiet, words = [
         ...(extra === undefined ? [] : [extra]),
-        ...(once && l.routine.own === undefined ? [] : ["[When it turns out that there is nothing the person or you need to know, end with the single word NOTHING: then nothing is reported.]"]),
+        // (One from before this was said runs with its own words alone, as it always did.)
+        ...(l.routine.chat === undefined || once && l.routine.own === undefined ? [] : ["[When it turns out that there is nothing the person or you need to know, end with the single word NOTHING: then nothing is reported.]"]),
         ...(once || quiet < QUIET_ASKS ? [] : [l.routine.own !== undefined
           ? `[Its last ${quiet} runs brought nothing. Decide now, with Routine: keep it, change it (when it runs, or what it looks at) or remove it.]`
           : `[Its last ${quiet} runs brought nothing. The person set it, so don't change or remove it: when it no longer has a use, say so in your report and ask whether to keep, change or remove it.]`]),

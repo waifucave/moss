@@ -2800,6 +2800,7 @@ export class BotSessionDriver implements SessionDriver {
 
   /** The copy this run begins with, saved under this session; null where there is none (its words then stand on what MOSS keeps). */
   async #copyChat(chat: string): Promise<CopiedChat | null> {
+    if (this.#ctx.copyInWords === true) return null;
     try {
       const base = await this.#d.chats?.get(chat)?.copyBase();
       if (base === undefined) return null;

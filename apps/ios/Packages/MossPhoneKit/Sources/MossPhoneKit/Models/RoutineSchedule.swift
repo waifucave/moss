@@ -13,6 +13,8 @@ public enum RoutineSchedule: Hashable, Sendable {
     case every(Int, Unit)
     /// Days as the engine counts them: 0 is Sunday.
     case at(hour: Int, minute: Int, days: Set<Int>)
+    /// One moment: it runs then, once, and goes from the list.
+    case once(Date)
     case written(String)
 
     public static let everyDay = Set(0...6)
@@ -20,7 +22,7 @@ public enum RoutineSchedule: Hashable, Sendable {
 
     public init(_ spec: String) {
         let line = spec.trimmingCharacters(in: .whitespacesAndNewlines)
-        self = Self.interval(line) ?? Self.clock(line) ?? .written(line)
+        self = Self.interval(line) ?? Self.clock(line) ?? Self.moment(line) ?? .written(line)
     }
 
     private static func interval(_ line: String) -> RoutineSchedule? {
@@ -28,6 +30,13 @@ public enum RoutineSchedule: Hashable, Sendable {
         guard parts.count == 2, parts[0] == "every", let unit = parts[1].last.flatMap({ Unit(rawValue: String($0)) }),
               let n = number(String(parts[1].dropLast()), 1...99_999) else { return nil }
         return .every(n, unit)
+    }
+    /// `at 2026-12-27T08:00:00Z`: the engine keeps the moment itself, whatever the person's clock said.
+    private static func moment(_ line: String) -> RoutineSchedule? {
+        guard line.hasPrefix("at ") else { return nil }
+        let text = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
+        for fraction in [false, true] { if let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: fraction)) { return .once(date) } }
+        return nil
     }
     private static func clock(_ line: String) -> RoutineSchedule? {
         let f = line.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -56,6 +65,7 @@ public enum RoutineSchedule: Hashable, Sendable {
         case .at(let hour, let minute, let days):
             let field = days == Self.everyDay ? "*" : days == Self.weekdays ? "1-5" : days.sorted().map(String.init).joined(separator: ",")
             return "\(minute) \(hour) * * \(field)"
+        case .once(let date): return "at \(date.formatted(.iso8601))"
         case .written(let line): return line.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
@@ -63,6 +73,7 @@ public enum RoutineSchedule: Hashable, Sendable {
         switch self {
         case .every(let n, _): return n > 0
         case .at(_, _, let days): return !days.isEmpty
+        case .once(let date): return date > .now
         case .written: return !spec.isEmpty
         }
     }
@@ -79,6 +90,9 @@ public enum RoutineSchedule: Hashable, Sendable {
             let which = days == Self.everyDay ? "Every day" : days == Self.weekdays ? "Weekdays" : days == [0, 6] ? "Weekends"
                 : ((days.sorted { ($0 + 6) % 7 < ($1 + 6) % 7 }).map { names[$0] }).joined(separator: ", ")
             return "\(which) at \(date.formatted(style))"
+        case .once(let date):
+            var style = Date.FormatStyle(date: .abbreviated, time: .shortened); style.locale = locale
+            return "Once, \(date.formatted(style))"
         case .written(let line): return line
         }
     }
@@ -126,4 +140,5 @@ extension HostRequest where Answer == PhoneRoutine {
 }
 extension HostRequest where Answer == Void {
     public static func runRoutine(_ id: String) -> Self { make("routine.runNow", ["id": id]) { _, _ in } }
+    public static func removeRoutine(_ id: String, bot: String) -> Self { make("routine.remove", ["bot": bot, "id": id]) { _, _ in } }
 }

@@ -359,6 +359,12 @@ export interface RoutineRow {
   state: "active" | "paused" | "waiting-for-ok" | "duplicate" | "bot-removed";
   /** Why MOSS paused it, while it stays paused. */
   pausedWhy?: string;
+  /** It runs once, then goes from the list. */
+  once?: true;
+  /** Its bot made it by itself: why, in the bot's words. */
+  own?: string;
+  /** Its runs of the last 30 days, and how many brought something. */
+  lately?: { runs: number; brought: number };
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
   /** The model its file names for its runs, and its effort; absent: its bot's own model runs it. */
@@ -624,6 +630,8 @@ export interface MossBridge {
   runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Pauses, resumes or edits a routine (`routine.edit`), after the person's own press; the engine's why on a refusal. */
   editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }>;
+  /** Takes a routine away for good (`routine.remove`), after the person's own press. */
+  removeRoutine?(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A bot's memory files and one file's text (`memory.list`, `memory.read`): read only. */
   botHome(bot: string, path: string): Promise<BotHomeView>;
   memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }>;
@@ -813,7 +821,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   routines: "none",
   routineInstructions: "none",
   runRoutine: "call",
-  editRoutine: "call",
+  editRoutine: "call", removeRoutine: "call",
   botHome: "none",
   memory: "none",
   botLooks: "none",

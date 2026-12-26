@@ -46,6 +46,12 @@ export function routineMethods(deps: { routines: RoutineEngine; phoneMay?: Phone
       const theirs = patch.paused === false && before?.own !== undefined && before.state === "paused" && routines.file(id)?.paused !== true;
       return { routine: await routines.edit(id, bot, { ...patch, unasked: null, ...(theirs ? { own: null } : {}) }) };
     }),
+    [M.routineRemove.name]: handler(M.routineRemove, async ({ bot, id }, ctx) => {
+      theWindowOrPhone(ctx, phoneMay, "remove a routine");
+      routines.read(id, bot);
+      await routines.remove(id);
+      return {};
+    }),
     [M.routineGet.name]: handler(M.routineGet, async ({ bot, id }, ctx) => {
       theWindowOrPhone(ctx, phoneMay, "read a routine's instructions");
       const read = routines.read(id, bot);

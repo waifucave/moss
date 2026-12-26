@@ -20,7 +20,9 @@ import { DELIVERY_ID_MAX, originOf, type DeliveredInput } from "../contracts/ses
 import { grantsInForce, type PluginRegistry } from "../contracts/plugin-registry";
 import type { PluginHost } from "../contracts/plugin-host";
 import { userSendMethods } from "../pill/rpc";
-import { CacheTimedCompaction, type CompactionPolicy } from "../sessions/compaction";
+import { cacheLifeMs, CacheTimedCompaction, type CompactionPolicy } from "../sessions/compaction";
+import { COPY_FULL, copyCostLine } from "../routines/copy-cost";
+import type { WhenSpec } from "../routines/once";
 import { DurableSessionHost, ENGINE_DELIVERY_PREFIX, NOT_DELIVERED_LABEL, notDeliveredText, type DurableSessionHostOptions } from "../sessions/durable-host";
 import { mainSessionIdFor } from "../sessions/ids";
 import { SessionGrants } from "../sessions/grants";
@@ -507,7 +509,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.canMount === undefined ? {} : { canMount: o.canMount }),
     ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),
     providerConsent: o.providerConsent ?? new BotProviderConsent(grants === undefined ? {} : { grants }),
-    defaultModel: o.defaultModel, cacheCold: (id) => compaction.cacheCold(id),
+    defaultModel: o.defaultModel, cacheCold: (id) => compaction.cacheCold(id), copyReads: (id) => compaction.reading(id),
+    nearlyFull: (id, model) => { const w = rowForTag(model)?.contextWindow?.value; return w !== undefined && compaction.contextOf(id) > COPY_FULL * w; },
     ...(o.relay === undefined ? {} : { relay: o.relay }),
     ...(hooks !== undefined ? { reattach: (views: SessionView[]) => hooks.reattach(views) } : o.reattach === undefined ? {} : { reattach: o.reattach }),
     ...(o.userHome === undefined ? {} : { userHome: o.userHome }),
@@ -597,6 +600,13 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const offQuestions = updates?.register({ name: "bot-questions", count: () => questions.broker.pendingCount() });
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
     home: o.home, computer: o.computer, routines, ...(o.environments === undefined ? {} : { environments: o.environments }),
+    copyCost: (bot: string, spec: WhenSpec, model: string | undefined) => {
+      const mine = bots.effective(bot).model, runsOn = model ?? mine, p = rowForTag(runsOn)?.pricing?.value;
+      return copyCostLine({
+        chat: compaction.contextOf(bots.mainSession(bot)), spec, ownModel: runsOn === mine, lifeMs: cacheLifeMs(mine),
+        ...(p?.inputPerMTokUsd === undefined || p.cacheReadPerMTokUsd === undefined ? {} : { prices: { input: p.inputPerMTokUsd, output: p.outputPerMTokUsd ?? 0, cacheRead: p.cacheReadPerMTokUsd, ...(p.cacheWritePerMTokUsd === undefined ? {} : { cacheWrite: p.cacheWritePerMTokUsd }) } }),
+      });
+    },
     mayOwn: (bot: string) => ownWorkOn(records?.get(bot)),
     computers: o.routines.computers ?? (() => [{ name: o.computer, level: computerLevel() }]),
     ...(o.routines.writeRemote === undefined ? {} : { writeRemote: o.routines.writeRemote }),

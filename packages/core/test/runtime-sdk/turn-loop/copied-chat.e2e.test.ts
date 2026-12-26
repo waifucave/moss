@@ -89,6 +89,20 @@ describe("a run that knows the conversation", () => {
     expect((await w.events(session)).some((e) => JSON.stringify(e).includes("inner-work"))).toBe(true);
   }, 120_000);
 
+  test("a conversation that is nearly full is shortened itself first, never by each run; where nothing of it can be, the run has it in words", async () => {
+    const w = await engine();
+    await talk(w);
+    const side = daemon!.mossParts.bots()!, size = side.compaction as unknown as { contextOf: () => number };
+    size.contextOf = () => 900_000;
+    const before = w.api.asked.length;
+    const { all } = await run(w, "alpha", undefined, { call: "Bash", input: { command: "echo one" } }, { say: "NOTHING" });
+    const compactions = side.host.history(w.bot).filter((r) => r.type === "driver" && r.event.type === "compaction" && r.event["phase"] === "ended").length;
+    expect([compactions, all.length]).toEqual([1, 2]);
+    expect(w.api.asked.slice(before).filter((a) => a.text.includes("Do alpha.")).length).toBe(2);
+    // (This one is far too short to shorten.)
+    expect(JSON.stringify(all[0]!.messages)).toContain("User: Tell me about row-two");
+  }, 120_000);
+
   test("without the conversation it knows its instructions alone, as every routine did", async () => {
     const w = await engine();
     await talk(w);

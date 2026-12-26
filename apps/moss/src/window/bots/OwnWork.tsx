@@ -1,6 +1,7 @@
 // A bot's page, "On its own" (the owner, 2026-12-24): whether it starts things by itself, and what it did over the last 30 days (`bot.looks`): the looks
 // that found nothing are one quiet line between, opened by a press. The phones have the same (`OwnWork.swift`, `OwnWork.kt`), and the same rows in their tests.
 import { useEffect, useState } from "react";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { bridge } from "../bridge";
 import { Pending, Waiting } from "../settings/card";
 import type { BotEdit, BotLookRow, BotRecordRow } from "../../shared/view";
@@ -93,7 +94,7 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
               <ul className="ma2-memory" data-looks>
                 {(all ? lines : lines.slice(0, LINES)).map((l) => "look" in l ? <Look key={l.look.at} look={l.look} /> : (
                   <li key={l.quiet[0]!.at} data-quiet-looks={l.quiet.length}>
-                    <button type="button" className="ma2-looks__quiet muted small" aria-expanded={open.has(l.quiet.at(-1)!.at)} onClick={() => fold(l.quiet.at(-1)!.at)}>{l.words}</button>
+                    <button type="button" className="ma2-looks__quiet muted small" aria-expanded={open.has(l.quiet.at(-1)!.at)} onClick={() => fold(l.quiet.at(-1)!.at)}>{l.words}<MossIcon name="chevron-right" size={12} /></button>
                     {open.has(l.quiet.at(-1)!.at) ? <ul className="ma2-memory">{l.quiet.map((q) => <Look key={q.at} look={q} />)}</ul> : null}
                   </li>
                 ))}

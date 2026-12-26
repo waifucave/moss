@@ -27,6 +27,7 @@ export const ACTION_ASKS: Readonly<Record<Action, Asks>> = {
   "account.signOut": "Sign out of your account here?",
   "routine.edit": "Change this routine?",
   "routine.runNow": "Run this routine now?",
+  "routine.remove": "Remove this routine?",
   "coding.set": (p) => (p.text === null ? "Remove this note?" : p.note === undefined ? "Change what your coding agent is told?" : "Change this note?"),
   "plugin.field": "Change this plugin's setting?",
   "plugin.setEnabled": (p) => (p.enabled === true ? "Turn this plugin on?" : "Turn this plugin off?"),

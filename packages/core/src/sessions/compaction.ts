@@ -44,11 +44,14 @@ export const HOUR_COMPACTION_POLICY: CompactionPolicy = { cacheTtlMs: 60 * 60_00
 export const compactionPolicyFor = (model: string | undefined): CompactionPolicy =>
   accountProviders().has((model === undefined ? undefined : providerOfTag(model)) ?? "") ? HOUR_COMPACTION_POLICY : DEFAULT_COMPACTION_POLICY;
 
+/** How long a model's prompt cache lives after its last use: the one place this engine asks. */
+export const cacheLifeMs = (model: string | undefined): number => compactionPolicyFor(model).cacheTtlMs;
+
 /** How far back from a log's end a start looks for the last turn, to know the cache's age after a restart. */
 const PRIME_SCAN = 500;
 
 export interface CacheTimedCompactionOptions {
-  host: Pick<DurableSessionHost, "tap" | "compact" | "get" | "list" | "history" | "length">;
+  host: Pick<DurableSessionHost, "tap" | "compact" | "get" | "list" | "history" | "length"> & { turnOrigin?(id: string): unknown };
   clock: Clock;
   /** A session's policy (its model's cache lifetime, and the settings); undefined: it never compacts on the clock. */
   policy?: (view: SessionView) => CompactionPolicy | undefined;
@@ -63,6 +66,8 @@ interface Tracked {
   /** The latest `contextTokens` a runtime event of the running turn gave. */
   turnContext?: number;
   timer?: TimerHandle;
+  /** The copies of it that run now (`reading`): each call of theirs uses its cache. */
+  copies?: number;
 }
 
 /** A `contextTokens` a record carries, if it carries one. */
@@ -91,6 +96,26 @@ export class CacheTimedCompaction {
     if (t === undefined || policy === undefined) return true;
     return this.#o.clock.now() >= t.lastCallAt + policy.cacheTtlMs;
   }
+
+  /** A copy of the conversation runs on its model (a routine's run that knows it): what it reads is this conversation's own cache, which lives on from its last
+   *  call. No compaction comes meanwhile. The answer says it is over; `used`: it made a call. */
+  reading(id: string): (used: boolean) => void {
+    const t = this.#track(id, 0);
+    t.copies = (t.copies ?? 0) + 1;
+    this.#disarm(id);
+    let over = false;
+    return (used) => {
+      if (over) return;
+      over = true;
+      t.copies = Math.max(0, (t.copies ?? 1) - 1);
+      if (used) t.lastCallAt = this.#o.clock.now();
+      const view = this.#o.host.get(id);
+      if (view !== undefined && this.#o.host.turnOrigin?.(id) === undefined) this.#arm(id, view);
+    };
+  }
+
+  /** The conversation's size at its last call, in tokens; 0 when none is known. */
+  contextOf(id: string): number { return this.#sessions.get(id)?.contextTokens ?? 0; }
 
   /** When the next cache-timed compaction is due, for the tests and the CLI. */
   dueAt(id: string): number | undefined {
@@ -174,7 +199,7 @@ export class CacheTimedCompaction {
     this.#disarm(id);
     const t = this.#sessions.get(id);
     const policy = this.#policy(view);
-    if (t === undefined || policy === undefined || t.contextTokens < policy.thresholdTokens) return;
+    if (t === undefined || policy === undefined || t.contextTokens < policy.thresholdTokens || (t.copies ?? 0) > 0) return;
     const now = this.#o.clock.now();
     // Already expired: nothing cached is left to save, and the next turn rebuilds without compacting.
     if (now >= t.lastCallAt + policy.cacheTtlMs) return;
