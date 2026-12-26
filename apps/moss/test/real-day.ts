@@ -88,7 +88,7 @@ export async function realDay(app: string, electron: string, pictures: string) {
     })) return;
     if (!await row("Start chatting", "the default bot opens", async () => {
       await w.click("[data-setup=next]");
-      await w.waitFor("the bot’s look", has("[data-setup-step=face] [data-setup=start], [data-setup=start]:enabled"));
+      await w.waitFor("the bot’s look", has("[data-setup-step=face] [data-setup=start]:enabled"));
       await w.click("[data-setup=start]");
       await w.waitFor("first conversation", "!" + has("[data-setup-step]") + " && " + has('[aria-label="Message MOSS"]'));
       return "MOSS opened with a message field";
@@ -240,11 +240,43 @@ export async function realDay(app: string, electron: string, pictures: string) {
       if (await w.eval(contains(".messages", "lavender"))) throw new Error("Did not see the handoff kept private");
       return "Brook received the handoff, which was absent from the chat";
     });
+    for (const [kind, name, trigger] of [
+      ["schedule", "Morning train", { schedule: "every 6h" }],
+      ["page", "Timetable", { trigger: { type: "page", url: "https://example.com/timetable", every: "1h" } }],
+      ["webhook", "Arrivals", { webhook: true }],
+    ] as const) {
+      await row("Ask for " + name, "a " + kind + " routine in the sidebar", async () => {
+        await open("brook", "Brook");
+        const start = home.fake.requests.length;
+        await send(call("Routine", { do: "create", name, instructions: "Report the train time.", ...trigger }));
+        const routine = await until(kind + " trigger saved", 45_000, async () => {
+          const list = await home.client.request<{ routines: { id: string; name: string; triggers: { type: string }[] }[] }>("routine.list", { bot: "brook" });
+          const found = list.routines.find(r => r.name === name && r.triggers.some(t => t.type === kind));
+          if (!found && home.fake.requests.slice(start).some(r => r.toolResult?.isError && r.toolResult.text.includes("Webhook triggers aren't available"))) throw new Error("Did not see webhook support on this engine");
+          return found;
+        });
+        await side("Routines");
+        const sel = '[data-routine="' + routine.id + '"]';
+        await w.waitFor("the saved routine", contains(sel, name));
+        if (kind === "schedule") {
+          await w.click(sel + " [data-routine-run]:enabled");
+          await until("a finished run", 90_000, async () => (await home.client.request<{ runs: { outcome: string }[] }>("routine.runs", { id: routine.id })).runs.find(r => r.outcome !== "running" && r.outcome !== "failed"));
+          await w.click(sel + " [data-routine-pause]");
+          await w.waitFor("paused", has(sel + "[data-paused=true]"));
+          await w.click(sel + " [data-routine-resume]");
+          await w.waitFor("resumed", has(sel + "[data-paused=false]"));
+        }
+        return name + " listed with the expected trigger" + (kind === "schedule" ? ", ran, paused and resumed" : " (creation only)");
+      });
+      await closeSide();
+    }
     await row("Ask MOSS for a coding session", "a coding session block", async () => {
       await open("alpha", "MOSS");
       const computer = (await home.client.request<{ computers: { name: string }[] }>("computer.list")).computers[0]!.name;
       mkdirSync(join(home.user, "notes"));
       await send("ACCEPTANCE-AGENT home/" + computer + "/notes");
+      const request = await until("a coding session or its approval", 60_000, async () => await w.eval(has(".messages .basic-session")) ? "opened" : (await card("alpha"))?.id);
+      if (request !== "opened") await w.pressApprove(request);
       await w.waitFor("a coding session", has(".messages .basic-session"), 60_000);
       return "A session block appeared";
     });
@@ -259,6 +291,54 @@ export async function realDay(app: string, electron: string, pictures: string) {
       await w.click(".bot-look .finder__done");
       await w.waitFor("changed name", has('textarea[aria-label="Message Fern Green"]'));
       return "The selected shape was saved and the message field says Fern Green";
+    });
+    await row("Choose another model for Brook", "the chosen model is saved and used", async () => {
+      await open("brook", "Brook");
+      await w.click('button[aria-label="Open the sidebar"]');
+      await w.click(".side__rail .side__last");
+      await w.waitFor("the model list", has("[data-model-picker] option:nth-child(3)"));
+      // Move one place down with the keyboard. The native picker writes only on Save.
+      const previous = await w.eval<string>("document.querySelector('[data-model-picker]').value");
+      await w.eval("document.querySelector('[data-model-picker]').focus()");
+      await key("ArrowDown", 40);
+      const picked = await w.waitFor<string>("new model selected", "(() => { const m = document.querySelector('[data-model-picker]').value; return m !== " + js(previous) + " && m; })()");
+      await w.click(".ma2-pick:has([data-model-picker]) button", "Save");
+      await until("changed model in the engine", 20_000, async () => (await records()).find(b => b.id === "brook" && b.model === picked));
+      await w.click("[data-bot-panel-close]");
+      await closeSide();
+      const start = home.fake.requests.length;
+      await send("ACCEPTANCE-TAG-MODEL");
+      await said("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-MODEL");
+      if (!home.fake.requests.slice(start).some(r => r.model === picked.split("/")[1] && r.lastUserText.includes("ACCEPTANCE-TAG-MODEL"))) throw new Error("Did not see the turn on the chosen model");
+      return "Brook answered on the selected model";
+    });
+    await row("Archive Brook and choose Bring back in Settings", "the face and its conversation come back", async () => {
+      await closeSide();
+      await open("brook", "Brook");
+      await w.click('button[aria-label="Open the sidebar"]');
+      await w.click(".side__rail .side__last");
+      await w.click('[data-bot-panel] [data-section="archive"]');
+      await w.click("[data-archive-bot=brook]");
+      await w.waitFor("archived bot gone", "!document.querySelector('[data-bot-row=brook]')");
+      await closeSide();
+      await w.click("[data-person]");
+      await w.click(".nav-item.account");
+      await w.click("[data-section=archived]");
+      await w.click("[data-archived-bot=brook] .cl-settings__button", "Bring back");
+      await w.waitFor("restored face", has("[data-bot-row=brook]"));
+      await w.click(".settings-layer .cl-settings__close");
+      await open("brook", "Brook");
+      await said("ACCEPTANCE-FAIL-DAY");
+      return "Bring back restored the face and its earlier answer";
+    });
+    await row("Change this environment’s approval level in Settings", "the selected level is in effect", async () => {
+      await w.click("[data-person]");
+      await w.click(".nav-item.account");
+      await w.click("[data-section=levels]");
+      await w.click('[role=radio][data-value="read-only"]');
+      await w.waitFor("read-only selected", has('[data-value="read-only"][aria-checked=true]'));
+      await w.click(".settings-layer .cl-settings__close");
+      return "Settings marked Read only";
     });
     await row("Quit and reopen MOSS", "four bots and the reply history return", async () => {
       w = await home.open();
