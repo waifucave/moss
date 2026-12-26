@@ -293,7 +293,11 @@ export function App() {
   const onListening = useCallback((on: boolean) => {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
   }, [botId]);
-  const corner = <><Bell notices={shownView.notices} cards={bellCards} bots={shownView.bots} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
+  const small = view.small === true && bot !== undefined;
+  const corner = small ? <>
+    <button type="button" className="small-stop" onClick={() => { void bridge().stopScreenWork?.(bot.id); }}><MossIcon name="stop" size={14} selected />Stop</button>
+    <button type="button" className="icon-button" aria-label="Make the window large again" title="Make the window large again" onClick={() => bridge().enlarge?.()}><MossIcon name="expand" size={17} /></button>
+  </> : <><Bell notices={shownView.notices} cards={bellCards} bots={shownView.bots} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
   if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
     return <MenuPreview key={menuScene} scene={menuScene} />;
   }
@@ -302,7 +306,7 @@ export function App() {
       // A press with the mouse on the strips, the bar or the bottom row does its work and leaves the keyboard where it was (the message
       // box): a button that kept it wore the keyboard's ring once the window was left and came back.
       if (e.target instanceof Element && e.target.closest(".rail-button, .round-button, .top-tab__close, .row") !== null) e.preventDefault();
-    }} data-keys={keysHeld ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && side.wide === true ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
+    }} data-keys={keysHeld ? "" : undefined} data-small={small ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && side.wide === true ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">

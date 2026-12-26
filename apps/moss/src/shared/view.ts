@@ -89,6 +89,8 @@ export interface MossView {
   engine?: string;
   /** Who uses an app or the screen of this computer now (the engine's `computers.atWork`), for the menu bar. Absent while nobody does. */
   atWork?: AtWork[];
+  /** The window is small in a corner now, while the bot it shows works with the screen (packages/app-release small-window.ts). */
+  small?: true;
   /** One plain notice for the person (the background host the engine gave up starting), or none. */
   notice?: string;
   /** What the home's setup needs (the engine's `setup.state`): the setup guide opens by itself while it isn't ready and
@@ -721,6 +723,10 @@ export interface MossBridge {
   /** Stops the bot's turn now (`session.interrupt`, background tasks keep running), after the person's own press; a question
    *  waiting in it is withdrawn. */
   stop(bot: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** The window is small and the person wants it large again. */
+  enlarge?(): void;
+  /** Stops the one that works with the screen for this bot, after the person's own press. */
+  stopScreenWork?(bot: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Opens a link of a bot's reply in the person's browser: http, https or mailto, after the person's own click. */
   openLink(url: string): Promise<boolean>;
   openCodingSession?(id: string): Promise<boolean>;
@@ -862,6 +868,8 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   answer: "none",
   skipQuestion: "none",
   stop: "none",
+  enlarge: "none",
+  stopScreenWork: "none",
   openLink: "none",
   openCodingSession: "none",
   codingSessions: "none",

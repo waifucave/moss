@@ -2723,7 +2723,7 @@ function smallWindowOf(win: BrowserWindow): SmallWindow {
   const made = new SmallWindow(win, {
     platform: process.platform, area: (b) => screen.getDisplayMatching(b).workArea,
     tell: (on) => { log(`window: ${on ? "small while an agent works with the screen" : "at its own size again"}`); runtime.rootPartMessage(id, { type: "small", on }); },
-    leftFullScreen: (then) => { win.once("leave-full-screen", then); },
+    leftFullScreen: (then) => { win.once("leave-full-screen", then); }, shown: () => headless || win.isVisible(),
   });
   smallWindows.set(id, made);
   win.once("closed", () => { made.closed(); smallWindows.delete(id); });

@@ -48,6 +48,8 @@ export interface SmallWindowDeps {
   tell(small: boolean): void;
   /** Calls back once the window has left full screen. */
   leftFullScreen(then: () => void): void;
+  /** Whether the person has it on the screen (a run without a screen says so itself). */
+  shown?(): boolean;
   backMs?: number;
 }
 
@@ -76,7 +78,7 @@ export class SmallWindow {
     clearTimeout(this.#back);
     this.#back = undefined;
     this.#now = `${use.session} ${use.since}`;
-    if (this.#was !== undefined || this.#now === this.#alone || !this.win.isVisible() || this.win.isMinimized()) return;
+    if (this.#was !== undefined || this.#now === this.#alone || !(this.o.shown?.() ?? this.win.isVisible()) || this.win.isMinimized()) return;
     this.#small();
   }
 

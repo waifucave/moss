@@ -26,7 +26,7 @@ const KEEP: RegExp[] = [
   /^updater: the engine was still answering after 15 s; installing anyway$/,
   // CI's acceptance only (xvfb-visible.ts, folded out of a release build): which display the window is shown on, or why it isn't.
   /^window: visible-on-xvfb(?:: :\d{1,9} is served by Xvfb; the windows are real visible ones| asked for but not taken \((?:not Linux|CI is not true|no DISPLAY|the server on \S+ is (?:not known|\S+), not Xvfb)\); the windows stay as a headless run has them)$/,
-  /^window: (?:shown while headless|the test seam says MOSS's window is (?:in front|not in front))$/,
+  /^window: (?:shown while headless|small while a bot works with the screen|at its own size again|the test seam says MOSS's window is (?:in front|not in front))$/,
   /^window: refused a request off MOSS's own schemes \([a-z][a-z0-9+.-]{0,20}\)$/,
   /^sealed: refusing a sealed load \(no channel\)$/,
   /^picture: input refused \(watch only\): a [a-z]{1,12} on the bot's screen reaches nothing$/,

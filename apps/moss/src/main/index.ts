@@ -7,7 +7,7 @@ import { MenuPanel } from "./menu-panel";
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
@@ -26,6 +26,7 @@ import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
+import { SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { bringWindowForward, KeptNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
@@ -644,6 +645,12 @@ let windowSession: Session | undefined;
 /** What is behind the window's page (window-plan.ts): the page reads it (sync, at its start) and is told when it changes. */
 let windowMaterial: Material = "none";
 
+/** The window goes small in a corner while the bot it shows works with this computer's screen, and comes back as it was (small-window.ts). */
+let smallWindow: SmallWindow | undefined;
+function followScreenUse(): void {
+  smallWindow?.follow(useShown(engine.screenUses, "bot" in showing ? { bot: showing.bot } : {}));
+}
+
 async function openWindow(): Promise<BrowserWindow> {
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
     if (!headless) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); }
@@ -680,6 +687,14 @@ async function openWindow(): Promise<BrowserWindow> {
   });
   mainWindow = win;
   pageAsked = false;
+  const small = smallWindow = new SmallWindow(win, {
+    platform: process.platform, area: (b) => screen.getDisplayMatching(b).workArea,
+    tell: (on) => { log(`window: ${on ? "small while a bot works with the screen" : "at its own size again"}`); engine.setSmall(on); },
+    leftFullScreen: (then) => { win.once("leave-full-screen", then); }, shown: () => headless || win.isVisible(),
+  });
+  win.once("closed", () => { small.closed(); if (smallWindow === small) { smallWindow = undefined; engine.setSmall(false); } });
+  // One that comes out of the Dock, or is shown again, while the bot still works.
+  for (const ev of ["restore", "show"] as const) win.on(ev as "show", followScreenUse);
   wireWindow(win, false);
   win.once("ready-to-show", () => {
     startClock.at("window ready to show");
@@ -1062,7 +1077,9 @@ function wireBridge(): void {
     showing = typeof a.bot === "string" ? { bot: a.bot } : { page: typeof a.page === "string" ? a.page : "none" };
     if (typeof a.bot === "string" && engine.hasBot(a.bot)) { lastBot = a.bot; placeOpened(); }
     pushPresence();
+    followScreenUse();
   });
+  on("moss:enlarge", (w) => { if (w === mainWindow) smallWindow?.enlarge(); });
   handle("moss:conversation", (_w, a) => {
     const bot = str(a.bot, 64);
     if (bot === undefined) throw new Error("bad bot");
@@ -1519,6 +1536,12 @@ function wireBridge(): void {
     if (!personPressed(w)) return { ok: false, why: "Stop goes only right after your own click." };
     return engine.stop(bot);
   });
+  handle("moss:stop-screen-work", (w, a) => {
+    const bot = str(a.bot, 64);
+    if (bot === undefined) return { ok: false, why: "No bot." };
+    if (!personPressed(w)) return { ok: false, why: "Stop goes only right after your own click." };
+    return engine.stopScreenWork(bot);
+  });
   // A link in a bot's reply: the person's own click, an http, https or mailto address only, opened in their browser.
   handle("moss:coding-sessions", (_w, a) => {
     if (!Array.isArray(a.ids) || a.ids.length > 64 || !a.ids.every(sessionKey)) return undefined;
@@ -1574,6 +1597,7 @@ function wireBridge(): void {
   });
 
   engine.onView((v) => {
+    followScreenUse();
     menuPanel?.update(v);
     const rows = headless ? undefined : botIconRows(v);
     if (rows !== undefined) iconMenu.show(rows);
