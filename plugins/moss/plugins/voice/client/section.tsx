@@ -34,8 +34,8 @@ const pickable = (l: Listener): boolean => l.ready || l.unsaid === true;
 
 /** What a list is for: its title, what stands behind its question mark, and where what is said goes. */
 interface About { label: string; help: string; goes: string }
-const LISTENS: About = { label: S.listens, help: S.listensDetail, goes: S.listensGoes };
-const TALKS: About = { label: S.talksThrough, help: S.talksThroughDetail, goes: S.talksGoes };
+const LISTENS: About = { get label() { return S.listens; }, get help() { return S.listensDetail; }, get goes() { return S.listensGoes; } };
+const TALKS: About = { get label() { return S.talksThrough; }, get help() { return S.talksThroughDetail; }, get goes() { return S.talksGoes; } };
 
 /** Who does it, one a line, all he could have: the name, its own sentence behind a question mark, and what it costs. One that can't now stands there grey: a
  *  press on one that waits for his key alone takes the key (`onKey`; `entering` is where it is typed, when that is here), on any other it says why. */
