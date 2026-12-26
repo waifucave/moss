@@ -417,6 +417,8 @@ async function botCardRows(both: Engine[]): Promise<void> {
     await w.click('.side__rail button[aria-label="Routines"]');
     const tide = '.side [data-routine="r_thetide1"]';
     check("a_bots_routine_is_shown_on_the_other_environment", await w.waitFor<string>("the routine's row", `document.querySelector(${J(tide)})?.textContent ?? null`, 30_000).then((t) => t.includes(`on ${main.name}`), (e) => { row("moss_routine", why(e)); return false; }));
+    await w.click(`${tide} [data-routine-edit]`, "Edit");
+    await w.waitFor("its form", `!!document.querySelector(${J(`${tide} [data-routine-run]`)}) || null`, 20_000);
     await w.click(`${tide} [data-routine-run]`, "Run now");
     check("run_now_pressed_there_runs_it_where_it_lies", await until("its run", 60_000, async () => (await main.app.request<{ runs: unknown[] }>("routine.runs", { id: "r_thetide1" })).runs.length > 0).then(() => true, () => false));
   } catch (e) {

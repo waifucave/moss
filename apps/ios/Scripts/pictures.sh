@@ -525,6 +525,9 @@ for AP in light dark; do
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS bot-routines-largest -screen conversation -open alpha -settingsTab routines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
+  shoot $AP moss $MOSS bot-routine-new -screen conversation -open alpha -settingsTab routine-new
+  shoot $AP moss $MOSS agents -screen conversation -open alpha -settingsTab agents
+  shoot $AP moss $MOSS agents-largest -screen conversation -open alpha -settingsTab agents -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
   shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions

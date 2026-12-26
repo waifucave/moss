@@ -1,6 +1,6 @@
 import type { LibraryFilter, LibraryFrom, LibraryKind, LibrarySort } from "./types";
 
-const FROM: Record<LibraryFrom, string> = { all: "All", sessions: "From agents", own: "Yours" };
+const FROM: Record<LibraryFrom, string> = { all: "All", sessions: "From agents", own: "Yours", "by.bots": "From your bots", "by.sessions": "From sessions", "by.person": "Yours" };
 const SORTS: Record<LibrarySort, string> = { newest: "Newest first", oldest: "Oldest first", name: "By name" };
 const FILTERS: Record<LibraryFilter, string> = { all: "All types", page: "Pages", document: "Documents", sheet: "Sheets", slides: "Slides", picture: "Pictures", video: "Videos", other: "Other" };
 const KINDS: Record<LibraryKind, string> = { page: "Page", document: "Document", sheet: "Sheet", slides: "Slides", picture: "Picture", video: "Video", sound: "Sound", file: "File" };
@@ -10,6 +10,7 @@ export const L = {
   search: "Search",
   from: FROM,
   whose: "Whose",
+  bots: "All bots",
   sort: "Sort",
   sorts: SORTS,
   filters: "Type",

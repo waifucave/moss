@@ -130,20 +130,27 @@ final class BotTopUITests: XCTestCase {
         let tab = app.otherElements["phone-tabs"].buttons["Routines"]
         XCTAssertTrue(tab.waitForExistence(timeout: 30))
         tab.tap()
-        let options = app.buttons["Options for Morning summary"]
-        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        let edit = app.buttons["Edit Morning summary"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
         let row = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary' AND label CONTAINS %@", words)).firstMatch }
-        options.tap()
-        app.buttons["Run now"].firstMatch.tap()
+        // The edit sign opens it; Run now and Pause stand in there, under the fields.
+        func press(_ id: String) {
+            edit.tap()
+            let button = app.buttons[id]
+            XCTAssertTrue(app.textFields["routine-name"].waitForExistence(timeout: 15))
+            for _ in 0..<6 where !button.exists || !button.isHittable { app.swipeUp() }
+            button.tap()
+        }
+        press("routine-run")
         XCTAssertTrue(row("Running now").waitForExistence(timeout: 15))
-        options.tap()
-        app.buttons["Pause"].firstMatch.tap()
-        // The page shows one kind at a time since 2026-12-24: a paused one leaves Active and stands under Paused.
-        XCTAssertTrue(options.waitForNonExistence(timeout: 15))
-        app.buttons["Paused"].firstMatch.tap()
+        press("routine-pause")
         XCTAssertTrue(row("Paused").waitForExistence(timeout: 15))
-        options.tap()
-        app.buttons["Edit"].firstMatch.tap()
+        // Under Active it isn't any more, under Paused it is.
+        app.buttons["Active"].firstMatch.tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 15))
+        app.buttons["Paused"].firstMatch.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 15))
+        edit.tap()
         let name = app.textFields["routine-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["Save"].isEnabled, "nothing is changed yet")
@@ -266,11 +273,20 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(ask.waitForExistence(timeout: 10))
         ask.buttons["Delete"].tap()
         XCTAssertTrue(plan.waitForNonExistence(timeout: 10))
+        // A tab shows one kind alone; the search goes over the names.
+        app.buttons["Tables"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["library-Harbour.jpg"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(budget.waitForExistence(timeout: 10))
+        app.buttons["All"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["library-Harbour.jpg"].waitForExistence(timeout: 10))
         let field = app.textFields["library-search"]
         field.tap()
         field.typeText("budget")
         XCTAssertTrue(app.buttons["library-Harbour.jpg"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(budget.exists)
+        // One of a session leads to it.
+        budget.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Go to session"].firstMatch.waitForExistence(timeout: 10))
     }
 
     /// A list longer than the screen: its last line comes to rest above the search over the tab row.

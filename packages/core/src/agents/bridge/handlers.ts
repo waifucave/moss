@@ -18,7 +18,7 @@ export interface BridgeHandlers {
   /** The session's bot, for the hello's caller. */
   sessionInfo(sessionId: string): { bot?: string } | undefined;
   tools(sessionId: string): Promise<{ tools: BridgeToolDef[]; instructions: string }>;
-  call(sessionId: string, call: { callId: string; tool: string; input: unknown }): Promise<{ content: unknown[]; isError: boolean }>;
+  call(sessionId: string, call: { callId: string; tool: string; input: unknown }, descriptionShown?: string): Promise<{ content: unknown[]; isError: boolean }>;
   /** `said`: what the agent's `SendMessage` answers (where it went and what became of it); without it, "Sent.". */
   sendMessage(sessionId: string, m: { text: string; to?: string }): Promise<void | { said: string }>;
   /** `ListSessions`: the sessions this session's `SendMessage` would deliver to (spec §9.5), and no others. */

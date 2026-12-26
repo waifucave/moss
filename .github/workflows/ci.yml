@@ -132,10 +132,11 @@ jobs:
   # Which areas this change touches. A pull request compares its merge commit with the base it merges into, and a
   # merge-queue group its head with the main it was built on (every PR in the group); a push to main and a manual run
   # take every area, and so does a group whose base can't be fetched.
+  # A landing whose very content a full run has tested takes none (the step `asked`).
   changes:
     name: changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
     # `actions: write` for this job alone: the steps below that cancel the lane's queued runs on older heads and dispatch the workflow its own
     # run covers (scripts/ci/lane-runs.ts); every other job keeps the workflow's read-only token.
     permissions:
@@ -190,6 +191,10 @@ jobs:
       parts: ${{ steps.areas.outputs.parts }}
       long_too: ${{ steps.areas.outputs.long_too }}
       expected_jobs: ${{ steps.areas.outputs.expected_jobs }}
+      # A landing's (scripts/ci/proven.ts), empty in every other run and whenever everything runs: who has tested this very content, or will (`left_to`), and
+      # the run that has when it is tested in full all the same (`repeats`, one proven landing in ten).
+      left_to: ${{ steps.asked.outputs.left_to }}
+      repeats: ${{ steps.asked.outputs.repeats }}
       # The acceptance units this run starts (a JSON list: the matrix of `acceptance` and `acceptance-linux`) and what the run says
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
       acceptance_units: ${{ steps.areas.outputs.acceptance_units }}
@@ -206,10 +211,56 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # Main doesn't test the same content twice (the owner, 2026-12-24): whether a full run of lane-int/moss has tested exactly what this landing would put on
+      # main, all of it and green, and for a pull request whether its content is a commit of lane-int/moss, which the queue then tests (scripts/ci/proven.ts).
+      # Main's OWN copy of the script answers, never the landing's: that is only looked at, commits and trees, nothing run from it. (Behind another landing it
+      # is the copy of the one in front, which lands first or takes this one out of the queue with it.) The answer is the step's outputs. Without one, whatever
+      # went wrong, everything runs, and so it does in a group's run started again. In this job and not in one before it: on a full GitHub every job waits ten
+      # minutes for its machine.
+      - name: Main's own copy of the scripts
+        id: mains
+        if: (github.event_name == 'merge_group' && github.run_attempt == '1') || (github.event_name == 'pull_request' && github.base_ref == 'main')
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          path: mains-copy
+          persist-credentials: false
+
+      - name: Whether this very content has been tested already
+        id: asked
+        if: steps.mains.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 4
+        working-directory: mains-copy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          git fetch -q --no-tags --depth=1 origin "$HEAD_SHA"
+          # lane-int/moss's commits without their files, in a place of their own: git dies fetching them into a copy that holds one of them already (2026-12-26).
+          line="$RUNNER_TEMP/line"
+          git init -q --bare "$line"
+          git -C "$line" remote add origin "https://github.com/$REPO"
+          git -C "$line" fetch -q --no-tags --depth=600 --filter=tree:0 origin "+refs/heads/lane-int/moss:refs/remotes/origin/lane-int/moss"
+          bun scripts/ci/proven.ts --repo "$REPO" --head "$HEAD_SHA" --base "$BASE_SHA" --event "$EVENT" --line "$line" --run "$GITHUB_RUN_ID"
+
+      # (By this step a later landing knows the run for a repeat: proven.ts REPEAT_STEP.)
+      - name: One proven landing in ten is tested in full all the same
+        if: steps.asked.outputs.repeats != ''
+        env:
+          REPEATS: ${{ steps.asked.outputs.repeats }}
+        run: echo "$REPEATS has tested exactly this content. This run tests it again, all of it, to show that the two agree."
+
       - name: Which areas changed
         id: areas
         env:
           EVENT: ${{ github.event_name }}
+          LEFT_TO: ${{ steps.asked.outputs.left_to }}
           ONLY: ${{ github.event.inputs.only }}
           SCOPE: ${{ github.event.inputs.scope }}
           BASE: ${{ github.event.inputs.base }}
@@ -231,13 +282,15 @@ jobs:
           fi
           # The parked areas take only their own sources from the diff (the lane's base, or the pull request's or group's); `parked: true` runs them.
           parked=""; [ "$PARKED_IN" = true ] && parked="--parked"
-          case "$EVENT" in
-            pull_request) bun scripts/ci-changes.ts --queue --base HEAD^1 --why "a pull request" ;;
+          case "$EVENT${LEFT_TO:+, left}" in
+            # A landing whose very content has been tested, or a pull request the queue tests: no area.
+            "pull_request, left" | "merge_group, left") bun scripts/ci-changes.ts --left --queue --event "$EVENT" --why "that is left to $LEFT_TO" ;;
+            pull_request) bun scripts/ci-changes.ts --queue --event pull_request --base HEAD^1 --why "a pull request" ;;
             # A merge-queue group is the full run: every area and every acceptance unit (the parked areas only for their own sources
             # changed since the main the group was built on, as in a manual run of everything).
             merge_group)
               git fetch --no-tags --depth=1 origin "$GROUP_BASE" || true
-              bun scripts/ci-changes.ts --all --queue --parked-base "$GROUP_BASE" --why "a merge-queue group runs everything" ;;
+              bun scripts/ci-changes.ts --all --queue --event merge_group --parked-base "$GROUP_BASE" --why "a merge-queue group runs everything" ;;
             # A push to an integration branch runs the tip checks only; the full run is the queue's and the twice-a-day one's.
             push) bun scripts/ci-changes.ts --tip --why "a push to an integration branch" ;;
             # A manual run of the acceptance alone: no change, so no area but the acceptance run (every unit of it).
@@ -4274,25 +4327,17 @@ jobs:
         working-directory: apple/Cowork/WinterCoworkLibkrun
         run: python3 -I -B tests/test_queue_guards.py
 
-  # A TRIAL (the owner, 2026-12-24: main doesn't test the same content twice): says for a landing which run has already tested exactly this content, the
-  # whole of it and green, or why there is no such proof (scripts/ci/proven.ts), and names the last run of the kinds the gate doesn't ask for (the phones,
-  # the Windows acceptance and the rest) with what was red. Everything runs all the same: no job and no gate reads this one.
-  # The scripts are main's own copy, never the landing's; what they judge is fetched beside it (commits and trees, nothing run from it).
-  already-tested:
-    name: already tested? (a trial, nothing is skipped)
+  # For whoever lands: the last run of each kind the gate doesn't ask for (the phones, the Windows acceptance and the rest) with what was red in it, in this
+  # run's summary (scripts/ci/reds.ts, main's own copy). It says and holds up nothing: no job and no gate waits for it.
+  unasked:
+    name: what the gate does not ask for, as it last ran
     if: github.event_name == 'merge_group' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15 # not measured: new with this trial
+    timeout-minutes: 15
     continue-on-error: true
     permissions:
       contents: read
       actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      REPO: ${{ github.repository }}
-      HEAD_SHA: ${{ github.sha }}
-      BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
-      EVENT: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -4303,25 +4348,16 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      - name: Whether main's copy has the trial's scripts yet
-        id: copy
-        run: |
-          if [ -f scripts/ci/proven.ts ]; then echo "there=true" >> "$GITHUB_OUTPUT"
-          else echo "::notice title=already tested::main has no copy of scripts/ci/proven.ts yet: nothing can be said before the next landing"; fi
-
-      - name: A run that tested exactly this
-        if: steps.copy.outputs.there == 'true'
-        run: |
-          git fetch -q --no-tags --depth=1 origin "$HEAD_SHA"
-          git fetch -q --no-tags --depth=600 --filter=tree:0 origin "+refs/heads/lane-int/moss:refs/remotes/origin/lane-int/moss"
-          bun scripts/ci/proven.ts --repo "$REPO" --head "$HEAD_SHA" --base "$BASE_SHA" --event "$EVENT"
-
       - name: The last run of what the gate doesn't ask for
-        if: ${{ !cancelled() && steps.copy.outputs.there == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: bun scripts/ci/reds.ts --repo "$REPO" --unasked --summary "$GITHUB_STEP_SUMMARY"
 
   # The one check branch protection needs: it passes when every job above passed or was skipped because this change
   # does not touch its inputs, and fails when any failed or was cancelled.
+  # For a pull request and a merge-queue group it knows which jobs the run was to start (`expected_jobs`): one of those that was skipped is not green. A group
+  # whose content a full run has tested starts none but names and layout, and is green because of that run alone, which has to be named.
   # computers-windows and computers-windows-packaged are among them: two engines on one Windows runner, whose rows also hold how long an engine's main
   # thread may stand still, so a change that stops it for seconds on Windows doesn't land.
   gate:
@@ -4337,10 +4373,32 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           EXPECTED: ${{ needs.changes.outputs.expected_jobs }}
           AT_ONCE: ${{ needs.changes.outputs.at_once }}
+          EVENT: ${{ github.event_name }}
+          LEFT_TO: ${{ needs.changes.outputs.left_to }}
+          REPEATS: ${{ needs.changes.outputs.repeats }}
+          RUNS: ${{ github.server_url }}/${{ github.repository }}/actions/runs/
+          RUN_ID: ${{ github.run_id }}
         run: |
-          if [ "$AT_ONCE" = true ]; then
-            # A skipped alternative is normal. A job that was actually selected must have passed.
-            echo "$NEEDS" | jq -e --argjson expected "$EXPECTED" '. as $jobs | ($expected | length > 0) and all($expected[]; $jobs[.].result == "success")' > /dev/null
-          fi
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null
+          green=true
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null || green=false
+          if [ "$AT_ONCE" = true ] || [ "$EVENT" = merge_group ] || [ "$EVENT" = pull_request ]; then
+            # A skipped alternative is normal. A job that was actually selected must have passed.
+            open="$(echo "$NEEDS" | jq -r --argjson expected "$EXPECTED" '. as $jobs | if ($expected | length) == 0 then "all of it, as no job is named" else [$expected[] | select($jobs[.].result != "success")] | join(", ") end')" || open="all of it, as its plan is missing"
+            [ -z "$open" ] || { echo "::error title=gate::of what this run was to test has not passed: $open"; green=false; }
+          fi
+          case "$EVENT${LEFT_TO:+, left}" in
+            "merge_group, left")
+              id="${LEFT_TO#"$RUNS"}"
+              if [ "$id" = "$LEFT_TO" ] || [ -z "$id" ] || [ -n "${id//[0-9]/}" ]; then echo "::error title=gate::the tests were left out and no run is named that did them"; green=false
+              elif $green; then echo "::notice title=gate::Green because of $LEFT_TO alone, which tested exactly this content, all of it. This run tested nothing again."; fi ;;
+            # With nothing left out a group runs everything.
+            merge_group) echo "$EXPECTED" | jq -e 'index("acceptance") != null' > /dev/null || { echo "::error title=gate::this group ran less than everything and names no run that has tested it"; green=false; } ;;
+            "pull_request, left") if $green; then echo "::notice title=gate::This check tested nothing itself. It leaves that to $LEFT_TO."; fi ;;
+          esac
+          if [ -n "$REPEATS" ] && $green; then
+            echo "::notice title=one proven landing in ten::Tested in full though $REPEATS had tested exactly this content: both are green."
+          elif [ -n "$REPEATS" ]; then
+            echo "::error title=one proven landing in ten::$REPEATS was green for exactly this content and this run is not. Unless this run was only ended from outside, every landing now runs in full until somebody has looked and added $RUN_ID to scripts/ci/repeats-looked-at.json with what it was."
+          fi
+          $green

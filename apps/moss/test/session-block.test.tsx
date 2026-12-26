@@ -84,6 +84,14 @@ describe("the blocks", () => {
     r.unmount();
   });
 
+  test("among a bot's agents a page gives what it read itself: a task stands there as they do, with nothing to open", () => {
+    const at = (id: string, more = {}) => h(SessionBlock, { key: id, session: { id, title: "A copy of it" }, now: { id, computer: "Studio", state: "Running", ...more } });
+    const r = render(h(Fragment, null, at("t1", { title: "Compare the insurers", task: true }), at("a1", { title: "Read the receipts" })));
+    const [task, agent] = [...r.container.querySelectorAll<HTMLButtonElement>(".basic-session")];
+    expect([task!, agent!].map((b) => [b.querySelector(".basic-session__name")!.textContent, b.disabled, b.querySelector("[data-moss-icon=open]") !== null])).toEqual([["Compare the insurers", true, false], ["Read the receipts", false, true]]);
+    r.unmount();
+  });
+
   test("a press that opens nothing is told in the row", async () => {
     const { r, words, press } = await draw([{ id: "c1", computer: "Studio" }], false);
     await press(0);
