@@ -39,15 +39,6 @@ class MacBusy(unittest.TestCase):
         self.assertIn("indexer 200 %", said)
         self.assertNotIn("MOSS", said)
 
-    def test_the_wait_ends_when_the_mac_has_room_twice_and_at_its_limit(self):
-        now = [0.0]
-        def go(looks):
-            now[0] = 0.0
-            left = iter(looks)
-            return busy.settle(20, look=lambda: next(left, 5.0), clock=lambda: now[0], wait=lambda s: now.__setitem__(0, now[0] + s))
-        self.assertTrue(go([3.0, 60.0, 10.0, 70.0, 80.0]))
-        self.assertFalse(go([3.0, 60.0, None]))
-
 
 if __name__ == "__main__":
     unittest.main()

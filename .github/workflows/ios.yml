@@ -274,13 +274,8 @@ jobs:
           xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$SIM" -enumerate-tests -test-enumeration-style flat -test-enumeration-format json -test-enumeration-output-path "$RUNNER_TEMP/tests.json" | tail -3
           python3 -I Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 6 > "$RUNNER_TEMP/part.txt"
           cat "$RUNNER_TEMP/part.txt"
-      # The simulator says it is started long before its first start is over: the tests began at a load of 500 to 700, and 27 first tries failed in
-      # the first two minutes of their part (24 to 26 December). They begin when the Mac has room.
-      - &room
-        name: Wait until the Mac has room
-        run: |
-          Scripts/runner-load.sh
-          python3 -I Scripts/mac-busy.py settle 300
+      - name: Runner load
+        run: Scripts/runner-load.sh
       - name: UI tests and accessibility audits
         id: ui
         # Before the job's own limit: a job stopped at its limit loses its whole log, and with it the name of the test that hung. Stopped here, the next
@@ -349,7 +344,6 @@ jobs:
       - *fetch
       - *unpack
       - *boot
-      - *room
       - name: Selected UI tests (quick)
         id: quick_ui
         # Before the job's own limit, which would take the log with it.

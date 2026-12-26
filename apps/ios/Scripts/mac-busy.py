@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""What keeps a runner's Mac busy while its simulator starts and while the UI tests run (.github/workflows/ios.yml).
+"""What keeps a runner's Mac busy while the UI tests run (.github/workflows/ios.yml).
 
-  mac-busy.py settle <most seconds>     waits until the Mac has room again after the simulator's first start; never fails
   mac-busy.py sample <file>             writes a look every 5 s until it is ended: the processor time each program took, memory, swap
   mac-busy.py report <file> <xcodebuild log>   prints it, minute by minute, and closer for each test that failed or has no result
 
-Tests that usually take 20 s sometimes stand almost still for minutes while the app does what it always does (26 of 72 second tries between 24 and
-26 December): who took the Mac in that time was written nowhere.
+Tests that usually take 20 s sometimes stand almost still for minutes while the app does what it always does. The first run that wrote this down
+(51869240918) named it: in half of the simulators, once, all of iOS's wallpaper programs (`…PosterExtension`) start together, and little else gets on.
+Waiting for a calm Mac before the tests is no way round it: over the first five minutes none of twelve Macs had a tenth of its processors free.
 """
 import json
 import os
@@ -84,27 +84,6 @@ def sample(path):
             before, last = now, at
 
 
-def idle():
-    """How much of the processors is free, in percent, over two seconds."""
-    seen = re.findall(r"([\d.]+)% idle", out("top", "-l", "2", "-s", "2", "-n", "0"))
-    return float(seen[-1]) if len(seen) > 1 else None
-
-
-def settle(most, look=idle, clock=time.time, wait=time.sleep):
-    """Two looks one after the other with half of the processors free."""
-    start, free, seen = clock(), 0, []
-    while clock() - start < most:
-        now = look()
-        seen.append(now)
-        free = free + 1 if now is not None and now >= 50 else 0
-        if free == 2:
-            print("MAC BUSY: room after %d s (free: %s %%)" % (clock() - start, " ".join("?" if s is None else "%d" % s for s in seen)))
-            return True
-        wait(2)
-    print("MAC BUSY: still no room after %d s, the tests begin all the same (free: %s %%)" % (clock() - start, " ".join("?" if s is None else "%d" % s for s in seen)))
-    return False
-
-
 def tests(log):
     """[(name, how it ended, from, to)] for the tests that failed or have no result; `to` is None where the log ends first."""
     found, name, begun = [], None, None
@@ -160,9 +139,7 @@ def report(looks, log):
 
 
 def main(argv):
-    if len(argv) == 3 and argv[1] == "settle":
-        settle(float(argv[2]))
-    elif len(argv) == 3 and argv[1] == "sample":
+    if len(argv) == 3 and argv[1] == "sample":
         sample(argv[2])
     elif len(argv) == 4 and argv[1] == "report":
         looks = []
