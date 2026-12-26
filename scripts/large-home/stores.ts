@@ -25,7 +25,14 @@ export async function profile(root: string) {
       return values;
     };
     for (let i = 0; i < 3; i++) {
-      measure("daily_real", () => db.dailyRealTotals(source, 0));
+      const want = measure("daily_real", () => db.dailyRealTotals(source, 0));
+      let longest = 0, last = performance.now();
+      const tick = () => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; };
+      const timer = setInterval(tick, 5);
+      const got = await time("usage_ingest", () => db.daysForIngest(source)).finally(() => clearInterval(timer));
+      tick();
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error("daily totals changed");
+      report("usage_read", { same: true, rows: got.length, longestGapMs: Math.round(longest) });
       measure("grouped_day", () => db.recordsGrouped(to - day, to, [source], day / 24));
       measure("all_hours", () => db.hourly(0, to, [source]));
       measure("one_day", () => db.storedRows(source, false, to - day, to));
@@ -33,7 +40,7 @@ export async function profile(root: string) {
       measure("sources", () => db.knownSources());
     }
   } finally { db.close(); }
-  const points = new FolderPoints({ home, userHome, now: Date.now });
+  const points = new FolderPoints({ home, userHome, now: Date.now, log: line => { if (line.startsWith("rewind:")) report("rewind", line); } });
   const file = join(folder, "part-0", "page-0.txt"), old = readFileSync(file, "utf8");
   try {
     for (let i = 0; i < 3; i++) {

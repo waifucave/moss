@@ -75,6 +75,7 @@ export class FolderPoints {
   async keep(session: string, folder: string, text: string): Promise<void> {
     clearTimeout(this.#quiet.get(session));
     if (this.#slow.has(session)) return;
+    const requested = performance.now();
     await this.#inTurn(session, async () => {
       const place = await this.#place(session, folder);
       if (place === undefined) return;
@@ -83,6 +84,7 @@ export class FolderPoints {
       const read = await this.#files(place, this.#keepMs).catch((err: unknown) => { if (late()) this.#slow.add(session); throw err; });
       if (late()) { this.#slow.add(session); throw new Error("the folder took too long to read"); }
       await this.#add(session, { text, top: place.top, ...stay(read) });
+      if (performance.now() - requested > 500) this.deps.log?.(`rewind: prepare ${Math.round(began - requested)} ms, snapshot ${Math.round(performance.now() - began)} ms`);
     }).catch((err: unknown) => this.deps.log?.(`points: ${session}: none kept: ${err instanceof Error ? err.message : "unknown"}`));
   }
 
@@ -228,7 +230,9 @@ export class FolderPoints {
 
   async #git(place: Place, args: string[], ms: number, more: { env?: Record<string, string>; input?: string; /** All it says is needed: refused where it says more than is read. */ whole?: true } = {}): Promise<string> {
     const { whole, ...rest } = more, maxBytes = (whole ? 256 : 64) * MB;
+    const began = performance.now();
     const r = await personGit(place.top, [...SAFE, ...args], ms, { env: place.env, maxBytes, ...rest });
+    if (performance.now() - began > 200) this.deps.log?.(`rewind: git ${args[0]} ${Math.round(performance.now() - began)} ms`);
     if (whole && r.ok && r.out.length > maxBytes - 4 * MB) throw refuse("The folder has too many files.");
     if (!r.ok) throw refuse(/no space left/i.test(r.err) ? "The disk is full." : "The folder's files couldn't be read. Nothing was done.");
     return r.out;

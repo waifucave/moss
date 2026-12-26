@@ -48,6 +48,18 @@ export function sample(roots: Partial<Roots>) {
     const pid = roots[group];
     if (pid !== undefined) take(group, pid);
   }
+  // macOS may give several different Electron services the same "Helper" basename.
+  // Read only children of our test windows, retaining just the Chromium process kind.
+  const helpers = [...rows].filter(([, s]) => s.role === "helper").map(([pid]) => pid);
+  if (helpers.length) {
+    const kinds = execFileSync("ps", ["-ww", "-p", helpers.join(","), "-o", "pid=,command="], { encoding: "utf8" });
+    for (const line of kinds.split("\n")) {
+      const m = /^\s*(\d+)\s+.*?\s--type=([a-z-]+)\b/.exec(line);
+      if (!m) continue;
+      const s = rows.get(Number(m[1]));
+      if (s) s.role = m[2] === "gpu-process" ? "GPU" : m[2] === "utility" && line.includes("network.mojom.NetworkService") ? "network" : m[2]!;
+    }
+  }
   return { at, rows };
 }
 
