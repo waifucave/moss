@@ -22,6 +22,7 @@ import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
 import { appCardsAt, UNLOCK_KEPT, unlockCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
+import { ConnectorPage, PAGE_CALL, PAGE_FROM } from "./connector-page";
 import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list";
 import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
 import { CONNECTOR_ROW } from "../../../../packages/core/src/registry/ok-words";
@@ -180,6 +181,8 @@ export interface FakeEngine {
   /** A session event of a bot's main conversation, as the engine's log has it: kept (a page lists it) and sent to each
    *  connection following that session. Its seq, session and time are filled in. */
   say(bot: string, e: Record<string, unknown>): Record<string, unknown>;
+  /** `bot` sends a message with our own connector's page (connector-page.ts); `gone`: with one that can't be shown any more. */
+  sendPage(bot: string, text: string, gone?: true): void;
   /** Replaces what a bot's conversation reads as (`bot.conversation`'s pages), as the engine's does when its log was set back on
    *  this computer: the events as given, with their own seqs; nothing is sent live. */
   setTalk(bot: string, events: Record<string, unknown>[]): void;
@@ -297,6 +300,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   };
   /** Each bot's conversation, as its main session's events. */
   const talk = new Map<string, Record<string, unknown>[]>();
+  const pages = new ConnectorPage();
   const say = (bot: string, e: Record<string, unknown>): Record<string, unknown> => {
     const v = bots.get(bot)!;
     const events = talk.get(bot) ?? [];
@@ -696,6 +700,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         say(bot, { type: "message_reaction", message: params.message, of: on.seq, by: "person", ...(params.piece !== undefined && params.piece !== "0" ? { piece: params.piece } : {}), emoji: params.emoji });
         return { seq: (talk.get(bot) ?? []).length };
       }
+      case "mcpApp.open": return pages.service.open(String(params.session), String(params.callId));
+      case "mcpApp.request": return pages.service.request(String(params.session), String(params.callId), params.message, params.pressed === true);
       case "session.thread": {
         const events = [...talk.entries()].find(([b]) => bots.get(b)?.mainSession === params.id)?.[1] ?? [];
         const rootOf = (x: Record<string, unknown> | undefined): unknown => (x?.replyTo as { thread?: string } | undefined)?.thread ?? x?.message;
@@ -1063,6 +1069,11 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
+    sendPage: (bot, text, gone) => {
+      const session = bots.get(bot)!.mainSession;
+      if (gone !== true) pages.bind(session);
+      say(bot, { type: "assistant_message", text, page: { callId: gone === true ? "call_gone" : PAGE_CALL, from: PAGE_FROM } });
+    },
     home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, talkOf: (bot) => [...(talk.get(bot) ?? [])], coding, files, hear,
     calls: () => [...log],
     answered: () => [...answered],

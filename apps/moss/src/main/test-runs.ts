@@ -1098,6 +1098,13 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: "environment-screen-large", go, run: steps(list), press: laptop, after: steps(`${control} (await find('.side__head button[aria-label="Fill the window"]')).click(); await new Promise((r) => setTimeout(r, 500)); if (!document.querySelector(".window[data-side-full]")) throw new Error("the panel did not fill the window");`) },
     ];
   }
+  // A connector's page in a bot's message (MCP Apps): as it opens, after a person's press in it, scrolled away and back, and one that is gone.
+  if (only === "connector-page") return [
+    { name: "connector-page-open", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
+    { name: "connector-page-pressed", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", press: ".mcp-page__frame", after: "new Promise((r) => setTimeout(r, 800))" },
+    { name: "connector-page-again", go: { bot: "fern", panel: false, strip: false }, run: "(async () => { const m = document.querySelector('.messages'), w = (ms) => new Promise((r) => setTimeout(r, ms)); await w(1500); m.scrollTop = 0; await w(400); m.scrollTop = m.scrollHeight; await w(400); })()" },
+    { name: "connector-page-gone", go: { bot: "cobalt", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1000))" },
+  ];
   if (only === "bot-blocks") return [...([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"], ["choices", "brook"], ["choices", "juniper"], ["map", "ada"]] as const).map(([part, bot]) => ({
     name: `bot-blocks-${({ brook: "choices-long", juniper: "words-choices", ada: "words-all" } as Record<string, string>)[bot] ?? part}`, go: { bot, panel: false, strip: false },
     run: `(async () => {

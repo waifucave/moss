@@ -51,6 +51,7 @@ const home = mkdtempSync(join(tmpdir(), "mr-"));
 let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
 const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
+const connectorPage = process.env.MOSS_RENDER_SCENES === "connector-page";
 const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
 const tables = process.env.MOSS_RENDER_SCENES === "bot-tables";
 const screens = tables || process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
@@ -260,6 +261,15 @@ if (visual || neutral) {
     'extras = FormControl("Along the way", CheckBoxGroup("extras", [Option("coffee", "Coffee stop"), Option("park", "Park")]))',
     "```",
   ].join("\n") });
+}
+if (connectorPage) {
+  // A connector's page in a bot's message (MCP Apps): one that shows, with an answer after it, and one whose connector is gone.
+  for (const [bot, gone] of [["fern", undefined], ["cobalt", true]] as const) {
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: "How far did I walk this week?", clientName: "MOSS" });
+    engine.sendPage(bot, "35 km in all. Saturday was the longest, with 8 km.", gone);
+  }
+  engine.say("fern", { type: "user_message", text: "Nice, more than last week", clientName: "MOSS" });
 }
 if (basic) {
   const scenes = [

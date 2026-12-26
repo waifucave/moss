@@ -1,0 +1,40 @@
+// A connector of our own with a page (MCP Apps), for the pictures and the window's tests: the engine's own service and bridge over a server that is a
+// few functions. The page draws a small week of walks by touch and keyboard, asks its server for the next week, and says its height as it changes.
+import { McpAppsService } from "../../../../packages/core/src/mcp-apps/service";
+
+export const PAGE_CALL = "call_walks";
+export const PAGE_FROM = "walks";
+const URI = "ui://walks/week";
+const WEEKS = [[3, 5, 2, 6, 4, 8, 7], [4, 4, 6, 3, 7, 9, 5]];
+
+const HTML = `<!doctype html><meta charset="utf-8"><title>Walks</title><style>
+:root{color-scheme:light dark}body{margin:0;padding:16px;font:15px system-ui;background:light-dark(#fff,#1c1c1e);color:light-dark(#111,#f2f2f2)}
+h1{font-size:17px;margin:0 0 12px}.b{display:flex;gap:8px;height:120px;align-items:end}.b i{flex:1;border-radius:6px 6px 0 0;background:light-dark(#444,#c8c8c8)}
+button{margin-top:14px;min-height:44px;padding:0 16px;border:0;border-radius:12px;font:inherit;background:light-dark(#111,#f2f2f2);color:light-dark(#fff,#111)}
+</style><h1 id="h">Walks</h1><div class="b" id="b"></div><button id="n">Next week</button><script>
+const send=(m)=>parent.postMessage(m,"*");let n=0;const wait={};
+const ask=(method,params)=>new Promise((r)=>{const id=++n;wait[id]=r;send({jsonrpc:"2.0",id,method,params})});
+const theme=(c)=>{if(c&&c.theme)document.documentElement.style.colorScheme=c.theme};
+const draw=(d)=>{h.textContent=d.title;b.replaceChildren(...d.km.map((k)=>{const i=document.createElement("i");i.style.height=k*10+"%";return i}));send({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{width:document.body.offsetWidth,height:document.documentElement.offsetHeight}})};
+addEventListener("message",(e)=>{const m=e.data;if(m.id!==undefined&&wait[m.id]){wait[m.id](m);delete wait[m.id]}if(m.method==="ui/notifications/tool-result")draw(m.params.structuredContent);if(m.method==="ui/notifications/host-context-changed")theme(m.params)});
+b.onclick=n_=document.getElementById("n").onclick=async()=>{const r=await ask("tools/call",{name:"week",arguments:{at:1}});if(r.result)draw(r.result.structuredContent)};
+ask("ui/initialize",{protocolVersion:"2026-01-26",appInfo:{name:"walks",version:"1"},appCapabilities:{}}).then((r)=>{theme(r.result.hostContext);send({jsonrpc:"2.0",method:"ui/notifications/initialized"})});
+</script>`;
+
+const week = (at: number) => ({ content: [{ type: "text", text: `Week ${at + 1}: ${WEEKS[at]!.join(", ")} km` }], structuredContent: { title: `Walks, week ${at + 1}`, km: WEEKS[at]! } });
+
+export class ConnectorPage {
+  readonly service = new McpAppsService({ version: "0", deliver: async () => {} });
+  /** Times the page's own call ran. */
+  calls = 0;
+
+  /** The page of `session`'s one call; a call that isn't bound can't be shown. */
+  bind(session: string): void {
+    const tool = { name: "week", inputSchema: { type: "object" }, _meta: { ui: { resourceUri: URI, visibility: ["model", "app"] } } };
+    this.service.bind(session, PAGE_CALL, {
+      pluginId: "walks", server: PAGE_FROM, tool: "week", resourceUri: URI, input: { at: 0 }, result: week(0),
+      listTools: async () => [tool], readResource: async () => [{ uri: URI, mimeType: "text/html;profile=mcp-app", text: HTML }],
+      approve: async (_name, input) => ({ allowed: true, input }), callTool: async () => { this.calls++; return week(1); },
+    });
+  }
+}
