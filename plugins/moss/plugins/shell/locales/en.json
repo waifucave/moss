@@ -254,6 +254,8 @@
     "moss.shell.ui.chooseAFolderYouTrustOtherAgents": "Choose a folder you trust. Other agents may need their own sign-in.",
     "moss.shell.ui.createProject": "Create project",
     "moss.shell.ui.projects": "Projects",
-    "moss.shell.ui.skipForNow": "Skip for now"
+    "moss.shell.ui.skipForNow": "Skip for now",
+    "moss.shell.named.leadHere": "Main agent on this environment",
+    "moss.shell.named.leadOn": "Main agent on {here}"
   }
 }

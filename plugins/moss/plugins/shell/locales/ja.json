@@ -252,6 +252,8 @@
     "moss.shell.ui.chooseAFolderYouTrustOtherAgents": "信頼できるフォルダを選んでください。他のエージェントには個別のログインが必要な場合があります。",
     "moss.shell.ui.createProject": "プロジェクトを作成",
     "moss.shell.ui.projects": "プロジェクト",
-    "moss.shell.ui.skipForNow": "今はスキップ"
+    "moss.shell.ui.skipForNow": "今はスキップ",
+    "moss.shell.named.leadHere": "この環境のメインエージェント",
+    "moss.shell.named.leadOn": "{here}のメインエージェント"
   }
 }

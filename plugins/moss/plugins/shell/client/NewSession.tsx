@@ -167,7 +167,7 @@ export function NewSession({ projects, onStarted, firstProject, onSkip, initialC
         {project && <label className="cl-new-session__section">{windowText("moss.shell.ui.projectName")}
           <input className="cl-new-session__select" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
         </label>}
-        <p className="cl-new-session__detail">{firstProject ? windowText("moss.shell.ui.chooseAFolderYouTrustOtherAgents") : project ? `Main agent on ${here ?? "this environment"}` : S.newSessionDetail}</p>
+        <p className="cl-new-session__detail">{firstProject ? windowText("moss.shell.ui.chooseAFolderYouTrustOtherAgents") : project ? (here === undefined ? windowText("moss.shell.named.leadHere") : windowText("moss.shell.named.leadOn", { here })) : S.newSessionDetail}</p>
         {firstProject && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
         <AgentList agents={project ? agents?.filter((a) => a.canOrchestrate) : agents} value={agent} onChange={setAgent} />
         {project && agent && <p className="cl-new-session__detail" role="status">{projectLeadHint(agent)}</p>}
