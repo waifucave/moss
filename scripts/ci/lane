@@ -1,7 +1,7 @@
 #!/bin/bash
 # lane: run CI on GitHub for the branch you are on, so many lanes can be checked at once without queuing on one Mac.
 #
-#   scripts/ci/lane start [--scoped | --all] [--why "<text>"] [--parked] [--keep] [--areas a,b] [--units u,v]
+#   scripts/ci/lane start [--scoped | --all] [--why "<text>"] [--parked] [--keep] [--at-once] [--areas a,b] [--units u,v]
 #                         [--only acceptance|acceptance-linux|acceptance-windows|computers-windows|win-peer-probe|acceptance-upgrade|macos[,...]] [--from <rev>]
 #                                               push this branch, start CI on it, print the run's number and address.
 #                                               The run is an OWN run (the default): YOUR checks for your branch's changes since its merge-base
@@ -36,14 +36,16 @@
 #                                               the phones', pictures' and Windows workflows take it too: gh workflow run <file> --ref <branch> -f keep=true
 #                                               On Macs an own run takes little (scripts/ci/mac-jobs.ts): the acceptance units run on Linux, on Macs too only
 #                                               your own ones, the ones you name with --units and a standing few; its scope line says how many it left out.
-#                                               And no Mac starts before the quick Linux jobs are done: the typecheck, the workspaces' tests, the core's and
+#                                               --at-once      same own checks, all selected systems together. The short tests job reports progress.
+#                                               Otherwise no Mac starts before the quick Linux jobs are done: the typecheck, the workspaces' tests, the core's and
 #                                               the scripts'. One of them red: the Mac jobs show as skipped. Need only a Mac? These start one at once:
 #                                               --only macos [--units <core test files that run on a Mac>], --only acceptance --units <unit>.
 #   scripts/ci/lane own-tests [--run]          the LOCAL half of an own run: the test files that read, import or sit beside a file you changed
 #                                               since the merge-base, by the job that runs them and its systems; --run runs the ones this
 #                                               machine's system runs, with the pinned bun, one at a time (scripts/ci/plan.ts --tests)
-#   scripts/ci/lane wait [run]                  block until the run ends, print each job's result and time and the run's scope; exits 0
-#                                               when the `lane gate` job passed (Windows aside), 1 when it did not
+#   scripts/ci/lane wait [run]                  report reds and the short result as they appear, then each job and the run's scope.
+#                                               Exits 0 only for a successful finished run with both gates green, 1 otherwise.
+#   scripts/ci/lane short [run]                 progress of an --at-once run now. Exits 3 if unfinished, 1 on red, 0 only for the whole run.
 #   scripts/ci/lane failures [run]              each failed job's failing steps and the error lines of their logs
 #   scripts/ci/lane rerun [run]                 run only the failed jobs of a finished run again, ONCE (a second rerun is refused: find the
 #                                               cause); then scripts/ci/lane wait
@@ -55,7 +57,7 @@
 #                                               several, else the newest): its id, address and state; each red job and each job that was cancelled or
 #                                               never started (skipped ones are normal and not listed); the run's scope line; the commits made after
 #                                               the last GREEN own run of the branch (or "no green own run"). An own run on an older head is named,
-#                                               with how many commits since. A red typecheck is listed as a red job; the macOS jobs show as skipped.
+#                                               with how many commits since. A red typecheck is listed as a red job; by default its macOS jobs show as skipped.
 #                                               It also prints the acceptance units the change NEEDED (those whose own sources the diff touches: an own run's
 #                                               rules, scripts/ci-changes.ts) that the own run did not run (the run's "scope units" annotation), and, for the
 #                                               shell's code and the base theme, the moss unit's Windows run (`acceptance-windows`, which `lane start` also
@@ -76,8 +78,8 @@
 # docs/windows-peer-folder.md §5 test 0). `--only acceptance-upgrade` runs the upgrade pair from source alone (scripts/acceptance/upgrade.ts,
 # two macOS jobs of up to 25 minutes: from the installed MOSS, and from the branch to itself); `--from <rev>` names the first's old build (default: ci.yml's). Nothing else starts that job.
 # `run` defaults to the newest run of this branch's HEAD commit. `--only acceptance` runs just the acceptance units (and the names and
-# layout checks), to run them again after a fix. What a lane reads is `lane gate`: every job but the Windows ones, plus the acceptance
-# run (a red Windows job shows in the table and does not fail the lane gate). The gate prints its scope: which areas ran and which were
+# layout checks), to run them again after a fix. The lane gate leaves out most Windows jobs. The overall gate counts them too.
+# The lane gate prints its scope, which areas ran and which were
 # skipped as untouched, so a green over an own or a scoped run is never read as a full run.
 # On an integration branch (lane-int/*) a push starts only the TIP checks (names and layout, typecheck, lockfiles, protocol codegen): the
 # FULL run is main's merge queue at a landing and the all-day run on the tip of lane-int/moss (.github/workflows/nightly-lane-int.yml).
@@ -142,7 +144,7 @@ print_scope() {
   if [ -n "$lines" ]; then
     printf '%s\n' "$lines"
     case "$lines" in *"(0 file(s) changed"*) echo "lane: WARNING: this run counted ZERO changed files, so it checked almost nothing; its green means nothing. Start it again from a branch that has your commits (scripts/ci/lane start)." ;; esac
-    case "$lines" in *"OWN RUN"*) echo "lane: this is an OWN run: only your own checks ran (Linux first; macOS and Windows legs only for files that name them; builds, packages and acceptance only for their own sources). It is NOT a full run: the merge queue's full run checks the rest. scripts/ci/lane start --scoped or --all runs more." ;; esac
+    case "$lines" in *"OWN RUN"*) echo "lane: this is an OWN run: only your own checks ran (macOS and Windows legs only for files that name them; builds, packages and acceptance only for their own sources). It is NOT a full run: the merge queue's full run checks the rest. scripts/ci/lane start --scoped or --all runs more." ;; esac
     case "$lines" in *"SCOPED RUN"*) echo "lane: this is a SCOPED run: an area listed as skipped did not run because your changes do not touch it; the integration branch's own run covers everything. scripts/ci/lane start --all runs every job." ;; esac
   else
     echo "scope: not reported by this run (it ran before scoped starts, or the annotation is not readable): read it as a full run only if it was started with --all"
@@ -155,10 +157,40 @@ gate_ran() {
   printf '%s\n' "$1" | awk -F'\t' '$3 == "lane gate" && ($1 == "success" || $1 == "failure") {f = 1} END {exit !f}'
 }
 
+# The report on GitHub checks the short list fixed by this run's changes job. Never infer a pass from
+# the absence of unfinished jobs in a partial page. A red is visible even before the report has started.
+progress() {
+  printf '%s\n' "$1" | awk -F'\t' '
+    $1 == "skipped" {next}
+    $3 == "short tests" {short = $1}
+    $3 == "gate" || $3 == "lane gate" {next}
+    $1 == "failure" || $1 == "timed_out" || $1 == "cancelled" || $1 == "action_required" || $1 == "neutral" || $1 == "stale" {
+      print "red: " $3 " (" $1 ")"; red = 1; next
+    }
+    $1 != "success" && $3 != "short tests" {open = open (open ? ", " : "") $3}
+    END {
+      if (short == "success") {
+        if (open) print "short part green, long part still running: " open
+        else print "short part green, check the whole run for the final result"
+      } else if (short) print "short part: " short
+      if (red) exit 1
+      if (!short) exit 3
+    }'
+}
+
+# A successful lane gate on its own can still have a red Windows job beside it.
+run_green() {
+  [ "$1" = success ] && printf '%s\n' "$2" | awk -F'\t' '
+    $1 != "success" && $1 != "skipped" {bad = 1}
+    $3 == "gate" && $1 == "success" {overall = 1}
+    $3 == "lane gate" && $1 == "success" {lane = 1}
+    END {exit !(overall && lane && !bad)}'
+}
+
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   start)
-    onlys=all; scope=own; parked=false; keep=false; areas=""; units=""; from=""; why=""
+    onlys=all; scope=own; parked=false; keep=false; atonce=false; areas=""; units=""; from=""; why=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --all) scope=all; shift ;;
@@ -166,6 +198,7 @@ case "$cmd" in
         --why) why="${2:-}"; [ -n "${why//[[:space:]]/}" ] || die "--why takes the reason for the scoped or full run (free text)"; shift 2 ;;
         --parked) parked=true; shift ;;
         --keep) keep=true; shift ;;
+        --at-once) atonce=true; shift ;;
         --areas) areas="${2:-}"; [ -n "$areas" ] || die "--areas takes a comma list of area names"; shift 2 ;;
         --units) units="${2:-}"; [ -n "$units" ] || die "--units takes a comma list of acceptance units"; shift 2 ;;
         --from) from="${2:-}"; [ -n "$from" ] || die "--from takes the old build's commit or tag (with --only acceptance-upgrade)"; shift 2 ;;
@@ -179,6 +212,7 @@ case "$cmd" in
       esac
     done
     case ",$onlys," in *,acceptance-upgrade,*) ;; *) [ -z "$from" ] || die "--from names the old build of --only acceptance-upgrade" ;; esac
+    [ "$atonce" = false ] || { [ "$scope" = own ] && [ "$onlys" = all ]; } || die "--at-once is for an own run"
     [ -z "$areas" ] || [ "$scope" = own ] || die "--areas names areas for an own run: --scoped and --all run their areas already"
     [ -z "$why" ] || [ "$scope" != own ] || die "--why gives the reason for --scoped or --all: an own run needs none"
     # What the workflow will decide (ci.yml, scripts/ci-changes.ts effectiveScope): on a lane/** branch a scoped or full run with no reason is an OWN run.
@@ -237,6 +271,7 @@ case "$cmd" in
               say "own run: your own checks for your changes since ${mb:0:9} (the merge-base with $base_ref); NOT a full run (the merge queue's is); --scoped or --all runs more"
               say "its local half: scripts/ci/lane own-tests --run runs here the tests that read, import or sit beside what you changed"
               plan+=(--own --base "$mb")
+              [ "$atonce" = false ] || { args+=(-f at_once=true); plan+=(--at-once); }
               [ -z "$areas" ] || { args+=(-f "areas=$areas"); plan+=(--areas "$areas"); }
               [ -z "$units" ] || plan+=(--units "$units")
             elif [ "$pscope" = scoped ]; then
@@ -299,15 +334,29 @@ case "$cmd" in
     mb="$(git merge-base HEAD "$base_ref" 2>/dev/null)" || die "no merge-base with $base_ref"
     top="$(git rev-parse --show-toplevel)"
     exec "$top/scripts/pinned-bun" "$top/scripts/ci/plan.ts" --tests --base "$mb" "$@" ;;
+  short)
+    run="${1:-$(find_run)}"; [ -n "$run" ] || die "no run of $sha yet"
+    info="$(gh run view "$run" --json status,conclusion --jq '[.status, (.conclusion // "-")] | @tsv')" || die "could not read run $run"
+    rows="$(jobs_tsv "$run")" || die "could not read jobs of run $run"
+    progress "$rows"; rc=$?
+    [ "$rc" != 1 ] || exit 1
+    [ "$rc" = 0 ] || { echo "no short report yet (start an own run with --at-once)"; exit 3; }
+    read -r st conclusion <<<"$info"
+    [ "$st" = completed ] || exit 3
+    run_green "$conclusion" "$rows" || { echo "run $run: no green result (check both gates and the job list)"; exit 1; }
+    echo "run $run: success" ;;
   wait)
     run="${1:-$(find_run)}"; [ -n "$run" ] || die "no run of $sha: scripts/ci/lane start first"
     say "waiting for run $run"
-    # A dropped network connection is not the run ending: look again. One look a minute: several lanes waiting at once share
-    # one hourly API budget with everything else, and a look every 20 s from each of them used it up (2026-11-24). With
-    # twenty lanes waiting, one look a minute each used it up again the same evening: one look every three minutes.
+    # Keep one three-minute polling loop. A dropped connection never means the run ended.
+    last=""
     while :; do
       st="$(gh run view "$run" --json status --jq .status 2>/dev/null || true)"
       [ "$st" = completed ] && break
+      if [ "$st" = in_progress ] && rows="$(jobs_tsv "$run")"; then
+        now="$(progress "$rows")"
+        if [ -n "$now" ] && [ "$now" != "$last" ]; then printf '%s\n' "$now"; last="$now"; fi
+      fi
       sleep "${LANE_TEST_WAIT_POLL:-180}"
     done
     conclusion="$(gh run view "$run" --json conclusion --jq '.conclusion' 2>/dev/null || true)"
@@ -326,13 +375,14 @@ case "$cmd" in
       exit 1
     fi
     gate="$(printf '%s\n' "$rows" | awk -F'\t' '$3 == "lane gate" {print $1; exit}')"; gate="${gate:-none}"
-    ran_suites="$(printf '%s\n' "$rows" | awk -F'\t' '$3 == "typecheck" {print $1; exit}')"; ran_suites="${ran_suites:-none}"
+    ran_suites="$(printf '%s\n' "$rows" | awk -F'\t' '$3 == "typecheck" {state=$1; if ($1 != "skipped") exit} END {print state}')"; ran_suites="${ran_suites:-none}"
     echo "lane gate: $gate"
     print_scope "$rows"
     if [ "$gate" = success ] && [ "$ran_suites" = skipped ]; then
       echo "lane: the suites did not run (an --only acceptance run): this is not a full green; run scripts/ci/lane start for that"
     fi
-    [ "$gate" = success ] ;;
+    if run_green "$conclusion" "$rows"; then echo "run $run: success"
+    else echo "run $run: no green result (GitHub: ${conclusion:-unknown}, check both gates and the job list)"; exit 1; fi ;;
   failures)
     run="${1:-$(find_run)}"; [ -n "$run" ] || die "no run of $sha: scripts/ci/lane start first"
     rows="$(jobs_tsv "$run")" || die "neither the job list nor the check-runs answered: try scripts/ci/lane result ${sha:0:9}"
