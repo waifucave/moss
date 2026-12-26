@@ -280,8 +280,24 @@ jobs:
           [ ! -f "$dir/README-LEAKS.txt" ] || { echo "README LEAK:"; cat "$dir/README-LEAKS.txt"; bad=1; }
           exit "$bad"
 
+      # The full window's pictures are never printed: a log is kept for months, this is gone after a day.
+      - name: Make the full window's pictures small
+        if: ${{ !cancelled() && matrix.mode == 'full-window' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pc-small"
+          for f in "$RUNNER_TEMP"/pc-out/*.png; do [ -f "$f" ] || continue; sips -s format jpeg -s formatOptions 85 "$f" --out "$RUNNER_TEMP/pc-small/$(basename "$f" .png).jpg" >/dev/null; done
+          ls "$RUNNER_TEMP/pc-small" | wc -l
+      - name: Keep them for a day
+        if: ${{ !cancelled() && matrix.mode == 'full-window' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: full-window
+          path: ${{ runner.temp }}/pc-small
+          retention-days: 1
+          if-no-files-found: ignore
+
       - name: Print the pictures
-        if: ${{ !cancelled() && matrix.mode != 'readme' }}
+        if: ${{ !cancelled() && matrix.mode != 'readme' && matrix.mode != 'full-window' }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code
           PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code-png '(02-start-page-sessions|02-session-tools|02-session-panel-changes|03-model-menu|03-model-menu-effort|04-settings-06-tools)-(light|dark)\.png$'

@@ -4,6 +4,9 @@
 //
 // Every scene has as much in it as a busy day: a sidebar of five folders and eighteen sessions, long answers, agents at work beside the turn. A scene that
 // can't be reached is said and the run goes on, then fails naming it. All words are invented; the model is walk-model.ts's, which reaches nothing.
+//
+// The sample's words come from another world from the first line on, and are never a picture's words said differently. Only the shape is taken from a
+// picture: how many lines, how long, how many rows.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
