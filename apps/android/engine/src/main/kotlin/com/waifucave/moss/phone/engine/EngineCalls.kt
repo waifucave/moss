@@ -118,6 +118,60 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         when (v) { null -> null; is JsonElement -> k to v; is String -> k to JsonPrimitive(v); is Number -> k to JsonPrimitive(v); is Boolean -> k to JsonPrimitive(v); else -> error("unsupported parameter") }
     }.toMap())
 
+    private fun size(o: JsonElement?) = o["limit"].long()?.let { CompactSize(it, o["room"].long() ?: 0) }
+    override suspend fun context(id: String): ContextReport {
+        val o = call("session.context", p("id" to id, "parts" to true))
+        val fill = o["fill"]
+        val parts = buildList {
+            fun row(key: String, title: String, deferred: Boolean = false) {
+                val n = fill[if (deferred) "deferred" else "parts"][key].long() ?: return
+                val items = fill["items"][if (deferred) "deferredMcpTools" else key].arr().mapNotNull { item ->
+                    val name = item["name"].str() ?: return@mapNotNull null
+                    clean(listOfNotNull(item["server"].str(), name).joinToString(" · ")) to (item["tokens"].long() ?: 0)
+                }
+                add(ContextCount(title, n, items))
+            }
+            row("messages", "Messages"); row("systemPrompt", "System prompt"); row("systemTools", "Built-in tools")
+            row("mcpTools", "Connector tools"); row("memoryFiles", "Memory"); row("skills", "Skills")
+            row("mcpInstructions", "Connector instructions"); row("agents", "Agents")
+            row("systemTools", "Deferred tools · outside the count", true)
+            row("mcpTools", "Deferred connector tools · outside the count", true)
+        }
+        return ContextReport(o["tokens"].long(), o["window"].long(), o["measured"].bool() != false, parts, size(o["place"]), o["compacting"].str())
+    }
+    override suspend fun setStyle(id: String, style: String) { check(call("session.setStyle", p("id" to id, "style" to style))["ok"].bool() == true) }
+    override suspend fun setMany(id: String, on: Boolean) { check(call("session.setManyAgents", p("id" to id, "on" to on))["ok"].bool() == true) }
+    override suspend fun setCompactAt(id: String, size: Long?) { check(call("session.setCompactAt", p("id" to id, "size" to JsonPrimitive(size)))["ok"].bool() == true) }
+    override suspend fun suggestions(id: String) = call("session.nextMessages", p("id" to id))["messages"].arr().mapNotNull { it.str()?.let(clean) }
+    override suspend fun branches(id: String): BranchList {
+        val o = call("session.branches", p("id" to id))
+        return BranchList(o["current"].str(), branchesOf(o))
+    }
+    override suspend fun switchBranch(id: String, branch: String, create: Boolean) =
+        clean(requireNotNull(call("session.switchBranch", p("id" to id, "branch" to branch, "create" to create))["branch"].str()))
+    override suspend fun changeFolder(id: String, folder: String) { check(call("session.changeFolder", p("id" to id, "folder" to folder))["ok"].bool() == true) }
+    override suspend fun points(id: String) = call("session.points", p("id" to id))["points"].arr().mapNotNull {
+        FilePoint(it["id"].str() ?: return@mapNotNull null, clean(it["text"].str().orEmpty()), it["at"].long() ?: 0)
+    }
+    override suspend fun pointLook(id: String, point: String): RewindPreview {
+        val o = call("session.pointLook", p("id" to id, "point" to point))
+        return RewindPreview(requireNotNull(o["now"].str()), requireNotNull(o["total"].long()), o["after"].long() ?: 0,
+            o["files"].arr().mapNotNull { f ->
+                val what = when (f["what"].str()) { "goes" -> "Remove"; "comes-back" -> "Restore"; else -> "Change" }
+                clean(f["path"].str() ?: return@mapNotNull null) to (what + (if (f["after"].bool() == true) " · Edited outside the turn" else ""))
+            }, o["largeTotal"].long() ?: 0, o["large"].arr().mapNotNull { it.str()?.let(clean) })
+    }
+    override suspend fun goBack(id: String, point: String, now: String) =
+        requireNotNull(call("session.goBack", p("id" to id, "point" to point, "now" to now))["files"].long())
+    override suspend fun servers(id: String): DevServers {
+        val o = call("session.servers", p("id" to id))
+        return DevServers(o["servers"].arr().mapNotNull {
+            DevServer(clean(it["title"].str().orEmpty()), it["url"].str() ?: return@mapNotNull null, it["inside"].bool() == true)
+        }, Decode.text(o["notice"])?.let(clean))
+    }
+    override suspend fun openPage(id: String, url: String, tab: String?) =
+        requireNotNull(call("session.openPage", p("id" to id, "url" to url, "tab" to tab))["tab"]["id"].str())
+
     private fun folder(o: JsonElement?): CodeFolder? {
         val root = o["root"].str() ?: return null
         return CodeFolder(root, clean(o["name"].str() ?: root), o["branch"].str()?.let(clean))
@@ -171,10 +225,19 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val o = call("session.offers", p("id" to id))
         val compacts = o["compacts"].bool() == true
         return MessageBox(
+            changesFolder = o["changesFolder"].bool() == true,
+            many = o["manyAgents"]["on"].bool()?.let { AgentGroup(it, o["manyAgents"]["atOnce"].long()?.toInt() ?: 1, o["manyAgents"]["helpers"].bool() == true) },
+            style = o["style"]["now"].str(),
+            styles = o["style"]["list"].arr().mapNotNull { item ->
+                val name = item["name"].str() ?: return@mapNotNull null
+                StyleOption(name, clean(name), clean(Decode.text(item["description"]).orEmpty()))
+            },
+            auto = size(o["compactAt"]["auto"]), compactAt = o["compactAt"]["size"].long(),
+            sizes = o["compactAt"]["sizes"].arr().mapNotNull(::size),
             joins = o["joins"].bool() == true, compacts = compacts, sideChats = o["sideChats"].bool() == true,
             commands = o["commands"].arr().mapNotNull { c ->
                 val name = c["name"].str()?.ifBlank { null } ?: return@mapNotNull null
-                MessageBox.Command(name, clean(c["description"].str() ?: ""), c["hint"].str()?.let(clean), c["kind"].str() == "skill")
+                MessageBox.Command(name, clean(Decode.text(c["description"]) ?: ""), Decode.text(c["hint"])?.let(clean), c["kind"].str() == "skill")
             },
             folders = o["folders"]?.let { l -> l.arr().mapNotNull { it.str() } },
             waiting = o["waiting"].arr().mapNotNull { w ->

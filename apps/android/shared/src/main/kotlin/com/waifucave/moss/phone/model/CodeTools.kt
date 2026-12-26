@@ -15,7 +15,40 @@ sealed interface CloneStatus {
     data object Stopped : CloneStatus
 }
 
+data class StyleOption(val id: String, val name: String, val about: String)
+data class AgentGroup(val on: Boolean, val atOnce: Int, val helpers: Boolean)
+data class CompactSize(val limit: Long, val room: Long)
+data class ContextCount(val name: String, val tokens: Long, val items: List<Pair<String, Long>>)
+data class ContextReport(val tokens: Long?, val window: Long?, val measured: Boolean, val parts: List<ContextCount>,
+    val place: CompactSize? = null, val compacting: String? = null)
+data class BranchList(val current: String?, val branches: List<CodeBranch>)
+data class FilePoint(val id: String, val text: String, val at: Long)
+data class RewindPreview(val now: String, val total: Long, val after: Long, val files: List<Pair<String, String>>,
+    val largeTotal: Long, val large: List<String>)
+data class DevServer(val title: String, val url: String, val inside: Boolean)
+data class DevServers(val servers: List<DevServer>, val notice: String?)
+
+enum class CodePage(val title: String) {
+    Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
+    Rewind("Restore files"), Browser("Browser"), Help("Commands"), Copy("Copy last answer"),
+    Tasks("Background tasks"), Overview("Overview"), Move("Move"), Folders("Folders"), New("New session"),
+    Plugins("Plugins"), Connectors("Connectors"), Files("Files"), Options("Options")
+}
+
 interface CodeTools {
+    suspend fun context(id: String): ContextReport
+    suspend fun setStyle(id: String, style: String)
+    suspend fun setMany(id: String, on: Boolean)
+    suspend fun setCompactAt(id: String, size: Long?)
+    suspend fun suggestions(id: String): List<String>
+    suspend fun branches(id: String): BranchList
+    suspend fun switchBranch(id: String, branch: String, create: Boolean): String
+    suspend fun changeFolder(id: String, folder: String)
+    suspend fun points(id: String): List<FilePoint>
+    suspend fun pointLook(id: String, point: String): RewindPreview
+    suspend fun goBack(id: String, point: String, now: String): Long
+    suspend fun servers(id: String): DevServers
+    suspend fun openPage(id: String, url: String, tab: String?): String
     suspend fun folders(computer: String, root: String?): FolderList
     suspend fun repositories(computer: String, refresh: Boolean): Repositories
     suspend fun cloneRepo(computer: String, repo: String): String

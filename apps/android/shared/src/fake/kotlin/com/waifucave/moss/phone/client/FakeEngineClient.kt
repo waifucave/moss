@@ -1112,7 +1112,10 @@ class FakeEngineClient(
     override suspend fun messageBox(session: String): MessageBox {
         val row = sessionList.firstOrNull { it.id == session }
         val box = boxSays ?: throw MessageBoxNotOffered()
-        return box.copy(sideChats = box.sideChats && row?.sideOf == null && (scenario != Scenario.branches || SampleData.backends.firstOrNull { it.id == row?.backend }?.sideChats == true), waiting = waiting[session].orEmpty().toList(), folders = if (row?.sideOf == null) addedFolders[session].orEmpty() else null)
+        return box.copy(changesFolder = row?.chat == false, style = code.styles[session] ?: "default",
+            styles = listOf(StyleOption("default", "Default", "The agent’s own style"), StyleOption("brief", "Brief", "Short answers")),
+            many = AgentGroup(code.many[session] ?: false, 4, false), auto = CompactSize(64000, 4000), compactAt = code.thresholds[session],
+            sizes = listOf(CompactSize(32000, 2000), CompactSize(64000, 4000)), sideChats = box.sideChats && row?.sideOf == null && (scenario != Scenario.branches || SampleData.backends.firstOrNull { it.id == row?.backend }?.sideChats == true), waiting = waiting[session].orEmpty().toList(), folders = if (row?.sideOf == null) addedFolders[session].orEmpty() else null)
     }
     override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
         if (boxSays == null || statusLines[session] == null) return send(session, text, clientMessageId, images, files)

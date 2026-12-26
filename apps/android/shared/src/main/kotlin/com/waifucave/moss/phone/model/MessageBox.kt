@@ -19,6 +19,13 @@ data class MessageBox(
     val used: Double? = null,
     /** The folders it works in beside its own; `null`: it can't be given any. */
     val folders: List<String>? = null,
+    val changesFolder: Boolean = false,
+    val styles: List<StyleOption> = emptyList(),
+    val style: String? = null,
+    val many: AgentGroup? = null,
+    val auto: CompactSize? = null,
+    val compactAt: Long? = null,
+    val sizes: List<CompactSize> = emptyList(),
 ) {
     data class Command(val name: String, val description: String = "", val hint: String? = null, val skill: Boolean = false)
     /** `seq`: the place it was first shown at. */
@@ -54,6 +61,8 @@ sealed class BoxAct {
 data class SlashCommand(val name: String, val about: String, /** What stands after its name, when it takes words. */ val takes: String? = null, val does: Does,
     /** Why it can't be done here: the line says so in its place. */ val off: String? = null) {
     sealed class Does {
+        data class Show(val page: CodePage) : Does()
+        data object Plan : Does()
         data object Model : Does()
         data object Permissions : Does()
         data object Changes : Does()
@@ -74,7 +83,7 @@ data class SlashCommand(val name: String, val about: String, /** What stands aft
  */
 object SlashCommands {
     /** [agent]: the session's, once it is known and a new session could be shown from here. */
-    fun all(box: MessageBox, offers: ComposerOffers, sideChat: Boolean, agent: AgentBackend? = null): List<SlashCommand> = buildList {
+    fun all(box: MessageBox, offers: ComposerOffers, sideChat: Boolean, agent: AgentBackend? = null, session: Boolean = false, chat: Boolean = false): List<SlashCommand> = buildList {
         // In the desktop's order.
         if (offers.models.isNotEmpty()) add(SlashCommand("model", "Choose the model this session runs on", null, SlashCommand.Does.Model))
         if (!sideChat) add(SlashCommand("permissions", "What the agent may do without asking you", null, SlashCommand.Does.Permissions))
@@ -84,6 +93,25 @@ object SlashCommands {
         else if (agent != null && !agent.sideChats && !sideChat) add(SlashCommand("btw", "Ask something on the side; the conversation doesn't see it", null, SlashCommand.Does.SideChat, SideAsk.off(agent.name)))
         if (agent != null && !sideChat) add(SlashCommand("fork", "Go on from here in a session of its own", null, SlashCommand.Does.Branch, if (agent.branches == null) Branches.off(agent.name) else null))
         if (!sideChat) add(SlashCommand("rename", "Give this session another name", "the new name", SlashCommand.Does.Rename))
+        if (session && !sideChat) {
+            fun page(word: String, to: CodePage, about: String = to.title) = add(SlashCommand(word, about, does = SlashCommand.Does.Show(to)))
+            if (offers.efforts.isNotEmpty()) add(SlashCommand("effort", "Choose how much effort to use", does = SlashCommand.Does.Model))
+            page("environment", CodePage.Move, "Move to another environment")
+            page("plugins", CodePage.Plugins)
+            page("mcp", CodePage.Connectors)
+            page("context", CodePage.Context, "See what fills the context")
+            if (!chat && offers.plans) add(SlashCommand("plan", "Plan before making changes", does = SlashCommand.Does.Plan))
+            if (!chat) {
+                page("tasks", CodePage.Tasks)
+                page("agents", CodePage.Overview, "See agents and their work")
+            }
+            page("clear", CodePage.New, "Start a new conversation")
+            if (box.styles.isNotEmpty()) page("output-style", CodePage.Style)
+            if (!chat) page("rewind", CodePage.Rewind)
+            if (box.folders != null) page("add-dir", CodePage.Folders)
+            page("copy", CodePage.Copy)
+            page("help", CodePage.Help)
+        }
         for (c in box.commands) add(SlashCommand(c.name, c.description, c.hint ?: if (c.skill) "what it should do" else null, SlashCommand.Does.Agent(own = !c.skill)))
         for (c in offers.commands) add(SlashCommand(c.id, c.title, null, SlashCommand.Does.Plugin(c.id)))
         // MOSS's own come first: of two with one name the first is meant.

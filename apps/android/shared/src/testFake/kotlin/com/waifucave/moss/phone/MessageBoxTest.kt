@@ -46,6 +46,20 @@ class MessageBoxTest {
         for (plain in listOf("/usr/bin is missing", " /", "a /re", "/re\nmore", "/ x")) { m.draft = plain; assertTrue(plain, m.commandRows.isEmpty()) }
     }
 
+    @Test fun theSessionLauncherOpensTheSamePanelsWithoutSending() = runTest {
+        val client = FakeEngineClient(Scenario.quiet)
+        val model = model("c3", client)
+        model.opensSessions = true
+        for ((word, page) in listOf("context" to CodePage.Context, "tasks" to CodePage.Tasks, "output-style" to CodePage.Style,
+            "rewind" to CodePage.Rewind, "help" to CodePage.Help, "agents" to CodePage.Overview)) {
+            model.draft = "/$word"
+            assertTrue(model.send())
+            assertEquals(page, model.page)
+            assertEquals("", model.draft)
+        }
+        assertTrue(client.sent.isEmpty())
+    }
+
     @Test fun anOlderEnvironmentShowsNoListAndNoHint() = runTest {
         val client = FakeEngineClient(Scenario.midTurn).also { it.boxSays = null }
         val m = model("c1", client)

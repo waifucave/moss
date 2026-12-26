@@ -6,6 +6,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CodeToolsTest {
+    @Test fun automaticMeansNullAndRestoreUsesThePreview() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            when (method) {
+                "session.context" -> {
+                    assertEquals(true, p["parts"].bool())
+                    Decode.parse("""{"tokens":45,"window":100,"measured":false,"fill":{"parts":{"messages":40,"skills":5},"items":{"skills":[{"name":"notes","tokens":5}]}}}""")
+                }
+                "session.setCompactAt" -> {
+                    assertEquals("""{"id":"s","size":null}""", p.toString())
+                    Decode.parse("""{"ok":true}""")
+                }
+                "session.pointLook" -> Decode.parse("""{"now":"snapshot","total":1,"after":1,"files":[{"path":"notes","what":"goes","after":true}]}""")
+                "session.goBack" -> {
+                    assertEquals("snapshot", p["now"].str())
+                    Decode.parse("""{"files":1}""")
+                }
+                else -> error(method)
+            }
+        }) { it }
+        assertEquals(listOf("notes" to 5L), calls.context("s").parts.last().items)
+        calls.setCompactAt("s", null)
+        val preview = calls.pointLook("s", "p")
+        assertTrue(preview.files.single().second.contains("Remove"))
+        assertEquals(1L, calls.goBack("s", "p", preview.now))
+    }
+
     @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("Studio", p["computer"].str())

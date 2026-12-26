@@ -861,6 +861,24 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     LaunchedEffect(model.opens) { if (model.opens == BoxPanel.Changes) { model.opens = null; action = CodeAction.Changes } }
     if (sessions != null) key(session.id) {
         SessionActionPanel(session, sessions, action, onArchived) { action = null }
+        val board = LocalWork.current
+        model.page?.let { page ->
+            when (page) {
+                CodePage.Move, CodePage.Folders, CodePage.New, CodePage.Files, CodePage.Options, CodePage.Tasks, CodePage.Overview ->
+                    LaunchedEffect(page) {
+                        model.page = null
+                        when (page) {
+                            CodePage.Move -> moving = true
+                            CodePage.Folders -> foldering = true
+                            CodePage.New -> create?.invoke()
+                            CodePage.Files -> action = CodeAction.Files
+                            CodePage.Options -> action = CodeAction.Options
+                            else -> board?.open(overview = page == CodePage.Overview)
+                        }
+                    }
+                else -> key(page) { SessionTools(page, session, model, sessions, onBrowser) }
+            }
+        }
     }
     Row(Modifier.fillMaxWidth().height(sessionHeaderHeight()).background(c.background.copy(alpha = .95f))
         .padding(horizontal = 16.dp).testTag("session-top"), verticalAlignment = Alignment.CenterVertically,
@@ -879,6 +897,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                 if (create != null) DropdownMenuItem({ Text(if (session.chat) "New chat" else "New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })
                 if (sessions != null) {
+                    if (!side) DropdownMenuItem({ Text("Session tools") }, leadingIcon = { Icon(MossIcon.Panel.vector, null) },
+                        onClick = { menu = false; model.page = CodePage.Tools })
                     DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") },
                         leadingIcon = { Icon((if (session.pinned) MossIcon.Unpin else MossIcon.Pin).vector, null) },
                         onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })

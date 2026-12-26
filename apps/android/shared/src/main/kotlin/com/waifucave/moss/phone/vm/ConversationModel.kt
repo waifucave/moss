@@ -822,6 +822,16 @@ class ConversationModel(
     private var hintsSeen = emptyList<BoxHint>()
     /** What a command opens: the composer's sheets, or a panel of the session's. */
     var opens by mutableStateOf<BoxPanel?>(null)
+    var page by mutableStateOf<CodePage?>(null)
+    internal val engine get() = client
+    suspend fun reloadBox() { box = client.messageBox(sessionID) }
+    suspend fun compactNow() { client.act(sessionID, BoxAct.Compact); reloadBox() }
+    suspend fun suggestions(): List<String> {
+        val place = currentSession?.computer ?: return emptyList()
+        val entry = client.settingsList(place).firstOrNull { it.computer == place }?.entries
+            ?.firstOrNull { it.id == "plugin:moss/composer.nextMessages" } ?: return emptyList()
+        return if ((entry.value as? SettingValue.Bool)?.value == true) client.code.suggestions(sessionID) else emptyList()
+    }
 
     private val sideChat = (source as? Source.OfSession)?.session?.sideOf != null
 
@@ -850,7 +860,7 @@ class ConversationModel(
     fun canBranch(m: ChatMessage): Boolean = branches?.let { from -> Branches.can(m, messages, isRunning, from) { seqOf(it.id) } } ?: false
     fun branch(m: ChatMessage) { if (canBranch(m)) branching = Branching(seqOf(m.id)) }
 
-    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat, agent.takeIf { opensSessions && !gone }) }.orEmpty().filter { !isChat || it.name != "diff" } }
+    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat, agent.takeIf { opensSessions && !gone }, opensSessions && !gone, isChat) }.orEmpty().filter { !isChat || it.name != "diff" } }
     /** The commands for what is typed after a `/`. */
     val commandRows: List<SlashCommand> by derivedStateOf { SlashCommands.found(draft, commands) }
 
@@ -913,6 +923,8 @@ class ConversationModel(
         command.off?.let { errorText = it; return false }
         try {
             when (val does = command.does) {
+                is SlashCommand.Does.Show -> page = does.page
+                SlashCommand.Does.Plan -> if (!isChat && offers?.plans == true) setPermission(PermissionLevel.Plan) else return false
                 SlashCommand.Does.Model -> opens = BoxPanel.Model
                 SlashCommand.Does.Permissions -> opens = BoxPanel.Permissions
                 SlashCommand.Does.Changes -> opens = BoxPanel.Changes
@@ -952,7 +964,7 @@ class ConversationModel(
     private var browserOn: String? = null
 
     /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
-    suspend fun refreshBrowser() {
+    suspend fun refreshBrowser(prefer: String? = null) {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
         val place = when (val s = source) { is Source.OfBot -> s.bot.computer; is Source.OfSession -> s.session.computer }
         var on = place?.takeIf { it.isNotEmpty() && client.hosts().firstOrNull { h -> h.isActive }?.name?.equals(it, ignoreCase = true) == false }
@@ -962,12 +974,13 @@ class ConversationModel(
         if (tabs == null && on != null) { on = null; tabs = list() }
         if (tabs == null) { browserTab = null; return }
         browserOn = on
-        val mine = tabs.firstOrNull { t ->
+        val owned = tabs.filter { t ->
             when (val s = source) {
                 is Source.OfBot -> (t.owner as? ViewableTab.Owner.Bot)?.id == s.bot.id
                 is Source.OfSession -> (t.owner as? ViewableTab.Owner.Session)?.id == s.session.id
             }
         }
+        val mine = owned.firstOrNull { it.id == (prefer ?: browserTab?.id) } ?: owned.firstOrNull()
         if (mine != browserTab) browserTab = mine
     }
 

@@ -118,7 +118,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     }
     val offers = model.offers ?: ComposerOffers()
     // None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
-    val hasRows = if (model.anew != null) false else if (twoRow) offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
+    val hasRows = if (model.anew != null) false else if (twoRow) model.opensSessions || offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null)
     val dictation = rememberDictation(model, covered = pickerOpen)
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
@@ -198,11 +198,17 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         LocalLanding.current?.let { landing -> if (landing.standsIn(model)) HandedStrip { dictation.end(); landing.choosing = true } }
         val attached = model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()
         if (attached && twoRow) StagedStrip(model)
+        if (twoRow && model.opensSessions && !attached && !focused && !pickerOpen) NextWords(model)
         if (model.commandRows.isNotEmpty()) CommandList(model.commandRows) { model.draft = "/${it.name} " }
         ComposerFrame(tall, field, { if (hasRows || twoRow) plus() else Spacer(Modifier.width(44.dp)) }, trailing, above = if (attached && !twoRow) ({ AttachedSquares(model) }) else null, ground = if (twoRow) c.softButton else c.messageBox) {
             val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
             ModelEffortChip(group?.base?.shortName ?: group?.title ?: "Model and effort", offers.effort,
                 onClick = { dictation.end(); onControls(if (offers.efforts.size > 1) Controls.SLIDER else Controls.MODEL) }, modifier = Modifier.weight(1f))
+            model.box?.used?.takeIf { model.opensSessions && it.isFinite() }?.let { fill ->
+                TextButton(onClick = { dictation.end(); model.page = CodePage.Context }, modifier = Modifier.testTag("context-meter")) {
+                    Text("${(fill * 100).toInt()}%")
+                }
+            }
             // A side chat only reads: it has no level to choose.
             if (model.currentSession?.sideOf == null) LevelButton(PermissionLevel.of(model.level), model.computerName, model.isChat, onClick = { dictation.end(); onControls(Controls.LEVEL) })
         }
@@ -371,6 +377,10 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
 
     if (!open) return
     val sessionRows: @Composable ColumnScope.() -> Unit = {
+        if (model.opensSessions && model.currentSession?.sideOf == null) {
+            DropdownMenuItem({ Text("Session tools") }, { onClose(); model.page = CodePage.Tools }, leadingIcon = { Icon(MossIcon.Panel.vector, null) })
+            DropdownMenuItem({ Text("Commands") }, { onClose(); model.page = CodePage.Help }, leadingIcon = { Icon(MossIcon.Terminal.vector, null) })
+        }
         if (offers.pictures && camera) DropdownMenuItem({ Text("Camera") }, { onClose(); takePhoto() }, leadingIcon = { Icon(MossIcon.Camera.vector, null) })
         if (offers.pictures) DropdownMenuItem({ Text("Photos") }, {
             onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

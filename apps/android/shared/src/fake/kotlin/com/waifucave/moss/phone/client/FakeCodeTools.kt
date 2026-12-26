@@ -3,6 +3,26 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.*
 
 class FakeCodeTools : CodeTools {
+    val styles = mutableMapOf<String, String>()
+    val many = mutableMapOf<String, Boolean>()
+    val thresholds = mutableMapOf<String, Long?>()
+    private val current = mutableMapOf<String, String>()
+    val roots = mutableMapOf<String, String>()
+    override suspend fun context(id: String) = ContextReport(11500, 64000, true, listOf(
+        ContextCount("Messages", 9500, emptyList()), ContextCount("Skills", 2000, listOf("Design" to 2000L))))
+    override suspend fun setStyle(id: String, style: String) { styles[id] = style }
+    override suspend fun setMany(id: String, on: Boolean) { many[id] = on }
+    override suspend fun setCompactAt(id: String, size: Long?) { thresholds[id] = size }
+    override suspend fun suggestions(id: String) = listOf("Run the tests", "Show the changes")
+    override suspend fun branches(id: String) = BranchList(current[id] ?: "main", listOf("main", "next", current[id]).filterNotNull().distinct().map { CodeBranch(it, it) })
+    override suspend fun switchBranch(id: String, branch: String, create: Boolean): String { current[id] = branch; return branch }
+    override suspend fun changeFolder(id: String, folder: String) { roots[id] = folder }
+    override suspend fun points(id: String) = listOf(FilePoint("first", "Add a toolbar", SampleData.now))
+    override suspend fun pointLook(id: String, point: String) = RewindPreview("revision", 1, 0, listOf("Toolbar.kt" to "Change"), 0, emptyList())
+    override suspend fun goBack(id: String, point: String, now: String): Long { require(now == "revision"); return 1 }
+    override suspend fun servers(id: String) = DevServers(emptyList(), null)
+    override suspend fun openPage(id: String, url: String, tab: String?) = tab ?: "preview"
+
     private val clones = mutableMapOf<Pair<String, String>, CloneStatus>()
     override suspend fun folders(computer: String, root: String?): FolderList {
         val home = "home/$computer"
