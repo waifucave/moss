@@ -103,9 +103,7 @@ struct Holds<Content: View>: View {
             content.overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) }.padding(.bottom, piece.own == nil && piece.theirs == nil ? 0 : 16)
                 .opacity(beside ? Self.pale : 1)
                 // By this it is brought into sight, with the room over it that the page's soft edge takes.
-                .background(alignment: .top) {
-                    Color.clear.frame(height: 92).alignmentGuide(.top) { $0[.bottom] }.id(ThreadOver.place(of: piece.name, in: threadMessage)).accessibilityHidden(true)
-                }
+                .padding(.top, ThreadOver.edge).id(ThreadOver.place(of: piece.name, in: threadMessage)).padding(.top, -ThreadOver.edge)
         } else if let piece, piece.own != nil || piece.theirs != nil {
             content.overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) }.padding(.bottom, 16)
         } else { content }
