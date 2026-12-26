@@ -8,6 +8,8 @@ import { ContractError } from "../../contracts/common";
 
 export const FINISHED_MAX = 200;
 export const OUTPUT_MAX = 200_000;
+/** The most of a command that is kept to be shown. */
+export const COMMAND_MAX = 8_000;
 /** Sessions whose tasks are kept: past it the ones with nothing running go, the oldest first. */
 const SESSIONS_MAX = 500;
 
@@ -19,6 +21,8 @@ export interface TaskInfo {
   call?: string;
   /** Of a command: the step of the conversation that started it, by its call. */
   step?: string;
+  /** Of a command: what it runs, as it was written. */
+  command?: string;
   /** Stops it; absent, it can't be stopped by itself. */
   stop?: () => Promise<unknown> | unknown;
   /** A command whose network is its session's own (the sandbox on Linux): what it serves is reached from that session's
@@ -151,12 +155,12 @@ export class SessionTasks {
     return out;
   }
 
-  async read(session: string, id: string): Promise<{ text: string; cut: boolean }> {
+  async read(session: string, id: string): Promise<{ text: string; cut: boolean; command?: string }> {
     const t = this.#sessions.get(session)?.get(id);
     if (t === undefined) throw new ContractError("not_found", "That task isn't in the list any more.");
-    const said = t.read?.();
-    if (said !== undefined) return { text: said.slice(-OUTPUT_MAX), cut: said.length > OUTPUT_MAX };
-    return t.output === undefined ? { text: "", cut: false } : tailOf(t.output);
+    const runs = t.command === undefined ? {} : { command: t.command.slice(0, COMMAND_MAX) }, said = t.read?.();
+    if (said !== undefined) return { text: said.slice(-OUTPUT_MAX), cut: said.length > OUTPUT_MAX, ...runs };
+    return { ...(t.output === undefined ? { text: "", cut: false } : await tailOf(t.output)), ...runs };
   }
 }
 

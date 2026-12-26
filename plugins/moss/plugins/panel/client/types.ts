@@ -39,7 +39,7 @@ export interface SessionTaskRow {
 
 /** One step of a task, and all that one holds. */
 export interface TaskStep { id: string; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number }
-export interface TaskInside { steps: TaskStep[]; /** Earlier steps than these. */ more: number; tasks: SessionTaskRow[]; output?: { text: string; cut: boolean } }
+export interface TaskInside { steps: TaskStep[]; /** Earlier steps than these. */ more: number; tasks: SessionTaskRow[]; output?: { text: string; cut: boolean; /** What it runs. */ command?: string } }
 
 export interface TasksPanelProps {
   tasks: SessionTaskRow[];

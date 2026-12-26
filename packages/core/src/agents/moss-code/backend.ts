@@ -52,7 +52,7 @@ import { UserSelections } from "../acp/selections";
 import { AcpAgentSession, type AgentProcess } from "../acp/session";
 import type { AcpStartSpec, AgentWire } from "../backend";
 import type { AgentPauseGate } from "../manager";
-import type { TaskInfo } from "../../sessions/work/tasks";
+import { COMMAND_MAX, type TaskInfo } from "../../sessions/work/tasks";
 import type { Os } from "@waifucave/moss-protocol";
 import { FirstTurn } from "../start-timing";
 import { agentPolicyOf, deniesAround, fileToolDenials, holdsMemory, realPathOf, withMemoryOpen } from "../memory";
@@ -1246,7 +1246,7 @@ export function noteToolFrames(m: unknown, names: Map<string, string>, log: (lin
 }
 
 /** What a `task_started` frame says the task is, for the session's list of tasks. */
-function taskInfoOf(raw: unknown, stop: (() => Promise<unknown>) | undefined, inside = false): TaskInfo {
+function taskInfoOf(raw: unknown, stop: (() => Promise<unknown>) | undefined, inside = false, command?: string): TaskInfo {
   const m = raw as { description?: unknown; task_type?: unknown; subagent_type?: unknown; tool_use_id?: unknown };
   const agent = (typeof m.subagent_type === "string" && m.subagent_type !== "") || (typeof m.task_type === "string" && /agent/i.test(m.task_type));
   const title = typeof m.description === "string" && m.description.trim() !== "" ? m.description.trim() : agent ? "Agent" : "Background command";
@@ -1254,7 +1254,7 @@ function taskInfoOf(raw: unknown, stop: (() => Promise<unknown>) | undefined, in
   const of = (raw as { workflow_task_id?: unknown }).workflow_task_id;
   if (m.task_type === "local_workflow" && typeof m.tool_use_id === "string") return { kind: "agent", title: title.slice(0, 2_000), many: m.tool_use_id, ...(stop === undefined ? {} : { stop }) };
   if (typeof of === "string" && of !== "") return { kind: "agent", title: title.slice(0, 2_000), of, ...(stop === undefined ? {} : { stop }) };
-  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }), ...(inside && !agent ? { inside: true } : {}), ...(typeof m.tool_use_id === "string" && m.tool_use_id !== "" ? (agent ? { call: m.tool_use_id } : { step: m.tool_use_id }) : {}) };
+  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }), ...(inside && !agent ? { inside: true } : {}), ...(typeof m.tool_use_id === "string" && m.tool_use_id !== "" ? (agent ? { call: m.tool_use_id } : { step: m.tool_use_id }) : {}), ...(agent || command === undefined ? {} : { command }) };
 }
 
 /** The runtime's own answer to a call it put in the background names the task and the file its output goes to. Only its
@@ -1278,10 +1278,20 @@ function outsideCalls(raw: unknown): string[] {
   return (m.message.content as { type?: unknown; id?: unknown; input?: { dangerouslyDisableSandbox?: unknown } }[]).flatMap((b) => (b?.type === "tool_use" && typeof b.id === "string" && b.input?.dangerouslyDisableSandbox === true ? [b.id] : []));
 }
 
+/** Keeps what the shell calls of a message run, by call, until each call is answered. */
+function keepCommands(raw: unknown, kept: Map<string, string>): void {
+  const m = raw as { type?: unknown; message?: { content?: unknown } };
+  if (!Array.isArray(m?.message?.content)) return;
+  for (const b of m.message.content as { type?: unknown; id?: unknown; tool_use_id?: unknown; name?: unknown; input?: { command?: unknown } }[]) {
+    if (m.type === "assistant" && b?.type === "tool_use" && typeof b.id === "string" && (b.name === "Bash" || b.name === "PowerShell") && typeof b.input?.command === "string") kept.set(b.id, b.input.command.slice(0, COMMAND_MAX));
+    else if (m.type === "user" && b?.type === "tool_result" && typeof b.tool_use_id === "string") kept.delete(b.tool_use_id);
+  }
+}
+
 /** `ownNetwork`: a sandboxed command's localhost is its session's own here (docs/local-ports.md, Linux). */
 export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: string) => void, ownNetwork = process.platform === "linux"): AcpQuery {
   const outside = new Set<string>();
-  const names = new Map<string, string>();
+  const names = new Map<string, string>(), commands = new Map<string, string>();
   /** What a task that began in the foreground runs, for when a later frame sends it to the background. */
   const what = new Map<string, TaskInfo>();
   const calls = new Map<string, string>();
@@ -1315,6 +1325,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
                 say(() => log?.(`moss-code: task frame ${typeof msg.subtype === "string" ? msg.subtype : "?"} ${msg.task_id as string} backgrounded=${typeof msg.is_backgrounded === "boolean" ? String(msg.is_backgrounded) : "unset"}${typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "" ? " (a subagent's)" : ""}`));
               }
               for (const call of outsideCalls(m)) outside.add(call);
+              keepCommands(m, commands);
               // The answer to the very call that started the task (either may come first).
               const file = backgroundOutputOf(m);
               if (file !== undefined) answers.set(file.call, file);
@@ -1324,7 +1335,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
                 const patch = msg.subtype === "task_updated" ? msg.patch : undefined;
                 const used = msg.subtype === "task_progress" && what.get(id)?.many !== undefined ? (m as { usage?: { total_tokens?: unknown } }).usage?.total_tokens : undefined;
                 if (typeof used === "number" && Number.isFinite(used) && used >= 0) say(() => tell.used?.(id, Math.floor(used)));
-                if (msg.subtype === "task_started") what.set(id, taskInfoOf(m, typeof stopTask === "function" ? () => stopTask.call(q, id, { by: "host" }) : undefined, ownNetwork && !outside.has(String((m as { tool_use_id?: unknown }).tool_use_id))));
+                if (msg.subtype === "task_started") what.set(id, taskInfoOf(m, typeof stopTask === "function" ? () => stopTask.call(q, id, { by: "host" }) : undefined, ownNetwork && !outside.has(String((m as { tool_use_id?: unknown }).tool_use_id)), commands.get(String((m as { tool_use_id?: unknown }).tool_use_id))));
                 if (msg.subtype === "task_notification" || (patch !== undefined && (patch.status === "completed" || patch.status === "failed" || patch.status === "killed"))) {
                   const status = patch?.status ?? (m as { status?: unknown }).status;
                   // (An agent that was stopped isn't done, as a call that was cut off isn't.)

@@ -7,11 +7,14 @@ import { Elapsed, lasted } from "./Elapsed";
 import { IconArrowRight, IconChevronDown, IconChevronRight, IconStop, IconTrash } from "./icons";
 import { Server } from "./Server";
 import { S } from "./strings";
+import { screenOf } from "@waifucave/moss-plugin-sdk/terminal-screen";
 import { isOver } from "./tasks";
 import type { SessionTaskRow, TaskInside, TaskStep, TasksPanelProps } from "./types";
 
 /** How often an unfolded row that still runs is read again. */
 export const INSIDE_EVERY_MS = 3_000;
+/** The same of a command, whose output is read as it comes. */
+export const OUTPUT_EVERY_MS = 1_000;
 /** The finished rows drawn at once; one press shows the next ones. */
 const DRAWN = 50;
 
@@ -25,8 +28,9 @@ function Stop({ title, onStop }: { title: string; onStop: () => void }) {
 function Inside({ row, inside, onStop, onTranscript }: { row: SessionTaskRow; inside: TaskInside | undefined; onStop?: TasksPanelProps["onStop"]; onTranscript?: () => void }) {
   const [done, setDone] = useState(false);
   const end = useRef<HTMLPreElement>(null);
-  // What a command printed is read from its end, where it goes on.
-  useEffect(() => { if (end.current) end.current.scrollTop = end.current.scrollHeight; }, [inside?.output?.text]);
+  // What a command printed is read from its end, where it goes on; not while the person reads further up.
+  const back = useRef(false);
+  useEffect(() => { if (end.current && !back.current) end.current.scrollTop = end.current.scrollHeight; }, [inside?.output?.text]);
   const step = (t: TaskStep) => (
     <li key={t.id} className="cl-tasks__step">
       <span className="cl-tasks__name" title={t.title}>{t.title}</span>
@@ -59,9 +63,14 @@ function Inside({ row, inside, onStop, onTranscript }: { row: SessionTaskRow; in
           {done && <ul className="cl-session__list">{over}{(inside?.more ?? 0) > 0 && <li className="cl-tasks__step">{S.earlierSteps(inside!.more)}</li>}</ul>}
         </>
       )}
-      {inside?.output && (inside.output.text === ""
-        ? <p className="cl-tasks__step">{S.printedNothing}</p>
-        : <pre ref={end} className="cl-tasks__output" tabIndex={0} aria-label={S.printed(row.title)}>{inside.output.cut ? `${S.printedCut}\n` : ""}{inside.output.text}</pre>)}
+      {inside?.output && (
+        <>
+          {inside.output.command !== undefined && <pre className="cl-tasks__command"><span aria-hidden="true">$ </span>{inside.output.command}</pre>}
+          {inside.output.text === ""
+            ? <p className="cl-tasks__quiet" role="status">{isOver(row) ? S.noOutput : S.noOutputYet}</p>
+            : <pre ref={end} className="cl-tasks__output" onScroll={(e) => { const p = e.currentTarget; back.current = p.scrollHeight - p.scrollTop - p.clientHeight > 8; }} tabIndex={0} aria-label={S.printed(row.title)}>{inside.output.cut ? `${S.printedCut}\n` : ""}{screenOf(inside.output.text).map((c, i) => <span key={i} data-style={c.style}>{c.text}</span>)}</pre>}
+        </>
+      )}
     </div>
   );
 }
@@ -86,9 +95,9 @@ function Row({ row, props, open, onOpen }: { row: SessionTaskRow; props: TasksPa
     const go = () => void read.current(at.current).then((got) => { if (live) setInside(got); }, () => undefined);
     go();
     if (over) return () => { live = false; };
-    const timer = setInterval(() => { if (document.visibilityState !== "hidden") go(); }, INSIDE_EVERY_MS);
+    const timer = setInterval(() => { if (document.visibilityState !== "hidden") go(); }, row.output === true ? OUTPUT_EVERY_MS : INSIDE_EVERY_MS);
     return () => { live = false; clearInterval(timer); };
-  }, [open, over, props.turn, row.many]);
+  }, [open, over, props.turn, row.many, row.output]);
   const state = row.status === "running" || row.status === "completed" || (row.status === "failed" && row.failed) ? undefined : S.agentStatus[row.status];
   return (
     <li ref={card} className="cl-tasks__card" data-open={open || undefined} data-status={row.status}>
@@ -112,12 +121,14 @@ function Row({ row, props, open, onOpen }: { row: SessionTaskRow; props: TasksPa
 }
 
 export function TasksPanel(props: TasksPanelProps) {
-  const [folded, setFolded] = useState(false);
+  const [picked, setFolded] = useState<boolean | undefined>(undefined);
   const [drawn, setDrawn] = useState(DRAWN);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(props.initiallyOpen === undefined ? [] : [props.initiallyOpen]));
   const show = (id: string, on: boolean) => setOpen((was) => { const next = new Set(was); if (on) next.add(id); else next.delete(id); return next; });
   const running = props.tasks.filter((t) => !isOver(t));
   const over = props.tasks.filter(isOver);
+  // While something runs the finished ones stand behind their count, until the person says otherwise.
+  const folded = picked ?? running.length > 0, failed = over.filter((t) => t.status !== "completed").length;
   const asked = props.openTask;
   useEffect(() => { if (asked !== undefined) show(asked.id, true); }, [asked?.id, asked?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   // One that is open when it ends, or that had ended when it was asked for, stays in sight: the finished ones unfold down to it.
@@ -141,7 +152,7 @@ export function TasksPanel(props: TasksPanelProps) {
       {over.length > 0 && (
         <section aria-label={S.finished(over.length)}>
           <div className="cl-tasks__head">
-            <h3><button type="button" className="cl-tasks__fold" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{S.finished(Math.max(over.length, props.finished ?? 0))}<Chevron open={!folded} /></button></h3>
+            <h3><button type="button" className="cl-tasks__fold" aria-expanded={!folded} onClick={() => setFolded(!folded)}><span>{S.finished(Math.max(over.length, props.finished ?? 0))}{folded && failed > 0 && <> · <span className="cl-tasks__failures">{S.finishedFailed(failed)}</span></>}</span><Chevron open={!folded} /></button></h3>
             {props.tools === undefined && bin}
           </div>
           {!folded && <ul className="cl-session__list cl-tasks__list">{over.slice(0, drawn).map(row)}</ul>}

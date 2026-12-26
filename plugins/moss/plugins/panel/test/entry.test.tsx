@@ -393,7 +393,10 @@ describe("the session column", () => {
     const { of, say } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: list, running: 2, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }), "session.clearTasks": () => ({ ok: true }) });
     await act(() => settle());
     const texts = () => [...document.querySelectorAll(".cl-tasks__card")].map((e) => e.textContent);
-    expect([...document.querySelectorAll(".cl-tasks__head h3")].map((e) => e.textContent)).toEqual(["Running 2", "Finished 1"]);
+    expect([...document.querySelectorAll(".cl-tasks__head h3")].map((e) => e.textContent)).toEqual(["Running 2", "Finished 1 · 1 failed"]);
+    // While something runs the finished ones wait behind their count.
+    expect(texts()).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: /^Finished 1/ }));
     expect(texts()).toEqual(["Lint2 failed1m 09s", "Dev server9s", "BuildFailed2h 15m 00s"]);
     fireEvent.click(screen.getByRole("button", { name: "Stop Dev server" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop Lint" }));
@@ -426,9 +429,29 @@ describe("the session column", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Watch t-2/ }));
     fireEvent.click(screen.getByRole("button", { name: "Finished 1" }));
     await act(async () => { ask("t-3", 3); await settle(); });
-    expect([open(), screen.getByRole("button", { name: "Finished 1" }).getAttribute("aria-expanded")]).toEqual([["Watch t-3"], "true"]);
+    expect([open(), screen.getByRole("button", { name: /^Finished 1/ }).getAttribute("aria-expanded")]).toEqual([["Watch t-3"], "true"]);
     await act(async () => { ask("gone", 4); await settle(); });
     expect(open()).toEqual(["Watch t-3"]);
+  });
+
+  test("an unfolded command shows what it runs, whole, then what it printed, read again as it comes; the finished ones wait behind their count, which says how many failed", async () => {
+    const list = [{ id: "t-1", kind: "command" as const, title: "Wait for the proof", state: "running" as "running" | "done", startedAt: Date.now() - 41_000, failed: 0, canStop: true, output: true, endedAt: undefined as number | undefined },
+      ...["done", "failed", "failed"].map((state, i) => ({ id: `d-${i}`, kind: "command" as const, title: `Print ${i}`, state, startedAt: 1, endedAt: 2, failed: 0, canStop: false, output: true }))];
+    let text = "";
+    const command = "for i in 1 2 3; do\n  sh ask.sh && break\ndone";
+    const { say } = mount(() => <SessionTasks props={{ session: "code-1" }} />, [CODE], { "session.tasks": () => ({ tasks: list, running: 1, finished: 3 }), "session.taskOutput": () => ({ text, cut: false, command }) });
+    await act(() => settle());
+    const heads = () => [...document.querySelectorAll(".cl-tasks__head h3")].map((e) => e.textContent);
+    expect([heads(), document.querySelectorAll(".cl-tasks__card").length]).toEqual([["Running 1", "Finished 3 · 2 failed"], 1]);
+    fireEvent.click(screen.getByRole("button", { name: /^Wait for the proof/ }));
+    await act(() => settle());
+    const inside = () => [...document.querySelector(".cl-tasks__inside")!.children].filter((e) => e.textContent !== "").map((e) => e.textContent);
+    expect(inside()).toEqual([`$ ${command}`, "No output yet"]);
+    text = "asked once\n\u001b[32masked twice\u001b[0m";
+    await say({ ...CODE, waiting: { tasks: 1, children: 1 } });
+    expect([inside(), document.querySelector(".cl-tasks__output [data-style=success]")?.textContent]).toEqual([[`$ ${command}`, "asked once\nasked twice"], "asked twice"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Finished 3/ }));
+    expect([heads()[1], document.querySelectorAll(".cl-tasks__card").length]).toEqual(["Finished 3", 4]);
   });
 
   test("where the window has a place for it the bin stands there, beside the tabs; while a transcript is open, nowhere", async () => {

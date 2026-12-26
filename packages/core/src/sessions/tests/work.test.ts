@@ -670,6 +670,8 @@ describe("the calls", () => {
     expect(await s.call("session.taskOutput", { task: "cmd1" })).toEqual({ text: "", cut: false });
     s.h.tasks.outputAt("s_code", "cmd1", file);
     expect(await s.call("session.taskOutput", { task: "cmd1" })).toEqual({ text: "hello\n", cut: false });
+    s.h.tasks.started("s_code", "cmd2", { kind: "command", title: "Wait", command: "sh wait.sh" });
+    expect(await s.call("session.taskOutput", { task: "cmd2" })).toEqual({ text: "", cut: false, command: "sh wait.sh" });
     writeFileSync(file, `${"x".repeat(150_000)}\n${"y".repeat(150_000)}\nend\n`);
     const long = await s.call("session.taskOutput", { task: "cmd1" });
     expect([long.cut, long.text.endsWith("end\n"), long.text.includes("x"), long.text.length <= 200_000]).toEqual([true, true, false, true]);
@@ -885,6 +887,10 @@ describe("what a runtime tells of its background tasks", () => {
     expect(stopped).toEqual(["t-1"]);
     // The step that started it, of a command alone: an agent's call names its own row.
     expect(steps).toEqual([["u1", undefined]]);
+    const runs: unknown[] = [], use = (id: string, command: string) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+    const said = [use("u5", "sh wait.sh"), { type: "system", subtype: "task_started", task_id: "t-5", tool_use_id: "u5", description: "Wait", task_type: "local_bash", is_backgrounded: true }, { type: "system", subtype: "task_started", task_id: "t-6", tool_use_id: "u6", description: "Unknown", task_type: "local_bash", is_backgrounded: true }];
+    for await (const _ of reportingTasks((async function* () { yield* said; })() as never, { started: (_id, info) => { runs.push(info?.command); }, ended: () => {}, gone: () => {} })) { /* read on */ }
+    expect(runs).toEqual(["sh wait.sh", undefined]);
     const later = [
       { type: "system", subtype: "task_started", task_id: "t-3", tool_use_id: "u3", description: "Build", task_type: "local_bash", is_backgrounded: false },
       { type: "system", subtype: "task_updated", task_id: "t-3", patch: { is_backgrounded: true } },

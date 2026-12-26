@@ -966,8 +966,8 @@ export const SESSIONS_METHODS = {
   sessionTaskOutput: defineMethod({
     name: "session.taskOutput", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: z.object({ id: SessionId, task: utf16(128, 1) }),
-    result: z.object({ text: utf16(200_000), cut: z.boolean() }),
-    doc: "What one of a session's background commands printed so far, its last 200,000 characters (`cut`: there is more before them).",
+    result: z.object({ text: utf16(200_000), cut: z.boolean(), /** What it runs, where the agent said so. */ command: utf16(8_000).optional() }),
+    doc: "What one of a session's background commands runs, and what it printed so far, its last 200,000 characters (`cut`: there is more before them).",
   }),
   sessionServers: defineMethod({
     name: "session.servers", owner: "D", roles: ["app", "cli", "layer", "remote"], capability: "conversation.*",

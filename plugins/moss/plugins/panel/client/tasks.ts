@@ -138,7 +138,7 @@ export async function readInside(core: CoreClient, session: string, t: SessionTa
   const [steps, own, output] = await Promise.all([
     t.steps ? quiet(core.call("session.taskSteps", { id: session, task, limit: 200 }) as Promise<{ steps: TaskStep[]; more: number }>) : undefined,
     t.session !== undefined ? quiet(core.call("session.tasks", { id: t.session }) as Promise<Tasks>) : undefined,
-    t.output ? quiet(core.call("session.taskOutput", { id: session, task }) as Promise<{ text: string; cut: boolean }>) : undefined,
+    t.output ? quiet(core.call("session.taskOutput", { id: session, task }) as Promise<NonNullable<TaskInside["output"]>>) : undefined,
   ]);
   return { steps: steps?.steps ?? [], more: steps?.more ?? 0, tasks: t.agents ?? (own?.tasks ?? []).map((x) => rowOf(x)), ...(output ? { output } : {}) };
 }
