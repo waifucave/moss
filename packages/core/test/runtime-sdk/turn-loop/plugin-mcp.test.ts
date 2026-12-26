@@ -311,6 +311,24 @@ test("with no tick list from the host (no node yet), a per-computer server fails
   }
 });
 
+test("a call that takes longer than its limit fails timeout, and the server is told to end it", async () => {
+  const registry = fakeRegistry([entry("moss", "web", { type: "host" })], { moss: "/nonexistent" });
+  const fake = fakeHost();
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", callTimeoutMs: 30 });
+  try {
+    await mcp.refresh();
+    const sent: Record<string, unknown>[] = [];
+    const channel = fake.opened[0]!.channel, send = channel.send.bind(channel);
+    channel.send = (m, as) => { sent.push(m as Record<string, unknown>); return send(m, as); };
+    fake.hang(true);
+    await expect(mcp.call({ server: "web", tool: "WebSearch", input: { query: "slow" }, as: BOT, session: "b_alpha" })).rejects.toMatchObject({ code: "timeout" });
+    expect(sent.map((m) => m.method)).toEqual(["tools/call", "notifications/cancelled"]);
+    expect(sent[1]!.params).toMatchObject({ requestId: sent[0]!.id });
+  } finally {
+    mcp.close();
+  }
+});
+
 test("calls go as the session's caller over one shared channel; a closed channel opens again; a cancel reaches the server", async () => {
   const registry = fakeRegistry([entry("moss", "web", { type: "host" })], { moss: "/nonexistent" });
   const fake = fakeHost();
