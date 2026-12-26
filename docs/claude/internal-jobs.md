@@ -22,7 +22,7 @@ The reviewer (the command safety check and the plugin Review) is a safety gate a
 
 ## Labels of a session's work
 
-`session.labels` (`sessions/work-labels.ts`) gives a background command, an agent or a step its agent gave no words for a label of two to five words, on the same light model as titles (`mossLabelWriter`, `agent/titles.ts`), with two limits titles don't have: only on the provider of the session's own model (no label for an outside agent's session, or with titles pinned to another provider), and at most 20 requests an hour in a session and 60 in all, one at a time. A window asks for the lines it shows; the engine reads the words from its own records, answers at once with what it has, and keeps labels in `labels.json` beside the session. Words that are short already, work older than half an hour and titles turned off make no request.
+`session.labels` (`sessions/work-labels.ts`) gives a background command, an agent or a step its agent gave no words for a label of two to five words, on the same light model as titles (`mossLabelWriter`, `agent/titles.ts`), with two limits titles don't have: only on the provider of the session's own model (no label for an outside agent's session, or with titles pinned to another provider), and at most 20 requests an hour in a session and 60 in all, one at a time. A window asks for the lines it shows; the engine reads the words from its own records, answers at once with what it has, and keeps a step's label in `labels.json` beside the session (a task's in memory, as the task is). Words that are short already, work older than half an hour and titles turned off make no request.
 
 ## Effort
 

@@ -112,12 +112,13 @@ describe("a session's labels", () => {
     expect(w.asked.length - before).toBe(HOURLY_ALL);
   });
 
-  test("they are kept with the session: a new engine has them with no request; a private chat's are written nowhere", async () => {
+  test("a step's is kept with the session, so a new engine has it with no request; a task's ends with the engine, as the task does; a private chat's are written nowhere", async () => {
     const w = world();
     w.call("c1", { command: LONG });
-    await w.get(["call:c1"]);
+    w.task("t1", `${LONG} --watch`);
+    expect((await w.get(["task:t1", "call:c1"])).labels.length).toBe(2);
     const again = world({ home: w.home });
-    expect((await again.labels.of("s_code", ["call:c1"])).labels).toEqual([{ of: "call:c1", label: "Run the order tests" }]);
+    expect((await again.labels.of("s_code", ["call:c1", "task:t1"])).labels).toEqual([{ of: "call:c1", label: "Run the order tests" }]);
     expect(again.asked).toEqual([]);
     const own = world({ view: { private: true } });
     own.call("c1", { command: LONG });

@@ -11,7 +11,8 @@
 // - past `HOURLY` requests in an hour in one session, or `HOURLY_ALL` in all of them.
 //
 // One request at a time for the whole engine, so a burst never stands in the way of the calls a person waits for. A failed one isn't tried
-// again. They are kept beside the session (its folder of diffs), so opening it again costs nothing; a private chat's in memory alone.
+// again. A step's is kept beside the session (its folder of diffs), so opening it again costs nothing. A task's is in memory alone, as the tasks
+// are: they end with the engine, and an id of another run must never bring an old label. So is everything of a private chat.
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SessionTask, SessionView } from "@waifucave/moss-protocol";
@@ -200,7 +201,7 @@ export class WorkLabels {
     if (view.private !== true) {
       try {
         const all = JSON.parse(readFileSync(this.#file(view.id), "utf8")) as Record<string, unknown>;
-        for (const [k, v] of Object.entries(all)) if (/^(call|task):./.test(k) && typeof v === "string" && v !== "") kept.set(k, v.slice(0, LABEL_CHARS));
+        for (const [k, v] of Object.entries(all)) if (/^call:./.test(k) && typeof v === "string" && v !== "") kept.set(k, v.slice(0, LABEL_CHARS));
       } catch { /* none kept */ }
     }
     this.#kept.set(view.id, kept);
@@ -215,10 +216,10 @@ export class WorkLabels {
     const kept = this.#read(view);
     kept.set(ref, label);
     while (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value!);
-    if (view.private === true) return;
+    if (view.private === true || !ref.startsWith("call:")) return;
     try {
       mkdirSync(diffDirPath(this.#d.home, id), { recursive: true, mode: 0o700 });
-      writeJsonAtomic(this.#file(id), Object.fromEntries(kept), { mode: 0o600 });
+      writeJsonAtomic(this.#file(id), Object.fromEntries([...kept].filter(([k]) => k.startsWith("call:"))), { mode: 0o600 });
     } catch (err) {
       this.#d.warn?.(`session ${id}: its labels aren't kept (${err instanceof Error ? err.message.slice(0, 200) : "the disk"})`);
     }
