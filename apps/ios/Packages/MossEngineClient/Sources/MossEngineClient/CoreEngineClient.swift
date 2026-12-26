@@ -1746,6 +1746,40 @@ public actor CoreEngineClient: EngineClient {
         let reply = try await boxCall("plugin.settings.set", ["id": "moss/panel", "key": "sections", "value": order, "noSecret": true], link())
         guard try JSONDecoder().decode(Answer.self, from: reply).applied else { throw SessionPanelUnavailable() }
     }
+    public func nextMessages(_ id: String) async throws -> [String] {
+        struct Setting: Decodable { let key: String; let value: Bool? }
+        struct Panel: Decodable { let settings: [Setting] }
+        struct Next: Decodable { let messages: [String] }
+        let c = try await link()
+        let preferences = try await boxCall("plugin.settings.get", ["id": "moss/composer"], c)
+        guard try JSONDecoder().decode(Panel.self, from: preferences).settings.first(where: { $0.key == "nextMessages" })?.value == true else { return [] }
+        try Task.checkCancellation()
+        let answer = try await boxCall("session.nextMessages", ["id": id], c)
+        return try JSONDecoder().decode(Next.self, from: answer).messages
+    }
+
+    public func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures {
+        let c = try await link()
+        let data = try await boxCall("session.toolPreview", ["id": id, "call": call, "after": after], c)
+        return try JSONDecoder().decode(ToolPictures.self, from: data)
+    }
+
+    /// Use a separate cursor. Opening an export must not move the conversation's scrollback or attach a new session.
+    public func exportMessages(_ id: String) async throws -> [ChatMessage] {
+        let c = try await link()
+        var before: Int64?
+        var pages: [[ChatMessage]] = []
+        while true {
+            try Task.checkCancellation()
+            let p = try await c.history(session: id, beforeSeq: before, limit: 100)
+            guard p.session == id, conn === c else { throw SessionPanelUnavailable() }
+            pages.append(messages(of: p, botSession: false).filter { $0.step != nil || [.user, .bot, .agent].contains($0.role) })
+            if !p.hasMore { return pages.reversed().flatMap { $0 } }
+            guard let first = p.items.map(\.seq).filter({ !EarlierShown.isShown($0) }).min(),
+                  let previous = Int64(exactly: first), previous < (before ?? Int64.max) else { throw SessionPanelUnavailable() }
+            before = previous
+        }
+    }
     public func work(_ id: String) async throws -> SessionWork {
         try JSONDecoder().decode(SessionWork.self, from: try await boxCall("session.tasks", ["id": id], link()))
     }

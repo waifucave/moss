@@ -3,6 +3,40 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testSessionMarkdownContainsMessagesAndStepTitlesOnly() throws {
+        let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        var call = ChatMessage(id: "c3#1", role: .note, text: "hidden arguments", at: 1)
+        call.step = WorkStep(call: "one", name: "Read")
+        var result = ChatMessage(id: "c3#2", role: .note, text: "hidden result", at: 2)
+        result.step = WorkStep(call: "one", name: nil, failed: true)
+        var back = ChatMessage(id: "c3#3", role: .user, text: "hidden message", at: 3)
+        back.delivery = .takenBack
+        let thought = ChatMessage(id: "c3#4", role: .thinking, text: "hidden reasoning", at: 4)
+        var answer = ChatMessage(id: "c3#5", role: .agent, text: "Finished the work", at: 5)
+        answer.files = [.init(n: 1, name: "folder/report.pdf", picture: false, state: "ok", preview: "hidden preview")]
+        let export = SessionDocument(row: row, messages: [call, result, back, thought, answer])
+        XCTAssertTrue(export.text.contains("Read (failed)"))
+        XCTAssertTrue(export.text.contains("Finished the work"))
+        XCTAssertTrue(export.text.contains("report.pdf"))
+        XCTAssertFalse(export.text.contains("folder/"))
+        XCTAssertFalse(export.text.contains("hidden"))
+    }
+
+    func testSuggestionsAndShortcutsStayScopedToTheSession() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let prompts = try await client.nextMessages("c3")
+        let other = try await client.nextMessages("c1")
+        XCTAssertEqual(prompts.count, 2)
+        XCTAssertTrue(other.isEmpty)
+        let box = MessageBox(folders: [])
+        var offers = ComposerOffers()
+        offers.plans = true
+        let commands = SlashCommands.all(box: box, offers: offers, sideChat: false, work: true, startOver: true, rewind: true).map(\.name)
+        XCTAssertTrue(["copy", "export", "environment", "add-dir", "plan", "clear", "rewind", "help"].allSatisfy(commands.contains))
+        let side = SlashCommands.all(box: box, offers: offers, sideChat: true, work: true, startOver: true, rewind: true)
+        XCTAssertFalse(side.contains { $0.name == "clear" || $0.name == "export" })
+    }
+
     func testTerminalReadsOnlyItsOwnTabAndEndsOnClose() async throws {
         let client = FakeEngineClient(scenario: .work)
         let tab = try await client.openTerminal("c3", on: "Studio", cols: 80, rows: 24)

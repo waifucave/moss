@@ -4,9 +4,19 @@ import SwiftUI
 @MainActor @Observable
 final class WorkBoard {
     enum Place: Identifiable {
-        case overview, tasks, controls, browser, terminal, detail(SessionWork.Row)
+        case overview, tasks, controls, browser, terminal, commands, export, folders, detail(SessionWork.Row)
         var id: String {
-            switch self { case .overview: "overview"; case .tasks: "tasks"; case .controls: "controls"; case .browser: "browser"; case .terminal: "terminal"; case .detail(let row): "job-" + row.id }
+            switch self {
+            case .overview: "overview"
+            case .tasks: "tasks"
+            case .controls: "controls"
+            case .browser: "browser"
+            case .terminal: "terminal"
+            case .commands: "commands"
+            case .export: "export"
+            case .folders: "folders"
+            case .detail(let row): "job-" + row.id
+            }
         }
     }
     let id: String
@@ -95,6 +105,14 @@ struct ShowsWork: ViewModifier {
                     model.workPanel = nil
                     switch panel {
                     case "tasks": here.showing = .tasks
+                    case "commands": here.showing = .commands
+                    case "export": here.showing = .export
+                    case "folders": here.showing = .folders
+                    case "clear": Task { await model.startOver(row) }
+                    case "copy":
+                        if let reply = model.messages.last(where: { ($0.role == .bot || $0.role == .agent) && !$0.coming && !$0.text.isEmpty && !$0.takenBack }) {
+                            UIPasteboard.general.string = reply.text
+                        } else { model.noAnswerToCopy() }
                     case "terminal": if here.features.contains("terminals") { here.showing = .terminal }
                     case "agents": here.showing = .overview
                     default: here.showing = .controls
@@ -121,12 +139,15 @@ struct ShowsWork: ViewModifier {
                     guard !Task.isCancelled else { return }
                     here.features = features
                     model.offersTerminal = features.contains("terminals")
+                    model.offersStartOver = row.backend != nil && row.root != nil && row.kind == "coding"
+                    model.offersRewind = !features.isEmpty
                 }
                 .task(id: scene == .active && !model.reconnecting ? here.map { "\($0.id)-\(row.pinsAt ?? 0)" } : nil) {
                     if scene == .active, !model.reconnecting { await here?.readPins() }
                 }
                 .sheet(item: Binding(get: { here?.showing }, set: { here?.showing = $0 })) { place in
-                    if let here { WorkPanel(board: here, controls: controls, place: place) }
+                    if case .folders = place { FoldersSheet(row: row, client: client) }
+                    else if let here { WorkPanel(board: here, controls: controls, place: place) }
                 }
                 .alert("Couldn’t update the session", isPresented: Binding(get: { here?.failed == true && here?.showing == nil }, set: { here?.failed = $0 })) {
                     Button("OK") {}
@@ -173,6 +194,7 @@ struct WorkName: View {
 struct WorkLine: View {
     let board: WorkBoard
     let step: WorkStep
+    var seq: Int64?
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.sessionControls) private var controls
 
@@ -187,6 +209,9 @@ struct WorkLine: View {
                 if live == nil && step.mark == nil && step.failed == false { MossGlyph(.checkCircle, size: 15) }
             }
             .font(.subheadline).foregroundStyle(Theme.subtle).frame(minHeight: 28)
+            if let seq, !EarlierShown.isShown(seq), step.looksAtPicture, board.features.contains("toolPreview") {
+                LookedAt(board: board, call: step.call, after: seq)
+            }
             if let live {
                 Button { board.showing = .detail(live) } label: {
                     Text("View live output").underline().frame(minHeight: 44).contentShape(.rect)
@@ -257,6 +282,9 @@ private struct WorkPanel: View {
                 switch place {
                 case .overview: WorkOverview(board: board, controls: controls)
                 case .controls: WorkSettings(board: board, controls: controls)
+                case .commands: CodeCommands(board: board)
+                case .folders: EmptyView()
+                case .export: SessionExport(board: board, row: controls.row)
                 case .browser: SessionBrowser(board: board, row: controls.row)
                 case .terminal: SessionTerminal(board: board, row: controls.row)
                 case .tasks: WorkList(board: board, controls: controls)

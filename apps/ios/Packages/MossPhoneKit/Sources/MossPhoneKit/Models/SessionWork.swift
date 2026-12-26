@@ -11,6 +11,9 @@ public struct WorkStep: Hashable, Sendable {
         self.call = call; self.name = name; self.failed = failed; self.mark = mark
     }
     var starts: Bool { mark == .starting }
+    var looksAtPicture: Bool {
+        ["read", "view_image", "viewimage", "open_image", "image"].contains(name?.components(separatedBy: "__").last?.lowercased() ?? "")
+    }
     var command: Bool { ["bash", "powershell"].contains(name?.components(separatedBy: "__").last?.lowercased() ?? "") }
     var started: String? { if case .started(let id) = mark { return id }; return nil }
     var words: String {
@@ -125,6 +128,9 @@ public struct AnswerPins: Decodable, Sendable {
 }
 
 public protocol SessionWorkClient: Sendable {
+    func nextMessages(_ id: String) async throws -> [String]
+    func exportMessages(_ id: String) async throws -> [ChatMessage]
+    func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures
     func servers(_ id: String) async throws -> ServedPages
     func openPage(_ id: String, url: String) async throws -> ViewableTab
     func phoneControls() async throws -> PhoneControls
@@ -147,6 +153,9 @@ public protocol SessionWorkClient: Sendable {
 }
 
 public extension SessionWorkClient {
+    func nextMessages(_ id: String) async throws -> [String] { throw SessionPanelUnavailable() }
+    func exportMessages(_ id: String) async throws -> [ChatMessage] { throw SessionPanelUnavailable() }
+    func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures { throw SessionPanelUnavailable() }
     func servers(_ id: String) async throws -> ServedPages { throw SessionPanelUnavailable() }
     func openPage(_ id: String, url: String) async throws -> ViewableTab { throw SessionPanelUnavailable() }
     func phoneControls() async throws -> PhoneControls { throw SessionPanelUnavailable() }

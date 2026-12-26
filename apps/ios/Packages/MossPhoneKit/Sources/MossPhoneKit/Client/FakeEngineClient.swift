@@ -1194,6 +1194,15 @@ public actor FakeEngineClient: EngineClient {
     private var pinnedAnswers = [AnswerPins.Pin]()
     private var sectionOrder = ""
     private var privateChats: [String] = []
+    public func exportMessages(_ id: String) async throws -> [ChatMessage] { conversations[id] ?? [] }
+    public func nextMessages(_ id: String) async throws -> [String] {
+        guard scenario == .work, id == "c3" else { return [] }
+        return ["Review the changes", "Show the test results"]
+    }
+    public func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures {
+        guard scenario == .work, id == "c3" else { throw SessionPanelUnavailable() }
+        return ToolPictures(items: [])
+    }
     public func phoneControls() async throws -> PhoneControls {
         guard scenario == .work else { throw SessionPanelUnavailable() }
         return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals"], privateChats: privateChats)

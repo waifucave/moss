@@ -105,11 +105,11 @@ struct SlashCommand: Equatable, Identifiable, Sendable {
     var id: String { name }
 }
 
-/// The commands of a session's message box, and what a typed line means. The desktop's `slash-rows.ts`, with what a phone can do: what needs
-/// the computer's own window (another folder, a file saved, the files taken back) is not in it.
+/// The commands of a session's message box. A session supplies its own optional controls.
 enum SlashCommands {
     /// `agent`: the session's, once it is known and a new session could be shown from here.
-    static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil, work: Bool = false, terminal: Bool = false) -> [SlashCommand] {
+    static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil, work: Bool = false,
+                    terminal: Bool = false, startOver: Bool = false, rewind: Bool = false) -> [SlashCommand] {
         var out: [SlashCommand] = []
         // In the desktop's order.
         if !offers.models.isEmpty { out.append(.init(name: "model", about: "Choose the model this session runs on", does: .model)) }
@@ -121,6 +121,14 @@ enum SlashCommands {
         if let agent, !sideChat { out.append(.init(name: "fork", about: "Go on from here in a session of its own", does: .branch, off: agent.branches == nil ? Branches.off(agent.name) : nil)) }
         if !sideChat { out.append(.init(name: "rename", about: "Give this session another name", takes: "the new name", does: .rename)) }
         if work, !sideChat {
+            if rewind { out.append(.init(name: "rewind", about: "Review changes and restore earlier files", does: .changes)) }
+            if startOver { out.append(.init(name: "clear", about: "Start a new session in this folder", does: .work("clear"))) }
+            out.append(.init(name: "help", about: "Find a command", does: .work("commands")))
+            out.append(.init(name: "copy", about: "Copy the last answer", does: .work("copy")))
+            out.append(.init(name: "export", about: "Save or share the session as Markdown", does: .work("export")))
+            out.append(.init(name: "environment", about: "Show the working environment and folder", does: .work("agents")))
+            if box.folders != nil { out.append(.init(name: "add-dir", about: "Choose another folder to work in", does: .work("folders"))) }
+            if offers.plans { out.append(.init(name: "plan", about: "Have the agent plan before making changes", does: .work("plan"))) }
             if terminal { out.append(.init(name: "terminal", about: "Open the session’s terminal", does: .work("terminal"))) }
             out.append(.init(name: "tasks", about: "Show background tasks", does: .work("tasks")))
             out.append(.init(name: "agents", about: "Open the session overview", does: .work("agents")))

@@ -107,6 +107,8 @@ struct ComposerView: View {
     /// The box holds spoken words: it grows with them, so they can be read with the keyboard down, until it is empty again.
     @State private var spoken = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.workBoard) private var board
+    @Environment(\.sessionControls) private var session
     @Environment(\.composerPreset) private var preset
     @Environment(\.cardsCovered) private var covered
     @Environment(\.stepBot) private var stepBot
@@ -148,7 +150,13 @@ struct ComposerView: View {
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
     /// The rows this conversation offers, in the old picker's order (a coding session's model and effort are its own label).
     /// None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
-    private var hasRows: Bool { model.anew == nil && (offers.pictures || offers.files || !offers.commands.isEmpty || !offers.modes.isEmpty) }
+    private var hasRows: Bool { model.anew == nil && (offers.pictures || offers.files || !offers.commands.isEmpty || !offers.modes.isEmpty || canListCommands) }
+    private var canListCommands: Bool { twoRow && board != nil && model.offersWork && !model.commands.isEmpty }
+    private func listCommands() {
+        if isPickerPresented { close() }
+        letGoOfKeyboard()
+        board?.showing = .commands
+    }
     private var text: String { model.draft }
     /// Something to send: text, a picture or a file (the send button shows only then).
     private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
@@ -178,6 +186,11 @@ struct ComposerView: View {
             if asking != nil { KeptDraftLine(model: model) }
             else if !model.handed.isEmpty { HandedLine(model: model) }
             if twoRow, hasAttachments { stagedStrip }
+            if let board, let row = session?.row, row.status == .idle, row.waiting == nil, !model.isRunning,
+               scenePhase == .active, !model.reconnecting, model.draft.isEmpty, asking == nil, model.question == nil,
+               !hasAttachments, !hasOpenPanel, !listens, model.handed.isEmpty, !board.features.isEmpty {
+                NextMessageChoices(model: model, board: board, row: row) { words in model.draft = words; focused = true }
+            }
             if case let rows = model.commandRows, !rows.isEmpty {
                 CommandList(rows: rows) { c in
                     let line = "/\(c.name) "
@@ -524,14 +537,16 @@ struct ComposerView: View {
                                        showsPlugins: Binding(get: { page == .plugins }, set: { page = $0 ? .plugins : .rows }),
                                        camera: { close(); showCamera = true }, photos: { close(); showPhotos = true }, files: { close(); showFiles = true },
                                        command: { item in Task { await model.run(item) }; close() },
-                                       choose: { mode in close(); Task { await model.setMode(mode) } })
+                                       choose: { mode in close(); Task { await model.setMode(mode) } },
+                                       commands: canListCommands ? listCommands : nil)
                 }
             }
         } else if twoRow {
             CodeAttachmentMenu(offers: offers, cameraAvailable: cameraAvailable,
                                camera: { showCamera = true }, photos: { showPhotos = true }, files: { showFiles = true },
                                command: { item in Task { await model.run(item) } },
-                               choose: { mode in Task { await model.setMode(mode) } }, opened: { dictation?.end() })
+                               choose: { mode in Task { await model.setMode(mode) } }, opened: { dictation?.end() },
+                               commands: canListCommands ? listCommands : nil)
         } else {
             botAttachmentMenu(slot: slot)
         }
