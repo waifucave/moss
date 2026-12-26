@@ -118,7 +118,7 @@ export const S = {
   tooManyFiles: "A message can carry at most 8 files.",
   fileTooBig: "A file over 20 MB wasn't added.",
   unread: (name: string) => `${name} is empty or couldn't be read, so it wasn't added. A folder can't go with a message.`,
-  tooManyPictures: "A message can carry at most 4 pictures.",
+  tooManyPictures: "A message can carry at most 8 pictures.",
   pictureTooBig: "A picture over 5.8 MB wasn't added.",
   cloning: (repo: string, step: string | undefined, percent: number | undefined) =>
     `Cloning ${repo}${step === "connecting" ? ": connecting" : step === "unpacking" ? ": unpacking" : percent !== undefined ? `: ${percent}%` : ""}`,

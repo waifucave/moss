@@ -17,7 +17,7 @@ import { notPressed, plainReason, Refused, RENEW_MS, repositoryOf, type FolderBr
 import { S } from "./strings";
 
 /** What a message can carry, as the engine takes it. */
-const MAX_PICTURES = 4;
+const MAX_PICTURES = 8;
 const MAX_PICTURE_BYTES = 5.8 * 1024 * 1024;
 const MAX_FILES = 8;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;

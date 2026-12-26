@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { STAGE_IMAGE_MAX_BYTES, START_ABOUT, type StartAbout } from "@waifucave/moss-protocol";
 import { RpcCallError } from "../protocol/client";
-import { sendImages } from "./brokers";
+import { SESSION_PICTURES_MAX, sendImages } from "./brokers";
 import { sendWith, sentFiles } from "./sent-with";
 import { engineSentence } from "./engine-send";
 import { homeTreePathOf, neutralised, obj, PickTokens, startParams, type PickUse, type TreeCaller, type TreeRoute } from "./tree-calls";
@@ -156,7 +156,7 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
     if (raw.private !== undefined && (raw.private !== true || !chat)) throw r.refuse("only a chat is private");
     if (raw.private === true && r.privateChats?.() !== true) return { refused: { about: "agent", why: "The MOSS that runs here is older than private chats. Update it first." } };
     // The person's first message: the same right as a send of its own.
-    const images = sendImages(raw.images);
+    const images = sendImages(raw.images, SESSION_PICTURES_MAX);
     const files = sentFiles(raw.files);
     if ((images as { error?: string }).error !== undefined) return { refused: { about: "message", why: `Attach ${(images as { error: string }).error}.` } };
     if ("error" in files) return { refused: { about: "message", why: files.error } };

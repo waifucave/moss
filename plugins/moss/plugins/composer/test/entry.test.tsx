@@ -1402,17 +1402,17 @@ describe("the composer entry", () => {
       expect(stopped).toBeGreaterThan(0);
     });
 
-    test("a part taken out again doesn't go; a fifth picture is refused in a line", async () => {
+    test("a part taken out again doesn't go; a ninth picture is refused in a line", async () => {
       let hand: ((part: HandedPart) => boolean) | undefined;
       const { sends } = await mount(session({ id: "code-1", kind: "coding", bot: undefined }), { onHanded: (take) => { hand = take; return () => undefined; } });
       const part = (n: number): HandedPart => ({ name: `Part ${n}`, place: "example.com", picture: new Blob([new Uint8Array([n])]), words: { name: "What the page says.txt", text: "> a" } });
-      await act(async () => { for (let n = 1; n <= 5; n++) hand!(part(n)); await settle(); });
-      expect(screen.getByRole("alert").textContent).toBe("A message can carry at most 4 pictures.");
-      for (const n of [1, 2, 3]) fireEvent.click(screen.getByRole("button", { name: `Remove Part ${n}` }));
+      await act(async () => { for (let n = 1; n <= 9; n++) hand!(part(n)); await settle(); });
+      expect(screen.getByRole("alert").textContent).toBe("A message can carry at most 8 pictures.");
+      for (const n of [1, 2, 3, 4, 5, 6, 7]) fireEvent.click(screen.getByRole("button", { name: `Remove Part ${n}` }));
       fireEvent.change(screen.getByRole("textbox", { name: "Message to Codex" }), { target: { value: "look" } });
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await act(() => settle());
-      expect((sends[0]!.message as { images: { data: Uint8Array }[]; files: unknown[] }).images.map((i) => [...i.data])).toEqual([[4]]);
+      expect((sends[0]!.message as { images: { data: Uint8Array }[]; files: unknown[] }).images.map((i) => [...i.data])).toEqual([[8]]);
       expect((sends[0]!.message as { files: unknown[] }).files).toHaveLength(1);
     });
 

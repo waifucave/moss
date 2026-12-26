@@ -111,7 +111,7 @@ import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs }
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
 import { pairStatusLine, type TrayState } from "./tray-menu";
 import { readUiPlugins, type UiPluginExtras } from "./ui/model";
-import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
+import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, SESSION_PICTURES_MAX, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
 import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
@@ -1133,7 +1133,7 @@ async function ready(): Promise<void> {
       };
       const target = sendTarget(to);
       if (target === undefined) return refuse("not a place the user's words go");
-      const images = sendImages(message.images);
+      const images = sendImages(message.images, "session" in target ? SESSION_PICTURES_MAX : undefined);
       if ("error" in images) return refuse(`images: ${images.error}`, images.error);
       // Files go to a coding session, as with its first message; a bot's are the ones the person picked in the app's own dialog.
       const files = sentFiles(message.files);
@@ -1153,7 +1153,8 @@ async function ready(): Promise<void> {
         if (!sends.takeIn(windowId, frameId, arrived)) return refuse(`the main process saw no key press or click land in this frame just before (${sends.whyNot(windowId, frameId, arrived)})`, "the user's words go only right after their own key press or click");
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
-      if (files.length > 0 && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
+      // More pictures than its one call carries go as files do, each on its own.
+      if ((files.length > 0 || images.length > 4) && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
       return requestUserSend(client, { to: target, text: message.text, ...(message.wait === true && "session" in target ? { wait: true } : {}), ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     // A talk to one session: the same gate as one send (a press the main process saw land in that very frame), and the engine keeps it from there.

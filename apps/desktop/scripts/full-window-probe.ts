@@ -7,12 +7,14 @@
 //
 // The sample's words come from another world from the first line on, and are never a picture's words said differently. Only the shape is taken from a
 // picture: how many lines, how long, how many rows.
-import { spawnSync } from "node:child_process";
+import { type ChildProcess, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Cdp } from "../../../scripts/acceptance/cdp";
 import type { MossClient } from "../../../scripts/acceptance/client";
+import { serveFeed } from "../../../scripts/acceptance/feed-update-step";
 import { toCodingSession } from "../../../scripts/acceptance/ui-steps";
+import { writeFeed } from "../../../scripts/acceptance/update-row-step";
 import { startWalkModel, type Call, type Turn } from "./walk-model";
 
 const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
@@ -43,8 +45,8 @@ async function wallpaper(file: string): Promise<void> {
   writeFileSync(file, await new Bun.Image(bmp).resize(3024, 1964).png().bytes());
 }
 
-export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: string; dummyKey: string; fake: { url: string; close(): void } }): Promise<void> {
-  const { cdp, rpc } = ctx;
+export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: string; dummyKey: string; fake: { url: string; close(): void }; again: { closeApp(quit: (p: ChildProcess) => void): Promise<boolean>; openApp(): Promise<{ cdp: Cdp; rpc: MossClient }> } }): Promise<void> {
+  let { cdp, rpc } = ctx;
   mkdirSync(OUT, { recursive: true });
   const userHome = join(ctx.root, "user"), missed: string[] = [];
 
@@ -111,6 +113,8 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
       { text: LONG, calls: [bash("ls", "See the drawers"), bash("wc -l src/*.ts", "Count the pages")], pace: 0 },
       { text: TRY, pace: 0 },
     ] },
+    { phrase: "which of the atlases is the oldest?", rounds: [{ text: "The one with the green back: its last map is of 1871, and the harbour has no pier yet. The one beside it only looks older, because its cover is from another book.", pace: 0 }] },
+    { phrase: "what do the herons eat in the cold months?", title: "Herons in the cold months", rounds: [{ text: "Mostly what still moves near the bank: small fish where the brook doesn’t freeze, and voles on the meadow. In a long frost they stand at the mill, where the water stays open.\n\nTwo of them stayed here last year.", pace: 0 }] },
     { phrase: "Write the shelf rule down", rounds: [
       { text: "It goes over the part about the rain.", calls: [{ tool: "Edit", input: { file_path: join(shop, "GUIDE.md"), old_string: "## When it rains\n", new_string: `## How a shelf is filled (a rule of the house)\n\nThe same in the hall and in all of the other rooms.\n\n${DIFF}\n\n## When it rains\n` } }, { tool: "Edit", input: { file_path: join(shop, "src/total.ts"), old_string: "sum + p", new_string: "sum + Math.round(p)" } }], pace: 0 },
       { text: "The hall and the porch have theirs now as well. I’m counting the boards again, hanging up the list by the door, and looking for the key of the small cupboard meanwhile:", calls: [bash("for f in src/*.ts; do echo \"== $f\"; wc -l < $f; done\ngit log --no-merges --format='%h %s' -5 -- src | sed 's/^/commit /'", "Count the boards and hang the list by the door"), read("src/prices.ts"), read("src/cards.ts"), bash("ls notes", "Look for the key of the small cupboard")], pace: 0 },
@@ -146,7 +150,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   };
   await until("the window", 120_000, () => doc(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
   if (await doc("[data-moss-welcome=skip]") !== undefined) await press("Skip for now", "[data-moss-welcome=skip]");
-  const main = await until("the window's page", 60_000, () => doc(".cl-window"));
+  let main = await until("the window's page", 60_000, () => doc(".cl-window"));
   const page = <T>(js: string): Promise<T> => cdp.evaluate(main.session, js) as Promise<T>;
   const point = async (selector: string | undefined, text?: string) => {
     const c = selector === undefined ? { x: 1000, y: 120 } : await cdp.centerOf(main.session, selector, text);
@@ -161,18 +165,22 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   await wallpaper(paper);
   const set = spawnSync(process.env.DESKTOP_PICTURE ?? "", [paper], { encoding: "utf8" });
   say(`desktop: ${(set.stdout + set.stderr).trim()}`);
-  // The system moves and sizes it, as a person's drag does.
-  const sized = spawnSync("osascript", ["-e", `tell application "System Events" to tell (first process whose name is "Electron")
+  /** The system moves and sizes it, as a person's drag does. */
+  const fill = async () => {
+    const sized = spawnSync("osascript", ["-e", `tell application "System Events" to tell (first process whose name is "Electron")
     set frontmost to true
     set position of window 1 to {0, 33}
     set size of window 1 to {${W}, ${H}}
     return (name of every window) & (position of window 1) & (size of window 1)
   end tell`], { encoding: "utf8", timeout: 30_000 });
-  say(`the window's place: ${(sized.stdout + sized.stderr).trim()}`);
-  await sleep(1_500);
-  let at = await place();
-  say(`window ${J(at)}`);
-  if (at.w !== W || at.h !== H || at.s !== 2) throw new Error(`the window isn't ${W} x ${H} at scale 2: ${J(at)}`);
+    say(`the window's place: ${(sized.stdout + sized.stderr).trim()}`);
+    await sleep(1_500);
+    const now = await place();
+    say(`window ${J(now)}`);
+    if (now.w !== W || now.h !== H || now.s !== 2) throw new Error(`the window isn't ${W} x ${H} at scale 2: ${J(now)}`);
+    return now;
+  };
+  let at = await fill();
 
   const photographed: string[] = [];
   /** The window off the screen, dark then light. `ready` sets the scene up again after the look changed (a menu may have closed). */
@@ -275,6 +283,18 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await sleep(1_500);
     await shoot("panel-tasks", end);
   });
+  await scene("task-open", 60_000, async () => { await press("the first task", ".cl-tasks [aria-expanded]", HELPERS[0]); await sleep(1_500); await shoot("task-open", end); });
+  await scene("agent-transcript", 60_000, async () => { await press("its transcript", ".cl-tasks__link", "transcript"); await sleep(2_000); await shoot("agent-transcript", end); });
+  await scene("side-chat", 120_000, async () => {
+    const id = (await rpc.request<{ id: string }>("session.sideChat", { id: work }, 60_000)).id;
+    await send(id, "which of the atlases is the oldest?");
+    await ended(id, 1, 60_000);
+    await press("a new tab", ".cl-panel-tabs__new");
+    await press("Side chat", "[data-panel-option=side-chat]");
+    await sleep(2_500);
+    if (await doc("[data-side-chat-row], .cl-side-chats__row") !== undefined) { await shoot("side-chats", end); await press("the chat", "[data-side-chat-row], .cl-side-chats__row"); await sleep(1_500); }
+    await shoot("side-chat", end);
+  });
   await scene("panel-close", 30_000, async () => press("the panel again", `${panel}[aria-pressed=true]`));
   await scene("overview", 90_000, async () => { await press("the session's column", "button.cl-panel-toggle[aria-label=Session]"); await sleep(1_500); await shoot("overview", end); await press("it again", "button.cl-panel-toggle[aria-label=Session]"); });
 
@@ -295,11 +315,32 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   for (const [name, label, ready] of [["new-session", "New session", ".cv-start__field"], ["projects", "Projects", undefined], ["library", "Library", undefined], ["plugins", "Plugins", undefined], ["routines", "Routines", undefined]] as const) {
     await scene(name, 90_000, async () => { await press(label, ".cl-sidebar__action", label); if (ready !== undefined) await until(label, 20_000, () => doc(ready)); await sleep(2_500); await shoot(name, () => point(undefined)); });
   }
+  await scene("projects-list", 120_000, async () => {
+    const computerRoot = (dir: string) => `home/${computer}/work/${dir.split("/").pop()}`;
+    for (const [name, dir] of [["The tower's clock", tower], ["Maps of the valley", map], ["Ink and paper", draw]] as const) await rpc.request("projects.create", { name, backend: "moss-code", computer, root: computerRoot(dir), model: "anthropic/claude-opus-5-5" }, 60_000);
+    await press("Projects", ".cl-sidebar__action", "Projects");
+    await until("the projects", 30_000, () => doc(".cv-projects__card"));
+    await sleep(2_500);
+    await shoot("projects-list", () => point(undefined));
+  });
+  await scene("projects-menu", 60_000, async () => shoot("projects-menu", async () => { await escape(); await press("a project's menu", ".cv-projects__card .cv-start__icon[aria-haspopup=menu]"); }));
+  await scene("projects-sort", 60_000, async () => shoot("projects-sort", async () => { await escape(); await press("the order", ".cv-projects button[aria-label^=Sort], button[aria-haspopup=menu][aria-label^=Sort]"); }));
+  await scene("projects-new", 60_000, async () => { await escape(); await press("New project", ".cv-projects button, .cl-page__head button", "New project"); await sleep(1_500); await shoot("projects-new"); await escape(); });
   await scene("new-session-folder", 60_000, async () => { await press("New session", ".cl-sidebar__action", "New session"); await sleep(1_500); await shoot("new-session-folder", async () => { await escape(); await press("the folder", "[data-start=folder]"); }, ["dark"]); });
   await scene("search", 60_000, async () => { await open(ids.get("Wicks and oil for the year")!); await shoot("search", async () => { await escape(); await press("Search", ".cl-sidebar__action", "Search"); await sleep(800); }); });
   await scene("settings", 60_000, async () => shoot("settings", async () => { await escape(); await escape(); await key(",", 188, 4); if (await doc(".cl-settings") === undefined) { await press("the person's row", ".cl-sidebar__account"); await press("Settings", "[data-menu-item=settings]"); } await until("Settings", 15_000, () => doc(".cl-settings")); await sleep(1_200); }));
   await scene("languages", 60_000, async () => { await escape(); await page("document.querySelector('.cl-settings__close')?.click()"); await sleep(500); await shoot("languages", async () => { await escape(); await press("the person's row", ".cl-sidebar__account"); await press("Language", "[data-menu-item=language]"); await sleep(800); }, ["dark"]); });
   await scene("chat-start", 60_000, async () => { await escape(); await escape(); await press("the chat side", ".cl-sidebar__switch-option[aria-pressed=false]"); await sleep(1_500); await shoot("chat-start", () => point(undefined)); });
+
+  await scene("private-start", 60_000, async () => { await press("Private", ".cv-start__pill", "Private"); await sleep(800); await shoot("private-start", () => point(undefined)); });
+  await scene("private-chat", 120_000, async () => {
+    await page("document.querySelector('.cv-start__field')?.focus()");
+    await type("what do the herons eat in the cold months?");
+    await key("Enter", 13);
+    await until("its answer", 60_000, () => doc(".cl-conv-bot"));
+    await sleep(2_500);
+    await shoot("private-chat", end);
+  });
 
   // The cards last: one that waits is shown over every other page.
   await escape(); await escape();
@@ -321,6 +362,22 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await until("the card", 60_000, async () => ((await docs()).some((d) => d.url.startsWith("moss-sealed://card/")) ? true : undefined));
     await sleep(2_500);
     await shoot("permission", () => point(undefined));
+  });
+
+  // A downloaded update, on the app's own seam for one (update-row-step.ts): the app is opened again with a feed of the run's own.
+  await scene("update-row", 240_000, async () => {
+    mkdirSync(join(ctx.root, "feed"), { recursive: true });
+    const feed = writeFeed(join(ctx.root, "feed")), served = await serveFeed(feed.dir);
+    try {
+      process.env.PROBE_APP_ENV = J({ MOSS_TEST_UPDATE_FEED_URL: served.url, MOSS_TEST_UPDATE_FEED_KEY: feed.key, MOSS_TEST_UPDATE_INSTALLS_NOTHING: "1", MOSS_TEST_IDLE_SECONDS: "0" });
+      await ctx.again.closeApp((p) => p.kill("SIGTERM"));
+      ({ cdp, rpc } = await ctx.again.openApp());
+      main = await until("the window's page again", 90_000, () => doc(".cl-window"));
+      at = await fill();
+      await until("the row", 120_000, () => doc(".cl-sidebar__update"));
+      await sleep(2_500);
+      await shoot("update-row", () => point(undefined));
+    } finally { await served.close(); }
   });
 
   await rpc.request("ui.set", { patch: { appearance: "system" } }).catch(() => undefined);

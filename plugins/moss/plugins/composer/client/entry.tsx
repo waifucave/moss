@@ -187,7 +187,8 @@ function optionsOf(catalog: unknown): { id: string; name: string; current?: stri
   });
 }
 
-/** A message carries at most this many pictures (`user.send`'s own bound, the desktop app's check). */
+/** A message carries at most this many pictures (the desktop app's own check): a coding session's, and any other. */
+export const SESSION_PICTURES = 8;
 export const MAX_PICTURES = 4;
 /** One picture is at most this many bytes (the desktop app's `sendImages` bound). */
 export const MAX_PICTURE_BYTES = 7_500_000;
@@ -402,11 +403,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // reads the dropped files' paths in main and tells the page). The same picture arriving by both doors within a
   // moment is one picture.
   const handedOver = useRef(new Map<string, number>());
+  const most = takesFiles ? SESSION_PICTURES : MAX_PICTURES;
   const take = useCallback((items: { name: string; mediaType?: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array>; lies?: Promise<string | undefined> }[]): void => {
     const said: string[] = [];
     const say = (line: string): void => { if (!said.includes(line)) said.push(line); };
     const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
-    let room = MAX_PICTURES - pictures;
+    let room = most - pictures;
     let fileRoom = MAX_FILES - (held.current.length - pictures) - held.current.filter((f) => f.words !== undefined).length;
     const keep: HeldFile[] = [];
     for (const item of items) {
@@ -428,7 +430,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         continue;
       }
       if (item.size !== undefined && item.size > MAX_PICTURE_BYTES) { say(S.attachPictureTooBig); continue; }
-      if (room <= 0) { say(S.attachTooManyPictures); continue; }
+      if (room <= 0) { say(S.attachTooManyPictures(most)); continue; }
       room--;
       keep.push({ id: nextFileId(), name: item.name, mediaType, ...(item.previewUrl !== undefined ? { previewUrl: item.previewUrl } : {}), bytes: item.bytes, ...(item.lies !== undefined ? { lies: item.lies } : {}) });
     }
@@ -449,7 +451,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
     const files = held.current.length - pictures + held.current.filter((f) => f.words !== undefined).length;
     if (!takesFiles) return false;
-    if (pictures >= MAX_PICTURES || files >= MAX_FILES) { setNotice(pictures >= MAX_PICTURES ? S.attachTooManyPictures : S.attachTooManyFiles); return true; }
+    if (pictures >= most || files >= MAX_FILES) { setNotice(pictures >= most ? S.attachTooManyPictures(most) : S.attachTooManyFiles); return true; }
     let previewUrl: string | undefined;
     try { previewUrl = URL.createObjectURL(part.picture); } catch { previewUrl = undefined; }
     held.current = [...held.current, {
@@ -1059,7 +1061,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}
       attachments={heldFiles.map((p) => ({ id: p.id, kind: p.mediaType !== undefined ? "image" as const : "file" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}), ...(p.place !== undefined ? { place: p.place } : {}) }))}
-      maxAttachments={takesFiles ? MAX_PICTURES + MAX_FILES : MAX_PICTURES}
+      maxAttachments={takesFiles ? SESSION_PICTURES + MAX_FILES : MAX_PICTURES}
       takesFiles={takesFiles}
       sending={sending}
       onAttach={attach}

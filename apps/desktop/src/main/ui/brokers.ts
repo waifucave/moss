@@ -601,10 +601,15 @@ export function sendTarget(v: unknown): { bot: string } | { session: string } | 
   return undefined;
 }
 
-/** The images that may go with the user's words: at most 4, PNG, JPEG or WebP, each at most 7.5 MB. */
-export function sendImages(v: unknown): { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] | { error: string } {
+/** As many pictures as a message to a coding session carries: no provider takes fewer in one request (Mistral's eight), so none of them is left out
+ *  for their number. They go to the engine one by one (`sent-with.ts`); a bot's go with the words, at most four (`user.send`). */
+export const SESSION_PICTURES_MAX = 8;
+const WORDS_PICTURES_MAX = 4;
+
+/** The images that may go with the user's words: at most `most`, PNG, JPEG or WebP, each at most 7.5 MB. */
+export function sendImages(v: unknown, most = WORDS_PICTURES_MAX): { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] | { error: string } {
   if (v === undefined) return [];
-  if (!Array.isArray(v) || v.length > 4) return { error: "at most four pictures" };
+  if (!Array.isArray(v) || v.length > most) return { error: `at most ${most === WORDS_PICTURES_MAX ? "four" : "eight"} pictures` };
   const out: { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] = [];
   for (const i of v) {
     const m = (i as { mediaType?: unknown })?.mediaType;
