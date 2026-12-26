@@ -184,9 +184,20 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
 }
 
 @Composable
+private fun TaskStatus(row: WorkRow) {
+    val fixed = LocalNow.current
+    var now by remember(row.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    if (row.running && fixed == null && inFront()) LaunchedEffect(row.id) {
+        while (isActive) { now = System.currentTimeMillis(); delay(1000) }
+    }
+    val duration = ThinkingBlock.duration(((row.endedAt ?: fixed ?: now) - row.startedAt.coerceAtLeast(0)).coerceAtLeast(0))
+    Text(if (row.running || row.endedAt != null) row.detail + " · " + duration else row.detail, color = MossTheme.colors.secondary)
+}
+
+@Composable
 internal fun TaskLink(root: WorkBoard, board: WorkBoard, row: WorkRow) {
     ListItem(headlineContent = { WorkName(board, row.labelKey, row.title) },
-        supportingContent = { Text(row.detail) },
+        supportingContent = { TaskStatus(row) },
         leadingContent = { Icon(when { row.connector -> MossIcon.Plugin; row.kind == "command" -> MossIcon.Terminal; else -> MossIcon.List }.vector, null) },
         trailingContent = { Icon(MossIcon.ChevronRight.vector, null) },
         modifier = Modifier.clickable { root.open(row, at = board) }.testTag("task-" + row.id))
@@ -244,8 +255,9 @@ private fun WorkDetail(root: WorkBoard, board: WorkBoard, initial: WorkRow, sess
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SelectionContainer { Text(row.title, style = MossType.title) }
-                Text(if (current == null) "No longer listed" else row.detail, color = MossTheme.colors.secondary)
+                if (row.output && row.labelKey != null) WorkName(board, row.labelKey, "Background command")
+                else SelectionContainer { Text(row.title, style = MossType.title) }
+                if (current != null) TaskStatus(row) else Text("No longer listed", color = MossTheme.colors.secondary)
                 row.server?.let { server ->
                     SelectionContainer { Text(server.url, style = MossType.line.copy(fontFamily = FontFamily.Monospace)) }
                     Text(if (server.inside) "Only within this session" else "On ${server.computer}")
@@ -258,8 +270,9 @@ private fun WorkDetail(root: WorkBoard, board: WorkBoard, initial: WorkRow, sess
                 }
             }
         }
-        output?.command?.takeIf { it.isNotBlank() }?.let { command ->
-            item("command") { WorkHeading("Command"); Printed(command) }
+        output?.let { got ->
+            val command = got.command ?: row.title.takeIf { row.labelKey != null }
+            if (!command.isNullOrBlank()) item("command") { WorkHeading(if (got.command == null) "Task title" else "Command"); Printed(command) }
         }
         if (row.output) item("output") {
             var visible by remember { mutableStateOf(false) }

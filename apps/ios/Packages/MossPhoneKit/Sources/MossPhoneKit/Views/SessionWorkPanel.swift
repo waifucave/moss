@@ -229,6 +229,19 @@ private struct WorkPanel: View {
     }
 }
 
+private struct TaskStatus: View {
+    let row: SessionWork.Row
+    @Environment(\.nowMs) private var fixed
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: row.running && fixed == nil ? 1 : 3600)) { clock in
+            let end = row.endedAt ?? fixed ?? Int64(clock.date.timeIntervalSince1970 * 1000)
+            let duration = ThinkingBlock.duration(max(0, end - max(0, row.startedAt)))
+            Text(row.running || row.endedAt != nil ? row.detail + " · " + duration : row.detail)
+                .monospacedDigit().foregroundStyle(Theme.subtle)
+        }
+    }
+}
+
 struct TaskLink: View {
     let board: WorkBoard
     let controls: SessionControls
@@ -242,7 +255,7 @@ struct TaskLink: View {
                     .foregroundStyle(Theme.subtle)
                 VStack(alignment: .leading, spacing: 4) {
                     WorkName(board: board, key: row.labelKey, fallback: Sealed.visible(row.title)).font(.body.weight(.medium))
-                    Text(row.detail).font(.subheadline).foregroundStyle(Theme.subtle)
+                    TaskStatus(row: row).font(.subheadline)
                 }
             }.frame(minHeight: 48)
         }.accessibilityIdentifier("task-" + row.id)
@@ -303,7 +316,7 @@ private struct WorkDetail: View {
     @State private var child: WorkBoard?
     @State private var output: TaskPrint?
     @State private var visible = false
-    @State private var error = false
+    @State private var outputFailed = false
     @State private var retry = 0
 
     var body: some View {
@@ -312,8 +325,11 @@ private struct WorkDetail: View {
         let running = current?.running == true
         List {
             Section {
-                Text(verbatim: Sealed.visible(row.title)).font(.headline).textSelection(.enabled)
-                Text(current == nil ? "No longer listed" : row.detail).foregroundStyle(Theme.subtle)
+                if row.output == true, let key = row.labelKey {
+                    WorkName(board: board, key: key, fallback: "Background command").font(.headline)
+                } else { Text(verbatim: Sealed.visible(row.title)).font(.headline).textSelection(.enabled) }
+                if current != nil { TaskStatus(row: row) }
+                else { Text("No longer listed").foregroundStyle(Theme.subtle) }
                 if let server = row.server {
                     Text(verbatim: Sealed.visible(server.url)).font(.callout.monospaced()).textSelection(.enabled)
                     Text(server.inside == true ? "Only within this session" : "On \(Sealed.visible(server.computer))").foregroundStyle(Theme.subtle)
@@ -324,23 +340,23 @@ private struct WorkDetail: View {
                 if running && row.canStop { Button("Stop", role: .destructive) { board.stop(row.id) }.disabled(board.busy) }
             }
             if row.output == true {
-                if let command = output?.command, !command.isEmpty {
-                    Section("Command") { Text(verbatim: command).font(.callout.monospaced()).textSelection(.enabled) }
+                if let output, let command = output.command ?? (row.labelKey == nil ? nil : Sealed.visible(row.title)), !command.isEmpty {
+                    Section(output.command == nil ? "Task title" : "Command") { Text(verbatim: command).font(.callout.monospaced()).textSelection(.enabled) }
                 }
                 Section("Output") {
                     VStack(alignment: .leading, spacing: 8) {
-                        if error { Button("Retry") { retry += 1 } }
+                        if outputFailed { Button("Retry") { retry += 1 } }
                         if let output {
                             if output.cut { Text("Earlier output omitted").font(.caption).foregroundStyle(Theme.subtle) }
                             if output.text.isEmpty { Text(running ? "Waiting for output" : "No output").foregroundStyle(Theme.subtle) }
                             else { Text(verbatim: output.text).font(.callout.monospaced()).textSelection(.enabled).accessibilityIdentifier("task-output") }
-                        } else if !error { ProgressView() }
+                        } else if !outputFailed { ProgressView() }
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .onScrollVisibilityChange(threshold: 0.001) { visible = $0 }
                     .task(id: "\(scene == .active && visible)-\(running)-\(retry)") {
                         guard visible && scene == .active else { return }
-                        error = false
+                        outputFailed = false
                         repeat {
                             do {
                                 let got = try await board.client.taskPrint(board.id, task: row.id)
@@ -348,7 +364,7 @@ private struct WorkDetail: View {
                                 output = TaskPrint(command: got.command.map(Sealed.visible), text: Sealed.visible(got.text), cut: got.cut)
                                 if !running { return }
                                 try await Task.sleep(for: .seconds(got.text.utf16.count > 32_000 ? 5 : 2))
-                            } catch { if !Task.isCancelled { error = true }; return }
+                            } catch { if !Task.isCancelled { outputFailed = true }; return }
                         } while !Task.isCancelled
                     }
                 }
