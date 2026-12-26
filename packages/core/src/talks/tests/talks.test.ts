@@ -31,7 +31,7 @@ function world(o: { on?: boolean; maxMs?: number; awayMs?: number } = {}) {
 }
 
 test("phone talks use only the opening connection's audio and stop on disconnect", async () => {
-  const w = world(), hub = new StreamHub(), methods = phoneTalkMethods(w.talks, () => hub);
+  const w = world(), hub = new StreamHub(), methods = phoneTalkMethods(w.talks, () => hub, () => [VOICE]);
   const host = { pluginId: VOICE, side: "moss" as const };
   const phone = (id: number) => ({ connId: id, role: "remote", caller: { kind: "user", client: "ios", device: "phone" + id }, follows: new Map() }) as unknown as MossConn;
   const first = phone(1), other = phone(2);
@@ -42,6 +42,13 @@ test("phone talks use only the opening connection's audio and stop on disconnect
   });
   try {
     expect(await methods["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: true });
+    const second = "moss/second";
+    const otherProvider = hub.accept({ ...host, pluginId: second }, "phone-mic", () => {});
+    const choose = phoneTalkMethods(w.talks, () => hub, () => [second, VOICE]);
+    expect(await choose["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: true });
+    w.may.add(second);
+    expect(await choose["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: false });
+    otherProvider(); w.may.delete(second);
     const talk = await methods["talk.phoneOpen"]!(first, { session: "s1" }) as { id: string; rate: number };
     const { id } = talk;
     expect(talk.rate).toBe(24000);
@@ -53,7 +60,7 @@ test("phone talks use only the opening connection's audio and stop on disconnect
     await expect(Promise.resolve(methods["talk.phoneWrite"]!(first, { id, pcm: "AQ==" }))).rejects.toThrow("PCM");
     expect(await methods["talk.phoneWrite"]!(first, { id, pcm })).toEqual({ ok: true });
     let output = "";
-    hub.open(host, "phone-voice", { talk: id }, (event) => { if (event.type === "open") output = event.id; });
+    hub.open(host, "phone-speaker", { talk: id }, (event) => { if (event.type === "open") output = event.id; });
     expect(heard).toEqual([1, 2, 3, 4]);
     await hub.write(output, host, new Uint8Array([1, 4, 0]));
     await hub.write(output, host, new Uint8Array([0, 0, 1, 2, 3, 4]));

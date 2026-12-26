@@ -166,7 +166,7 @@ struct ShowsWork: ViewModifier {
                     guard !Task.isCancelled else { return }
                     here.features = features
                     here.voiceReady = false
-                    if features.contains("voice") {
+                    if features.contains("talk") {
                         let available = (try? await client.voiceReady()) == true
                         guard !Task.isCancelled else { return }
                         here.voiceReady = available

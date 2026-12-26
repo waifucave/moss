@@ -13,7 +13,7 @@ import { Wanted } from "./wanted";
 export const CONVERSATIONS = "moss.voice.conversations";
 /** The background part's microphone, and the voice to it. */
 export const LIVE_MIC = "live-mic", LIVE_VOICE = "live-voice";
-export const PHONE_MIC = "phone-mic", PHONE_VOICE = "phone-voice";
+export const PHONE_MIC = "phone-mic", PHONE_VOICE = "phone-speaker";
 /** The microphone's and the voice's rate. */
 export const TALK_RATE = 24_000;
 /** What is heard lies this far behind what was sent: the way to the player and its own lead. */

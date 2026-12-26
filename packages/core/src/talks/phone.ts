@@ -8,8 +8,8 @@ import { isPhoneCaller } from "../rpc/phone-door";
 import type { StreamEvent, StreamHub } from "../streams/hub";
 import type { Talks } from "./service";
 
-const endpoint = { pluginId: "moss/voice", side: "ui" as const };
-const MIC = "phone-mic", SPEAKER = "phone-voice";
+type Endpoint = { pluginId: string; side: "ui" };
+const MIC = "phone-mic", SPEAKER = "phone-speaker";
 const CHUNK = 24_000, MAX_QUEUED = 4 * CHUNK, MAX_FRAME = 4 * 1024 * 1024;
 type Reply = { pcm?: string; cut?: true; ended?: true };
 const over = () => new ContractError("closed", "This voice conversation has ended.");
@@ -63,6 +63,7 @@ class Sound {
 class PhoneTalk {
   readonly sound = new Sound();
   readonly #hub: StreamHub;
+  readonly #endpoint: Endpoint;
   readonly #talks: Talks;
   readonly #conn: MossConn;
   #mic: string | undefined;
@@ -75,13 +76,14 @@ class PhoneTalk {
 
   constructor(hub: StreamHub, talks: Talks, conn: MossConn, readonly talk: OpenTalk) {
     this.#hub = hub; this.#talks = talks; this.#conn = conn;
+    this.#endpoint = { pluginId: talk.plugin, side: "ui" };
   }
   start(): void {
     this.#conn.follows.set(this.talk.id, () => this.end());
     this.#off.push(this.#talks.watch((open) => {
       if (!open.some((t) => t.id === this.talk.id)) this.end();
     }));
-    this.#off.push(this.#hub.accept(endpoint, SPEAKER, (event) => {
+    this.#off.push(this.#hub.accept(this.#endpoint, SPEAKER, (event) => {
       try { this.#output(event); } catch { this.end(); }
     }));
   }
@@ -89,20 +91,20 @@ class PhoneTalk {
     if (this.#done) return;
     if (e.type === "opened") {
       if (e.meta["talk"] !== this.talk.id || this.#speaker !== undefined) {
-        this.#hub.cancel(e.id, endpoint, "This voice conversation has ended.");
+        this.#hub.cancel(e.id, this.#endpoint, "This voice conversation has ended.");
         return;
       }
       this.#speaker = e.id;
       // The host is now following this talk. Before this point the microphone may
       // already have produced its first syllables. Keep at most half a second.
-      this.#off.push(this.#hub.open(endpoint, MIC, { talk: this.talk.id }, (m) => {
+      this.#off.push(this.#hub.open(this.#endpoint, MIC, { talk: this.talk.id }, (m) => {
         if (m.type === "open") this.#mic = m.id;
         if (m.type === "aborted") this.end();
       }));
       if (this.#mic && this.#early.length) {
         const bytes = this.#early;
         this.#early = empty;
-        void this.#hub.write(this.#mic, endpoint, bytes).catch(() => this.end());
+        void this.#hub.write(this.#mic, this.#endpoint, bytes).catch(() => this.end());
       }
       return;
     }
@@ -110,7 +112,7 @@ class PhoneTalk {
     if (e.type === "end" || e.type === "aborted") { this.end(); return; }
     if (e.type !== "chunk") return;
     this.sound.accept(e.data);
-    this.#hub.ack(e.id, endpoint, e.data.length);
+    this.#hub.ack(e.id, this.#endpoint, e.data.length);
     if (this.#waiting) {
       const result = this.sound.take();
       if (result) this.#waiting(result);
@@ -124,7 +126,7 @@ class PhoneTalk {
     }
     if (this.#writing) throw new ContractError("conflict", "Send one microphone frame at a time.");
     this.#writing = true;
-    try { await this.#hub.write(this.#mic, endpoint, bytes); }
+    try { await this.#hub.write(this.#mic, this.#endpoint, bytes); }
     finally { this.#writing = false; }
   }
   read(): Promise<Reply> | Reply {
@@ -149,7 +151,7 @@ class PhoneTalk {
   }
 }
 
-export function phoneTalkMethods(talks: Talks, streams: () => StreamHub | undefined): Record<string, MossHandler> {
+export function phoneTalkMethods(talks: Talks, streams: () => StreamHub | undefined, candidates: () => readonly string[]): Record<string, MossHandler> {
   const owners = new WeakMap<MossConn, PhoneTalk>();
   const check = (conn: MossConn): string => {
     if (conn.role !== "remote" || !isPhoneCaller(conn.caller) || !conn.caller.device) throw over();
@@ -161,16 +163,22 @@ export function phoneTalkMethods(talks: Talks, streams: () => StreamHub | undefi
     if (current?.talk.id !== id) throw over();
     return current;
   };
-  const ready = (hub?: StreamHub) => talks.mayUse(endpoint.pluginId) && hub?.accepts(endpoint, MIC) === true;
+  // Discover the authorised talk provider from its registered microphone endpoint.
+  // Never pick an arbitrary third-party listener or silently choose between two providers.
+  const available = (hub?: StreamHub): string | undefined => {
+    if (!hub || !talks.on) return undefined;
+    const matches = candidates().filter((pluginId) => talks.mayUse(pluginId) && hub.accepts({ pluginId, side: "ui" }, MIC));
+    return matches.length === 1 ? matches[0] : undefined;
+  };
   return {
     [M.phoneReady.name]: (c, raw) => handler(M.phoneReady, () => {
       check(c);
-      return { on: talks.on, available: ready(streams()) };
+      return { on: talks.on, available: available(streams()) !== undefined };
     })(raw, { caller: c.caller }),
     [M.phoneOpen.name]: (c, raw) => handler(M.phoneOpen, ({ session }) => {
-      const device = check(c), hub = streams();
-      if (!hub || !ready(hub)) throw new ContractError("refused", "Voice is unavailable on the linked environment.");
-      const talk = talks.open({ session, conn: c.connId, device, plugin: endpoint.pluginId, window: "phone-" + c.connId, phone: true });
+      const device = check(c), hub = streams(), plugin = available(hub);
+      if (!hub || !plugin) throw new ContractError("refused", "Voice is unavailable on the linked environment.");
+      const talk = talks.open({ session, conn: c.connId, device, plugin, window: "phone-" + c.connId, phone: true });
       const current = new PhoneTalk(hub, talks, c, talk);
       try { current.start(); } catch (error) { current.end(); throw error; }
       owners.set(c, current);

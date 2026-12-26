@@ -204,7 +204,7 @@ isn't revoked. No plugin, bot, web page or other environment reads or edits one 
 The engine answers `session.phoneFeatures` on a paired phone. Read it again on reconnect. An older engine that does not answer
 gets no new controls. This describes the engine, independently of which phone build has a screen for a call.
 
-With `voice`, check `talk.phoneReady` before offering a conversation. A press on an available session opens it with `talk.phoneOpen`.
+With `talk`, check `talk.phoneReady` before offering a conversation. A press on an available session opens it with `talk.phoneOpen`.
 Only the opening connection may use `talk.phoneWrite`, `talk.phoneRead` and `talk.phoneEnd` with that ID. Each direction carries at
 most half a second of 24 kHz mono signed 16-bit little-endian PCM per call. Reads may wait two seconds for sound. A cut tells the
 phone to clear waiting playback before playing the next samples. Closing the view, backgrounding the phone or losing the connection
