@@ -50,13 +50,18 @@ describe("a step with no words of its agent's", () => {
     expect(w.container.textContent).not.toMatch(/ab12cd|abcdef/);
   });
 
-  test("a folded run names what it did beside the count, without printing arguments or asking the model for another title", async () => {
+  test("a folded run keeps the work in its tooltip and accessible description, with just the action and count in sight", async () => {
     const w = draw([raw("a", { about: "Check the orders" }), raw("b", { about: "Check the orders" }), raw("c", { command: "git diff -- orders" })], () => ({ labels: [], making: [] }));
     await wait(60);
-    expect(w.lines()).toEqual(["Check the orders · git diff · Ran 3 commands"]);
+    expect(w.lines()).toEqual(["Ran 3 commands"]);
+    const line = w.container.querySelector(".cl-conv-tools__summary")!;
+    expect(line.getAttribute("aria-description")).toBe("Check the orders · git diff");
+    expect(line.getAttribute("title")).toBe("Check the orders · git diff · Ran 3 commands");
+    expect(line.querySelector(".cl-conv-tools__sentence")?.getAttribute("title")).toBe(line.getAttribute("title"));
     expect(w.asked).toEqual([]);
     fireEvent.click(w.container.querySelector(".cl-conv-tools__summary")!);
     expect(w.lines()).toEqual(["Ran 3 commands"]);
+    expect(line.hasAttribute("aria-description")).toBe(false);
     expect(w.container.querySelectorAll(".cl-conv-call")).toHaveLength(3);
   });
 
