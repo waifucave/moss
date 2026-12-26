@@ -190,6 +190,8 @@ class LocalAwareDriver implements SessionDriver {
     return { ...input, text: caughtUp(list, input.text) } as TurnInput;
   }
 
+  goesOn(): boolean { return this.#own.goesOn?.() === true || this.#small?.goesOn?.() === true; }
+
   async interrupt(): Promise<void> {
     await (this.#running ?? this.#own).interrupt();
   }

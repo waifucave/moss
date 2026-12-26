@@ -13,7 +13,7 @@
 //   stopped or failed, or its turn on the notification failed — is the raw result posted as it was (`routine_result`),
 //   once. A run a crash cut off says it was interrupted when its bot loads again, and ends. The routine
 //   engine that decides when runs happen is M3's; `runSideThread` is its door.
-// * **Tasks** (§6.4): `Fork` gives a copy of the bot, which knows the conversation, one task beside it (`fork`), in a side thread that names no routine. Its report comes
+// * **Tasks** (§6.4): `Fork` gives a copy of the bot, which knows the conversation, one task beside it (`fork`), in a side thread marked `fork`. Its report comes
 //   as an agent's does.
 // * **A bot that breaks its own files** (§6.1 lets it edit its plugin folder) keeps running on its last good version,
 //   so it can still fix them; the reason is logged.

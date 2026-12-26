@@ -134,7 +134,8 @@ describe("a copy with a task", () => {
     expect(asksOf(w, "Compare the rows").at(-1)!.text).toContain(FROM_THE_CHAT);
     expect(asksOf(w, "Compare the rows").at(-1)!.text).toContain("Leave out row-nine.");
     await w.turn(w.bot, "Stop it", { call: "mcp__moss_core__TaskStop", input: { id } }, { say: "" });
-    expect(w.results("Stop it").at(-1)).toBe(`Stopped ${id}.`);
+    // (Its end may come in with that very step.)
+    expect(w.results("Stop it").find((r) => r.startsWith(`Stopped ${id}.`))).toBeDefined();
     await w.until("its end", () => inputs(w).length === 1);
     expect(inputs(w)).toMatchObject([{ agent: id, stopReason: "stopped" }]);
   }, LIMIT);
@@ -150,6 +151,22 @@ describe("a copy with a task", () => {
     await w.until("the report", () => inputs(w).length === 1);
     expect(inputs(w)[0]!.text).toBe("The row is there.");
     await w.until("the copy to be over", () => forks(w)[0]!.status === "stopped");
+  }, LIMIT);
+
+  test("made shorter while it is at work, it is told again what it is at, and goes on", async () => {
+    const w = await engine();
+    await talk(w);
+    // More than the four exchanges the runtime always keeps.
+    for (let i = 1; i <= 6; i++) await w.turn(w.bot, `Remember row ${i}.`, { say: `Kept row ${i}.` });
+    const last = (a: Asked): string => JSON.stringify(a.body.messages.at(-1));
+    const goOn = (a: Asked) => (last(a).includes("tool_result") ? { say: "REPORT: The row is there." } : last(a).includes("task-notification") ? { call: "Read", input: { file_path: join(w.work, "none.txt") } } : { say: "They spoke of rows." });
+    await start(w, "Look into row-three", [fork("Watch the row", "Wait for it by the door."), { say: "" }], { "Watch the row": [{ call: "Bash", input: { ...waiting(w, "one").input, run_in_background: true } }, { say: "I wait for the row." }, goOn, goOn, goOn, goOn] });
+    await w.until("the copy to wait", () => forks(w)[0]?.status === "idle");
+    expect(await daemon!.mossParts.bots()!.host.compact(forks(w)[0]!.id, "user")).toBe("compacted");
+    letGo(w, "one");
+    await w.until("the report", () => inputs(w).length === 1);
+    expect(inputs(w)[0]!.text).toBe("The row is there.");
+    expect(last(asksOf(w, "Watch the row").at(-1)!)).toContain("Wait for it by the door.");
   }, LIMIT);
 
   test("cut off by the engine's restart, the bot hears it once and talks on", async () => {

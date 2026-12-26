@@ -383,7 +383,7 @@ struct SideAgents: View {
     private func agent(_ row: SessionRow, places: Bool) -> some View {
         let look = AgentLook.of(row.backend)
         return HStack(spacing: 12) {
-            Group { if row.isTask { MossGlyph(.agent, size: 20).foregroundStyle(Theme.subtle) } else { AgentMarkView(backend: row.backend, size: 24) } }.frame(width: 32)
+            SwiftUI.Group { if row.isTask { MossGlyph(.agent, size: 20).foregroundStyle(Theme.subtle) } else { AgentMarkView(backend: row.backend, size: 24) } }.frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: row.title ?? look.name).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 2)
                 Text(verbatim: ([row.isTask ? "A copy of it" : look.name] + (places ? [row.computer] : [])).joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)

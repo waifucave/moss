@@ -282,7 +282,8 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
       readOnly: true,
       description: [
         "List every running session, with its status: each bot's main conversation, side threads (routine runs, and",
-        "tasks you gave to Fork),",        "background agents and the user's own coding sessions. Your own background agents and side threads come",
+        "tasks you gave to Fork),",
+        "background agents and the user's own coding sessions. Your own background agents and side threads come",
         "first. Use the ids with SendMessage, and an agent's or a task's with TaskStop.",
       ].join(" "),
       inputSchema: {
