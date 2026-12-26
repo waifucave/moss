@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { UsageDb } from "../../packages/core/src/usage/db";
 import { FolderPoints, pointsDir } from "../../packages/core/src/sessions/work/points";
+import { personGit } from "../../packages/core/src/sessions/work/git";
 import { millis, report, time } from "./meter";
 
 export async function profile(root: string) {
@@ -62,5 +63,24 @@ export async function profile(root: string) {
           git("show", p.tree + ":part-0/page-0.txt") !== (i === 2 ? "Another version\n" : old)) throw new Error("wrong snapshot");
     }
     report("snapshots", { verified: saved.length, unchangedTree: saved[0]!.tree === saved[1]!.tree });
+    // Measure both complete walks on the same checkout only after timing the real points.
+    // The second form lets Git preload the tracked paths while listing untracked ones.
+    const scan = async (...args: string[]) => {
+      const r = await personGit(folder, ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], 15_000, { env: { HOME: userHome } });
+      if (!r.ok) throw new Error("could not compare file scans");
+      return r.out;
+    };
+    const together = () => scan("ls-files", "-o", "-m", "--exclude-standard", "-z");
+    const separate = async () => (await Promise.all([
+      scan("ls-files", "-o", "--exclude-standard", "-z"),
+      scan("diff-files", "--name-only", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none", "-z"),
+    ])).join("");
+    for (let i = 0; i < 5; i++) {
+      const a = performance.now(), x = await (i % 2 ? separate : together)();
+      const b = performance.now(), y = await (i % 2 ? together : separate)();
+      const first = Math.round(b - a), second = millis(b);
+      if (x !== y || x !== "part-0/page-0.txt\0") throw new Error("file scans differed");
+      report("file_scans", { together: i % 2 ? second : first, separate: i % 2 ? first : second });
+    }
   } finally { writeFileSync(file, old); }
 }
