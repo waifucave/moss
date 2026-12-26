@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class WorkBoard {
     enum Place: Identifiable {
-        case overview, tasks, controls, browser, terminal, commands, export, folders, memory, detail(SessionWork.Row)
+        case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, detail(SessionWork.Row)
         var id: String {
             switch self {
             case .overview: "overview"
@@ -16,6 +16,8 @@ final class WorkBoard {
             case .export: "export"
             case .folders: "folders"
             case .memory: "memory"
+            case .plugins: "plugins"
+            case .connectors: "connectors"
             case .detail(let row): "job-" + row.id
             }
         }
@@ -110,6 +112,8 @@ struct ShowsWork: ViewModifier {
                     case "export": here.showing = .export
                     case "folders": here.showing = .folders
                     case "memory": here.showing = .memory
+                    case "plugins": here.showing = .plugins
+                    case "connectors": here.showing = .connectors
                     case "clear": Task { await model.startOver(row) }
                     case "copy":
                         if let reply = model.messages.last(where: { ($0.role == .bot || $0.role == .agent) && !$0.coming && !$0.text.isEmpty && !$0.takenBack }) {
@@ -141,6 +145,7 @@ struct ShowsWork: ViewModifier {
                     guard !Task.isCancelled else { return }
                     here.features = features
                     model.offersTerminal = features.contains("terminals")
+                    model.offersPlugins = features.contains("plugins")
                     model.offersStartOver = row.backend != nil && row.root != nil && row.kind == "coding"
                     model.offersRewind = !features.isEmpty
                 }
@@ -286,6 +291,8 @@ private struct WorkPanel: View {
                 case .controls: WorkSettings(board: board, controls: controls)
                 case .commands: CodeCommands(board: board)
                 case .memory: CodingInstructions(client: board.client)
+                case .plugins: PluginCatalogueScreen(client: board.client)
+                case .connectors: PluginCatalogueScreen(client: board.client, connectors: true)
                 case .folders: EmptyView()
                 case .export: SessionExport(board: board, row: controls.row)
                 case .browser: SessionBrowser(board: board, row: controls.row)

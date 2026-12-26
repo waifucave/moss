@@ -158,6 +158,9 @@ struct SessionsSidebar: View {
                                 if available.contains("archive") {
                                     Button(DirectoryPlace.archive.rawValue, menu: .archive) { place = .archive }
                                 }
+                                if available.contains("plugins") {
+                                    Button("Plugins", menu: .plugin) { place = .plugins }
+                                }
                                 if available.contains("outside") {
                                     Button(DirectoryPlace.outside.rawValue, menu: .folderOpen) { place = .outside }
                                 }

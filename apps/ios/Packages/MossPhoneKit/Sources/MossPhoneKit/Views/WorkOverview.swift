@@ -140,6 +140,9 @@ struct WorkOverview: View {
             } label: { Text("Manage connectors").frame(minHeight: 44) }
             ForEach(options?.connectors ?? []) { item in
                 LabeledContent(item.name, value: item.on ? "On" : "Off")
+                if item.on, item.needsSignIn, board.features.contains("plugins") {
+                    ConnectorAccess(board: board, connector: item)
+                }
             }
         case "outputs":
             if let outputs {

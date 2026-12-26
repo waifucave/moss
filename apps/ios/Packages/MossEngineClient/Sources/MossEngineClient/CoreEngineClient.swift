@@ -1516,6 +1516,13 @@ public actor CoreEngineClient: EngineClient {
         guard let c = conn, c.state() == .up else { throw NotSaved() }
         do { return try await c.providerKey(plugin: plugin, index: index, key: key) } catch { throw NotSaved() }
     }
+    public func providerBrowser(plugin: String, index: Int) async throws -> URL? {
+        guard let c = conn, c.state() == .up else { throw NotSaved() }
+        guard let address = try await c.providerBrowser(plugin: plugin, index: index), c === conn,
+              let url = URL(string: address), url.scheme == "https", url.host?.isEmpty == false,
+              url.user == nil, url.password == nil else { return nil }
+        return url
+    }
     public func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry {
         guard let c = conn, c.state() == .up else { throw NotSaved() }
         guard c.features().contains("settings.secret") else { throw KeyNeedsUpdate() }

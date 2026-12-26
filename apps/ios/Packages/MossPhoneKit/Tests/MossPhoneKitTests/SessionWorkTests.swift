@@ -3,6 +3,40 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testPluginRequestsIncludeTheExactSourceAndConfirmation() throws {
+        let install = HostRequest<CatalogueInstall>.install(.index("notes", url: "https://example.com/index", version: "1.1.0"))
+        let p = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(install.params.utf8)) as? [String: [String: String]])
+        XCTAssertEqual(p["source"], ["from": "index", "id": "notes", "index": "https://example.com/index", "version": "1.1.0"])
+        let installResult = try install.answer(#"{"id":"notes","state":"waiting","card":"confirm"}"#, visible: { $0 })
+        XCTAssertEqual(installResult.card, "confirm")
+        for request in [HostRequest<HostOutcome>.signOut("notes", index: 1), .removeIndex("https://example.com/index")] {
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(request.params.utf8)) as? [String: Any])
+            XCTAssertEqual(body["card"] as? Bool, true)
+            XCTAssertEqual(try request.answer(#"{"applied":false,"card":"pending"}"#, visible: { $0 }), .card("pending"))
+        }
+        XCTAssertNil(PluginCatalogueScreen.address("file:///folder"))
+        XCTAssertNotNil(PluginCatalogueScreen.address("https://example.com/index"))
+        let row = try HostRequest<PluginInfo>.pluginDetails("notes").answer(#"{"plugin":{"id":"notes","name":{"en":"Notes"},"scope":"agents","source":"index","version":"1.0.0","enabled":true,"pinned":false}}"#, visible: { $0 })
+        XCTAssertEqual(row.name.text, "Notes")
+        XCTAssertEqual(row.scope, "agents")
+    }
+
+    func testProposedSessionKeepsItsPlaceAndBothOutcomesAreHandled() async throws {
+        var proposed = ChatMessage(id: "c3#8", role: .note, text: "", at: 20)
+        proposed.proposal = WorkProposal(id: "offer", state: "open", title: "Check changes", task: "Review the patch.", root: "home/Studio/shop", session: nil, worktree: true)
+        let client = FakeEngineClient(scenario: .work)
+        let opened = try await client.answerProposal("c3", proposal: "offer", start: true)
+        XCTAssertEqual(opened, "c1")
+        var receipt = ChatMessage(id: "c3#15", role: .note, text: "", at: 30)
+        receipt.proposal = WorkProposal(id: "offer", state: "started", title: "Check changes", task: nil, root: nil, session: opened, worktree: false)
+        let lines = workRows([proposed, receipt])
+        XCTAssertEqual(lines.count, 1)
+        XCTAssertEqual(lines.first?.id, proposed.id)
+        XCTAssertEqual(lines.first?.proposal?.session, "c1")
+        let declined = try await client.answerProposal("c3", proposal: "other", start: false)
+        XCTAssertNil(declined)
+    }
+
     func testCodingScheduleEditsAndRunControlsAreSeparate() async throws {
         var draft = CodeScheduleDraft()
         draft.name = "Review"

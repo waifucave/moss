@@ -603,6 +603,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool {
         do { return try await c.providerKey(plugin: plugin, index: UInt32(index), key: key) } catch { throw NotSaved() }
     }
+    func providerBrowser(plugin: String, index: Int) async throws -> String? {
+        guard let n = UInt32(exactly: index), n < 32 else { throw NotSaved() }
+        do { return try await c.providerBrowser(plugin: plugin, index: n) } catch { throw NotSaved() }
+    }
     func createBot(name: String, model: String?, instructions: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model, instructions: instructions)) } }
     private struct Links: Decodable { let pairs: [SessionConnection] }
     private struct Computers: Decodable { let computers: [CodeEnvironment] }
@@ -634,13 +638,25 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func options(session: String) async throws -> SessionOptions {
         struct Shown: Decodable { struct View: Decodable { let awake: Bool? }; let session: View }
-        struct Connectors: Decodable { struct Item: Decodable { let plugin: String; let name: String; let off: Bool? }; let items: [Item]? }
+        struct Name: Decodable {
+            let text: String
+            init(from decoder: Decoder) throws {
+                let c = try decoder.singleValueContainer()
+                if let name = try? c.decode(String.self) { text = name }
+                else { text = try c.decode([String: String].self)["en"] ?? "" }
+            }
+        }
+        struct Connectors: Decodable {
+            struct Item: Decodable { let plugin: String; let name: Name; let off, needSignIn, canSignIn: Bool? }
+            let items: [Item]?
+        }
         let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
         let shown = try await mapped { try await c.call(method: "session.get", paramsJson: params) }
         let connectors = try await mapped { try await c.call(method: "session.connectors", paramsJson: params) }
         let items = try JSONDecoder().decode(Connectors.self, from: Data(connectors.utf8)).items ?? []
         return SessionOptions(awake: try JSONDecoder().decode(Shown.self, from: Data(shown.utf8)).session.awake == true,
-                              connectors: items.map { .init(id: $0.plugin, name: $0.name, on: $0.off != true) })
+                              connectors: items.map { .init(id: $0.plugin, name: MossPhoneKit.Sealed.visible($0.name.text), on: $0.off != true,
+                                                           needsSignIn: $0.needSignIn == true, canSignIn: $0.canSignIn == true) })
     }
     func setOption(session: String, _ change: SessionOption) async throws {
         struct Awake: Encodable { let id: String; let on: Bool }

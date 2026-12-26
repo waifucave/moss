@@ -109,7 +109,8 @@ struct SlashCommand: Equatable, Identifiable, Sendable {
 enum SlashCommands {
     /// `agent`: the session's, once it is known and a new session could be shown from here.
     static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil, work: Bool = false,
-                    terminal: Bool = false, startOver: Bool = false, rewind: Bool = false, memory: Bool = false) -> [SlashCommand] {
+                    terminal: Bool = false, startOver: Bool = false, rewind: Bool = false, memory: Bool = false,
+                    plugins: Bool = false) -> [SlashCommand] {
         var out: [SlashCommand] = []
         // In the desktop's order.
         if !offers.models.isEmpty { out.append(.init(name: "model", about: "Choose the model this session runs on", does: .model)) }
@@ -121,6 +122,10 @@ enum SlashCommands {
         if let agent, !sideChat { out.append(.init(name: "fork", about: "Go on from here in a session of its own", does: .branch, off: agent.branches == nil ? Branches.off(agent.name) : nil)) }
         if !sideChat { out.append(.init(name: "rename", about: "Give this session another name", takes: "the new name", does: .rename)) }
         if work, !sideChat {
+            if plugins {
+                out.append(.init(name: "plugins", about: "Open plugins and the catalogue", does: .work("plugins")))
+                out.append(.init(name: "mcp", about: "Open connectors and MCP servers", does: .work("connectors")))
+            }
             if rewind { out.append(.init(name: "rewind", about: "Review changes and restore earlier files", does: .changes)) }
             if startOver { out.append(.init(name: "clear", about: "Start a new session in this folder", does: .work("clear"))) }
             if memory { out.append(.init(name: "memory", about: "Edit instructions and project notes", does: .work("memory"))) }

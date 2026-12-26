@@ -105,13 +105,22 @@ private struct PageList<Content: View>: View {
 /// The Plugins tab: each plugin with its state, the model providers' behind one row.
 struct PluginsTab: View {
     @Bindable var model: SettingsModel
+    @State private var catalogue = false
     private var plugins: [HostPlugin] { model.host.plugins }
     var body: some View {
         Section {
+            if catalogue {
+                NavigationLink("Catalogue and updates") { PluginCatalogueScreen(client: model.client) }
+            }
             ForEach(plugins.filter { !$0.provider }) { PluginRow(model: model, plugin: $0) }
             let many = plugins.filter(\.provider)
             if !many.isEmpty { PageRow(page: .modelPlugins, title: "Model providers", value: "\(many.count)", id: "settings-model-plugins") }
         } header: { HelpHeader(title: "Installed plugins", help: "Each runs with only the OKs you gave it. Turn one off to stop everything it adds.") }
+        .task {
+            if model.app == .code, model.there == nil {
+                catalogue = (try? await model.client.phoneControls())?.features.contains("plugins") == true
+            }
+        }
     }
 }
 
