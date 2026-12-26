@@ -7,10 +7,15 @@ const column = { left: 266, right: 1512, top: 0, bottom: 950 };
 const at = (word: { left: number; right: number }, side: "start" | "end", width: number, within = column) =>
   menuSpot({ word: { ...word, top: 916, bottom: 940 }, composer, column: within, width, side, gap: 4 });
 
-test("a menu opens over the word that was pressed, its foot 4 above it", () => {
-  expect(at({ left: 470, right: 540 }, "start", 175)).toEqual({ left: 70, right: 1060 - 1504, bottom: 34, room: 904, onward: true });
+test("a menu opens over the word that was pressed, its foot 4 above the row's 28, however low the word's own box is", () => {
+  expect(at({ left: 470, right: 540 }, "start", 175)).toEqual({ left: 70, right: 1060 - 1504, bottom: 36, room: 902, onward: true });
   // At the right the menu ends where its word ends, and a row's own menu opens at the right where there is room.
-  expect(at({ left: 900, right: 980 }, "end", 280)).toEqual({ left: 300, right: 1060 - 1504, bottom: 34, room: 904, onward: true });
+  expect(at({ left: 900, right: 980 }, "end", 280)).toEqual({ left: 300, right: 1060 - 1504, bottom: 36, room: 902, onward: true });
+});
+
+test("over a word 28 high it stands where it stands over one 24 high in the same row", () => {
+  const spot = (top: number, bottom: number) => menuSpot({ word: { left: 470, right: 540, top, bottom }, composer, column, width: 175, side: "start", gap: 4 });
+  expect(spot(914, 942)).toEqual(spot(916, 940));
 });
 
 test("a row's own menu opens at the right only where the widest of them fits beside the first, else at the left", () => {

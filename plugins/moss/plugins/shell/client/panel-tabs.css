@@ -229,7 +229,7 @@
 
 .cl-panel-options__note {
   flex: none;
-  margin-left: 2px;
+  margin-left: 4px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }

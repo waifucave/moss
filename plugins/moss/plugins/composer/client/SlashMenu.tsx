@@ -92,6 +92,7 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
     const el = place.current;
     if (!open || !el) return;
     const measure = () => {
+      standAtWords(el, field.current);
       let edge = document.documentElement.clientWidth;
       for (let p = el.parentElement; p !== null; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible") { edge = Math.min(edge, p.getBoundingClientRect().right); break; }
       setRoom(edge > 0 ? edge - el.getBoundingClientRect().left : Infinity);
@@ -99,7 +100,7 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [open]);
+  }, [open, field]);
 
   const markedEl = useRef<HTMLDivElement>(null);
   const note = useRef<HTMLDivElement>(null);
@@ -109,7 +110,7 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
     row?.scrollIntoView?.({ block: "nearest" });
     const n = note.current;
     const box = place.current;
-    if (box) standBeside(box);
+    if (box) { standAtWords(box, field.current); standBeside(box); }
     if (!row || !n || !box) return;
     const [r, b] = [row.getBoundingClientRect(), box.getBoundingClientRect()];
     // Level with its row, never past the menu's own end. The menus stand over the box, so this is mostly above it.
@@ -171,6 +172,25 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
       ...(marked !== undefined ? { "aria-activedescendant": inside >= 0 ? `${id}-b-${inside}` : `${id}-a-${at}` } : {}),
     } : {},
   };
+}
+
+/** From the first menu's own edge to its rows' words, and from its foot to the line under it (4 of the 8 are the sheet's). */
+const TO_WORDS = 16;
+const OVER_LINE = 4;
+
+/** The first menu stands over what is typed: its rows' words begin where the typed ones do, its foot just over their first line, so it lies partly over the box
+ *  (measured beside the look reference, 2026-12-26). Never further left than the box itself. */
+export function slashSpot({ words, box, composer }: { words: { left: number; top: number }; box: { left: number }; composer: { left: number; top: number } }): { left: number; top: number } {
+  return { left: Math.max(box.left, words.left - TO_WORDS) - composer.left, top: words.top - OVER_LINE - composer.top };
+}
+
+function standAtWords(place: HTMLElement, field: HTMLElement | null): void {
+  const composer = place.offsetParent?.getBoundingClientRect(), box = field?.closest(".cl-composer__box")?.getBoundingClientRect();
+  if (field === null || composer === undefined || box === undefined) return;
+  const at = field.getBoundingClientRect(), look = getComputedStyle(field);
+  const spot = slashSpot({ words: { left: at.left + (parseFloat(look.paddingLeft) || 0), top: at.top + (parseFloat(look.paddingTop) || 0) }, box, composer });
+  place.style.left = `${spot.left}px`;
+  place.style.top = `${spot.top}px`;
 }
 
 /** A menu's least distance to the window's end, as in the owner's pictures (2026-12-23). */

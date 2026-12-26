@@ -77,7 +77,8 @@ export function sessionThings(sessions: readonly SessionView[], o: { here?: stri
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((s) => ({
       id: s.id, kind: "session" as const, title: s.title?.trim() ? s.title : o.untitled, at: s.updatedAt,
-      detail: [s.project?.name ?? folderOf(s.root), o.off.has(s.computer) ? o.offline(s.computer) : s.computer !== o.here && o.here !== undefined ? s.computer : undefined, s.archived === true ? o.archived : undefined].filter((x) => x !== undefined).join(" · "),
+      // A project's own session bears its name: said once.
+      detail: [s.project !== undefined && s.project.name === s.title?.trim() ? undefined : s.project?.name ?? folderOf(s.root), o.off.has(s.computer) ? o.offline(s.computer) : s.computer !== o.here && o.here !== undefined ? s.computer : undefined, s.archived === true ? o.archived : undefined].filter((x) => x !== undefined).join(" · "),
       ...(s.archived === true ? { away: true as const } : {}),
       tags: [`on:${s.computer}`, ...[s.project?.name ?? folderOf(s.root)].flatMap((x) => (x === undefined ? [] : [`in:${x}`])), ...(s.archived === true ? ["away"] : [])],
       words: [s.computer, s.branch, folderOf(s.root), s.repository].filter((x) => x !== undefined).join(" "),

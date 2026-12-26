@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { Composer } from "../client/Composer";
+import { slashSpot } from "../client/SlashMenu";
 import { argsFor, armedFor, BUILT_IN_NAMES, displayNames, inScope, matchCommands, refusalText, resultText, RESULT_MAX, slashLine, type SlashCommand } from "../client/slash";
 import { slashGroups, type SlashEntry } from "../client/slash-rows";
 import type { ComposerProps, ComposerSlash } from "../client/types";
@@ -366,6 +367,14 @@ describe("the menu over the box", () => {
       HTMLElement.prototype.getBoundingClientRect = was;
       delete (document.documentElement as { clientHeight?: number }).clientHeight;
     }
+  });
+
+  test("the first menu's words stand over the typed ones, its foot just over their line, and never further left than the box", () => {
+    const composer = { left: 500, top: 840 };
+    // One row: the words begin after the +.
+    expect(slashSpot({ words: { left: 577, top: 877 }, box: { left: 534 }, composer })).toEqual({ left: 61, top: 33 });
+    // Two rows: the words over the whole width, 14 in the box.
+    expect(slashSpot({ words: { left: 548, top: 877 }, box: { left: 534 }, composer })).toEqual({ left: 34, top: 33 });
   });
 
   test("the marked row says what it does, and only it", () => {

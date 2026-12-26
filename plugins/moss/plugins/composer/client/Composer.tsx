@@ -729,7 +729,7 @@ export function Composer(props: ComposerProps) {
         }
       }}
     >
-      {openMenu && <MenuPlace key={adding ? "adding" : menu} opener={() => (adding ? folderPill : openers[menu as keyof typeof openers])?.current ?? (openOption && optionPills.current.get(openOption.id)) ?? null} side={menuSide} {...(menu === "add" && !adding ? { gap: 7 } : {})}>{openMenu}</MenuPlace>}
+      {openMenu && <MenuPlace key={adding ? "adding" : menu} opener={() => (adding ? folderPill : openers[menu as keyof typeof openers])?.current ?? (openOption && optionPills.current.get(openOption.id)) ?? null} side={menuSide} {...(menu === "add" && !adding ? { gap: 7 } : menu === "context" ? { gap: 6 } : {})}>{openMenu}</MenuPlace>}
       {slashMenu.node}
       {slash?.goBack && <GoBack {...slash.goBack} keyed={empty} />}
       {slashResult}

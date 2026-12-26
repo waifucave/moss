@@ -42,6 +42,8 @@
   /* The ringed dot is a softer orange in dark than the words beside it. */
   --cl-needs-dot: light-dark(var(--moss-color-attention-text), color-mix(in srgb, color-mix(in srgb, var(--moss-color-attention) 72%, var(--moss-color-danger)) 86%, var(--moss-color-text)));
   margin-top: 8px;
+  /* And more under it: 67 from its words to the box. */
+  margin-bottom: 26.5px;
 }
 
 /* Right under its card, nearer (34 to its middle). */
@@ -881,25 +883,35 @@ button.cl-conv-working__beside:hover {
   color: var(--moss-color-danger);
 }
 
+/* In dark the rim of what is code hardly shows (measured beside the look reference). */
+.cl-conv__column {
+  --cl-code-line: light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) 7%, var(--moss-color-surface)));
+}
+
 /* A code block: hardly lifted from the page, a fine rim around it, its language in grey, no line under it. */
 .cl-conv__column .cl-conv-code {
   max-width: calc(100% + 2 * var(--cl-text-inset));
   margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
-  border: 0.5px solid var(--moss-color-hairline);
+  border: 0.5px solid var(--cl-code-line);
   border-radius: var(--moss-radius-medium);
   background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }
 
 .cl-conv__column .cl-conv-code__bar {
   min-height: 24px;
-  padding: 6px 8px 0 15px;
+  padding: 11px 8px 0 15px;
   border-bottom: none;
 }
 
 .cl-conv__column .cl-conv-code__pre {
-  padding: 6px 15px 14px;
+  padding: 10px 15px 14px;
   font-size: calc(var(--moss-font-size-code) + 1px);
-  line-height: 1.68;
+  line-height: 1.625;
+}
+
+/* The letters as large as their line says, not as a word of code in a sentence. */
+.cl-conv__column .cl-conv-code__pre > code {
+  font-size: inherit;
 }
 
 .cl-conv__column .cl-conv-code:not(:hover, :focus-within, [data-line]) .cl-conv-copy:not([data-copied]) {
@@ -988,7 +1000,7 @@ button.cl-conv-working__beside:hover {
   gap: 8px;
   margin: calc(5px - var(--moss-space-m)) calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
   padding: 3.5px 7.5px 3.5px 16.5px;
-  border: 0.5px solid var(--moss-color-hairline);
+  border: 0.5px solid var(--cl-code-line);
   border-radius: var(--moss-radius-medium);
   background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }

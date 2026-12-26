@@ -45,7 +45,7 @@
 }
 
 .cl-plugin-index__search-input::placeholder {
-  color: var(--moss-color-text-placeholder);
+  color: light-dark(var(--moss-color-text-placeholder), color-mix(in srgb, var(--moss-color-text) 48%, transparent));
 }
 
 .cl-plugin-index__search-input:focus-visible {
@@ -268,7 +268,7 @@
 }
 
 .cl-plugin-index__section-head > .cl-plugin-index__subhead {
-  margin: 0 0 2px;
+  margin: 0 0 3px;
 }
 
 .cl-plugin-index__show-all,
@@ -376,7 +376,7 @@
 }
 
 .cl-plugin-index__rest {
-  margin: 18px 0 49px 44px;
+  margin: 18px 0 50.5px 44px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
 }
@@ -439,6 +439,11 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--moss-space-s);
+}
+
+/* Its words under it stand a little further off than theirs do. */
+.cl-plugin-index__known .cl-plugin-index__first {
+  margin-bottom: 1.5px;
 }
 
 .cl-plugin-index__first > .cl-plugin-index__name {
