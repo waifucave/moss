@@ -54,7 +54,7 @@ export function compactionPolicyFor(model: string | undefined, at?: Date): Compa
 const PRIME_SCAN = 500;
 
 export interface CacheTimedCompactionOptions {
-  host: Pick<DurableSessionHost, "tap" | "compact" | "get" | "list" | "history" | "length" | "turnOrigin">;
+  host: Pick<DurableSessionHost, "tap" | "compact" | "get" | "list" | "history" | "length"> & { turnOrigin?(id: string): unknown };
   clock: Clock;
   /** A session's policy (its model's cache lifetime, and the settings); undefined: it never compacts on the clock. */
   policy?: (view: SessionView) => CompactionPolicy | undefined;
@@ -109,7 +109,7 @@ export class CacheTimedCompaction {
 
   /** Sets every resting conversation's time anew: as the engine starts, the logs are read before the bots, and so their models, are known. */
   rearm(): void {
-    for (const view of this.#o.host.list({ kind: "bot" })) if (this.#o.host.turnOrigin(view.id) === undefined) this.#arm(view.id, view);
+    for (const view of this.#o.host.list({ kind: "bot" })) if (this.#o.host.turnOrigin?.(view.id) === undefined) this.#arm(view.id, view);
   }
 
   /** What each cache-timed compaction came to, oldest first (the tests'). */
@@ -185,10 +185,11 @@ export class CacheTimedCompaction {
     this.#disarm(id);
     const t = this.#sessions.get(id);
     const policy = this.#policy(view);
-    if (t === undefined || policy === undefined || policy.timed === false || t.contextTokens < policy.thresholdTokens) return;
+    if (t === undefined || policy === undefined || t.contextTokens < policy.thresholdTokens) return;
     const now = this.#o.clock.now();
     // Already expired: nothing cached is left to save, and the next turn rebuilds without compacting.
     if (now >= t.lastCallAt + policy.cacheTtlMs) return;
+    if (policy.timed === false) return;
     const due = t.lastCallAt + policy.cacheTtlMs - policy.leadMs;
     t.timer = this.#o.clock.setTimeout(() => {
       delete t.timer;
