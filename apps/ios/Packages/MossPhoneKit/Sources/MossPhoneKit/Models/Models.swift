@@ -242,6 +242,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var title: String?
     /// An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it.
     public var agent: String?
+    /// A report delivered by another session keeps its typed source separately from the visible title.
+    public var reportSession: String?
     public var backend: String?
     /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
     /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
@@ -305,8 +307,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         if person { reactions[piece] = emoji } else { reaction = emoji }
     }
 
-    public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
+    public static func report(id: String, title: String, text: String, at: Int64, session: String? = nil) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
+        message.reportSession = session
         message.markdownOnly = true
         message.forBot = true
         return message

@@ -62,7 +62,7 @@ private enum ProjectColour {
     }
 }
 
-private struct ProjectHome: View {
+struct ProjectHome: View {
     let client: EngineClient
     let sessions: SessionsListModel
     let id: String

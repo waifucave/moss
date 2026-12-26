@@ -341,6 +341,7 @@ struct ConversationRows: View, Equatable {
                     #endif
                     .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
                 if let place = versions[m.id] { VersionsLine(place: place) { model.opens = .version($0, at: place.at, unsent: nil) } }
+                if !chat, board != nil, m.agent != nil || m.reportSession != nil { ReportSourceLink(message: m) }
                 if m.role == .bot || m.role == .agent, !m.takenBack, let board, board.features.contains("terminals"), m.text.contains("~~~") || m.text.contains("\u{60}\u{60}\u{60}") {
                     CommandChoices(message: m, board: board)
                 }

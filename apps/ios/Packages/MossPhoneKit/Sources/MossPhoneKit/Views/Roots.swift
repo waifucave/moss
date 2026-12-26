@@ -726,6 +726,7 @@ public struct MossCodeRoot: View {
     /// The page of Settings a yes on a card leads to.
     @State private var settingsAt: String?
     @State private var showSettings: Bool
+    @State private var selectedSetting: SettingsPage?
     @State private var showNew: Bool
     @State private var showNewProject = false
     /// An environment's screen, opened from Environments; it stays while the phone switches hosts.
@@ -1056,7 +1057,9 @@ public struct MossCodeRoot: View {
     private func sessionsList(_ paired: PairedComputer) -> some View {
         SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, current: path.last?.id,
                         onPick: openRow,
-                        onSettings: { sidebarOpen = false; showSettings = true }, onBell: { showCards = true },
+                        settings: settings,
+                        onSettings: { destination in selectedSetting = destination; sidebarOpen = false; showSettings = true },
+                        onBell: { showCards = true },
                         onNew: { sidebarOpen = false; path = []; tab = .home },
                         onNewProject: { sidebarOpen = false; showNewProject = true }, onNotices: { showNotices = true },
                         onAddEnvironment: {
@@ -1173,7 +1176,8 @@ public struct MossCodeRoot: View {
                         onDone: { showSettings = false }
                     )
                     .environment(\.settingsOpensAt, settingsAt ?? launch.settingsTab)
-                    .onDisappear { settingsAt = nil }
+                    .environment(\.codeSetting, selectedSetting)
+                    .onDisappear { settingsAt = nil; selectedSetting = nil }
                 }
                 .sheet(isPresented: $showNewProject) {
                     ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in

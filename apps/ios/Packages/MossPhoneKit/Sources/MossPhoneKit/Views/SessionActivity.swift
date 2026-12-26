@@ -1,5 +1,26 @@
 import SwiftUI
 
+extension ChatMessage {
+    func reportSource(in rows: [SessionRow], current: String) -> SessionRow? {
+        guard !takenBack, let source = reportSession ?? agent, source != current else { return nil }
+        return rows.first { $0.id == source && !$0.isTask && $0.archived != true }
+    }
+}
+
+struct ReportSourceLink: View {
+    let message: ChatMessage
+    @Environment(\.sessionControls) private var controls
+    @Environment(SessionsListModel.self) private var sessions
+    var body: some View {
+        if let controls, let row = message.reportSource(in: sessions.rows, current: controls.row.id) {
+            Button { controls.openSession(row) } label: {
+                Label(Sealed.visible(row.title ?? row.untitled), moss: .open)
+                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            }.buttonStyle(.plain).accessibilityHint("Open the conversation this message came from")
+        }
+    }
+}
+
 /// Session IDs only, in memory, scoped to the currently paired host.
 struct SessionTrail {
     private var ids: [String] = []

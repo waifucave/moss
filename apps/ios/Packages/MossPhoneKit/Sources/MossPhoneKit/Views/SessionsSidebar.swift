@@ -9,7 +9,8 @@ struct SessionsSidebar: View {
     /// The session on screen (marked in the list).
     let current: String?
     let onPick: (SessionRow) -> Void
-    let onSettings: () -> Void
+    let settings: SettingsModel
+    let onSettings: (SettingsPage?) -> Void
     let onBell: () -> Void
     let onNew: () -> Void
     let onNewProject: () -> Void
@@ -36,6 +37,7 @@ struct SessionsSidebar: View {
     @State private var showLibrary = false
     @State private var available = Set<String>()
     @State private var place: DirectoryPlace?
+    @State private var plans: [PlanUsage.Reading] = []
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var waiting: Set<String> { Set(cards.cards.filter { cards.note(for: $0) == nil }.compactMap(\.session)) }
     private struct Project: Identifiable {
@@ -115,7 +117,7 @@ struct SessionsSidebar: View {
         NavigationStack {
             Group {
                 if searching {
-                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
+                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: archived ? "Search sessions" : "Search MOSS Code")
                 } else { list }
             }
                 .navigationTitle(archived ? "Archived" : "Sessions")
@@ -127,14 +129,22 @@ struct SessionsSidebar: View {
                         } label: { Label("Back", moss: .chevronLeft, mark: .back) }
                             .accessibilityIdentifier("sessions-back")
                     }
+                    if !plans.isEmpty && !searching {
+                        ToolbarItem(placement: .topBarTrailing) { PlanRing(readings: plans) { place = .usage } }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Section {
-                                Button("New session", menu: .edit, action: onNew)
+                                Button("New session", menu: .edit, action: onNew).keyboardShortcut("n")
                                 Button("New project", menu: .peopleAdd, action: onNewProject)
                                     .accessibilityIdentifier("new-project")
                             }
-                            Button("Search", menu: .search) { searching = true }
+                            Button("Search", menu: .search) { searching = true }.keyboardShortcut("f")
+                            if !archived {
+                                Button("Actions", menu: .controls) { query = ">"; searching = true }
+                                    .keyboardShortcut("k")
+                                Button("Library", menu: .library) { showLibrary = true }
+                            }
                             CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
                             if cards.waitingCount > 0 {
                                 Button("Needs you (\(cards.waitingCount))", menu: .bell, action: onBell)
@@ -175,7 +185,7 @@ struct SessionsSidebar: View {
                                     query = ""
                                 }
                                 Button("Add environment", menu: .linkAdd, action: onAddEnvironment)
-                                Button("Settings", menu: .gear, action: onSettings)
+                                Button("Settings", menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
                         } label: { Label("Session list actions", moss: .more, mark: .more) }
@@ -189,9 +199,42 @@ struct SessionsSidebar: View {
                     environments = (try? await client.environmentStates()) ?? []
                     if model.connection == .connected { available = Set((try? await client.phoneControls())?.features ?? []) }
                 }
+                .task(id: model.connection == .connected && !available.isEmpty ? (selected ?? "") : nil) {
+                    plans = []
+                    guard model.connection == .connected, !available.isEmpty else { return }
+                    let readings = try? await client.planUsage(on: selected).readings
+                    if !Task.isCancelled { plans = readings ?? [] }
+                }
+                .sheet(isPresented: $showLibrary) {
+                    NavigationStack {
+                        LibraryScreen(client: client, sessions: model.rows) { row in
+                            showLibrary = false
+                            onPick(row)
+                        }
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLibrary = false } } }
+                    }
+                }
                 .sheet(item: $place) { sheet in
                     DirectorySheet(place: sheet, client: client, sessions: model, pick: onPick)
                 }
+        }
+    }
+
+    private func run(_ action: CodeAction) {
+        switch action {
+        case .newSession: onNew()
+        case .newProject: onNewProject()
+        case .library: showLibrary = true
+        case .projects: place = .projects
+        case .routines: place = .routines
+        case .memory: place = .instructions
+        case .archive: place = .archive
+        case .outside: place = .outside
+        case .plugins: place = .plugins
+        case .usage: place = .usage
+        case .settings: onSettings(nil)
+        case .addEnvironment: onAddEnvironment()
+        case .cards: onBell()
         }
     }
 
@@ -212,7 +255,8 @@ struct SessionsSidebar: View {
 
     private var list: some View {
         let waiting = waiting
-        let rows = order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
+        let palette = !archived && CodeAction.commandsOnly(query)
+        let rows = palette ? [] : order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
         let projects = archived ? [] : CodingProject.groups(rows)
         // What a session started is no row of its own: it is seen under that one, or found by a search.
         let whole = archived || !query.isEmpty, listed = rows.filter { $0.codingProject == nil }
@@ -225,7 +269,9 @@ struct SessionsSidebar: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 filters.padding(.vertical, CodeListRhythm.chips)
                 if !query.isEmpty, !archived {
-                    MessageMatches(client: client, query: query, sessions: model, pick: onPick)
+                    CodeSearch(client: client, sessions: model, settings: settings, query: query, computer: selected,
+                               available: available, pick: onPick, openSetting: { onSettings($0) }, run: run)
+                    if !palette { MessageMatches(client: client, query: query, sessions: model, pick: onPick) }
                 }
                 if let notices, !notices.notices.isEmpty, query.isEmpty {
                     NoticesRow(model: notices, onOpen: onNotices)
@@ -234,7 +280,9 @@ struct SessionsSidebar: View {
                     UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).padding(.horizontal, 24)
                 }
                 if !model.loaded { DaybreakConnecting(loading: "Opening sessions", compact: true, retry: { await model.load() }) }
-                else if rows.isEmpty {
+                else if palette {
+                    if CodeAction.matching(query, available: available).isEmpty { Text("No matching actions").padding(.horizontal, 24) }
+                } else if rows.isEmpty {
                     if !query.isEmpty { Text("No matching titles or folders").font(.footnote).foregroundStyle(Theme.subtle) }
                     else { ContentUnavailableView { Label("No sessions", moss: .terminal, size: 48) } }
                 } else if order == .label {
@@ -267,15 +315,6 @@ struct SessionsSidebar: View {
                         .buttonStyle(.plain).padding(.horizontal, 24).accessibilityIdentifier("open-library")
                         // (The chats' heading is as tall as its button, and brings the room itself.)
                         .padding(.bottom, ordinary.first?.pinned != true && projects.isEmpty && !chats.isEmpty ? 0 : 14)
-                        .sheet(isPresented: $showLibrary) {
-                            NavigationStack {
-                                LibraryScreen(client: client, sessions: model.rows) { row in
-                                    showLibrary = false
-                                    onPick(row)
-                                }
-                                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLibrary = false } } }
-                            }
-                        }
                     }
                     if ordinary.first?.pinned == true {
                         Text("Pinned").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 24)

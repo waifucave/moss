@@ -3,6 +3,44 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testActionSearchAndOlderEngineChoices() {
+        XCTAssertTrue(CodeAction.commandsOnly("  > set"))
+        XCTAssertTrue(CodeAction.commandsOnly("/usage"))
+        XCTAssertFalse(CodeAction.commandsOnly("a/b"))
+        XCTAssertEqual(CodeAction.matching("> ses new", available: []), [.newSession])
+        XCTAssertFalse(CodeAction.matching(">", available: []).contains(.plugins))
+        XCTAssertEqual(CodeAction.matching("plug", available: ["plugins"]), [.plugins])
+        XCTAssertTrue(CodeAction.matching("/archive", available: []).isEmpty)
+    }
+
+    func testPluginListShowsAttentionBeforeMineAndFiltersByContribution() {
+        let all: [HostPlugin] = [
+            .init(id: "a", name: "Alpha", labels: ["Tools"]),
+            .init(id: "b", name: "Beta", state: .invalid, labels: ["Tools"]),
+            .init(id: "g", name: "Gamma", source: "local", labels: ["Tools", "Skills"]),
+            .init(id: "t", name: "Theme", labels: ["Theme"])
+        ]
+        let mine = InstalledList(all, query: " ", kind: "Tools", mineFirst: true)
+        XCTAssertEqual(mine.needs.map(\.id), ["b"])
+        XCTAssertEqual(mine.rest.map(\.id), ["g", "a"])
+        XCTAssertEqual(mine.labels.first, "Tools")
+        XCTAssertEqual(InstalledList(all, query: "AMM", kind: "Skills", mineFirst: false).rest.map(\.id), ["g"])
+        XCTAssertEqual(InstalledList(all, query: "", kind: "Tools", mineFirst: false).rest.map(\.id), ["a", "g"])
+    }
+
+    func testReportOpensOnlyItsNamedAvailableConversation() {
+        var source = SessionRow(id: "child", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        let report = ChatMessage.report(id: "p#1", title: "From another session", text: "Done", at: 1, session: "child")
+        let agent = AgentReport.message(id: "p#2", backend: nil, text: "Done", at: 2, agent: "child")
+        XCTAssertEqual(report.reportSource(in: [source], current: "p")?.id, source.id)
+        XCTAssertEqual(agent?.reportSource(in: [source], current: "p")?.id, source.id)
+        XCTAssertNil(report.reportSource(in: [source], current: "child"))
+        source.archived = true
+        XCTAssertNil(report.reportSource(in: [source], current: "p"))
+        let task = SessionRow(id: "child", kind: "side-thread", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1, backend: "fork")
+        XCTAssertNil(report.reportSource(in: [task], current: "p"))
+    }
+
     func testLibraryFiltersAndSortsOnTheEnvironmentBeforePaging() async {
         let client = FakeEngineClient(scenario: .keptFiles)
         let files = (1...65).map { n in

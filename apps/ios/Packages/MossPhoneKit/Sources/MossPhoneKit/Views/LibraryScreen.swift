@@ -149,8 +149,11 @@ struct LibraryScreen: View {
     @Environment(\.dynamicTypeSize) private var size
     private let sessions: [SessionRow]
     private let select: ((SessionRow) -> Void)?
-    init(client: any EngineClient, session: String? = nil, sessions: [SessionRow] = [], select: ((SessionRow) -> Void)? = nil) {
-        _model = State(initialValue: LibraryModel(client: client, session: session))
+    init(client: any EngineClient, session: String? = nil, sessions: [SessionRow] = [], search: String = "", computer: String? = nil, select: ((SessionRow) -> Void)? = nil) {
+        let value = LibraryModel(client: client, session: session)
+        value.query = search
+        value.scope.computer = computer
+        _model = State(initialValue: value)
         self.sessions = sessions; self.select = select
     }
 

@@ -226,7 +226,7 @@ enum Records {
         case .fromBot(let bot, let text):
             return .message(.report(id: i.id, title: bot.map { "From bot \($0)" } ?? "From another bot", text: text, at: i.at))
         case .fromSession(let session, let text):
-            return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at))
+            return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at, session: session))
         case .routine(let name, let text, let failed):
             return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
         case .fromPlugin(let text), .turnError(let text): return m(.note, text)
