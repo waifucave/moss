@@ -3,6 +3,8 @@
 # usage: connector-page-pictures.sh <simulator udid> <derived data dir> <output dir>, from apps/ios with the apps built (pictures.sh calls it).
 set -uo pipefail
 SIM="$1"; DD="$2"; OUT="$3"; failure=0
+# The fake apps' `-dark` only turns dark on: light is the simulator's own.
+xcrun simctl ui "$SIM" appearance light
 for scheme in MOSS MOSSCode; do
   prefix=moss; bid=com.waifucave.moss.ios
   if [ "$scheme" = MOSSCode ]; then prefix=code; bid=com.waifucave.moss.code.ios; fi

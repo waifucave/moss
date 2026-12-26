@@ -338,7 +338,7 @@
 /* A connector's page a bot sent with its message (McpPage.tsx): as wide as the bubbles may be, the rim and corners of a reply's other parts, whose it is under it. */
 .bubble-row--bot:has(> .mcp-page) { width: 100%; }
 .mcp-page { width: 100%; min-width: 0; margin: 0; }
-.mcp-page__place { overflow: hidden; border: 1px solid var(--card-rim); border-radius: 24px; corner-shape: superellipse(1.65); background: var(--bot-bg); }
+.mcp-page__place { box-sizing: content-box; overflow: hidden; border: 1px solid var(--card-rim); border-radius: 24px; corner-shape: superellipse(1.65); background: var(--bot-bg); }
 .mcp-page__frame { display: block; width: 100%; height: 100%; border: 0; }
 .mcp-page__from { box-sizing: border-box; width: fit-content; max-width: calc(100% - 14px); margin: 4px 0 0 14px; padding-right: 24px; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
 .mcp-page--gone { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; width: fit-content; max-width: 100%; box-sizing: border-box; padding: 9px 16px; border: 1px solid var(--card-rim); border-radius: 22px; color: var(--muted); font-size: 15px; line-height: 22px; }

@@ -1324,10 +1324,26 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     // Cross-process frames do not receive Electron's sendInputEvent mouse
     // path. Use Chromium input only on the offscreen unpackaged fixture.
     const pairInput = async (type: "mouseMoved" | "mousePressed" | "mouseReleased", point: { x: number; y: number }) => {
-      if (app.isPackaged || !win.webContents.isOffscreen() || !(only?.startsWith("pair-") || only === "bot-page")) throw new Error("Pairing input needs the offscreen fixture");
+      if (app.isPackaged || !win.webContents.isOffscreen() || !only?.startsWith("pair-")) throw new Error("Pairing input needs the offscreen fixture");
       const input = win.webContents.debugger;
       if (!input.isAttached()) input.attach("1.3");
       await input.sendCommand("Input.dispatchMouseEvent", { type, ...point, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+    };
+    // A connector's page is in a process of its own: its press goes through that frame's own session, as a card's in the acceptance run. The latest frame's.
+    let pageSession: string | undefined, listens = false;
+    const pressInPage = async (at: { x: number; y: number }): Promise<boolean> => {
+      if (app.isPackaged || !win.webContents.isOffscreen()) throw new Error("A page's press needs the offscreen fixture");
+      const input = win.webContents.debugger;
+      if (!input.isAttached()) input.attach("1.3");
+      if (!listens) {
+        listens = true;
+        input.on("message", (_e, method, params: { sessionId?: string; targetInfo?: { url?: string } }) => { if (method === "Target.attachedToTarget" && params.targetInfo?.url?.startsWith("moss-page://") === true) pageSession = params.sessionId; });
+        await input.sendCommand("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+      }
+      for (let i = 0; i < 30 && pageSession === undefined; i++) await sleep(100);
+      if (pageSession === undefined) return false;
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) { await input.sendCommand("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 }, pageSession); await sleep(80); }
+      return true;
     };
     const pressOn = async (selector: string): Promise<boolean> => {
       const at = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => null) as { x: number; y: number } | null;
@@ -1542,16 +1558,11 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (scene.inPage !== undefined) {
             const page = win.webContents.mainFrame.framesInSubtree.find((f) => !f.detached && f.url.startsWith("moss-page://"));
             const mid = (selector: string) => `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`;
-            const at = await win.webContents.executeJavaScript(mid(".mcp-page__frame")) as { x: number; y: number }, on = await page?.executeJavaScript(mid(scene.inPage.press)) as { x: number; y: number; w: number; h: number } | undefined;
-            const point = { x: Math.round(at.x + (on?.x ?? 0) + (on?.w ?? 0) / 2), y: Math.round(at.y + (on?.y ?? 0) + (on?.h ?? 0) / 2) };
-            await page?.executeJavaScript(`addEventListener("pointerdown", (e) => { document.documentElement.dataset.saw = e.isTrusted + " " + Math.round(e.clientX) + "," + Math.round(e.clientY); }, true)`);
-            const under = await win.webContents.executeJavaScript(`(() => { const e = document.elementFromPoint(${point.x}, ${point.y}); return e === null ? "nothing" : e.tagName + "." + e.className; })()`) as string;
-            // (The pointer rests on it first, as a hand does: the frame's process hears of it before the press.)
-            await pairInput("mouseMoved", point); await sleep(600);
-            await pairInput("mousePressed", point); await sleep(80); await pairInput("mouseReleased", point);
+            const on = await page?.executeJavaScript(mid(scene.inPage.press)) as { x: number; y: number; w: number; h: number } | undefined;
+            const pressed = on !== undefined && await pressInPage({ x: Math.round(on.x + on.w / 2), y: Math.round(on.y + on.h / 2) });
             let says = "";
             for (let i = 0; i < 30 && !says.includes(scene.inPage.says); i++) { await sleep(100); says = String(await page?.executeJavaScript("document.body.innerText").catch(() => "")); }
-            if (!says.includes(scene.inPage.says)) { scriptFailed = true; o.log(`render: ${scene.name}: the page doesn't say "${scene.inPage.says}" after the press, but: ${says.slice(0, 200).replaceAll("\n", " | ")} (at ${point.x},${point.y}: ${under}; the page saw ${String(await page?.executeJavaScript("document.documentElement.dataset.saw").catch(() => "no page"))})`); }
+            if (!says.includes(scene.inPage.says)) { scriptFailed = true; o.log(`render: ${scene.name}: the page doesn't say "${scene.inPage.says}" after the press, but: ${says.slice(0, 200).replaceAll("\n", " | ")} (${pressed ? "pressed" : "no page to press"})`); }
             // As high as it said it is: nothing of it is cut off, and it has no bar of its own.
             const high = await page?.executeJavaScript("[innerHeight, document.documentElement.scrollHeight]").catch(() => undefined) as [number, number] | undefined;
             if (high === undefined || high[1] > high[0]) { scriptFailed = true; o.log(`render: ${scene.name}: the page is ${high?.[1]} high in a frame of ${high?.[0]}`); }
