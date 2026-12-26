@@ -3,6 +3,15 @@ import XCTest
 
 /// A chat reads as a chat: never as a session in the folder it keeps for itself.
 final class ChatRowsTests: XCTestCase {
+    /// A conversation a little longer than the screen rests with its first line, the day, where the name stands: that line is gone there.
+    func testADaysLineIsGoneBeforeItComesUnderTheName() {
+        XCTAssertEqual(DayLine.seen(160, under: 141), 1)
+        XCTAssertEqual(DayLine.seen(147, under: 141), 1)
+        XCTAssertEqual(DayLine.seen(141, under: 141), 0)
+        XCTAssertEqual(DayLine.seen(120, under: 141), 0)
+        XCTAssertEqual(DayLine.seen(120, under: 0), 1, "where nothing stands over it, it is there")
+    }
+
     @MainActor func testAChatHasNoFolderAndAWordOfItsOwn() {
         let named = SampleData.chats[0], fresh = SampleData.chats[1], c = FakeEngineClient(scenario: .chats)
         XCTAssertEqual(named.project, "")

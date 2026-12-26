@@ -19,7 +19,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
 import com.waifucave.moss.phone.client.FakeLaunch
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.BOT_TOP_HEIGHT
 import com.waifucave.moss.phone.ui.MossApp
@@ -93,6 +95,32 @@ class BotTopEdgeTest(private val dark: Boolean) {
         val share = if (n > 0) near.toFloat() / n else 0f
         println("EDGES bubble-below-top ${if (dark) "dark" else "light"}: bubble ${bubble.top / density} dp, share at its colour ${"%.2f".format(share)} ($n samples)")
         assertTrue("the bubble right below the top is its own colour (share $share)", share >= 0.6f)
+    }
+
+    /** A conversation a little longer than the screen rests with its first line, the day, where the name ends: that line is gone there, not cut in half. */
+    @Test fun aDaysLineIsGoneBeforeItComesUnderTheName() {
+        open(top = true)
+        val foot = compose.onNodeWithTag("bot-top").fetchSemanticsNode().boundsInRoot.top + BOT_TOP_HEIGHT.value * density
+        val line = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasAnyAncestor(hasTestTag("conversation-list")))
+            .fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.top >= foot }.minBy { it.top }
+        fun farthest(up: Float): Float {
+            val px = compose.onRoot().captureToImage().toPixelMap()
+            fun luma(c: androidx.compose.ui.graphics.Color) = 0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue
+            val page = luma(px[2, line.center.y.toInt()])
+            var far = 0f
+            // From the name's foot down: the pill itself stands above it.
+            for (y in maxOf(line.top - up, foot).toInt() + 1 until (line.bottom - up).toInt()) for (x in (line.center.x - 40 * density).toInt() until (line.center.x + 40 * density).toInt()) far = maxOf(far, abs(luma(px[x, y]) - page))
+            return far
+        }
+        val whole = farthest(0f)
+        val up = line.top - foot
+        compose.onNodeWithTag("conversation-list").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, up) }
+        compose.waitForIdle()
+        val under = farthest(up)
+        captureScreenRoboImage("build/outputs/roborazzi/day-line-at-the-name-${if (dark) "dark" else "light"}.png")
+        println("EDGES day-line ${if (dark) "dark" else "light"}: starts ${line.top / density} dp, name ends ${foot / density} dp; farthest from the page ${"%.3f".format(whole)} below the name, ${"%.3f".format(under)} at its foot")
+        assertTrue("below the name the line is there ($whole)", whole >= 0.2f)
+        assertTrue("at the name's foot it is gone ($under)", under < 0.04f)
     }
 
     /** A message sent from another of the person's devices says nothing of which one (Alpha's "Great. Anything waiting on me?" came from the laptop). */

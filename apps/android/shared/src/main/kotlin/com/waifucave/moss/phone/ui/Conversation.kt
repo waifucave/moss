@@ -563,7 +563,7 @@ fun ConversationScreen(
                         when (item) {
                             is Item.Divider -> Text(item.text, style = if (bot == null) MossType.footnote else MossType.caption, color = if (bot == null) c.secondary else c.quiet,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                modifier = Modifier.moves(room, after + 1).fillMaxWidth().then(if (bot == null) Modifier.padding(vertical = 6.dp) else Modifier.padding(top = if (item === rows.first()) 4.dp else 20.dp, bottom = 12.dp)).semantics { heading() })
+                                modifier = Modifier.moves(room, after + 1).fillMaxWidth().then(if (bot == null) Modifier.padding(vertical = 6.dp) else Modifier.padding(top = if (item === rows.first()) 4.dp else 20.dp, bottom = 12.dp)).goesBefore(headerHeight).semantics { heading() })
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions,
                                 running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
@@ -733,6 +733,20 @@ internal fun ReconnectingBar(modifier: Modifier = Modifier) {
         StatusLine(RECONNECTING_TEXT, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
     }
 }
+
+/**
+ * The line that says the day stands in the middle, where the bot's name (a session's title) stands over the thread. It is gone before it would come
+ * under it, so a conversation a little longer than the screen begins below the name, never with half a line behind it. [foot]: where the name ends.
+ */
+@Composable
+private fun Modifier.goesBefore(foot: Dp): Modifier {
+    val limit = WindowInsets.systemBars.getTop(LocalDensity.current) + with(LocalDensity.current) { foot.toPx() }
+    val top = remember { mutableFloatStateOf(Float.MAX_VALUE) }
+    return onGloballyPositioned { top.floatValue = it.positionInRoot().y }.graphicsLayer { alpha = dayLineSeen((top.floatValue - limit) / density) }
+}
+
+/** How much of a day's line is seen with its top this far (in dp) under the name's foot. */
+internal fun dayLineSeen(under: Float): Float = (under / 6f).coerceIn(0f, 1f)
 
 /** The height of a bot's top: the face, and the name's capsule to its lower edge. The list starts below it. */
 internal val BOT_TOP_HEIGHT = 92.dp

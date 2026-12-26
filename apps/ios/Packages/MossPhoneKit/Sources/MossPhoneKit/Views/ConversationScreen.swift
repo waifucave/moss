@@ -41,6 +41,8 @@ public struct ConversationScreen: View {
     /// How the end is followed: in a bot's conversation it is there at once, and the bubbles make room by themselves (`MessageMotion`).
     private var following: Animation? { topBot == nil ? movement : nil }
     @State private var room = ChatRoom()
+    /// Where the bar over the conversation ends, on the screen.
+    @State private var head: CGFloat = 0
     /// Until when nothing makes room: the conversation is on its way to its end from further up.
     @State private var gliding = 0.0
     @State private var rows = RowBlocks()
@@ -256,6 +258,7 @@ public struct ConversationScreen: View {
                 .inReadingColumn()
                 .environment(\.replyInterface, replyInterface)
                 .environment(\.keptFiles, model.keptFiles)
+                .environment(\.threadHead, head - (topBot == nil || model.reconnecting ? 0 : BotTopBar.foot))
                 .onChange(of: replyTurnNow, initial: true) { _, now in replyTurn.now = now }
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
@@ -276,6 +279,7 @@ public struct ConversationScreen: View {
                         ProjectMembers(project: project, controls: controls, cards: cards)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { head = $0 }
                 .background {
                     if sessionControls?.row.codingProject != nil {
                         Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)

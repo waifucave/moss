@@ -240,6 +240,23 @@ struct BlockPlace<Rows: View & Equatable>: View, Equatable {
     }
 }
 
+/// The line that says the day. It stands in the middle, where the bot's name (a session's title) stands over the thread: it is gone before it would
+/// come under it, so a conversation a little longer than the screen begins below the name, never with half a line behind it.
+struct DayLine: View {
+    let words: String
+    @Environment(\.threadHead) private var head
+    /// How much of it is seen with its top at `top`, under a name that ends at `head`.
+    nonisolated static func seen(_ top: CGFloat, under head: CGFloat) -> CGFloat { min(1, max(0, (top - head) / 6)) }
+    var body: some View {
+        Text(words).visualEffect { [head] line, place in line.opacity(Self.seen(place.frame(in: .global).minY, under: head)) }
+    }
+}
+
+extension EnvironmentValues {
+    /// Where what stands over a conversation ends, on the screen.
+    @Entry var threadHead: CGFloat = 0
+}
+
 /// The rows of one block.
 struct ConversationRows: View, Equatable {
     let block: RowBlocks.Block
@@ -282,7 +299,7 @@ struct ConversationRows: View, Equatable {
                 let followsSeen = seenID != nil && prev?.id == seenID
                 if divider {
                     let now = now ?? Int64(Date().timeIntervalSince1970 * 1000)
-                    Text(chat ? TimeText.chatDivider(at: m.at, now: now) : TimeText.divider(at: m.at, now: now))
+                    DayLine(words: chat ? TimeText.chatDivider(at: m.at, now: now) : TimeText.divider(at: m.at, now: now))
                         .font(chat ? .caption : .footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity)
                         .padding(.top, chat ? 20 : 6).padding(.bottom, chat ? 12 : 6)
                         .accessibilityAddTraits(.isHeader)
