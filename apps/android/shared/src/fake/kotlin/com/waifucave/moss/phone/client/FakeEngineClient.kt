@@ -961,7 +961,17 @@ class FakeEngineClient(
         return count
     }
     override suspend fun clearTasks(id: String) { jobs.removeAll { !it.running } }
-    override suspend fun answerProposal(id: String, proposal: String, start: Boolean) = if (start) "c1" else null
+    val proposalAnswers = mutableListOf<Triple<String, String, Boolean>>()
+    override suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? {
+        proposalAnswers += Triple(id, proposal, start)
+        val session = if (start) "c1" else null
+        val offered = conversations[id]?.firstOrNull { it.proposal?.id == proposal }?.proposal ?: return session
+        val receipt = WorkProposal(proposal, if (start) "started" else "dismissed", offered.title, null, null, false, session)
+        val message = ChatMessage("$id#${++nextSeq}", MessageRole.note, "", clock(), proposal = receipt)
+        conversations[id]?.add(message)
+        emit(EngineEvent.Message(id, message))
+        return session
+    }
     override suspend fun outputs(id: String) = SessionOutputs(listOf(SessionOutputs.Item("report", "Test report.html", "page")), 0)
     override suspend fun pins(id: String): List<AnswerPin> {
         if (scenario != Scenario.work) throw UnsupportedOperationException()

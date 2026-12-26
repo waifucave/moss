@@ -134,6 +134,18 @@ class CodeToolsTest {
         assertEquals(PluginResult.Card, calls.signOut("notes", 0))
     }
 
+    @Test fun proposalOnlySendsTheDecisionAndItsIdentity() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            assertEquals("session.answerProposal", method)
+            assertEquals(setOf("id", "proposal", "start"), p.keys)
+            assertEquals("c3", p["id"].str())
+            assertEquals("p1", p["proposal"].str())
+            Decode.parse(if (p["start"].bool() == true) """{"session":"c1"}""" else "{}")
+        }) { it }
+        assertEquals("c1", calls.answerProposal("c3", "p1", true))
+        assertNull(calls.answerProposal("c3", "p1", false))
+    }
+
     @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("Studio", p["computer"].str())

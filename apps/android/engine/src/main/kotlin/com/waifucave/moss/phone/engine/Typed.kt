@@ -130,7 +130,7 @@ object Typed {
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
             is ItemKind.SessionProposal -> if (bot) null else ChatMessage(i.id, MessageRole.note, "", i.at,
-                proposal = WorkProposal(k.proposal, k.state, k.title, k.task, k.root, k.worktree, k.session))
+                proposal = WorkProposal(k.proposal, k.state, k.title, k.task, k.root, k.worktree, k.session, k.conversation))
             // A message that arrived `queued` waits for the next turn; later events change that (`DeliveryTracker`).
             is ItemKind.User -> ChatMessage(
                 i.id, MessageRole.user, k.text, i.at,
@@ -366,3 +366,6 @@ object Typed {
         entries = l.entries.map(::settingsEntry),
     )
 }
+
+/** Bindings predating the proposal choice have no such field. On newer bindings Kotlin uses the record member. */
+private val ItemKind.SessionProposal.conversation: Boolean get() = false

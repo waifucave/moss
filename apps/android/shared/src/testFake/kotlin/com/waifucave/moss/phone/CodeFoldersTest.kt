@@ -94,6 +94,18 @@ class CodeFoldersTest {
         assertTrue(com.waifucave.moss.phone.ui.runnableLines(message.copy(role = MessageRole.user)).isEmpty())
     }
 
+    @Test fun proposalReceiptKeepsOnlyItsOwnConversationChoice() {
+        val first = WorkProposal("first", "open", "Review", "Check the change", null, false, null, conversation = true)
+        val second = WorkProposal("second", "open", "Tests", "Run checks", null, false, null)
+        fun row(seq: Int, p: WorkProposal) = ChatMessage("c3#$seq", MessageRole.note, "", seq.toLong(), proposal = p)
+        val receipt = second.copy(state = "started", session = "c1", task = null)
+        val shown = visibleActions(listOf(row(1, first), row(2, second), row(3, receipt), row(4, receipt.copy(id = "first"))), emptySet())
+        assertEquals(listOf("c3#1", "c3#2"), shown.map { it.id })
+        assertEquals(listOf("Knows this conversation", "Knows only its task"), shown.map { it.proposal?.knowledge })
+        assertTrue(shown.all { it.proposal?.state == "started" })
+        assertFalse(receipt.after(first).conversation)
+    }
+
     @Test fun onlySuccessfulAdjacentCallsFold() {
         fun step(id: String, failed: Boolean?) = ChatMessage(id, MessageRole.note, "", 1, action = ToolAction(id, null, "Read", failed))
         val messages = listOf(step("a", false), step("b", false), step("c", true), step("d", false), step("e", null))

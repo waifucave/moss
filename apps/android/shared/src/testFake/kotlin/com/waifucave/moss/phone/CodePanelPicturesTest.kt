@@ -9,6 +9,10 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
+import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.MessageRole
+import com.waifucave.moss.phone.model.WorkProposal
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
 import com.waifucave.moss.phone.ui.MossCodeApp
 import org.junit.Rule
@@ -36,6 +40,36 @@ class CodePanelPicturesTest(private val dark: Boolean) {
     fun largeCard() = picture("phone-card", true)
     @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
     fun largeCardTablet() = picture("tablet-card", true)
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    fun phoneProposal() = proposal("phone", true)
+    @Test @Config(qualifiers = "w960dp-h720dp-xhdpi")
+    fun tabletProposal() = proposal("tablet", false)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun proposal(device: String, conversation: Boolean) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
+        val fake = launch.client()
+        val proposal = WorkProposal("choice", "open", "Review the folder picker", "Check keyboard navigation and focus after opening a folder.",
+            "home/Studio/Garden", true, null, conversation)
+        fake.setConversation("c3", listOf(ChatMessage("c3#14", MessageRole.note, "", SampleData.now, proposal = proposal)))
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                Themed(dark, if (conversation) 1.3f else 1f) { MossCodeApp(fake, launch.launch, dark) }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("proposal-knowledge").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("proposal-knowledge").assertTextEquals(if (conversation) "Knows this conversation" else "Knows only its task")
+        compose.onNodeWithTag("proposal-start").assertIsEnabled().assertHasClickAction()
+        compose.onNodeWithTag("proposal-dismiss").assertIsEnabled().assertHasClickAction()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tools-$device-proposal-${if (dark) "dark" else "light"}.png")
+        compose.onNodeWithTag(if (conversation) "proposal-start" else "proposal-dismiss").performClick()
+        val result = if (conversation) "Started a session that knows this conversation" else "Not started: ${proposal.title}"
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(result).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf(Triple("c3", "choice", conversation)), fake.proposalAnswers) }
+    }
 
     @OptIn(ExperimentalRoborazziApi::class)
     private fun picture(name: String, card: Boolean) {

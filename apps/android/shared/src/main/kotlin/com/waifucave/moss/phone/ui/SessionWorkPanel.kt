@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.EngineClient
@@ -116,13 +118,15 @@ internal fun WorkName(board: WorkBoard?, key: String?, fallback: String, modifie
 
 @Composable
 internal fun ProposalLine(board: WorkBoard, proposal: WorkProposal, sessions: SessionsListModel, archived: Boolean, open: (SessionRow) -> Unit) {
-    var answering by remember { mutableStateOf(false) }
+    var answering by remember(proposal.id) { mutableStateOf(false) }
+    var starting by remember(proposal.id) { mutableStateOf(false) }
     var decided by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun answer(start: Boolean) {
         if (answering) return
         answering = true
+        starting = start
         scope.launch {
             failed = workReply {
                 val id = board.client.answerProposal(board.id, proposal.id, start)
@@ -138,17 +142,26 @@ internal fun ProposalLine(board: WorkBoard, proposal: WorkProposal, sessions: Se
             val row = sessions.rows.firstOrNull { it.id == (proposal.session ?: decided) }
             when {
                 proposal.state == "dismissed" || decided == "" -> Text("Not started: ${proposal.title}")
-                proposal.state == "started" || decided != null -> if (row != null) {
-                    TextButton(onClick = { open(row) }) { Text(row.title ?: proposal.title) }
-                } else Text("Started a session · ${proposal.title}")
+                proposal.state == "started" || decided != null -> {
+                    if (proposal.conversation) Text("Started a session that knows this conversation", style = MossType.footnote)
+                    if (row != null) TextButton(onClick = { open(row) }) { Text(row.title ?: proposal.title) }
+                    else Text(if (proposal.conversation) proposal.title else "Started a session · ${proposal.title}")
+                }
                 else -> {
-                    Text(proposal.title, style = MossType.title)
-                    proposal.root?.let { Text(it + if (proposal.worktree) " · New worktree" else "", style = MossType.footnote) }
-                    proposal.task?.let {
-                        SelectionContainer { Text(it) }
-                        if (!archived) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(enabled = !answering, onClick = { answer(false) }) { Text("Not now") }
-                            Button(enabled = !answering, onClick = { answer(true) }) { Text(if (answering) "Starting" else "Start") }
+                    Text(proposal.title, style = MossType.title, modifier = Modifier.semantics { heading() })
+                    proposal.task?.let { task ->
+                        SelectionContainer { Text(task) }
+                        proposal.root?.let { Text(it + if (proposal.worktree) " · New worktree" else "", style = MossType.footnote) }
+                        Text(proposal.knowledge, style = MossType.name, modifier = Modifier.testTag("proposal-knowledge"))
+                        if (!archived) {
+                            val answers: @Composable () -> Unit = {
+                                TextButton(enabled = !answering, onClick = { answer(false) }, modifier = Modifier.testTag("proposal-dismiss")) { Text("Not now") }
+                                Button(enabled = !answering, onClick = { answer(true) }, modifier = Modifier.testTag("proposal-start")) {
+                                    Text(if (answering && starting) "Starting" else "Start")
+                                }
+                            }
+                            if (largeText()) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) { answers() }
+                            else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) { answers() }
                         }
                     }
                     if (failed) Text("Couldn’t answer. Try again.")

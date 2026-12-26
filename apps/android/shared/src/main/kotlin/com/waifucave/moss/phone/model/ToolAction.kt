@@ -25,7 +25,14 @@ data class ToolAction(
     }
 }
 
-data class WorkProposal(val id: String, val state: String, val title: String, val task: String?, val root: String?, val worktree: Boolean, val session: String?)
+data class WorkProposal(val id: String, val state: String, val title: String, val task: String?, val root: String?,
+    val worktree: Boolean, val session: String?, val conversation: Boolean = false) {
+    val knowledge get() = if (conversation) "Knows this conversation" else "Knows only its task"
+
+    /** The started receipt names the new session but leaves out the original choice. */
+    fun after(previous: WorkProposal?): WorkProposal =
+        if (state == "started" && previous?.id == id && previous.conversation) copy(conversation = true) else this
+}
 
 internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>): List<ChatMessage> {
     if (messages.none { it.action != null || it.proposal != null }) return messages
@@ -39,7 +46,7 @@ internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>):
         val offer = message.proposal
         if (offer != null) {
             val index = proposals.getOrPut(offer.id) { roots.size }
-            if (index == roots.size) roots.add(message) else roots[index] = roots[index].copy(proposal = offer)
+            if (index == roots.size) roots.add(message) else roots[index] = roots[index].copy(proposal = offer.after(roots[index].proposal))
             continue
         }
         if (message.role == MessageRole.note && message.text == DeliveryWords.interrupted) {
