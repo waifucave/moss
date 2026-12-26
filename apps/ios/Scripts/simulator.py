@@ -29,8 +29,23 @@ def error(message):
 def boot(sim, ui):
     # bootstatus can finish minutes before a command inside the device answers.
     defaults = ["write", "-g", "MossAttachedKeyboard", "none"] if ui else ["domains"]
+    # Only for the comparison runs. Use simctl boot's own per-boot option and
+    # the job names listed by the simulator in run 51959218627.
+    omit = {
+        "wallpaper": ["com.apple.PosterBoard"],
+        "search": ["com.apple.fileindexerd", "com.apple.spotlightknowledged",
+                   "com.apple.spotlightknowledged.updater", "com.apple.suggestd"],
+    }.get(os.getenv("SIM_COMPARISON"), [])
+    deadline = time.monotonic() + BOOT
+    if omit:
+        print("Simulator startup without:", *omit, flush=True)
+        try:
+            subprocess.run(["xcrun", "simctl", "boot", sim, *["--disabledJob=" + name for name in omit]],
+                           check=True, timeout=BOOT)
+        except subprocess.TimeoutExpired:
+            return error("the simulator hung, no test ran (boot did not answer)")
     for phase, args, limit in [
-        ("boot", ["bootstatus", sim, "-b"], BOOT),
+        ("boot", ["bootstatus", sim] if omit else ["bootstatus", sim, "-b"], max(.1, deadline - time.monotonic())),
         ("defaults", ["spawn", sim, "defaults", *defaults], DEFAULTS),
     ]:
         start = time.monotonic()
@@ -43,6 +58,11 @@ def boot(sim, ui):
         print(f"Simulator {phase} took {time.monotonic() - start:.1f} s", flush=True)
         if result.returncode:
             return error(f"simctl {phase} failed, no test ran (exit {result.returncode})")
+    if omit:
+        jobs = subprocess.check_output(["xcrun", "simctl", "spawn", sim, "launchctl", "list"], text=True, timeout=30)
+        labels = {row.split()[-1] for row in jobs.splitlines() if row.strip()}
+        for label in omit:
+            print("Simulator job", label, "still listed" if label in labels else "absent", flush=True)
     return 0
 
 

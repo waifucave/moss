@@ -195,6 +195,8 @@ jobs:
         working-directory: apps/ios/Packages/MossPhoneKit
         run: xcodebuild build-for-testing -scheme MossPhoneKit -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-pkg" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO
       - name: Start the package simulator
+        env:
+          SIM_COMPARISON: ${{ inputs.measure }}
         run: python3 -I Scripts/simulator.py boot
       - &settle
         name: Measure first-boot work
@@ -216,7 +218,7 @@ jobs:
         if: ${{ !cancelled() && steps.package_tests.conclusion != 'skipped' }}
         run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/package.log"
       - name: Which background jobs the simulator lists
-        if: inputs.measure == 'settle' || inputs.measure == 'settings'
+        if: inputs.measure == 'settle' || inputs.measure == 'wallpaper' || inputs.measure == 'search'
         timeout-minutes: 1
         run: |
           set -o pipefail
@@ -301,6 +303,8 @@ jobs:
       # After the build is here, not beside it: a new simulator's first start takes the whole machine for minutes (a load of 600), and the 25 MB took 165 s then.
       - &boot
         name: Start the simulator
+        env:
+          SIM_COMPARISON: ${{ inputs.measure }}
         # With no keyboard attached, as a phone has none: the simulator would say the runner's is (PhoneKeys.swift).
         run: python3 -I Scripts/simulator.py boot ui
       - name: This part's tests
