@@ -23,7 +23,13 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
     return undefined;
   };
   const press = async (what: string, selector: string): Promise<string> => {
-    const at = await until(what, 20_000, () => find(selector));
+    // Where it stands still: a card that has just come moves up a line as its buttons take their room, and one press beside them would be all there is.
+    let last: { x: number; y: number } | undefined;
+    const at = await until(what, 20_000, async () => {
+      const now = await find(selector), rests = now !== undefined && last?.x === now.x && last.y === now.y;
+      last = now;
+      return rests ? now : undefined;
+    });
     await cdp.click(at.doc, at.x, at.y);
     return at.doc;
   };
