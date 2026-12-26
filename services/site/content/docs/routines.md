@@ -103,6 +103,8 @@ MOSS looks once while the bot makes the routine, and says why if the page can't 
 
 A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine. The routine's key is kept in your system's secret store, never in the file. A webhook routine's card says that anyone with the address can start it.
 
+Calls that come while a run is still going aren't lost: one more run starts when it ends, with all of them in order.
+
 What the service sends reaches the bot marked as outside text it shouldn't take orders from. The call comes through a WaifuCave forwarder by default: [What leaves your environment](/docs/privacy/#webhook-routines) says what it sees and how long it holds a call.
 
 ## With no internet

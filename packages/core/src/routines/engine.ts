@@ -38,6 +38,7 @@ import { settingsDir } from "../bots/gate";
 import { readOwnFile } from "../bots/own-file";
 import { onceOf, parseRoutine, patchRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
+import { callsText, howMany, withCall, type WaitingCalls } from "./calls";
 import { ENDING_WORDS } from "./ending";
 import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
@@ -263,6 +264,8 @@ interface EngineState {
   keysShown?: Record<string, number>;
   /** The routines whose run waits for the connection, by id, with why it was to run: one run each, however often it was due meanwhile. */
   waiting?: Record<string, { why: string; extra?: string }>;
+  /** What came for a routine while its run was going (`calls.ts`): the run after it has them. */
+  calls?: Record<string, WaitingCalls>;
   /** The one-time routines that ran, by id, the latest last: their files are gone, and their runs stay readable. */
   done?: Record<string, { bot: string; name: string; at: number }>;
   /** Why MOSS paused a routine (a plugin's trigger over `PLUGIN_FIRES_PER_HOUR`), by id, while its file says paused. */
@@ -298,6 +301,9 @@ export class RoutineEngine {
   readonly #skippedWhileRunning = new Map<string, { count: number; why: string }>();
   /** When a plugin's trigger started each routine's runs in the last hour. */
   readonly #pluginFires = new Map<string, number[]>();
+  /** How many calls the run that is going began with, where they were more than one. */
+  readonly #together = new Map<string, number>();
+  #callsSaved = 0;
   /** What a plugin's trigger says of itself for a routine here: in words, or why it doesn't work. */
   readonly #triggerSaid = new Map<string, { summary?: string; why?: string }>();
   #offSaid: (() => void) | undefined;
@@ -315,7 +321,7 @@ export class RoutineEngine {
     this.#o = opts;
     const saved = readJson(this.#stateFile()) as Partial<EngineState> | undefined;
     const deliveries = saved?.deliveries !== null && typeof saved?.deliveries === "object" && !Array.isArray(saved.deliveries) ? saved.deliveries : {};
-    this.#state = { fires: { ...(saved?.fires ?? {}) }, lastRunAt: { ...(saved?.lastRunAt ?? {}) }, deliveries: { ...deliveries }, keysShown: { ...(saved?.keysShown ?? {}) }, pausedWhy: { ...(saved?.pausedWhy ?? {}) }, waiting: { ...(saved?.waiting ?? {}) }, done: { ...(saved?.done ?? {}) } };
+    this.#state = { fires: { ...(saved?.fires ?? {}) }, lastRunAt: { ...(saved?.lastRunAt ?? {}) }, deliveries: { ...deliveries }, keysShown: { ...(saved?.keysShown ?? {}) }, pausedWhy: { ...(saved?.pausedWhy ?? {}) }, waiting: { ...(saved?.waiting ?? {}) }, calls: { ...(saved?.calls ?? {}) }, done: { ...(saved?.done ?? {}) } };
   }
 
   async start(): Promise<void> {
@@ -336,6 +342,8 @@ export class RoutineEngine {
       delete this.#state.waiting![id];
       if (l?.state === "active") void this.#run(l, owed.why, owed.extra);
     }
+    // What came during a run the engine's stop cut off: the next run has it.
+    for (const id of Object.keys(this.#state.calls ?? {})) this.#callsAfter(id);
     if (this.#o.watchFiles !== false) {
       try {
         this.#watcher = watch(this.#files(), { recursive: true }, () => this.#soon());
@@ -455,7 +463,7 @@ export class RoutineEngine {
     if (this.#running.has(id)) return;
     this.#running.add(id);
     void run.then((r) => this.#ended(id, r), (err: unknown) => this.#warn(`${id}'s run wasn't recorded: ${err instanceof Error ? err.message : String(err)}`))
-      .finally(() => { this.#running.delete(id); this.#skippedWhileRunning.delete(id); });
+      .finally(() => { this.#running.delete(id); this.#skippedWhileRunning.delete(id); this.#callsAfter(id); });
   }
 
   /** Takes a routine away, its file and its list of runs. */
@@ -648,20 +656,12 @@ export class RoutineEngine {
     if (l.state === "paused") throw new ContractError("refused", `the routine ${l.routine.name} is paused${this.#state.pausedWhy?.[id] ? ` (${this.#state.pausedWhy[id]})` : ""}; it runs again once the user resumes it`);
     if (l.state !== "active") return;
     // At most PLUGIN_FIRES_PER_HOUR runs started by plugin triggers in any hour; the next pauses the routine. A fire
-    // while a run is going starts nothing, so it isn't counted (it is noted on that run).
-    if (!this.#running.has(id)) {
-      const now = this.#o.clock.now();
-      const fires = (this.#pluginFires.get(id) ?? []).filter((t) => now - t < PLUGIN_FIRES_WINDOW_MS);
-      if (fires.length >= PLUGIN_FIRES_PER_HOUR) {
-        this.#pluginFires.set(id, fires);
-        const who = (from.name ?? "").trim() || from.pluginId;
-        this.#pauseForFires(l, `Paused: ${who} started it ${PLUGIN_FIRES_PER_HOUR} times in an hour`);
-        throw new ContractError("refused", `the routine ${l.routine.name} is paused: ${who} started it ${PLUGIN_FIRES_PER_HOUR} times in an hour; it runs again once the user resumes it`);
-      }
-      fires.push(now);
-      this.#pluginFires.set(id, fires);
+    // while a run is going starts none, so it isn't counted: one with nothing to say is noted on that run, the others wait, and the one run they start counts.
+    const who = (from.name ?? "").trim() || from.pluginId;
+    if (!this.#running.has(id) && !this.#mayFire(l, who)) {
+      throw new ContractError("refused", `the routine ${l.routine.name} is paused: ${who} started it ${PLUGIN_FIRES_PER_HOUR} times in an hour; it runs again once the user resumes it`);
     }
-    const run = this.#run(l, `its ${type} trigger`, payload === undefined ? undefined : untrusted(`the ${type} trigger`, payload));
+    const run = this.#run(l, `its ${type} trigger`, payload === undefined ? undefined : untrusted(`the ${type} trigger`, payload), undefined, false, who);
     // `detach`: the plugin's call answers once the run has started (a run is a whole turn); its refusals come before.
     if (o.detach !== true) await run;
   }
@@ -673,6 +673,7 @@ export class RoutineEngine {
     const id = l.routine.id;
     if (this.#state.pausedWhy?.[id] !== undefined) return;
     (this.#state.pausedWhy ??= {})[id] = why;
+    if (this.#state.calls?.[id] !== undefined) delete this.#state.calls[id];
     this.#saveState();
     this.#disarm(l);
     l.state = "paused";
@@ -735,6 +736,8 @@ export class RoutineEngine {
         this.#saveState();
       }
       this.#loaded.set(f.routine.id, l);
+      // (Paused, it hears of nothing that came before.)
+      if (l.state !== "active") this.#dropCalls(l.routine.id);
       changedBots.add(l.bot);
       if (l.state === "waiting-for-ok") void this.#askForRaise(l);
       if (l.state === "active") await this.#arm(l, opts.catchUp === true || before === undefined);
@@ -745,6 +748,7 @@ export class RoutineEngine {
       if (!stillThere) {
         this.#disarm(l);
         this.#loaded.delete(key);
+        this.#dropCalls(key);
         changedBots.add(l.bot);
       }
     }
@@ -1093,7 +1097,7 @@ export class RoutineEngine {
   }
 
   /** With no internet: the record of a run that doesn't start now, or undefined when it goes on (there is a connection, or the local model runs it). */
-  async #withoutInternet(l: Loaded, why: string, extra: string | undefined, once: boolean): Promise<RoutineRunView | undefined> {
+  async #withoutInternet(l: Loaded, why: string, extra: string | undefined, once: boolean, plugin?: string): Promise<RoutineRunView | undefined> {
     const id = l.routine.id;
     const waiting = this.#state.waiting?.[id] !== undefined;
     if (this.#o.internet === undefined || !(await this.#o.internet.none(l.bot, l.routine.model))) return undefined;
@@ -1104,15 +1108,16 @@ export class RoutineEngine {
       (this.#state.waiting ??= {})[id] = { why, ...(extra === undefined ? {} : { extra }) };
       this.#saveState();
       this.#whenBack(l);
-    }
+    } else if (extra !== undefined) return this.#callWaits(id, why, extra, plugin);
     const now = this.#o.clock.now();
     return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: "No internet: it runs once when the connection is back." };
   }
 
-  async #run(l: Loaded, why: string, extra?: string, onSession?: (id: string) => void, once = false): Promise<RoutineRunView> {
+  async #run(l: Loaded, why: string, extra?: string, onSession?: (id: string) => void, once = false, plugin?: string): Promise<RoutineRunView> {
     const id = l.routine.id;
     // A fire while its run is going starts nothing: counted on that run (its summary says so when it ends), with no
-    // record or change of its own, so a trigger firing in a loop doesn't rewrite the runs file each time.
+    // record or change of its own, so a trigger firing in a loop doesn't rewrite the runs file each time. One that carries something waits for the end of it.
+    if (this.#running.has(id) && extra !== undefined) return this.#callWaits(id, why, extra, plugin);
     if (this.#running.has(id)) {
       const s = this.#skippedWhileRunning.get(id);
       this.#skippedWhileRunning.set(id, { count: (s?.count ?? 0) + 1, why: s?.why ?? why });
@@ -1124,7 +1129,7 @@ export class RoutineEngine {
     this.#skippedWhileRunning.delete(id);
     let ended = false;
     try {
-      const instead = await this.#withoutInternet(l, why, extra, once);
+      const instead = await this.#withoutInternet(l, why, extra, once, plugin);
       if (instead !== undefined) return instead;
       if (l.routine.own !== undefined && onSession === undefined && await this.#o.mayRunOwn?.(l.bot, l.routine.model) === false) {
         const now = this.#o.clock.now();
@@ -1160,7 +1165,45 @@ export class RoutineEngine {
       this.#running.delete(id);
       this.#skippedWhileRunning.delete(id);
       if (ended) await this.#goneOnce(id);
+      this.#callsAfter(id);
     }
+  }
+
+  /** A call that came while its run was going, or while that waits for the internet: kept, in the same file as every delivery's mark, so a restart loses none. */
+  #callWaits(id: string, why: string, text: string, plugin?: string): RoutineRunView {
+    const now = this.#o.clock.now(), had = this.#state.calls?.[id], c = withCall(had, { at: now, from: why, text, ...(plugin === undefined ? {} : { plugin }) });
+    (this.#state.calls ??= {})[id] = c;
+    // (Once the earliest go, a trigger that fires in a loop is written down every few seconds, not each time.)
+    if (c.left === undefined || now - this.#callsSaved >= 5_000) { this.#callsSaved = now; this.#saveState(); }
+    return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: `Fired by ${why} while its last run was still going: the next run has it.` };
+  }
+
+  /** Its run is over: one more begins with all that came meanwhile. */
+  #callsAfter(id: string): void {
+    const c = this.#state.calls?.[id], l = this.#loaded.get(id);
+    if (c === undefined || !this.#started || this.#state.waiting?.[id] !== undefined || this.#running.has(id)) return;
+    this.#dropCalls(id);
+    if (l?.state !== "active") return;
+    // It is one run toward the hour's cap of what a plugin's trigger may start.
+    const plugin = c.calls.find((x) => x.plugin !== undefined)?.plugin;
+    if (plugin !== undefined && !this.#mayFire(l, plugin)) return;
+    const n = howMany(c);
+    if (n > 1) this.#together.set(id, n);
+    void this.#run(l, n === 1 ? c.calls[0]!.from : `${n} calls that came during its last run`, callsText(c), undefined, false, plugin);
+  }
+  #dropCalls(id: string): void {
+    if (this.#state.calls?.[id] === undefined) return;
+    delete this.#state.calls[id];
+    this.#saveState();
+  }
+
+  /** Whether a plugin's trigger may start one more run of it this hour; when not, the routine is paused. */
+  #mayFire(l: Loaded, who: string): boolean {
+    const id = l.routine.id, now = this.#o.clock.now(), fires = (this.#pluginFires.get(id) ?? []).filter((t) => now - t < PLUGIN_FIRES_WINDOW_MS), may = fires.length < PLUGIN_FIRES_PER_HOUR;
+    if (may) fires.push(now);
+    this.#pluginFires.set(id, fires);
+    if (!may) this.#pauseForFires(l, `Paused: ${who} started it ${PLUGIN_FIRES_PER_HOUR} times in an hour`);
+    return may;
   }
 
   #ended(id: string, run: RoutineRunView): RoutineRunView {
@@ -1178,8 +1221,10 @@ export class RoutineEngine {
 
   /** A run's summary with the fires that came while it ran (they started nothing), at most 4000 characters. */
   #withSkipped<R extends { summary?: string }>(id: string, run: R): R {
-    const s = this.#skippedWhileRunning.get(id);
+    const s = this.#skippedWhileRunning.get(id), n = this.#together.get(id);
     this.#skippedWhileRunning.delete(id);
+    this.#together.delete(id);
+    if (n !== undefined) run = { ...run, summary: `${n} calls together: ${run.summary ?? ""}` };
     if (s === undefined) return { ...run, ...(run.summary === undefined ? {} : { summary: run.summary.slice(0, 4000) }) };
     const note = `\n(${s.count} more fire${s.count === 1 ? "" : "s"}, by ${s.why}, came while it ran and started nothing.)`;
     return { ...run, summary: `${(run.summary ?? "").slice(0, 4000 - note.length)}${note}` };

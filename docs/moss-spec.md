@@ -1202,6 +1202,7 @@ interface Ui {
 * **[P] Outside text is marked as untrusted.** Text from webhooks and integrations still reaches the bot labelled as untrusted outside content.
 * **[P] A routine file holds:** the bot, its triggers, the instructions, its approval level, its time zone, and what to do about runs missed while its computer was off (run once on wake, the default, or skip). Where it runs is simply the computer that holds it.
 * **[D] Once per fire:** only the computer holding the file fires the routine, so it never fires twice and no lease is involved. While that computer is off, the missed-run rule applies when it wakes.
+* **[D] What comes during a run waits** (2026-12-26: a webhook isn't sent again; `routines/calls.ts`): a webhook or a plugin's trigger that carries something while the routine's run is going starts one run as that ends, with everything that came, in order and each with its time. At most 20 and 128 KiB; past it the earliest go, and the run is told how many. They are kept in the routines' state file, so a restart loses none; pausing or removing the routine throws them away. That run is one toward the hour's cap of a plugin's trigger. A time of the clock that comes during a run is passed over.
 * **[P] Time zone:** schedules use the routine's time zone, which defaults to the user's (an account setting), not the computer's clock zone, which matters when the main is a cloud computer running on UTC.
 
 ---
