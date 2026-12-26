@@ -23,6 +23,8 @@ function routineFailure(text: string): string {
     "timed out", "timeout", "permission", "stopped", "not available", "not supported", "not allowed", "refused",
     "can't be watched", "couldn't be reached", "isn't the address", "gave no text", "browser", "answered 4", "network",
     "invalid", "fields", "schema", "no such file", "exists already", "couldn't be written", "write", "folder",
+    "crashed", "worker", "heartbeat", "not a function", "start failed", "exited", "pipe", "module", "spawn", "cannot find",
+    "outside", "absolute", "verified", "path", "import", "bundle", "changed", "entry", "enoent", "eacces", "eperm",
   ];
   return causes.filter(word => text.toLowerCase().includes(word)).join(", ") || "unclassified refusal";
 }
@@ -51,7 +53,7 @@ export async function realDay(app: string, electron: string, pictures: string) {
       return true;
     } catch (e) {
       // Only our own wait descriptions, never a provider response, credential, card contents or a page dump.
-      const why = e instanceof Error && /^(Did not see |[A-Za-z]+\.\w+: no answer$)/.test(e.message) ? e.message.split("\n")[0] : "action failed";
+      const why = e instanceof Error && /^(Did not see |the press on \[data-bot-row=|[A-Za-z]+\.\w+: no answer$)/.test(e.message) ? e.message.split("\n")[0] : "action failed";
       console.error("Day " + n + " · happened FAIL · " + why);
       const id = await w.eval<string>("document.querySelector('[data-bot-row][aria-current=true]')?.dataset.botRow").catch(() => undefined);
       home.diagnose(id ? (await records().catch(() => [])).find(b => b.id === id) : undefined);

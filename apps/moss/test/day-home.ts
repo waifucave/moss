@@ -35,7 +35,9 @@ async function end(p: ChildProcess | undefined, crash = false): Promise<void> {
 
 export function dayHome(app: string, electron: string, pictures: string) {
   if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") throw new Error("Run real-day on a hosted pictures runner.");
-  const root = mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "day-"));
+  // Match source acceptance on Windows. The user's Temp folder can have a short-name alias.
+  const runnerTemp = process.platform === "win32" ? process.env.RUNNER_TEMP : undefined;
+  const root = mkdtempSync(join(process.platform === "darwin" ? "/tmp" : runnerTemp || tmpdir(), "day-"));
   const user = join(root, "user"), home = join(user, ".moss"), temp = join(root, "tmp");
   for (const dir of [home, user, temp, pictures]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const key = "sk-ant-acceptance-dummy-" + randomUUID();
@@ -53,7 +55,7 @@ export function dayHome(app: string, electron: string, pictures: string) {
     MOSS_ACCEPTANCE_SECRETS_DIR: home + "/secret-files",
     MOSS_USER_DATA: join(root, "app"), MOSS_TEST_ANSWER_KEY: join(root, "answer"), MOSS_TEST_DEBUG: "1", MOSS_TEST_FRONT: "1",
   };
-  for (const k of ["PATH", "SHELL", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "SystemRoot", "WINDIR", "SystemDrive", "OS", "PROCESSOR_ARCHITECTURE", "COMPUTERNAME", "USERNAME", "ComSpec", "PATHEXT", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"]) {
+  for (const k of ["PATH", "SHELL", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "SystemRoot", "SYSTEMROOT", "windir", "SystemDrive", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "COMPUTERNAME", "USERNAME", "ComSpec", "PATHEXT", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "ProgramData"]) {
     if (process.env[k] !== undefined) env[k] = process.env[k];
   }
   if (process.platform === "win32") Object.assign(env, { HOMEDRIVE: user.slice(0, 2), HOMEPATH: user.slice(2), APPDATA: join(user, "AppData", "Roaming"), LOCALAPPDATA: join(user, "AppData", "Local") });
@@ -61,7 +63,7 @@ export function dayHome(app: string, electron: string, pictures: string) {
   let daemon: ChildProcess | undefined, window: ChildProcess | undefined, client: MossClient | undefined, cdp: Cdp | undefined;
   let sealed = "";
   const launch = (exe: string, args: string[]) => {
-    const child = spawn(exe, args, { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(exe, args, { cwd: repo, env, detached: process.platform === "win32", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk: Buffer) => {
       if (exe === electron) sealed += chunk.toString().split("\n").filter(l => l.includes("sealed: ")).join("\n") + "\n";
     });
