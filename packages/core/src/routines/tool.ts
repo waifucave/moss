@@ -31,7 +31,7 @@ export interface RoutineToolDeps {
   home: string;
   /** This computer's name. */
   computer: string;
-  routines: Pick<RoutineEngine, "rescan" | "webhook" | "get" | "webhooksAvailable" | "list" | "read" | "edit" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed">;
+  routines: Pick<RoutineEngine, "rescan" | "webhook" | "get" | "webhooksAvailable" | "list" | "read" | "edit" | "pauseFor" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed">;
   /** Whether the bot may make routines by itself: its switch "Starts things by itself". */
   mayOwn?(bot: string): boolean;
   /** What a run that knows the conversation costs, where it is worth a word (`copy-cost.ts`). */
@@ -93,6 +93,12 @@ async function ownRoutines(doing: Exclude<(typeof DOING)[number], "create">, i: 
   if (gone !== undefined) return yes(`${id} ${quoted(gone.name, 200)} ran once and is gone from your list.\n${runLines(routines.runs(id, { limit: 10 }).runs)}`);
   const { routine, instructions } = routines.read(id, caller.bot);
   // What the person set is theirs: outside their own turn it is neither changed nor taken away.
+  // One whose purpose is gone it may pause, with why: that stands in the conversation, whatever else it says.
+  if (doing === "pause" && routine.own === undefined && caller.person?.() === false && routine.state !== "paused") {
+    const why = words("why").replace(/\s+/g, " ").slice(0, 300).toWellFormed();
+    if (why === "") return fail(`The person set ${quoted(routine.name, 200)}. Pause it only when what it was for is gone, and say why in \`why\`, in half a sentence: they read it in your conversation.`);
+    return yes(`Paused. The person reads in your conversation that you did, and why; don't tell them again.\n${lineOf(await routines.pauseFor(id, caller.bot, why), deps)}`);
+  }
   if (doing !== "read" && routine.own === undefined && caller.person?.() === false) return fail(`The person set ${quoted(routine.name, 200)}, so it is theirs to ${doing}. ${caller.unasked?.() === true ? "Ask them in your message" : "Say in your report"} whether to ${doing} it.`);
   if (doing === "read") {
     const { runs, next } = routines.runs(id, { limit: 10 });
@@ -142,9 +148,9 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
       "`0 8 * * 1-5` for what recurs. A reminder the person asks for is always one that runs once.\n\n",
       ...(deps.mayOwn?.(caller.bot) === false ? ["Make one only when the person asks for it: they turned off that you start things by yourself.\n\n"] : ["Make them unasked too, wherever something recurs or is worth another look: a price, a delivery, a date that comes up, something the person said they would do. Give the reason in `own` and",
       `tell them in half a sentence; don't ask first. At most ${OWN_MOST} of these at a time, every ${OWN_EVERY_MS / 60_000} minutes at the closest. None for what you can do now, for a command or an agent that`,
-      "is running (its end wakes you anyway), or just to be busy. Remove your own as soon as nobody needs them; one the person set or asked for you leave alone unless they say so.\n\n"]),
+      "is running (its end wakes you anyway), or just to be busy. Remove your own as soon as nobody needs them; one the person set or asked for you leave alone unless they say so; when what it was for is gone, pause it, with `why`.\n\n"]),
       "A run begins as a copy of this conversation as it is then, on your own model, so it knows everything you know. What it does stays in the side thread; only its report comes back to you, for you alone:",
-      "you tell the person what matters in your own words, or nothing. A run that ends with the word NOTHING isn't reported at all.",
+      "you tell the person what matters in your own words, or nothing. A run with nothing to say isn't reported at all.",
       "Set `chat` to false for a watch that will mostly find nothing and for work that needs nothing said here: its instructions are then all it knows, and a run that brings nothing costs a fraction.",
       "Another `model` only when the work needs a stronger one, or is long and simple enough for a cheaper one: it can't reuse what your model has read of the conversation, so set `chat` to false with it.",
     ].join(" "),
@@ -156,6 +162,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
         name: { type: "string", description: "For create and change: a short name; it also names the file." },
         instructions: { type: "string", description: "For create and change: what to do when it runs, written to be understood then." },
         schedule: { type: "string", description: "For create and change: `in <N><s|m|h|d>` or `at <YYYY-MM-DD HH:MM>` (once), `every <N><s|m|h|d>` or a 5-field cron (again and again)." },
+        why: { type: "string", description: "For pause, when the person set it and didn't ask for this: what it was for is gone, in half a sentence they read in your conversation." },
         own: { type: "string", description: "For create, when the person didn't ask for it: why you make it, in one short sentence the person can read." },
         chat: { type: "boolean", description: "For create and change: whether each run begins as a copy of this conversation (default true)." },
         webhook: { type: "boolean", description: "For create: also run it when its webhook URL is called (the URL comes back)." },

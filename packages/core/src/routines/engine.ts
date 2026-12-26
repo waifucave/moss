@@ -38,6 +38,7 @@ import { settingsDir } from "../bots/gate";
 import { readOwnFile } from "../bots/own-file";
 import { onceOf, parseRoutine, patchRoutine, withRan, routineFileName, routineHash, triggerSummary, withId, withPaused, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
+import { ENDING_WORDS } from "./ending";
 import { fixedSchedule, onceAt } from "./once";
 import { durationWords, timeWords } from "../clock/time-words";
 import { isLate, untrusted, WEBHOOK_LATE_MS } from "../../../../plugins/moss/plugins/trigger-webhook/src/webhook";
@@ -679,6 +680,16 @@ export class RoutineEngine {
       .catch((err: unknown) => this.#warn(`${id}'s pause note didn't reach ${l.bot}: ${err instanceof Error ? err.message : String(err)}`));
   }
 
+  /** The bot pauses one the person set, whose purpose is gone, outside the person's own turn: they read in the conversation that it did, and why. */
+  async pauseFor(id: string, bot: string, why: string): Promise<RoutineView> {
+    const { name } = await this.edit(id, bot, { paused: true });
+    (this.#state.pausedWhy ??= {})[id] = why.slice(0, 300);
+    this.#saveState();
+    this.#changes.emit({ bot });
+    await this.#o.bots.note?.(bot, "Routine paused", `Paused the routine "${name}": ${why}`);
+    return this.get(id)!;
+  }
+
   /** Reads every file again. With `catchUp`, missed fires follow the missed-run rule. */
   async rescan(opts: { catchUp?: boolean; wake?: boolean } = {}): Promise<void> {
     const found = this.#readFiles();
@@ -1104,8 +1115,7 @@ export class RoutineEngine {
       }
       const quiet = l.routine.own === undefined && once ? 0 : this.lately(id).quiet, words = [
         ...(extra === undefined ? [] : [extra]),
-        // (One from before this was said runs with its own words alone, as it always did.)
-        ...(l.routine.chat === undefined || once && l.routine.own === undefined ? [] : ["[When it turns out that there is nothing the person or you need to know, end with the single word NOTHING: then nothing is reported.]"]),
+        ...(once && l.routine.own === undefined ? [] : [ENDING_WORDS]),
         ...(once || quiet < QUIET_ASKS ? [] : [l.routine.own !== undefined
           ? `[Its last ${quiet} runs brought nothing. Decide now, with Routine: keep it, change it (when it runs, or what it looks at) or remove it.]`
           : `[Its last ${quiet} runs brought nothing. The person set it, so don't change or remove it: when it no longer has a use, say so in your report and ask whether to keep, change or remove it.]`]),

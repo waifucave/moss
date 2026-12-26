@@ -15,7 +15,7 @@ Ask the bot in your own words: *"Every weekday at 9, sort my Downloads folder an
 
 ## Ones your bot makes by itself
 
-A bot also makes routines without being asked, when something comes back or is worth another look: a price, a delivery, a date you mentioned. It tells you in a few words, and the list says why it made each one and how many of its runs brought something. It has five of these at most, and removes them when they have no use any more. It never changes or removes one you asked for unless you say so.
+A bot also makes routines without being asked, when something comes back or is worth another look: a price, a delivery, a date you mentioned. It tells you in a few words, and the list says why it made each one and how many of its runs brought something. It has five of these at most, and removes them when they have no use any more. It never changes or removes one you asked for unless you say so. If the thing it was for is gone, it may pause it, and you read in the conversation that it did and why.
 
 To stop this, turn off **Starts things by itself** on the bot's page. The routines it made by itself then don't run either.
 
@@ -27,7 +27,7 @@ A run starts as a copy of your conversation as it is at that moment, so you can 
 
 Each run has its own thread. The bot gets the report and writes a message in your conversation. If the bot cannot write that message, you get the original result under the routine’s name.
 
-For a quiet run, include a condition in the instructions. Try *“Check the release notes every morning. If there’s no new version, don’t reply.”* The bot can stay silent. You can still open the run in the strip on the right or ask the bot what it found.
+For a quiet run, include a condition in the instructions. Try *“Check the release notes every morning. If there’s no new version, don’t reply.”* The run then says that there is nothing to report, and the conversation doesn't hear of it. You can still open the run in the strip on the right or ask the bot what it found.
 
 ## In the strip on the right
 

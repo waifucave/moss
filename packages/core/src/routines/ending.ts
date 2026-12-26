@@ -1,0 +1,19 @@
+// Whether a routine's run has something for the conversation (2026-12-26). Its last message says so itself, with the word it begins or ends with. One that says
+// neither is asked once, in the run, before anything reaches the conversation: a model that was told to stay silent ends with a sentence all the same ("The page looks
+// fine."), and as a report that would be read by the whole conversation to say nothing. Nothing is guessed from what the words mean: an answer that isn't a clear
+// "nothing" is a report.
+
+/** What each run that may have nothing to say is told, at its end. */
+export const ENDING_WORDS = "[Your last message decides whether anything reaches your conversation. When there is something the person or you need to know there, begin it with REPORT: and say it. When all is as it should be, nothing is new, or what you do says to stay silent then, make it the single word NOTHING: a line like \"all looks well\" is no report.]";
+export const ENDING_QUESTION = "[Does your conversation need to hear what you just wrote? If all is as it should be, nothing is new, or what you do says to stay silent then, answer with the single word NOTHING, and nobody is told. Otherwise answer with the single word REPORT, and it goes there as you wrote it.]";
+
+export const isNothing = (text: string): boolean => /^[\s"'`*_.]*nothing[\s"'`*_.!]*$/i.test(text);
+
+/** What a run's last message says: there is nothing, a report, or (undefined) neither word. */
+export function endingOf(text: string | undefined): { nothing: true } | { report: string } | undefined {
+  const said = (text ?? "").trim();
+  if (said === "" || isNothing(said)) return { nothing: true };
+  const report = /^[*_#`\s]*REPORT(?![A-Za-z])[*_`]*\s*[:.\-\u2013\u2014]?[*_`]*\s*/.exec(said);
+  if (report !== null) return { report: said.slice(report[0].length).trim() };
+  return isNothing(said.slice(said.lastIndexOf("\n") + 1)) ? { nothing: true } : undefined;
+}

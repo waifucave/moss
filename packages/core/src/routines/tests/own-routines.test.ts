@@ -6,6 +6,7 @@ import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { routineFilePath } from "../engine";
 import { copyCostLine, quietCopyCost, warmReportCost } from "../copy-cost";
+import { ENDING_QUESTION, endingOf } from "../ending";
 import { parseWhen } from "../once";
 import { routineMethods } from "../rpc";
 
@@ -87,7 +88,7 @@ describe("a routine a bot makes by itself", () => {
     w.clock.advance(6 * HOUR); await w.settle();
     const side = w.sides("Parcel").at(-1)!;
     expect(w.b.side.unasked(side.id)).toBe(true);
-    w.b.drivers.for(side.id).end({ text: "It is there." }); await w.settle();
+    w.b.drivers.for(side.id).end({ text: "REPORT: It is there." }); await w.settle();
     expect([w.reports()[0]!.unasked, w.b.side.unasked(w.main)]).toEqual([true, true]);
     await w.ends();
     await routineMethods({ routines: w.engine })["routine.get"]!({ bot: w.id, id: r.id }, { caller: { kind: "user", client: "app" } } as never);
@@ -106,7 +107,13 @@ describe("a routine a bot makes by itself", () => {
     const id = (n: string) => w.mine().find((r) => r.name === n)!.id;
     w.clock.advance(6 * HOUR); await w.settle();
     const side = w.sides("Parcel").at(-1)!.id;
-    for (const doing of ["remove", "pause", "change"]) expect((await w.toolIn(side)({ do: doing, id: id("Weather"), schedule: "every 2d" })).text).toContain("The person set");
+    for (const doing of ["remove", "change"]) expect((await w.toolIn(side)({ do: doing, id: id("Weather"), schedule: "every 2d" })).text).toContain("The person set");
+    // Pausing one whose purpose is gone it may, never silently: the person reads why in the conversation and in the list.
+    expect(await w.toolIn(side)({ do: "pause", id: id("Weather") })).toMatchObject({ isError: true });
+    expect(w.engine.get(id("Weather"))!.state).toBe("active");
+    expect((await w.toolIn(side)({ do: "pause", id: id("Weather"), why: "the trip it was for is over." })).text).toStartWith("Paused. The person reads in your conversation that you did, and why");
+    expect(w.engine.get(id("Weather"))).toMatchObject({ state: "paused", pausedWhy: "the trip it was for is over." });
+    expect(w.b.host.history(w.main).flatMap((r) => (r.type === "input" && r.input.from === "note" ? [r.input.text] : []))).toEqual(['Paused the routine "Weather": the trip it was for is over.']);
     expect((await w.toolIn(side)({ do: "remove", id: id("Parcel") })).isError).toBe(false);
     expect(w.mine().map((r) => r.name)).toEqual(["Weather"]);
     await w.b.shutdown();
@@ -140,13 +147,36 @@ describe("what comes of a run", () => {
     for (const said of ["NOTHING", "**Nothing.**", ""]) await w.run(id, said);
     expect(w.reports()).toEqual([]);
     expect(w.engine.get(id)!.lately).toEqual({ runs: 3, brought: 0 });
-    await w.run(id, "It comes tomorrow.");
+    await w.run(id, "REPORT: It comes tomorrow.");
     expect(w.reports()).toHaveLength(1);
     expect(w.reports()[0]!.text).toBe("It comes tomorrow.");
     expect(w.reports()[0]!.lately).toContain("it ran 4 times and 1 brought something");
     expect(w.reports()[0]!.lately).toContain('"Price" (every 30d)');
     expect(w.engine.get(id)!.lately).toEqual({ runs: 4, brought: 1 });
     await w.b.shutdown();
+  });
+
+  test("a run that ends with a sentence instead of the word is asked once, and only a clear \"nothing\" keeps it from the conversation", async () => {
+    // (Word for word what a run said on 26 December whose instructions were to send no message when all is well; it cost the conversation a turn.)
+    const well = "The auto clicker looks healthy. It is still running with an uptime of about 41 minutes, so I sent no message.";
+    const w = await world();
+    await w.tells("hello");
+    await w.tool(WATCH);
+    await w.ends();
+    const id = w.mine()[0]!.id, answered = async (said: string, answer: string) => { await w.run(id, said); const d = w.b.drivers.for(w.sides("Parcel").at(-1)!.id), asked = (d.turns.at(-1)!.input as Told).text; d.end({ text: answer }); await w.settle(); return asked; };
+    expect(await answered(well, "NOTHING")).toBe(ENDING_QUESTION);
+    expect([w.reports(), w.engine.runs(id).runs[0]!.nothing, w.engine.get(id)!.lately]).toEqual([[], true, { runs: 1, brought: 0 }]);
+    // It is a report when the run says so, and when its answer is anything else.
+    await answered("I stopped it: its window is gone.", "REPORT");
+    await answered("The price fell to 340.", "Yes, they wait for that.");
+    expect(w.reports().map((r) => r.text)).toEqual(["I stopped it: its window is gone.", "The price fell to 340."]);
+    await w.b.shutdown();
+  });
+
+  test("how a last message is read", () => {
+    for (const none of ["NOTHING", "**Nothing.**", "", "The clicker looks healthy.\n\nNOTHING"]) expect([none, endingOf(none)]).toEqual([none, { nothing: true }]);
+    for (const [said, report] of [["REPORT: It came.", "It came."], ["**REPORT:** It came.\nTwo parcels.", "It came.\nTwo parcels."], ["REPORT\nIt came.", "It came."], ["REPORT: The shop said:\nnothing", "The shop said:\nnothing"]] as const) expect(endingOf(said)).toEqual({ report });
+    for (const neither of ["All looks well.", "Nothing new since yesterday, but the price fell.", "Report on the parcel: it came.", "REPORTED it."]) expect([neither, endingOf(neither)]).toEqual([neither, undefined]);
   });
 
   test("after five in a row that brought nothing its run is asked: keep, change or remove; for the person's own, only to ask them", async () => {

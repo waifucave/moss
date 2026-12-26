@@ -47,7 +47,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     expect(thread).toMatchObject({ bot: "alpha", routine: view!.id, title: "Morning brief" });
     const ctx = b.drivers.made.find((m) => m.ctx.sessionId === thread.id)!.ctx;
     expect(ctx.level).toBe("ask-risky");
-    b.drivers.for(thread.id).end({ text: "Two new issues, nothing urgent." });
+    b.drivers.for(thread.id).end({ text: "REPORT: Two new issues, nothing urgent." });
     await flush();
     const posted = b.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "routine");
     expect(posted.map((r) => (r.type === "input" && r.input.from === "routine" ? r.input.text : ""))).toEqual(["Two new issues, nothing urgent."]);
@@ -97,7 +97,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     await flush();
     const going = (await call({ do: "read", id })).text;
     for (const said of [" · running now · ", "Its first run is going on now."]) expect(going).toContain(said);
-    b.drivers.for(b.host.list({ kind: "side-thread" })[0]!.id).end({ text: "Two new issues." });
+    b.drivers.for(b.host.list({ kind: "side-thread" })[0]!.id).end({ text: "REPORT: Two new issues." });
     await flush();
     const read = await call({ do: "read", id });
     expect(read.text).toContain(` · next ${second} · last ${first}, `);
@@ -169,7 +169,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     await flush();
     const threads = b.host.list({ kind: "side-thread" });
     const end = (title: string, e: Parameters<FakeSessionDriver["end"]>[0]) => b.drivers.for(threads.find((t) => t.title === title)!.id).end(e);
-    end("Ok", { text: "All good." });
+    end("Ok", { text: "REPORT: All good." });
     end("Error", { reason: "failed", failure: "error" });
     end("Timeout", { reason: "failed", failure: "stalled" });
     end("Refusal", { reason: "refusal", text: "I won't do that." });
@@ -239,7 +239,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     const { session } = (await methods[M.routineRunNow.name]!({ id: routines[0]!.id }, { caller: theUser })) as { session: string };
     expect(b.host.get(session)!.kind).toBe("side-thread");
     await flush();
-    b.drivers.for(session).end({ text: "Tidied." });
+    b.drivers.for(session).end({ text: "REPORT: Tidied." });
     await flush();
     const runs = (await methods[M.routineRuns.name]!({ id: routines[0]!.id }, { caller: theUser })) as { runs: { outcome: string }[] };
     expect(runs.runs.map((r) => r.outcome)).toEqual(["done"]);

@@ -80,7 +80,7 @@ describe("a run that knows the conversation", () => {
   test("its report comes back to the bot alone, and what it did stays beside; it reaches the person from there with nothing and asks nothing", async () => {
     const w = await engine();
     await talk(w);
-    const { all, session } = await run(w, "beta", undefined, { call: "mcp__moss_core__MessagePerson", input: { text: "Straight to you" } }, { call: "Bash", input: { command: "echo inner-work" } }, { say: "The parcel is there." });
+    const { all, session } = await run(w, "beta", undefined, { call: "mcp__moss_core__MessagePerson", input: { text: "Straight to you" } }, { call: "Bash", input: { command: "echo inner-work" } }, { say: "REPORT: The parcel is there." });
     expect(JSON.stringify(all.at(-1)!.messages)).toContain("nothing goes out to the person from here");
     const next = await nextOf(w, "And row-three?"), text = JSON.stringify(next.messages);
     expect([text.includes("The parcel is there."), text.includes("inner-work"), text.includes("Straight to you")]).toEqual([true, false, false]);
@@ -114,10 +114,25 @@ describe("a run that knows the conversation", () => {
     expect(await told()).toEqual([true, true]);
   }, 120_000);
 
+  test("a run that ends with a sentence though all is well is asked in the run, and the conversation takes no turn on it, with the chat or without", async () => {
+    // (Word for word a run of 26 December, whose instructions said to send no message when all is well.)
+    const well = "The auto clicker looks healthy. It is still running with an uptime of about 41 minutes, so I sent no message.";
+    for (const more of ["chat: true\n", ""]) {
+      const w = await engine();
+      await talk(w);
+      const before = w.api.asked.length, { all } = await run(w, "delta", more, { say: well }, { say: "NOTHING" });
+      expect([more, all.length, JSON.stringify(all[1]!.messages.at(-1)).includes("Does your conversation need to hear")]).toEqual([more, 2, true]);
+      // Every request since was the run's own.
+      expect(w.api.asked.slice(before).filter((a) => (a.body.tools?.length ?? 0) > 0 && !a.text.includes("Do delta."))).toEqual([]);
+      expect(JSON.stringify((await nextOf(w, "And row-three?")).messages)).not.toContain("auto clicker");
+      await stopEngine();
+    }
+  }, 120_000);
+
   test("without the conversation it knows its instructions alone, as every routine did", async () => {
     const w = await engine();
     await talk(w);
-    const { asked } = await run(w, "gamma", "", { say: "Done." });
+    const { asked } = await run(w, "gamma", "", { say: "REPORT: Done." });
     expect(JSON.stringify(asked.messages)).not.toContain("row-two");
     expect(JSON.stringify(asked.messages.at(-1))).toContain("Do gamma.");
   }, 120_000);
