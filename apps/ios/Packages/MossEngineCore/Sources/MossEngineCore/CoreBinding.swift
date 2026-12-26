@@ -159,7 +159,7 @@ enum Records {
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
                                        failure: r.failure, sideOf: r.sideOf, placed: r.placed ? true : nil, under: r.under, seen: r.seen, chat: r.chat,
                                        version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) },
-                                       startedBy: r.startedBy)
+                                       branchOf: r.branchOf, startedBy: r.startedBy)
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
@@ -643,7 +643,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { try await c.skipQuestion(session: session, callId: callId) }
     }
     func backends(computer: String?) async throws -> [MossPhoneKit.AgentBackend] {
-        try await mapped { try await c.backends(computer: computer).filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }) } }
+        try await mapped { try await c.backends(computer: computer).filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }, branches: $0.branches.flatMap(BranchesFrom.init)) } }
     }
     func startOptions(backend: String, computer: String?) async throws -> MossPhoneKit.BackendOptions {
         try await mapped {

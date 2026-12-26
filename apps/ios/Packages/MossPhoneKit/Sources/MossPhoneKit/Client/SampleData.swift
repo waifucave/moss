@@ -679,8 +679,8 @@ public enum SampleData {
     ]
 
     public static let backends: [AgentBackend] = [
-        AgentBackend(id: "moss-code", name: "MOSS Code"), AgentBackend(id: "claude-code", name: "Claude Code"),
-        AgentBackend(id: "codex", name: "Codex"), AgentBackend(id: "gemini", name: "Gemini"), AgentBackend(id: "opencode", name: "OpenCode"),
+        AgentBackend(id: "moss-code", name: "MOSS Code", branches: .answer), AgentBackend(id: "claude-code", name: "Claude Code", branches: .answer),
+        AgentBackend(id: "codex", name: "Codex", branches: .answer), AgentBackend(id: "gemini", name: "Gemini"), AgentBackend(id: "opencode", name: "OpenCode", branches: .end),
     ]
     public static func options(for backend: String) -> BackendOptions {
         switch backend {

@@ -55,6 +55,7 @@ import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
+import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
@@ -68,7 +69,7 @@ import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
-import { Notifications } from "./notify";
+import { clickPlace, KeptNotices, Notifications, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
@@ -112,7 +113,7 @@ import { readUiPlugins, type UiPluginExtras } from "./ui/model";
 import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, sendImages, sendTarget, PointerLog, ViewFrames, checkRegions, surfaceBounds, surfacePlacement, surfaceSize, type Hold, type MenuItem, type Rect } from "./ui/brokers";
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
-import { guardContents, hardenSession, installIpc, installUiSession, registerSchemes, startCensus } from "./ui/electron";
+import { guardContents, hardenSession, installIpc, installUiSession, pageAnswers, registerSchemes, startCensus } from "./ui/electron";
 import { madePageOf, readMadePage } from "./ui/app-page";
 import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
@@ -127,7 +128,6 @@ import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
-import { mayLoad, onceQuiet } from "./quiet-end";
 import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
@@ -268,6 +268,8 @@ if (headless || preview || typeof __MOSS_TEST_BUILD__ === "string") {
 // itself (packages/app-release/src/gpu-guard.ts). Nothing is shown.
 const gpuGuard = installGpuGuard(app, nodeGpuFiles, (l) => console.log(`[desktop] ${l}`));
 const drawnPlain = watchDrawing(app, (plain) => runtime?.setOpaque(plain));
+/** The app's one end, whoever asks for it: a Quit, the system, an update. */
+const ways = new Leaving({ app, answers: pageAnswers, windows: () => BrowserWindow.getAllWindows(), log: (line) => log(line) });
 // A headless run, a test-marked build and the acceptance run's build play no sound: the bots' voices still play through
 // the player (its clock and counters run), muted at Chromium's output.
 const silent = headless || preview || typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string";
@@ -396,7 +398,7 @@ const installs = new InstallGate({
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);
     if (relaunch) app.relaunch();
-    app.exit(relaunch ? 0 : 1);
+    ways.exit(relaunch ? 0 : 1);
   },
   after: (ms, fn) => { setTimeout(fn, ms); },
   every: (ms, fn) => {
@@ -474,7 +476,10 @@ if (!app.requestSingleInstanceLock()) {
     });
   });
   app.on("before-quit", (event) => {
-    if (leaving || shuttingDown) return;
+    if (leaving) return;
+    // The system ends the app: it ends itself. Electron's own quit closes the windows that are open now and waits for the list to be empty, and one that opens
+    // after that (the app was still starting) keeps the app, and with it the logout.
+    if (shuttingDown) { event.preventDefault(); log("quit (os): the system ends the app (the engine is not told to quit)"); prepareStop.abort(); newSessionKey.close(); exitApp(); return; }
     // The OS asked (the Dock's Quit): the app's own Quit stops both halves, so it asks first.
     event.preventDefault();
     void requestQuit("os");
@@ -550,7 +555,7 @@ async function ready(): Promise<void> {
       if (signalled) { app.exit(0); return; }
       const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid);
       systemEndsApp();
-      leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) });
+      leaveAtSignal({ platform: process.platform, helpers, exit: () => ways.exit() });
     });
   }
   // A laptop suspends: the lease goes without leaving, so the bots are taken while this computer sleeps (§6.4,
@@ -1311,6 +1316,14 @@ async function ready(): Promise<void> {
         else if ((command === "front" || command === "back") && program === "host") hostDeps().front?.(command === "front");
         // The owner's Quit, as the Quit menu runs it (the engine told, the windows closed): Windows has no SIGTERM an app can answer, so a test's quit is a line here.
         else if (command === "quit") void requestQuit("menu");
+        // A notification as the engine asks for one, and the person's press on one this run kept instead of showing it (`notifications`).
+        else if (command === "notify") { const asked = JSON.parse(m[3] ?? "{}") as Parameters<typeof notifications.notify>[0]; rememberAbout(asked.id, asked.session); notifications.notify(asked, front()); }
+        else if (command === "notify-click") {
+          const press = heldNotifications.get(m[3] ?? "");
+          heldNotifications.delete(m[3] ?? "");
+          log(`test: notification ${m[3]} ${press === undefined ? "isn't there" : "pressed"}`);
+          press?.();
+        }
         else continue;
         log(`test: screen seam ${command}`);
       }
@@ -1788,6 +1801,7 @@ function isOwnChange(cardId: string): boolean {
 /** A change the person made themselves (a device added from another computer, say) never raises, restores, shows,
  *  focuses or opens a window by itself: when no window of ours is in front, one silent system notification is shown
  *  instead, whose click brings MOSS Code's window forward (the card keeps waiting for the window's strip). */
+const ownChangeNotices = new KeptNotices<Notification>();
 const ownChangeNotifier = new OwnChangeNotifier({
   headless,
   notificationsSupported: () => Notification.isSupported(),
@@ -1805,7 +1819,7 @@ const ownChangeNotifier = new OwnChangeNotifier({
     bringWindowForward(() => mainWindow, showMainWindow, openMainWindow);
   },
   showNotification: (payload, onClick) => {
-    const n = new Notification(payload);
+    const n = ownChangeNotices.keep(new Notification(payload));
     n.on("click", onClick);
     n.show();
   },
@@ -2214,6 +2228,7 @@ function makePair(): Pair {
     const raw = (params ?? {}) as Record<string, unknown>;
     const parsed = APP_METHODS.appNotify.params.safeParse(raw);
     if (!parsed.success) throw new Error("app.notify needs an id and a title");
+    rememberAbout(parsed.data.id, parsed.data.session);
     const r = notifications.notify({ ...parsed.data, ...(raw.urgent === true ? { urgent: true } : {}) }, front());
     return { ok: true, ...r };
   });
@@ -2547,7 +2562,7 @@ async function openFromAnywhere(target: MenuDestination): Promise<void> {
   if (program !== "host") return openMenuDestination(target);
   const client = pair?.client;
   if (!client) throw new Error("Not connected");
-  await client.request("host.menu", { action: "open-code", ...target }, 30000);
+  await client.request("host.menu", { action: "open-code", ...target }, 60_000);
 }
 
 const sayKeyTaken = (taken: boolean): void => void pair?.client?.request("ui.keyTaken", { taken }, 10_000).catch((err: unknown) => log(`keys: the engine wasn't told about the key: ${why(err)}`));
@@ -2849,7 +2864,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
-  if (gate.apply && engineAway.takeBack()) { engineBackAt = Date.now(); runtime.engineBack(); }
+  if (gate.apply && engineAway.takeBack()) runtime.engineBack();
   if (settings.success) {
     // An engine that has just come up hears again what was said before it.
     if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
@@ -2981,8 +2996,6 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
 }
 
 /** The engine went while a window was showing: said over it once it lasts, and the windows are drawn anew by the next one (`loadRegistry`). */
-/** When the windows were last drawn anew for an engine that came back. */
-let engineBackAt = 0;
 const engineAway = new EngineAway({
   later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
   changed: () => { for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" }); },
@@ -3069,7 +3082,7 @@ async function requestQuit(source: string): Promise<void> {
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
   // the host and the bots keep working (spec §3.1). Stand-in until the pair is retired (lanes RT, RL, then HS).
   if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await privateChats.end(pair.client); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
-  if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(true); return; }
+  if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(); return; }
   const client = pair?.client;
   let status: unknown, answers = true;
   try {
@@ -3110,14 +3123,9 @@ async function restart(safe: boolean): Promise<void> {
   exitApp();
 }
 
-function exitApp(atOnce = false): void {
+function exitApp(): void {
   leaveApp();
-  // (`quiet-end.ts`. MOSS Code's own windows alone: a web page in the browser's panel that is slow keeps nobody.)
-  const windows = () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed());
-  if (atOnce || !mayLoad(engineBackAt, Date.now()) || windows().length === 0) return app.exit(0);
-  const loading = () => windows().some((w) => w.webContents.isLoading());
-  for (const w of windows()) w.hide();
-  onceQuiet({ loading, now: Date.now, later: (fn, ms) => void setTimeout(fn, ms) }, () => app.exit(0));
+  ways.exit();
 }
 
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */
@@ -4555,9 +4563,12 @@ function front(): { focused: boolean; session?: string | null } {
   return { focused: true, session: activeSessions.get(w.id) ?? null };
 }
 
+/** The seam's: what a press on each notification a headless test run didn't show would do (`notify-click`). */
+const heldNotifications = new Map<string, () => void>();
 const notifications = new Notifications((req, onClick) => {
   // A headless run shows nothing and plays nothing.
   if (quiet || !Notification.isSupported()) {
+    if (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") heldNotifications.set(req.id, onClick);
     log(`notify: ${quiet ? "a headless run shows no notification" : "this desktop has no notifications"} (${req.id})`);
     return undefined;
   }
@@ -4565,15 +4576,34 @@ const notifications = new Notifications((req, onClick) => {
   n.on("click", onClick);
   n.show();
   return n;
-}, (session) => {
-  void (async () => {
-    // A session in a window of its own: that window comes forward (one place at a time).
-    const own = session !== undefined ? sessionWindows.windowOf(session) : undefined;
-    if (liveWin(own)) { bringSessionWindow(own); return; }
-    const win = await openMainWindow();
-    if (win !== undefined && session !== undefined) runtime.command(win.id, "open-session", { session });
-  })();
-});
+}, (session, id) => { void notificationPressed(session, aboutThen.get(id)).catch((err: unknown) => log(`notify: a click opened nothing: ${why(err)}`)); });
+/** What each notification was about when it was shown, by its id: the last 200. */
+const aboutThen = new Map<string, Promise<AboutSession | undefined>>();
+const sessionNow = async (id: string): Promise<AboutSession | undefined> => {
+  try { return (await pair?.client?.request<{ session?: AboutSession }>("session.get", { id }, 5_000))?.session; } catch { return undefined; }
+};
+function rememberAbout(id: string, session: string | undefined): void {
+  aboutThen.delete(id);
+  if (session === undefined) return;
+  aboutThen.set(id, sessionNow(session));
+  if (aboutThen.size > 200) aboutThen.delete(aboutThen.keys().next().value!);
+}
+
+/** The person's click on a notification. A session of MOSS Code's opens there (a window of its own comes forward, `openMenuDestination`), a bot's in MOSS; the engine starts
+ *  an app that isn't running. What was deleted since, or was never of one session, brings the app forward and leaves it where it was. */
+async function notificationPressed(session: string | undefined, then: Promise<AboutSession | undefined> | undefined): Promise<void> {
+  const at = clickPlace(session, session === undefined ? undefined : await sessionNow(session), await then, program === "host" ? "moss" : "code");
+  log(`notify: a click goes to ${at.program === "moss" ? "MOSS" : "MOSS Code"}${session !== undefined && at.session === undefined ? ", what it was about is gone" : ""}`);
+  if (at.program === "code") {
+    if (at.session !== undefined) return openFromAnywhere({ session: at.session });
+    if (program !== "host") return void (await openMainWindow());
+  }
+  const client = pair?.client;
+  if (client === undefined) throw new Error("not connected");
+  if (program === "host") return void (await client.request("host.menu", { action: at.program === "moss" ? "open-moss" : "open-code", ...(at.session !== undefined ? { session: at.session } : {}) }, 60_000));
+  const ask = (what: Record<string, unknown>) => client.request<{ opened: boolean }>("app.openIn", { program: "moss", what }, 60_000);
+  if (at.bot === undefined || !(await ask({ kind: "bot", bot: at.bot })).opened) await ask({ kind: "window" });
+}
 
 /** Web page entries' views (§5.5 "Web pages"), each in its plugin's own session. */
 const webViews = new WebViews((windowId) => {

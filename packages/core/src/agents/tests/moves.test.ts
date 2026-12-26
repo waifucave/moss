@@ -308,15 +308,22 @@ describe("beside a session another environment keeps", () => {
     expect(w.host.history(side).some((r) => r.type === "driver" && r.event["text"] === "All here.")).toBe(true);
   });
 
-  test("a paired phone begins a side chat, one that isn't paired any more doesn't; a new session from an answer stays the computers'", async () => {
+  test("a paired phone begins a side chat and goes on from an answer in a new session, one that isn't paired any more does neither", async () => {
     const w = world({ a: [[{ say: "Here." }]] }, { quirks: { ...WELL_BEHAVED_QUIRKS, sessions: { ...WELL_BEHAVED_QUIRKS.sessions, fork: { point: "air" } } } });
     const id = await session(w);
     const as = (device: string) => ({ caller: { kind: "user", client: "ios", device } }) as never;
     const { id: side } = await w.starts["session.sideChat"]!({ id }, as("paired")) as { id: string };
     expect([w.host.get(side)!.sideOf, w.host.get(side)!.level]).toEqual([id, "read-only"]);
+    const said = w.host.history(id).find((r) => r.type === "driver" && r.event["text"] === "Here.")!.seq;
+    for (const from of [{}, { seq: said }]) {
+      const { id: branch } = await w.starts["session.branch"]!({ id, place: "folder", ...from }, as("paired")) as { id: string };
+      expect([w.host.get(branch)!.branchOf, w.host.get(branch)!.sideOf, w.host.get(branch)!.root]).toEqual([id, undefined, w.host.get(id)!.root]);
+      expect(w.host.history(branch).some((r) => r.type === "driver" && r.event["text"] === "Here.")).toBe(true);
+    }
     const before = w.host.list().length;
-    expect(await Promise.resolve(w.starts["session.sideChat"]!({ id }, as("gone"))).then(() => "done", (e: Error) => e.message)).toContain("isn't paired with an answer key any more");
-    expect(await Promise.resolve(w.starts["session.branch"]!({ id, place: "folder" }, as("paired"))).then(() => "done", (e: Error) => e.message)).toContain("at one of your computers");
+    for (const [method, more] of [["session.sideChat", {}], ["session.branch", { place: "folder" }]] as const) {
+      expect(await Promise.resolve(w.starts[method]!({ id, ...more }, as("gone"))).then(() => "done", (e: Error) => e.message)).toContain("isn't paired with an answer key any more");
+    }
     expect(w.host.list().length).toBe(before);
   });
 
@@ -2489,11 +2496,12 @@ describe("a chat goes to another environment", () => {
     const said = w.host.history(id).find((r) => r.type === "input")!.seq;
     const { id: anew } = await press(w, "session.branch", { id, place: "folder", instead: said }) as { id: string };
     expect(w.host.get(anew)!.chat!.version).toMatchObject({ root: id, from: id });
-    // And over the other environment, which hands it on; a new session from an answer isn't made that way either.
+    // And over the other environment, which hands it on; so is a new session from an answer.
     await waitFor(() => w.there.host.get(anew) !== undefined, "Laptop lists the version");
     const { id: again } = await press(w.there, "session.branch", { id, place: "folder", instead: said }) as { id: string };
     expect([w.host.keptHere(again), w.host.get(again)!.chat!.version!.root]).toEqual([true, id]);
-    await expect(press(w.there, "session.branch", { id, place: "folder" })).rejects.toThrow("at one of your computers");
+    const { id: on } = await press(w.there, "session.branch", { id, place: "folder" }) as { id: string };
+    expect([w.host.keptHere(on), w.host.get(on)!.branchOf, w.host.get(on)!.computer]).toEqual([true, id, "Studio"]);
     // Moved by a phone linked to the other environment.
     await press(w.there, "session.move", { id, computer: "Laptop", ask: false });
     const state = async (...of: string[]) => { let s: any; await waitFor(async () => { s = await press(w.there, "session.moveStatus", { id }); return of.includes(s?.state); }, of.join(" or "), 40_000); return s; };

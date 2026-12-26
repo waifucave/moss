@@ -33,7 +33,8 @@ if (import.meta.main) {
   // Mac MOSS_TEST_KEYCHAIN too. It does not look at what they hold. The isolation itself is the engine's own: MOSS_KEYCHAIN_SERVICE
   // and MOSS_TEST_KEYCHAIN put this process "under a test" (`underTest()`, auth/test-isolation.ts), and `osSecretsBackend`
   // (auth/secret-store.ts) then takes only an isolated store: on a Mac the pinned test keychain file (and it throws without
-  // one), on Linux the private Secret Service, on Windows a throwaway test service; never the person's own store.
+  // one), on Linux the private Secret Service, on Windows a throwaway test service, or, as the engine itself, the secrets file of the
+  // run's own home (MOSS_TEST_SECRETS_FILE_IN); never the person's own store.
   const home = process.env.MOSS_HOME ?? "";
   const service = process.env.MOSS_KEYCHAIN_SERVICE ?? "";
   if (home === "" || service === "" || (process.platform === "darwin" && (process.env.MOSS_TEST_KEYCHAIN ?? "") === "")) {

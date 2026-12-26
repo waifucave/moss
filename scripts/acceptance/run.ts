@@ -79,7 +79,7 @@ import { createSocket } from "node:dgram";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync, closeSync, lstatSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { DEFAULT_LEVEL, MOSS_PROTOCOL_VERSION, cardAnswerSigningInput, programAnswerKeyRotateStatement, programAnswerKeyStatement, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
 import { answerKeyWords } from "../../packages/core/src/identity/sas";
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
@@ -169,6 +169,7 @@ import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_I
 import { shipItRefusal } from "../try/ship-it";
 import { CHILD_STEP, NOTIFY_STEP, childStep, notifyStep } from "./child-notify-step";
 import { BOT_HOLD_STEP, botHoldStep } from "./bot-hold-step";
+import { NOTIFICATION_CLICK_STEP, notificationClickStep } from "./notification-click-step";
 import { LISTEN_STEP, listenStep } from "./listen-step";
 import { WEB_STEP, webStep } from "./web-step";
 import { DRAG_STEP, dragStep } from "./drag-step";
@@ -183,6 +184,7 @@ import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { AGENT_TERMINAL_STEP, agentTerminalStep } from "./agent-terminal-step";
 import { CARD_WHILE_HELD_STEP, cardWhileHeldStep } from "./card-while-held-step";
 import { RUN_LINE_STEP, runLineStep } from "./run-line-step";
+import { QUESTION_KEPT_STEP, questionKeptStep } from "./question-kept-step";
 import { CHAT_STEP, chatStep } from "./chat-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
@@ -672,6 +674,10 @@ function baseEnv(): Record<string, string> {
     ...(profile === "dev" ? { MOSS_PROFILE: "dev" } : {}),
     MOSS_KEYCHAIN_SERVICE: service,
     MOSS_TEST_KEYCHAIN: keychain,
+    // Windows and Linux: every engine of the run keeps its secrets in its own home's file, as a release does (test-isolation.ts
+    // `testHomeKeepsFile`). In the system's store they shared one place no release keeps them in, and Windows' loses a change now and then
+    // when two engines write to it (auth/in-turn.ts).
+    MOSS_TEST_SECRETS_FILE_IN: [root, ...(stateDir === undefined ? [] : [stateDir])].join(delimiter),
     // Linux: the display the run's apps draw on (xvfb) and the private Secret Service's bus (the env is a whitelist, so named).
     // The bus is the run's own (scripts/with-private-secret-service.sh); the engine takes the OS store only while the two
     // addresses are one (test-isolation.ts `privateBus`), so a developer's own session bus never counts.
@@ -6906,7 +6912,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   let bot: string | undefined;
   let c: MossClient | undefined;
   // lane HS: the host unit runs alone (its own daemon starts the host).
-  if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); await botHoldRun(app); return; }
+  if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); await botHoldRun(app); await notificationClickRun(app); return; }
   if (ids.includes("browser-host")) { await browserOnlyRun(app, { withHost: true }); return; }
   if (ids.includes("computers")) { await computersRun(); return; }
   if (ids.includes("surface-copy-host")) { await browserOnlyRun(app, { withHost: true, row: "surface-copy" }); return; }
@@ -7359,6 +7365,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [AGENT_TERMINAL_STEP, () => agentTerminalStep(ctx)],
     [CARD_WHILE_HELD_STEP, () => cardWhileHeldStep(ctx)],
     [RUN_LINE_STEP, () => runLineStep(ctx)],
+    // A question half answered while the person looks at another session.
+    [QUESTION_KEPT_STEP, () => questionKeptStep(ctx)],
   ] as const;
 }
 
@@ -8230,6 +8238,58 @@ async function botHoldRun(app: { exe: string; args: string[] }): Promise<void> {
   }
 }
 
+/** The clicks on system notifications (notification-click-step.ts): a daemon of its own with a background host, and no app open at first. An app the engine is asked to
+ *  start leaves a marker, and the row starts it from source. */
+async function notificationClickRun(app: { exe: string; args: string[] }): Promise<void> {
+  const n = stepNumber(FULL_STEPS, NOTIFICATION_CLICK_STEP);
+  let hostCdp: Cdp | undefined;
+  let c: MossClient | undefined;
+  try {
+    if (target !== "source") fail("the clicks on a host's notifications need the engine's source seam (MOSS_HOST_COMMAND)");
+    mossApp();
+    await endStartedHosts();
+    const hostLog = join(home, "logs", "host.out.log");
+    const from = readLog(hostLog).length;
+    const launchDir = join(root, "notification-launch");
+    mkdirSync(launchDir, { recursive: true });
+    const screen = join(root, "notification-host-screen"), codeScreen = join(root, "notification-code-screen");
+    writeFileSync(screen, "");
+    const hostApp = hostAppCopy(app);
+    const hostPort = freePort();
+    const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${hostPort}`]);
+    const d = await startDaemonProc({ ...MOSS_ENV, MOSS_HOST_COMMAND: hostCommand, MOSS_ACCEPTANCE_LAUNCH_DIR: launchDir, MOSS_TEST_SCREEN_FILE: screen, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1" });
+    await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
+    hostCdp = await until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(hostPort); } catch { return undefined; } }, 250);
+    const host = hostCdp;
+    const driver = (await appDriver()).client;
+    c = driver;
+    await signInKey(driver);
+    await keyedSession(driver);
+    const front = join(root, "notification-moss-front"), codeFront = join(root, "notification-code-front");
+    for (const f of [front, codeFront]) writeFileSync(f, "back");
+    record(n, "PASS", await notificationClickStep({
+      c: driver, model: KEYED_MODEL, sessions: [await keyedCodeSession(driver, "notification-older"), await keyedCodeSession(driver, "notification-newer")],
+      host: { screen, log: () => readLog(hostLog).slice(from) }, codeScreen, launchDir, connect: (port) => Cdp.connect(port),
+      startCodeApp: (port) => startChild("notification-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], { ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront, MOSS_TEST_SCREEN_FILE: codeScreen }),
+      startMossApp: (port) => {
+        const built = mossApp();
+        return startChild("notification-moss-app", built.exe, [...built.args, "--mute-audio", "--moss-headless", `--remote-debugging-port=${port}`], {
+          ...baseEnv(), MOSS_USER_DATA: join(root, "notification-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "notification-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
+        });
+      },
+      approve: async (id) => { const card = await until("the deletion's card", 30_000, async () => (await cards(driver)).find((k) => k.id === id), 300); await pressOnIsland(host, card, hostLog); },
+      freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
+    }));
+  } catch (err) {
+    record(n, statusOf(err), why(err));
+  } finally {
+    c?.close();
+    hostCdp?.close();
+    await endStartedHosts();
+    unregisterRunApps();
+  }
+}
+
 async function hostGaveUpRun(app: { exe: string; args: string[] }): Promise<void> {
   const n = stepNumber(FULL_STEPS, HOST_GAVE_UP_STEP);
   let c: MossClient | undefined;
@@ -9048,7 +9108,9 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
           await until("the turn to be running (the fake asked)", 60_000, () => (fake!.requests.slice(asked).some((r) => r.lastUserText.includes(tag)) ? true : undefined), 200);
           let heldCall: string | undefined;
           if (toolCall) {
-            if (fake!.requests.slice(asked).some((r) => r.lastUserText.includes(tag) && r.answered === "text")) block("the bot has no Echo tool (the fixture plugin isn't installed: step 4)");
+            // (The safety reviewer reads the same words before the call runs, and has no such tool: its request, answered in text, says nothing of the turn's.)
+            const answers = fake!.requests.slice(asked).filter((r) => r.lastUserText.includes(tag)).map((r) => r.answered);
+            if (answers.length > 0 && answers.every((a) => a === "text")) block("the bot has no Echo tool (the fixture plugin isn't installed: step 4)");
             // The call running: its card (if any) answered as the app would, its tool_call in the log with no result.
             // The call's tool_call event comes BEFORE its approval card (the call waits in the approval, "in: the approval (a card waits
             // here for an answer)", until the card is answered): a call counted as running the moment its event shows can be one still

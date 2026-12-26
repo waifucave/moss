@@ -76,6 +76,7 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
         FakeEngineClient.Scenario.nested -> SampleData.nested
         FakeEngineClient.Scenario.chats -> SampleChats.sessions
         FakeEngineClient.Scenario.chatVersions -> SampleChats.versions
+        FakeEngineClient.Scenario.branches -> SampleData.sessions.map { it.copy(needsYou = null, waiting = null) }
         FakeEngineClient.Scenario.heldCard -> SampleHeldCard.sessions(there = false)
         FakeEngineClient.Scenario.cardAway, FakeEngineClient.Scenario.answerThere -> SampleHeldCard.sessions(there = true)
         FakeEngineClient.Scenario.newReplies, FakeEngineClient.Scenario.newRepliesDone -> SampleNewReplies.sessions(scenario == FakeEngineClient.Scenario.newReplies)

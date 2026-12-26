@@ -11,6 +11,7 @@ import { query as sdkQuery, type CanUseTool, type ContextUsage, type Options, ty
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { BOT_SANDBOX } from "../../runtime-sdk/turn-loop/driver";
 import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
+import { sentOffNow } from "../../approvals/sent-off";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { darwinTest } from "../../../test/helpers/darwin-only";
 import { botChildFor } from "../bot-child";
@@ -231,13 +232,14 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   });
 
   async function pluginChild(role: "session" | "lead" | "member") {
-    const judged: string[] = [];
+    const judged: string[] = [], by: (string | undefined)[] = [];
     const table = new InvocationTable();
     const tools = agentPluginTools({
       registry: { get: () => undefined, list: () => [], entries: () => [], points: () => [] } as never,
       servers: () => [{ server: "charts", plugin: "charts", tools: ["Start", "Lookup"].map((name) => ({ name, inputSchema: { type: "object" as const }, load: "preload" as const })) }],
-      judge: async (_s, _ctx, c) => { judged.push(c.served); return { allowed: true, input: c.input }; },
+      judge: async (s, _ctx, c) => { judged.push(c.served); by.push(sentOffNow(s.id)); return { allowed: true, input: c.input }; },
       runner: { run: async (server, tool, _input, c) => {
+        by.push(sentOffNow(c.session!));
         const id = crypto.randomUUID();
         const close = table.open(id, { pluginId: "charts", server, tool, caller: c.as });
         try {
@@ -266,6 +268,8 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const wake = await waitFor(() => w.host.history(r.sessionId).flatMap((record) =>
       record.type === "input" && record.input.from === "task" ? [record.input] : [])[0], "the child's notification");
     expect(judged).toEqual(["mcp__charts__Start", "mcp__charts__Lookup"]);
+    // Judged and run, the first call is the session's own, the second its child's.
+    expect(by).toEqual([undefined, undefined, wake.task, wake.task]);
     expect(wake.status).toBe("completed");
     expect(wake.text).toContain("recorded chart");
     expect(wake.text).toContain(wake.task + ".md");

@@ -29,6 +29,9 @@ export const LOCAL_PORTS_RUNTIME_MIN = "0.0.105";
 /** The first agent runtime that takes the shell its command hooks run in (`hookShellPath`): before it the invoker starts `/bin/sh`, which a Windows computer doesn't have, so a
  *  hook in a coding session's settings cannot start there. MOSS names Git for Windows' bash (`runtime-sdk/hook-shell.ts`) from this runtime on. */
 export const HOOK_SHELL_RUNTIME_MIN = "0.0.105";
+/** The first agent runtime with which a coding session may send off a copy of itself that knows the whole conversation (`Options.forkSubagent`). With the ones before it
+ *  the option took the choice to wait for an ordinary agent from the model, and nothing it read said that a copy costs more. */
+export const FORK_AGENTS_RUNTIME_MIN = "0.0.153";
 /** Whether local ports are ON for this host and agent runtime (`LOCAL_PORTS_RUNTIME_MIN`, Linux only): the ONE decision the daemon makes (`sessionNetworksFor`). */
 export function localPortsGate(os: string, runtimeVersion: string): boolean {
   return os === "linux" && runtimeAtLeast(runtimeVersion, LOCAL_PORTS_RUNTIME_MIN);

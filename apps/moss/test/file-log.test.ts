@@ -52,6 +52,7 @@ const KEPT: string[] = [
   "overlap: the OS window list read for a press (2 above, 1 of MOSS's own; headless: its own only; no point: a keyboard press)",
   "audio: muted (headless: every page muted)",
   "quit: not connected; nothing to tell",
+  "leaving: 3 answer(s) to the app's pages were still going out; stopped after 52 ms",
   "quit: the system ends MOSS (the engine is not told to quit)",
   "quit: told the engine (pair.quit, no hand-over)",
   "release: this copy of MOSS is recorded",

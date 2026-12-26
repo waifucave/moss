@@ -73,7 +73,7 @@ import { sentRootOf } from "./bots/staged-files";
 import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
-import { whatWasAsked } from "./approvals/what-was-asked";
+import { askedIn } from "./approvals/what-was-asked";
 import { hostOs } from "./tree/names";
 import { AttachmentBook } from "./tree/computer-tools";
 import type { PhoneEnvironment } from "./tree/route";
@@ -635,10 +635,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     /** A coding routine's own text. */
     let codeRoutineText: ((id: string) => string | undefined) | undefined;
     /** What a session's running turn was asked, for the safety reviewer here and on the environment a call goes to. */
-    const askedOf = (session: string): string | undefined => {
-      const host = side?.host, view = host?.get(session);
-      return view === undefined ? undefined : whatWasAsked(view, host!.turnInputs(view.id), (id) => side?.routines?.file(id)?.body ?? codeRoutineText?.(id));
-    };
+    const askedOf = (session: string): string | undefined => askedIn(side?.host, session, (id) => side?.routines?.file(id)?.body ?? codeRoutineText?.(id));
     let usageLedger: UsageLedger | undefined;
     const nodeLinks = links ? computerNodeLinks(links) : undefined;
     const computer = nodeLinks?.self.name;

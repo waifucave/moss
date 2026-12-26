@@ -2154,7 +2154,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         try { lines = socket.data.decoder.push(chunk); }
         catch { closeAtOnce(socket); return; } // oversized line: hostile or broken peer
 
-        for (const line of lines) {
+        const take = async (line: string): Promise<void> => {
           let id: number | string | null = null;
           try {
             let incoming: ReturnType<typeof parseIncoming>;
@@ -2164,8 +2164,8 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
               throw new RpcFailure(ERR.PARSE_ERROR, "parse error");
             }
             // C-M1: a MOSS client's answer to one of the daemon's requests (the app's heartbeat).
-            if (incoming.kind === "response" && socket.data.moss) { opts.mossConnections!.response(socket.data.moss, incoming.msg); continue; }
-            if (incoming.kind !== "request") continue; // Phase 0: ignore client notifications
+            if (incoming.kind === "response" && socket.data.moss) { opts.mossConnections!.response(socket.data.moss, incoming.msg); return; }
+            if (incoming.kind !== "request") return; // Phase 0: ignore client notifications
             id = incoming.msg.id;
             // Remote Gateway SP1 Task 2: a flaky mobile link means a phone may resend a request
             // whose ack was lost — dedup remote mutating RPCs per-connection by `commandId`. A
@@ -2203,6 +2203,12 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
               jsonrpc: "2.0", id, error: { code, message, ...(data !== undefined ? { data } : {}) },
             }));
           }
+        };
+        for (const line of lines) {
+          // A MOSS connection's calls begin in the order they came, none held back until the one before it is answered: what is read from the
+          // socket at once is chance, and a call held back is overtaken by the next read's (a tab's "it loads" after its "it has loaded").
+          if (socket.data.moss) void take(line).catch(() => undefined); // (nothing left to answer on: the connection is closing)
+          else await take(line);
         }
       },
   };

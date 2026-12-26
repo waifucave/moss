@@ -10,8 +10,10 @@
 //   Linux    the Secret Service only on the private session bus `scripts/with-private-secret-service.sh` gives
 //            the test command (`MOSS_PRIVATE_SECRET_SERVICE` is that bus's address, and the session bus is it)
 //   Windows  Credential Manager only under a throwaway test service (`THROWAWAY_SERVICE_PREFIX…`, the harness's)
-// and anything else goes to a store in this process's memory (`isolatedTestBackend`). `Bun.secrets` itself is
+// and anything else goes to a store in this process's memory (`isolatedTestBackend`). The acceptance run's engines keep their named
+// secrets in their own home's file on Windows and Linux, as a release does (`TEST_SECRETS_FILE_ENV`). `Bun.secrets` itself is
 // fenced the same way (`guardBunSecrets`): an un-isolated call throws, rather than reach the user's store.
+import { delimiter, resolve, sep } from "node:path";
 import { DIST_BUILD } from "../build-kind";
 
 /** Names a throwaway test keychain file for a test daemon (non-release builds only). */
@@ -20,6 +22,9 @@ export const TEST_KEYCHAIN_ENV = "MOSS_TEST_KEYCHAIN";
 export const UNDER_TEST_ENV = ["MOSS_KEYCHAIN_SERVICE", "WINTER_TEST_KEYCHAIN", TEST_KEYCHAIN_ENV] as const;
 /** Set by scripts/with-private-secret-service.sh, inside its private bus, to that bus's address. */
 export const PRIVATE_SECRET_SERVICE_ENV = "MOSS_PRIVATE_SECRET_SERVICE";
+/** Windows and Linux: a test engine whose home is inside one of these folders (a list, as PATH's) keeps its named secrets where a release does,
+ *  in that home's encrypted secrets file; its key stays in the isolated OS store. The acceptance run names its own throwaway folder. */
+export const TEST_SECRETS_FILE_ENV = "MOSS_TEST_SECRETS_FILE_IN";
 /** Every throwaway test service starts with this (packages/test-harness's `TEST_SERVICE_PREFIX`). */
 export const THROWAWAY_SERVICE_PREFIX = "com.waifucave.moss.core.test.";
 
@@ -47,6 +52,13 @@ export function osStoreIsolated(service: string, env: Env = process.env, platfor
   if (platform === "darwin") return false;
   if (platform === "win32") return service.startsWith(THROWAWAY_SERVICE_PREFIX) && /^[A-Za-z0-9._-]+$/.test(service.slice(THROWAWAY_SERVICE_PREFIX.length)) && service.length > THROWAWAY_SERVICE_PREFIX.length;
   return privateBus(env);
+}
+
+/** Under a test: whether `home` keeps its named secrets in its file (`TEST_SECRETS_FILE_ENV`). A home outside the folders named never does. */
+export function testHomeKeepsFile(home: string, env: Env = process.env, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform === "darwin") return false;
+  const fold = (p: string) => (platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+  return (env[TEST_SECRETS_FILE_ENV] ?? "").split(delimiter).some((d) => d !== "" && fold(home).startsWith(fold(d) + sep));
 }
 
 /** This process's in-memory store (shared by every isolated backend in it), by service and name. */

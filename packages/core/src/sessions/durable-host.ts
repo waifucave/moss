@@ -606,6 +606,8 @@ interface Hosted {
   /** Notes and posted routine results that arrived while no turn ran: folded into the next turn as it starts. */
   pending: QueueItem[];
   running?: Running;
+  /** What the turn had been asked as each agent still at work was sent off, by the call that did. */
+  sentOff?: Map<string, TurnInput[]>;
   /** `stop` has begun: nothing starts, and the turn it ends is recorded without anything else following. */
   stopping: boolean;
   /** `release` is detaching the driver: nothing starts. */
@@ -1477,8 +1479,8 @@ export class DurableSessionHost implements SessionHost {
     }
     // The user's message drops a cache-timed compaction, which is tried again later (§6.3).
     if (s.compacting?.reason === "cache") s.compacting.abort.abort("the user's message");
-    // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn.
-    if (wait !== true && s.running && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
+    // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn; never one the person just stopped: it is the next one's.
+    if (wait !== true && s.running && s.running.stoppedByUser !== true && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
       const steered = this.#steer(s, s.driver, full);
       await this.#kept(s);
       this.#previewSent(s, full, steered.seq);
@@ -1763,6 +1765,8 @@ export class DurableSessionHost implements SessionHost {
   taskStarted(id: string, task: string, info?: TaskInfo): void {
     // An agent run here for another computer has no session of its own here: its tasks are kept for that computer to ask about.
     this.tasks.started(id, task, info);
+    const s = this.#sessions.get(id);
+    if (s !== undefined && info?.kind === "agent") this.#keepSentOff(s, task, info.of ?? info.call?.slice(0, 128));
     if (this.tasks.ofMany(id, task)) return this.#manyMoved(id);
     if (this.graph.has(id)) this.graph.taskStarted(id, task);
   }
@@ -3372,10 +3376,11 @@ export class DurableSessionHost implements SessionHost {
     return this.#sessions.get(id)?.running?.start.input;
   }
 
-  /** What the turn it runs now began with and what came into it since, in order; none between turns. */
-  turnInputs(id: string): TurnInput[] {
-    const running = this.#sessions.get(id)?.running;
-    return running === undefined ? [] : [running.start, ...running.folds.handed()].map((i) => i.input);
+  /** What the turn it runs now began with and what came into it since, in order; none between turns. `sentOffBy`: what the turn had been asked when that
+   *  call sent an agent off, which may work on long after it, beside turns about something else. */
+  turnInputs(id: string, sentOffBy?: string): TurnInput[] {
+    const s = this.#sessions.get(id), kept = sentOffBy === undefined ? undefined : s?.sentOff?.get(sentOffBy.slice(0, 128));
+    return kept ?? (s?.running === undefined ? [] : [s.running.start, ...s.running.folds.handed()].map((i) => i.input));
   }
 
   /** How many inputs wait for the session's next turn (held by the pause, the lease, the update gate, or a turn). */
@@ -3776,6 +3781,7 @@ export class DurableSessionHost implements SessionHost {
     if (!this.graph.has(s.meta.id)) return;
     const row = subagentOfEvent(event, at);
     if (row !== undefined) {
+      this.#keepSentOff(s, row.id);
       try {
         this.graph.subagent(s.meta.id, row);
       } catch (err) {
@@ -3785,6 +3791,15 @@ export class DurableSessionHost implements SessionHost {
     }
     const end = subagentEndOf(event);
     if (end !== undefined) this.graph.subagentEnded(s.meta.id, end.id, end.state, at);
+  }
+
+  /** What the turn had been asked as the agent `by` was sent off (once: a later word on it changes nothing). `of`: what it goes back to, whose request is its own.
+   *  Those of a session whose agents have all ended are let go as the next is sent off: one that ended may have sent off another that goes on. */
+  #keepSentOff(s: Hosted, by: string, of?: string): void {
+    if (s.sentOff?.has(by) === true) return;
+    const on = this.graph.has(s.meta.id) && this.graph.fields(s.meta.id).subagents?.some((a) => a.state === "running") === true;
+    if (!on && of === undefined && !this.tasks.list(s.meta.id).some((t) => t.id !== by && t.kind === "agent" && t.endedAt === undefined)) delete s.sentOff;
+    (s.sentOff ??= new Map()).set(by, (of === undefined ? undefined : s.sentOff.get(of)) ?? this.turnInputs(s.meta.id));
   }
 
   /** A session joins the graph: who started it, as its meta says, and whether it has ended. Once per session. */

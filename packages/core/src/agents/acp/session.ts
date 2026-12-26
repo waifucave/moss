@@ -627,6 +627,15 @@ export class AcpAgentSession implements AgentSession {
   /** Whether the call `id` is a step of an agent in the background. */
   ofAgentAway(id: string): boolean { const by = this.#scripts?.agentOf(id); return by !== undefined && (this.#away.has(by) || this.ofAgentAway(by)); }
 
+  /** Of a step of an agent in the background: what the session itself did to send it off (its call; of many at once, their task), through the agents that sent
+   *  each other off. */
+  sentOffBy(id: string | undefined): string | undefined {
+    if (id === undefined || !this.ofAgentAway(id)) return undefined;
+    let by = this.#scripts!.agentOf(id)!;
+    for (let up = this.#scripts!.agentOf(by); up !== undefined; up = this.#scripts!.agentOf(by)) by = up;
+    return by;
+  }
+
   /** What `driver.ts` starts a turn for (MOSS's own agent's alone). */
   onLate(fn: () => void): Unsubscribe { return this.#inProcess?.onLate(fn) ?? (() => {}); }
   hasLate(): boolean { return this.#inProcess?.hasLate() ?? false; }

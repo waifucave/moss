@@ -1,0 +1,101 @@
+import XCTest
+@testable import MossPhoneKit
+
+/// Going on from an answer in a new session: the desktop's rules, with what the environment says of the session's agent.
+@MainActor
+final class BranchesTests: XCTestCase {
+    private func model(_ id: String, _ client: FakeEngineClient, opens: Bool = true) async throws -> ConversationModel {
+        let row = try await client.sessions().first { $0.id == id }
+        let model = ConversationModel(source: .session(try XCTUnwrap(row)), client: client)
+        model.opensSessions = opens
+        await model.load()
+        await model.loadComposer()
+        await model.boxTask?.value
+        return model
+    }
+    private func offered(_ m: ConversationModel) -> [String] { m.messages.filter(m.canBranch).map(\.id) }
+
+    /// The desktop's rows (`beside.test.tsx`).
+    func testWhichAnswersANewSessionCanGoOnFrom() {
+        let all = [("u1", 1), ("a1", 2), ("u2", 5), ("a2", 6), ("a3", 8)].map { ChatMessage(id: "c#\($0.1)", role: $0.0.hasPrefix("u") ? .user : .agent, text: $0.0, at: 0) }
+        func can(_ running: Bool, _ from: BranchesFrom) -> [String] { all.filter { Branches.can($0, in: all, running: running, from: from) { EarlierShown.seq(ofMessage: $0.id) } }.map(\.text) }
+        XCTAssertEqual(can(false, .answer), ["a1", "a2", "a3"])
+        XCTAssertEqual(can(true, .answer), ["a1"], "a running turn's own aren't finished")
+        XCTAssertEqual(can(false, .end), ["a3"], "one that copies its conversation as it stands goes on from its end")
+        XCTAssertEqual(can(true, .end), [])
+    }
+
+    func testWhereItWorksIsAskedOnlyWhereThereIsAChoice() async throws {
+        let rows = try await FakeEngineClient(scenario: .branches).sessions()
+        func places(_ id: String, _ from: BranchesFrom) -> [BranchPlace] { Branches.places(rows.first { $0.id == id }!, from: from) }
+        XCTAssertEqual(places("c2", .answer), [.folder, .worktree])
+        XCTAssertEqual(places("c2", .end), [.folder]); XCTAssertEqual(places("c3", .answer), [.folder])
+    }
+
+    func testWhatIsOfferedComesFromTheEnvironment() async throws {
+        let c = FakeEngineClient(scenario: .branches)
+        let any = try await model("c2", c), end = try await model("c6", c), none = try await model("c5", c)
+        XCTAssertEqual(offered(any), ["c2#4", "c2#10", "c2#16"])
+        XCTAssertEqual(offered(end), ["c6#16"])
+        XCTAssertNil(none.branches); XCTAssertEqual(offered(none), [])
+        let asked = await c.asked
+        XCTAssertEqual(asked, [SampleData.computerName, SampleData.computerName, SampleData.computerName], "the environment the session runs on")
+        // Shown beside a bot's conversation there is no way to another session: nothing is offered.
+        let beside = try await model("c2", c, opens: false)
+        XCTAssertNil(beside.branches); XCTAssertFalse(beside.commands.contains { $0.name == "fork" })
+    }
+
+    func testForkIsInTheSlashListAndSaysWhereItCant() async throws {
+        let c = FakeEngineClient(scenario: .branches)
+        let m = try await model("c2", c)
+        XCTAssertEqual(m.commands.map(\.name).firstIndex(of: "fork"), m.commands.map(\.name).firstIndex(of: "btw").map { $0 + 1 })
+        m.draft = "/fork"
+        let went = await m.send()
+        XCTAssertTrue(went); XCTAssertNotNil(m.branching); XCTAssertNil(m.branching?.seq); XCTAssertEqual(m.draft, "")
+        let sent = await c.sent
+        XCTAssertTrue(sent.isEmpty, "it is no message")
+        let cannot = try await model("c5", c), words = "Gemini can't copy its conversation, so a new session can't go on from here."
+        XCTAssertEqual(cannot.commands.first { $0.name == "fork" }?.off, words)
+        cannot.draft = "/fork"
+        _ = await cannot.send()
+        XCTAssertEqual(cannot.errorText, words); XCTAssertEqual(cannot.draft, "/fork"); XCTAssertNil(cannot.branching)
+    }
+
+    func testTheNewSessionHasTheConversationUpToThatAnswer() async throws {
+        let c = FakeEngineClient(scenario: .branches)
+        let b = BranchModel(session: "c2", seq: 4, places: [.folder, .worktree], client: c)
+        let id = await b.go(.worktree)
+        let acts = await c.acts
+        XCTAssertEqual(acts, [.branch(4, .worktree)])
+        let rows = try await c.sessions(), made = try XCTUnwrap(rows.first { $0.id == id })
+        XCTAssertEqual(made.branchOf, "c2"); XCTAssertEqual(made.title, "Move the settings page to the new form (branch)")
+        let said = try await c.history(session: made.id, before: nil, limit: 50).messages
+        XCTAssertEqual(said.map(\.role), [.user, .agent])
+        // In the list it stands under the session it goes on from.
+        XCTAssertEqual(SessionNest.upper(of: made, in: rows)?.id, "c2")
+    }
+
+    /// A version of a chat names the one it goes on from too: the lists show the two as one chat, and nothing under it.
+    func testAVersionOfAChatStandsWhereTheChatStood() async throws {
+        let rows = try await FakeEngineClient(scenario: .chatVersions).sessions()
+        XCTAssertEqual(rows.first { $0.id == "chat1b" }?.branchOf, "chat1")
+        for shown in ["chat1", "chat1b"] {
+            let listed = ChatVersions.oneOfEach(rows, shown: shown), nest = SessionNest(listed)
+            XCTAssertEqual(nest.tops.count, listed.count); XCTAssertEqual(listed.filter(\.chat).map(\.id).sorted(), [shown, "chat2"].sorted())
+        }
+    }
+
+    func testARefusalIsSaidInTheEnvironmentsWordsAndCanBeTriedAgain() async throws {
+        let c = FakeEngineClient(scenario: .branches)
+        await c.refuseStarts("A new session from an answer is made at one of your computers.")
+        let b = BranchModel(session: "c3", seq: nil, places: [.folder], client: c)
+        let none = await b.go(.folder)
+        XCTAssertNil(none); XCTAssertEqual(b.note, "A new session from an answer is made at one of your computers."); XCTAssertNil(b.going)
+        await c.refuseStarts(nil)
+        let id = await b.go(.folder)
+        XCTAssertNotNil(id); XCTAssertNil(b.note)
+        await c.setBox(nil)
+        _ = await b.go(.folder)
+        XCTAssertEqual(b.note, Branches.older)
+    }
+}

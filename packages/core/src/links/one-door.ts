@@ -18,6 +18,7 @@ import { OlderPlace } from "../agents/older-place";
 import { startedId } from "../agents/started-id";
 import { ContractError } from "../contracts/common";
 import { toMethodError, type MethodContext } from "../rpc/handler";
+import { InOrder, standing, type Goes } from "./in-order";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 import { offersFromThere } from "../sessions/composer-offers";
 import type { KeptAct, KeptThere } from "../sessions/kept-there";
@@ -126,8 +127,17 @@ export class OneDoor {
     return had === undefined || this.o.listed?.(startedId(had)) === true ? randomBytes(12).toString("hex") : had;
   }
 
-  /** `here` runs the call's own handler on this environment. */
-  async through(method: string, params: unknown, caller: Caller, here: () => Promise<unknown> | unknown, more: With = {}): Promise<unknown> {
+  readonly #order = new InOrder();
+
+  /** `here` runs the call's own handler on this environment; one that says something is given what to call once that stands (`MethodContext.stands`).
+   *  Calls about one thing take effect as they came (`in-order.ts`). */
+  async through(method: string, params: unknown, caller: Caller, here: (stands?: () => void) => Promise<unknown> | unknown, more: With = {}): Promise<unknown> {
+    const at = standing(method, params);
+    if (at === undefined) return this.#through(method, params, caller, here, more);
+    return this.#order.run(at, (goes) => this.#through(method, params, caller, () => { const doing = at.says === true ? here(goes.stands) : here(); goes.begun(); return doing; }, more, goes));
+  }
+
+  async #through(method: string, params: unknown, caller: Caller, here: () => Promise<unknown> | unknown, more: With, goes?: Goes): Promise<unknown> {
     // What only a paired phone may do is asked before anything else, wherever the thing is.
     const { paired } = LIVES.get(method) ?? {};
     if (paired !== undefined && caller.kind === "user") { try { requirePairedPhone(caller, this.o.phoneMay, paired); } catch (err) { throw toMethodError(err); } }
@@ -143,7 +153,9 @@ export class OneDoor {
     let shown: unknown;
     const what = lives.once === true ? JSON.stringify([keeper, method, params, caller.device ?? null, more]) : undefined, once = what === undefined ? undefined : this.#once(what);
     try {
-      const answer = await there.act(keeper, { ...asked(method, this.o.along?.[method] === undefined ? params : { ...(params as object), ...this.o.along[method]!(caller) }, caller, more), ...(once === undefined ? {} : { once }) }, lives.of);
+      const asking = there.act(keeper, { ...asked(method, this.o.along?.[method] === undefined ? params : { ...(params as object), ...this.o.along[method]!(caller) }, caller, more), ...(once === undefined ? {} : { once }) }, lives.of);
+      goes?.begun();
+      const answer = await asking;
       shown = SHOWN[method]?.(answer, caller, this.o.phoneMay) ?? answer;
     } catch (err) {
       // Away or older: what is known here. A refusal is that environment's answer, and stands.

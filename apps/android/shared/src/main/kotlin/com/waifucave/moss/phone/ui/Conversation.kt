@@ -581,8 +581,8 @@ fun ConversationScreen(
                                             onOpenReplyFile = { f -> scope.launch { openAttachment(appCtx, model, item.m, f) } })
                                     }
                                 }
-                            } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
+                            } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null, if (model.canBranch(item.m)) ({ model.branch(item.m) }) else null) {
+                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
@@ -703,6 +703,8 @@ fun ConversationScreen(
         sideWaits?.let { chat -> SideChatWaits(chat) { sideChats = SideChatsAt(chat.id) } }
         if (showProject && sessions != null) ProjectMembers(row, sessions, cards, onOpenSession)
     }
+    LaunchedEffect(model, sessions != null) { model.opensSessions = sessions != null }
+    if (sessions != null && row != null) BranchesOff(model, row, sessions) { model.opens = BoxPanel.Version(it, null, null) }
     sideChats?.let { at -> if (sessions != null && row != null) SideChatsPanel(row.id, sessions, cards, at.chat) { sideChats = null } }
     if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
@@ -845,6 +847,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                 }
                 if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text("Move") }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
                     onClick = { menu = false; moving = true })
+                if (sessions != null && model.branches != null && session.archived != true) DropdownMenuItem({ Text(Branches.MENU) }, leadingIcon = { Icon(MossIcon.Branch.vector, null) },
+                    onClick = { menu = false; model.branching = ConversationModel.Branching(null) })
                 if (sessions != null) {
                     if (SessionNest.upper(session, sessions.rows) != null) DropdownMenuItem({ Text("Move to top level") }, leadingIcon = { Icon(MossIcon.Outdent.vector, null) },
                         onClick = { menu = false; action = CodeAction.TopLevel })
@@ -865,7 +869,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                         onClick = { menu = false; action = CodeAction.Archive })
                     HorizontalDivider()
                     // A chat has files of its own, and no changes to a project.
-                    if (!session.chat) DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
+                    if (!session.chat) DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.FileDiff.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
                     if (com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text("Folders") }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
                         onClick = { menu = false; foldering = true })
@@ -910,6 +914,8 @@ internal fun MessageRow(
     onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
     accent: String? = null,
     answerActions: Boolean = false,
+    /** A new session can go on from this answer, now. */
+    onBranch: (() -> Unit)? = null,
 ) {
     val c = MossTheme.colors
     // A bot's conversation speaks in the messages' size; a coding session keeps its own.
@@ -994,7 +1000,7 @@ internal fun MessageRow(
                 }
                 if (answerActions) {
                     val context = LocalContext.current
-                    // The two drawings stand 27 dp apart, and each still takes the touch on a whole square of its own.
+                    // The two drawings stand 27 dp apart, and each still takes the touch on a whole square of its own. With a third they stand evenly.
                     val ink = if (c.dark) androidx.compose.ui.graphics.Color(0xFFCCCCCC) else c.secondary
                     Row(Modifier.offset(x = (-26).dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
@@ -1004,7 +1010,8 @@ internal fun MessageRow(
                         IconButton(onClick = {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message.text)
                             context.startActivity(Intent.createChooser(send, "Share answer"))
-                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.offset(x = (-10.5).dp).size(20.dp)) }
+                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.offset(x = if (onBranch != null) 0.dp else (-10.5).dp).size(20.dp)) }
+                        if (onBranch != null) IconButton(onClick = onBranch, modifier = Modifier.testTag("branch-answer")) { Icon(MossIcon.Branch.vector, Branches.TITLE, tint = ink, modifier = Modifier.offset(x = (-10.5).dp).size(20.dp)) }
                         Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.offset(x = (-13).dp))
                     }
                 }

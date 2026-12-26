@@ -148,7 +148,7 @@ test("the revoke row prints true before and false after, asks for the notice's k
   const a = held();
   const detail = await keysRevokeStep(a.d, removing(a.w), async () => [{ kind: "something-else" }, { kind: KEYS_REVOKED_NOTICE_KIND }]);
   expect(detail).toContain("on Beta before: groq true, anthropic true");
-  expect(detail).toContain("after Beta learned of it: groq false, anthropic false");
+  expect(detail).toContain("after Beta learned of it: groq false, anthropic false, and at the row's end: groq false, anthropic false");
   expect(detail).toContain(`${KEYS_REVOKED_NOTICE_KIND} notice: true`);
   expect(detail).toContain("(not judged here): true");
 
@@ -162,6 +162,9 @@ test("the revoke row prints true before and false after, asks for the notice's k
 
   const stays = held();
   await expect(keysRevokeStep(stays.d, async () => "its card answered", async () => [{ kind: KEYS_REVOKED_NOTICE_KIND }])).rejects.toThrow("Beta's copies of Alpha's keys to be removed");
+  // Gone once isn't enough: it is read again at the row's end.
+  const again = held();
+  await expect(keysRevokeStep(again.d, removing(again.w), async () => { again.w.beta.set(KEYS_API_PLUGIN, on(KEYS_API_PLUGIN)); return [{ kind: KEYS_REVOKED_NOTICE_KIND }]; })).rejects.toThrow("at the row's end they aren't (groq true, anthropic false)");
   const noNotice = held();
   await expect(keysRevokeStep(noNotice.d, removing(noNotice.w), async () => [{ kind: "key-sync-conflict" }])).rejects.toThrow(`hold no ${KEYS_REVOKED_NOTICE_KIND} notice`);
   const none = pair();

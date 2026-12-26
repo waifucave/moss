@@ -210,6 +210,39 @@ test("a capture that is answered at once is not nudged", async () => {
   cdp.close();
 });
 
+test("a size is taken away only when no extra capture is under way: one that ends later would bring the size back", async () => {
+  const seen: string[] = [];
+  const held: { ws: { send(data: string): void }; id: number }[] = [];
+  const answer = (h: (typeof held)[number]): void => { seen.push("capture ended"); h.ws.send(JSON.stringify({ id: h.id, result: { data: "AAAA" } })); };
+  let first = true;
+  server = Bun.serve({
+    port: 0,
+    fetch(req, srv) {
+      if (new URL(req.url).pathname === "/json/version") return Response.json({ webSocketDebuggerUrl: `ws://127.0.0.1:${srv.port}/devtools/browser` });
+      return srv.upgrade(req, { data: undefined }) ? undefined : new Response("no", { status: 404 });
+    },
+    websocket: {
+      message(ws, data) {
+        const m = JSON.parse(String(data)) as { id: number; method: string };
+        if (m.method !== "Page.captureScreenshot") { if (m.method.startsWith("Emulation.")) seen.push(m.method); ws.send(JSON.stringify({ id: m.id, result: {} })); return; }
+        seen.push("capture");
+        // The real one is answered by itself, just after an extra one was sent; that one waits for the next.
+        if (first) { first = false; setTimeout(() => answer({ ws, id: m.id }), 60); return; }
+        held.push({ ws, id: m.id });
+        if (held.length === 2) for (const h of held.splice(0)) answer(h);
+      },
+    },
+  });
+  const cdp = await Cdp.connect(server.port!);
+  cdp.nudgeCaptures = true;
+  cdp.nudgeEveryMs = 40;
+  await cdp.send("Page.captureScreenshot", { format: "png" }, "S1");
+  await cdp.send("Emulation.clearDeviceMetricsOverride", {}, "S1");
+  expect(seen).toEqual(["capture", "capture", "capture ended", "capture", "capture ended", "capture ended", "Emulation.clearDeviceMetricsOverride"]);
+  expect(cdp.nudged).toBe(1);
+  cdp.close();
+});
+
 test("off Windows nothing is nudged: a stalled capture stays unanswered and fails", async () => {
   const win = windowOf("every-other");
   const cdp = await Cdp.connect(win.port);

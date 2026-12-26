@@ -127,7 +127,7 @@ const LINES: Lines = [
   [{ of: "session", key: "id", paired: "move a session", left: true }, "session.move session.moveGo session.moveStop"],
   [{ of: "session", key: "id", paired: "move a session", left: true, elseHere: true }, "session.moveStatus session.moveCopy"],
   [{ of: "session", key: "id", paired: "begin a side chat", once: true }, "session.sideChat"],
-  [{ of: "session", key: "id", paired: "write a message anew", once: true }, "session.branch"],
+  [{ of: "session", key: "id", paired: "go on in a new session", once: true }, "session.branch"],
   // (Asked of the person here, on the card with what goes.)
   [{ of: "session", key: "id", first: "press", older: "gone", writes: true }, "session.delete"],
   // (Shown where it is pressed: this one's file manager; the page of a sign-in, which every environment then has.)

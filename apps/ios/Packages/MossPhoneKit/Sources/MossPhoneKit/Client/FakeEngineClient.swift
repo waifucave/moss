@@ -145,6 +145,9 @@ public actor FakeEngineClient: EngineClient {
         case chats
         /// The same, the first chat with two versions.
         case chatVersions
+        /// Paired; sessions whose answers stand in an environment's log, so that a new session can go on from them: c2 with a branch of its own, c3 with
+        /// none, c4 with no answer yet, c5's agent can't, c6's only from its last answer.
+        case branches
         /// Paired; a session waits with a card, and answers keep coming in above it. Its environment is away. It can be answered only there.
         case heldCard, cardAway, answerThere
         /// Paired; the coding session c1 works, and two messages wait for its turn's end.
@@ -613,6 +616,14 @@ public actor FakeEngineClient: EngineClient {
             sessionList = SampleData.chatVersions + SampleData.sessions.map { var r = $0; r.needsYou = nil; return r }
             conversations["chat1"] = SampleData.chatMore
             conversations["chat1b"] = SampleData.chatAnew
+        case .branches:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; r.waiting = nil; return r }
+            for id in ["c2", "c3", "c5", "c6"] {
+                conversations[id] = SampleData.sessionMessages(for: "c2").enumerated().map { i, m in var m = m; m.id = "\(id)#\(i * 3 + 1)"; return m }
+            }
+            conversations["c4"] = []
         case .codePlan:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1264,11 +1275,32 @@ public actor FakeEngineClient: EngineClient {
             conversations[id] = []
             emit(.sessionChanged(chat))
             return id
+        case .branch(let seq, let place):
+            if let refusal { throw EnvironmentRefused(words: refusal) }
+            guard var row = sessionList.first(where: { $0.id == session }) else { throw Failure("no such session") }
+            nextSeq += 1
+            let from = conversations[session] ?? []
+            guard from.contains(where: { $0.role == .agent }) else { throw EnvironmentRefused(words: "There is no answer to go on from yet.") }
+            // Up to the end of that answer: what the person said next is not in it.
+            let end = seq.flatMap { seq in from.first { $0.role == .user && (EarlierShown.seq(ofMessage: $0.id) ?? -1) > seq } }.flatMap { EarlierShown.seq(ofMessage: $0.id) }
+            row.id = "branch\(nextSeq)"; row.title = row.title.map { $0 + " (branch)" }; row.branchOf = session; row.placed = nil; row.under = nil
+            row.status = .idle; row.startedAt = clock(); row.updatedAt = clock(); row.needsYou = nil; row.pinned = nil
+            if place == .worktree { row.branch = "moss/\(row.id)"; row.changes = 0 }
+            conversations[row.id] = from.compactMap { m in
+                var m = m
+                guard let at = EarlierShown.seq(ofMessage: m.id) else { m.id = "\(row.id)-\(m.id)"; return m }
+                if let end, at >= end { return nil }
+                m.id = "\(row.id)#\(at)"
+                return m
+            }
+            sessionList.append(row)
+            emit(.sessionChanged(row))
+            return row.id
         case .anew(let seq):
             guard var row = sessionList.first(where: { $0.id == session }), row.chat, statusLines[session] == nil else { throw Failure("only in a chat at rest") }
             nextSeq += 1
             let from = conversations[session] ?? []
-            row.version = ChatVersion(root: row.chatRoot, from: session, at: seq)
+            row.version = ChatVersion(root: row.chatRoot, from: session, at: seq); row.branchOf = session
             row.id = "version\(nextSeq)"; row.title = nil; row.startedAt = clock(); row.updatedAt = clock()
             conversations[row.id] = from.compactMap { m in
                 guard let at = EarlierShown.seq(ofMessage: m.id), at < seq else { return nil }
@@ -1553,6 +1585,7 @@ public actor FakeEngineClient: EngineClient {
     public func pendingQuestion(session: String) async throws -> AskQuestion? {
         // The project sample uses c5 for its lead. The tall standalone question belongs to the ordinary c5 sample.
         if scenario == .projects && session == "c5" { return nil }
+        if scenario == .branches { return nil }
         try await maybeFail()
         if scenario == .codeNested, session == "c1" { return answeredQuestions.contains(SampleData.nestedQuestion.callId) ? nil : SampleData.nestedQuestion }
         if scenario == .codePlan, session == "c1" { return answeredQuestions.contains(SampleData.plan.callId) ? nil : SampleData.plan }
@@ -1689,7 +1722,7 @@ public actor FakeEngineClient: EngineClient {
     public func backends(on computer: String?) async throws -> [AgentBackend] {
         try await maybeFail()
         asked.append(computer)
-        return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true) }
+        return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true, branches: $0.branches) }
     }
     public func startOptions(backend: String, on computer: String?) async throws -> BackendOptions {
         try await maybeFail()

@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// A line that can't be used is grey by its own colour alone: the system's plain style would dim the reason it gives once more.
+private struct CommandLineStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.5 : 1) }
+}
+
 /// What stands over a coding session's composer: the commands of a typed `/`, and the messages that wait for the running turn's end.
 struct CommandList: View {
     let rows: [SlashCommand]
@@ -19,19 +24,22 @@ struct CommandList: View {
                     Button { pick(c) } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(verbatim: "/" + c.name).font(.body).foregroundStyle(.primary).fadesWhenLong(wrapLines: 1).layoutPriority(1)
+                                Text(verbatim: "/" + c.name).font(.body).foregroundStyle(c.off == nil ? Color.primary : Theme.subtle).fadesWhenLong(wrapLines: 1).layoutPriority(1)
                                 if let takes = c.takes { Text(verbatim: takes).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
                             }
-                            if !c.about.isEmpty { Text(verbatim: c.about).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
+                            if let off = c.off { Text(verbatim: off).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(2).multilineTextAlignment(.leading) }
+                            else if !c.about.isEmpty { Text(verbatim: c.about).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
                         }
                         .padding(.horizontal, 20)
                         .frame(maxWidth: .infinity, minHeight: row, alignment: .leading)
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CommandLineStyle())
                     .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-                    .accessibilityLabel("/" + c.name).accessibilityValue(c.about)
+                    .accessibilityLabel("/" + c.name).accessibilityValue(c.off ?? c.about)
                     .accessibilityIdentifier("command-" + c.name)
+                    // Last, so that it is said of the whole line, too.
+                    .disabled(c.off != nil)
                 }
             }
             .padding(.top, 8).padding(.bottom, more ? Self.fade : 8)

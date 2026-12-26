@@ -1361,7 +1361,7 @@ export const SESSIONS_METHODS = {
       instead: z.number().int().nonnegative().optional(),
     }),
     result: z.object({ id: SessionId }),
-    doc: "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is. With `instead`: another version of a chat, up to a message the person writes anew; that alone a paired phone may ask for.",
+    doc: "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is. With `instead`: another version of a chat, up to a message the person writes anew. A paired phone may ask for both.",
   }),
   sessionPutFile: defineMethod({
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,

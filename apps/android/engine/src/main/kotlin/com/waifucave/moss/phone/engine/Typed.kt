@@ -90,7 +90,7 @@ object Typed {
         changes = r.changes?.toInt(), needsYou = r.needsYou?.let { NeedsYou(it.cards.toInt(), it.questions.toInt()) },
         waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt(), it.app) }, archived = r.archived, pinned = r.pinned,
         sideOf = r.sideOf, placed = r.placed, under = r.under, seen = r.seen, chat = r.chat, version = r.version?.let { ChatVersion(it.root, it.from, it.at, it.files) },
-        startedBy = r.startedBy,
+        branchOf = r.branchOf, startedBy = r.startedBy,
         level = r.level, // the core keeps only the ids it knows, and `plan:` with one of them while it plans; none (an older engine) means the session follows its computer's level
         icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
     )
@@ -262,7 +262,7 @@ object Typed {
     fun backend(b: CBackend, computer: String?): AgentBackend? {
         if (!b.userStartable) return null
         if (computer != null && b.computers.isNotEmpty() && b.computers.none { it.computer == computer && it.installed }) return null
-        return AgentBackend(b.id, b.name, b.canOrchestrate)
+        return AgentBackend(b.id, b.name, b.canOrchestrate, b.branches?.let { said -> BranchesFrom.entries.firstOrNull { it.name == said } })
     }
 
     fun options(o: COptions) = BackendOptions(

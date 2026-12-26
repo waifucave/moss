@@ -160,6 +160,25 @@ describe.skipIf(!opensAt("ask-risky"))("in a running engine", () => {
     expect(await told(w, "e")).toBe('The bot alpha started this session and gave it its task. The bot\'s words, not the user\'s: "inner-e"');
   });
 
+  test("an agent sent off into the background, a copy of the session too, acts for the turn that sent it: once that is over, and when the user has asked for something else since", async () => {
+    const w = await world();
+    for (const [type, mark, other] of [["general-purpose", "o", "p"], ["fork", "q", "r"]] as const) {
+      let after = false;
+      const wait = () => (after ? reads(mark) : { call: "Bash", input: { command: "sleep 0.1" } });
+      w.api.answer(`begin-${mark}`, { call: "Agent", input: { description: "Row", prompt: `inner-${mark}`, subagent_type: type } });
+      w.api.answer(type === "fork" ? `Your directive: inner-${mark}` : `"text":"inner-${mark}`, ...Array.from({ length: 150 }, () => () => (left() ? wait() : { say: "ok" })));
+      const left = () => !w.api.asked.some((a) => a.text.includes(`none-${mark}.sh`));
+      const { session: sessionId } = await app!.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", prompt: `begin-${mark}`, clientMessageId: crypto.randomUUID() });
+      const idle = async () => (await app!.request("session.get", { id: sessionId })).session.status === "idle";
+      await w.until("the turn's end, the agent at work", async () => await idle() && w.api.asked.some((a) => a.text.includes("sleep 0.1")));
+      await w.turn(sessionId, `Now row-${other}`, { say: "ok" });
+      after = true;
+      expect(await told(w, mark)).toBe(`The user, in their own last message: "begin-${mark}"`);
+    }
+    // (What is plainly harmless ran without the reviewer.)
+    expect(w.api.asked.some((a) => !a.body.tools?.length && a.text.includes("sleep 0.1"))).toBe(false);
+  }, 60_000);
+
   test("a bot's routine and a coding routine, on their second run too", async () => {
     const w = await world(), at = join(w.home, "routines", "alpha");
     mkdirSync(at, { recursive: true });

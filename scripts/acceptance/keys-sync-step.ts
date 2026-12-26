@@ -170,6 +170,8 @@ export async function keysRevokeStep(d: KeysDeps, revoke: () => Promise<string>,
     kinds = (await notices()).map((n) => n.kind);
     return kinds.includes(KEYS_REVOKED_NOTICE_KIND) ? true : undefined;
   }, 1_000).catch((e: unknown) => d.fail(`Beta's keys were removed, but its notices hold no ${KEYS_REVOKED_NOTICE_KIND} notice (its notices' kinds: ${kinds.join(", ") || "none"}): ${e instanceof Error ? e.message.slice(0, 200) : "not within the time"}`));
+  const end = await onBeta();
+  if (!keys.every((k) => end[k] === false)) d.fail(`Beta's copies were gone once, and at the row's end they aren't (${names(end)})`);
   const codex = stored(entryOf(await d.auth("Beta", KEYS_SIGN_IN_PLUGIN), "oauth-pkce"));
-  return `Alpha revoked Beta (${how}); on Beta before: ${names(before)}; after Beta learned of it: ${names(after)}; Beta holds a ${KEYS_REVOKED_NOTICE_KIND} notice: true; Beta's copy of the Codex sign-in, which the key sync leaves to the sign-in sync (not judged here): ${word(codex)}`;
+  return `Alpha revoked Beta (${how}); on Beta before: ${names(before)}; after Beta learned of it: ${names(after)}, and at the row's end: ${names(end)}; Beta holds a ${KEYS_REVOKED_NOTICE_KIND} notice: true; Beta's copy of the Codex sign-in, which the key sync leaves to the sign-in sync (not judged here): ${word(codex)}`;
 }

@@ -44,18 +44,22 @@ sealed class BoxAct {
     data object SideChat : BoxAct()
     /** Another version of a chat, up to the person's message at this place, which they write anew; its id comes back. */
     data class Anew(val seq: Long) : BoxAct()
+    /** A new session with the conversation up to the answer at this place (the last one without it); its id comes back. */
+    data class Branch(val seq: Long?, val place: BranchPlace) : BoxAct()
     /** A folder of its environment's home it works in beside its own, given ([on]) or taken back; the folder itself is left as it is. */
     data class Folder(val path: String, val on: Boolean) : BoxAct()
 }
 
 /** One line the box takes after a `/`. */
-data class SlashCommand(val name: String, val about: String, /** What stands after its name, when it takes words. */ val takes: String? = null, val does: Does) {
+data class SlashCommand(val name: String, val about: String, /** What stands after its name, when it takes words. */ val takes: String? = null, val does: Does,
+    /** Why it can't be done here: the line says so in its place. */ val off: String? = null) {
     sealed class Does {
         data object Model : Does()
         data object Permissions : Does()
         data object Changes : Does()
         data object Compact : Does()
         data object SideChat : Does()
+        data object Branch : Does()
         data object Rename : Does()
         /** A plugin's command, by its full name. */
         data class Plugin(val id: String) : Does()
@@ -69,13 +73,15 @@ data class SlashCommand(val name: String, val about: String, /** What stands aft
  * the computer's own window (another folder, a file saved, the files taken back) is not in it. The iPhone's `SlashCommands`, line for line.
  */
 object SlashCommands {
-    fun all(box: MessageBox, offers: ComposerOffers, sideChat: Boolean): List<SlashCommand> = buildList {
+    /** [agent]: the session's, once it is known and a new session could be shown from here. */
+    fun all(box: MessageBox, offers: ComposerOffers, sideChat: Boolean, agent: AgentBackend? = null): List<SlashCommand> = buildList {
         // In the desktop's order.
         if (offers.models.isNotEmpty()) add(SlashCommand("model", "Choose the model this session runs on", null, SlashCommand.Does.Model))
         if (!sideChat) add(SlashCommand("permissions", "What the agent may do without asking you", null, SlashCommand.Does.Permissions))
         if (box.compacts) add(SlashCommand("compact", "Free up context by turning the conversation so far into a summary", null, SlashCommand.Does.Compact))
         if (!sideChat) add(SlashCommand("diff", "What this session changed in its folder", null, SlashCommand.Does.Changes))
         if (box.sideChats && !sideChat) add(SlashCommand("btw", "Ask something on the side; the conversation doesn't see it", "your question", SlashCommand.Does.SideChat))
+        if (agent != null && !sideChat) add(SlashCommand("fork", "Go on from here in a session of its own", null, SlashCommand.Does.Branch, if (agent.branches == null) Branches.off(agent.name) else null))
         if (!sideChat) add(SlashCommand("rename", "Give this session another name", "the new name", SlashCommand.Does.Rename))
         for (c in box.commands) add(SlashCommand(c.name, c.description, c.hint ?: if (c.skill) "what it should do" else null, SlashCommand.Does.Agent(own = !c.skill)))
         for (c in offers.commands) add(SlashCommand(c.id, c.title, null, SlashCommand.Does.Plugin(c.id)))

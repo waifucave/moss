@@ -736,7 +736,7 @@ public final class ConversationModel {
 
     /// The commands for what is typed after a `/`.
     var commandRows: [SlashCommand] { SlashCommands.found(draft, in: commands) }
-    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat) }?.filter { !isChat || $0.name != "diff" } ?? [] }
+    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat, agent: opensSessions && !gone ? agent : nil) }?.filter { !isChat || $0.name != "diff" } ?? [] }
 
     /// Reads it again: a turn began or ended, a message began or stopped waiting. One that said it has none is asked again only with `asking`.
     func refreshBox(asking: Bool = false) {
@@ -754,7 +754,36 @@ public final class ConversationModel {
         catch { return }
         let can = canHint
         if hint.map({ !can.contains($0) }) ?? true || (can.contains(.compact) && !could.contains(.compact)) { nextHint() }
+        await readAgent()
     }
+
+    // MARK: Going on from an answer in a new session
+
+    /// The session's agent, as its own environment knows it: what it can do beside the session is that one's to say. `nil` until it is read.
+    private(set) var agent: AgentBackend?
+    /// Another session can be shown from where this conversation stands (the session's own screen; not where a bot's conversation shows it).
+    var opensSessions = false
+    /// The person asked for it: from the answer at `seq`, or from the last one.
+    struct Branching: Equatable { var seq: Int64?; let token = UUID() }
+    var branching: Branching?
+
+    private func readAgent() async {
+        guard agent == nil, box != nil, !isSideChat, case .session(let s) = source, let id = s.backend else { return }
+        // Where that environment can't be asked, this one's own word: the same agent, and the new session's start says the rest.
+        var known = try? await client.backends(on: s.computer)
+        if known == nil { known = try? await client.backends(on: nil) }
+        agent = known?.first { $0.id == id }
+    }
+    /// What this session's agent offers; `nil`: nothing.
+    var branches: BranchesFrom? {
+        guard opensSessions, !isSideChat, !gone, box != nil, case .session(let s) = source, s.kind == "coding" else { return nil }
+        return agent?.branches
+    }
+    func canBranch(_ m: ChatMessage) -> Bool {
+        guard let from = branches else { return false }
+        return Branches.can(m, in: messages, running: isRunning, from: from) { seq(of: $0.id) }
+    }
+    func branch(from m: ChatMessage) { if canBranch(m), let at = seq(of: m.id) { branching = Branching(seq: at) } }
 
     private var canHint: [BoxHint] { BoxHint.can(box: box, commands: commands, running: isRunning, chat: isChat) }
     private func nextHint() {
@@ -799,11 +828,13 @@ public final class ConversationModel {
     private func run(_ command: SlashCommand, _ rest: String) async -> Bool {
         let typed = draft
         func done() { if draft == typed { draft = "" }; errorText = nil; nextHint() }
+        if let off = command.off { errorText = off; return false }
         do {
             switch command.does {
             case .model: opens = .model
             case .permissions: opens = .permissions
             case .changes: opens = .changes
+            case .branch: branching = Branching(seq: nil)
             case .plugin(let id): try await client.runCommand(session: sessionID, command: id)
             case .compact:
                 guard !isRunning else { errorText = "It can be compacted when this turn ends."; return false }
