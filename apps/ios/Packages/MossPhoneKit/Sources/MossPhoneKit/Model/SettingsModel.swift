@@ -571,12 +571,12 @@ public final class SettingsModel {
 
     /// "Connected now", "Last seen 2 hours ago": when the link last carried anything.
     public func lastSeenText(now: Int64) -> String {
-        if case .connected = connection { return "Connected now" }
+        if case .connected = connection { return phoneText("Connected now") }
         let at: Int64? = { if case .unreachable(let s) = connection { return s ?? computer?.lastSeen } else { return nil } }()
-        guard let at else { return "Not reachable now" }
-        let f = RelativeDateTimeFormatter(); f.unitsStyle = .full
+        guard let at else { return phoneText("Not reachable now") }
+        let f = RelativeDateTimeFormatter(); f.locale = PhoneWords.current.locale; f.unitsStyle = .full
         let s = f.localizedString(for: Date(timeIntervalSince1970: Double(at) / 1000), relativeTo: Date(timeIntervalSince1970: Double(now) / 1000))
-        return "Last seen \(s)"
+        return phoneText("Last seen {0}", s)
     }
 
     /// The paired environment's displays, to watch and drive one (Screen).

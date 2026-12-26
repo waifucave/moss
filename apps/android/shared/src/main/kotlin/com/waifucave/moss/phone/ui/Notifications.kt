@@ -92,7 +92,7 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
                 val id = "notice-" + n.id
                 NotificationLine(id, n.text, "MOSS", open == id, still, { open = if (open == id) null else id }, sign = { NotificationSign(MossIcon.Info) }) {
                     n.detail?.let { Text(it, style = MossType.line, color = c.quiet, modifier = Modifier.padding(bottom = 12.dp)) }
-                    FilledTonalButton({ scope.launch { notices.dismiss(n.id) } }, Modifier.fillMaxWidth(), colors = answerColours(null, true)) { Text(NoticeWords.dismiss, style = MossType.chat) }
+                    FilledTonalButton({ scope.launch { notices.dismiss(n.id) } }, Modifier.fillMaxWidth(), colors = answerColours(null, true)) { Text(phoneText(NoticeWords.dismiss), style = MossType.chat) }
                 }
             }
         }

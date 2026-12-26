@@ -33,7 +33,7 @@ struct NotificationsSheet: View {
                         NotificationRow(title: n.text, whose: "MOSS", isOpen: open == id, onPress: { press(id) }) { NotificationSign(.info) } more: {
                             VStack(alignment: .leading, spacing: 12) {
                                 if let detail = n.detail { Text(detail).font(.subheadline).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
-                                Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(NoticeWords.dismiss).frame(maxWidth: .infinity).foregroundStyle(Theme.subtle) }
+                                Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(phoneText(NoticeWords.dismiss)).frame(maxWidth: .infinity).foregroundStyle(Theme.subtle) }
                                     .buttonStyle(.bordered).tint(Theme.subtle)
                             }
                         }

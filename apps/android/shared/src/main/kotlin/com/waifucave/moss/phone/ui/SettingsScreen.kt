@@ -402,7 +402,7 @@ fun SettingsScreen(
                         FadingDetailRow(phoneText("This phone"), pc.deviceName)
                         RowLine(16.dp)
                         PhoneTarget(focus, "Status")
-                        FadingDetailRow(phoneText("Status"), phoneText(model.lastSeenText(now)))
+                        FadingDetailRow(phoneText("Status"), model.lastSeenText(now))
                     } else {
                         Text(phoneText("Not paired"), style = MossType.body, color = c.secondary, modifier = Modifier.padding(16.dp))
                     }

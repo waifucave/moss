@@ -29,7 +29,7 @@ fun NoticesRow(model: NoticesModel, onOpen: () -> Unit) {
     ) {
         Icon(MossIcon.Info.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(13.dp))
-        Text(NoticeWords.row, style = MossType.name, color = c.text, modifier = Modifier.weight(1f))
+        Text(phoneText(NoticeWords.row), style = MossType.name, color = c.text, modifier = Modifier.weight(1f))
         if (unseen > 0) Text(NoticeWords.unseen(unseen), style = MossType.line, color = c.waitingText)
         Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary)
     }
@@ -48,15 +48,15 @@ fun NoticesScreen(model: NoticesModel, onBack: () -> Unit) {
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { Text(NoticeWords.title, style = MossType.title) },
+                title = { Text(phoneText(NoticeWords.title), style = MossType.title) },
                 navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back"), onClick = onBack) },
-                actions = { if (model.notices.isNotEmpty()) TextButton(onClick = { scope.launch { model.dismissAll() } }) { Text(NoticeWords.dismissAll) } },
+                actions = { if (model.notices.isNotEmpty()) TextButton(onClick = { scope.launch { model.dismissAll() } }) { Text(phoneText(NoticeWords.dismissAll)) } },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
-            if (model.notices.isEmpty()) EmptyState(MossIcon.Info.vector, NoticeWords.title, modifier = Modifier.align(Alignment.Center))
+            if (model.notices.isEmpty()) EmptyState(MossIcon.Info.vector, phoneText(NoticeWords.title), modifier = Modifier.align(Alignment.Center))
             else LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding() + 12.dp, start = 22.dp, end = 22.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(model.notices, key = { it.id }) { n -> NoticeCard(n) { scope.launch { model.dismiss(n.id) } } }
             }
@@ -74,7 +74,7 @@ private fun NoticeCard(n: EngineNotice, onDismiss: () -> Unit) {
             Text(it, style = MossType.line, color = c.secondary)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text(NoticeWords.dismiss) }
+            TextButton(onClick = onDismiss) { Text(phoneText(NoticeWords.dismiss)) }
         }
     }
 }

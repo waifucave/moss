@@ -47,6 +47,7 @@ class PhoneLanguageUiTest {
             rule.onNodeWithText("日本語").performClick()
             rule.onNodeWithText("言語").assertIsDisplayed()
             rule.onNodeWithText("環境を追加").assertIsDisplayed()
+            rule.onNodeWithText("接続中").assertIsDisplayed()
             rule.onRoot().captureRoboImage("build/outputs/roborazzi/phone-language-ja.png")
             rule.onNodeWithContentDescription("戻る").performClick()
             rule.onNodeWithText("設定").assertIsDisplayed()

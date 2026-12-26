@@ -363,7 +363,7 @@ public struct SettingsScreen: View {
                 if let c = model.computer {
                     FadingDetailRow(label: phoneText("Environment"), value: c.name)
                     FadingDetailRow(label: thisDevice, value: c.deviceName)
-                    FadingDetailRow(label: phoneText("Status"), value: phoneText(model.lastSeenText(now: nowMs)))
+                    FadingDetailRow(label: phoneText("Status"), value: model.lastSeenText(now: nowMs))
                 } else {
                     Text("Not paired").foregroundStyle(Theme.subtle)
                 }
