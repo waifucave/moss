@@ -577,6 +577,7 @@ describe("the sidebar entry", () => {
       s("d", { kind: "coding", root, title: "Three", label: "Done" }), s("p", { kind: "coding", root, title: "Four", label: "Done", pinned: true }),
     ] });
     const groups = [...document.querySelectorAll(".cl-sidebar__project")].map((g) => [g.querySelector(".cl-sidebar__project-name")!.textContent, ...[...g.querySelectorAll("[data-session]")].map((r) => (r as HTMLElement).dataset.session)]);
+    expect(document.querySelector('[data-session="w1"] .cl-sidebar__row-label')?.textContent).toBe("Waiting");
     expect(groups).toEqual([["Pinned", "p"], ["Done", "d"], ["Waiting", "w1", "w2"], ["moss", "plain"]]);
     expect(screen.queryByRole("button", { name: /New session in Waiting/ })).toBeNull();
     const labels = async (id: string) => { await openMenu(id); fireEvent.click(screen.getByRole("menuitem", { name: /^Label/ })); return [...document.querySelectorAll("[data-second] .cl-menu__label")].map((e) => e.textContent); };

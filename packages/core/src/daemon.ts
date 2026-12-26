@@ -317,7 +317,7 @@ import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-reten
 import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { fullestWindow, planSourceOf } from "./agents/many-agents";
-import { clearProviderModel, agentsPerBotFrom, helperLimitFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { clearProviderModel, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -333,6 +333,7 @@ import { WorkflowStore } from "./workflows/store";
 import { MemoryStore } from "./agent/memory";
 import { registerComputerTool } from "./agent/tools/computer";
 import { ComputerUseService } from "./agent/computer-use";
+import { StatusLabels } from "./sessions/status-labels";
 import { mossLabelWriter, mossLightWriter, mossSessionTitles, SessionTitler } from "./agent/titles";
 import { McpManager } from "./agent/mcp/manager";
 import { daemonConnectorSource } from "./agent/mcp/connector-source";
@@ -1893,6 +1894,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // engine/registry exist to hot-apply against); declared here (function scope, outside the gate)
   // so the shutdown path past the gate's close can still stop() it regardless of agentProvider.
   let settingsWatcher: SettingsWatcher | null = null;
+  let sessionLabels: StatusLabels | undefined;
+  const refreshLabels = () => sessionLabels?.enable(statusLabelsFrom(settings));
   /** Told after each settled change of settings.json (the settings sync's look at its keys, lead L12). */
   const settingsChangeListeners = new Set<() => void>();
   const pauseListeners = new Set<() => void>();
@@ -4534,6 +4537,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       instructions: async () => { const text = await projectTexts.read({}).catch(() => undefined); return text === undefined || text.length > 8_000 ? undefined : text; },
       setInstructions: (text) => projectTexts.set({}, text),
       memory: memoryEnabledHot, setMemory: async (on) => { updateSdkSettings(mossHome, (s) => ({ ...s, autoMemoryEnabled: on })); },
+      statusLabels: () => statusLabelsFrom(settings),
+      setStatusLabels: async (statusLabels) => {
+        writeSettings((s) => ({ ...s, coding: { ...s.coding, statusLabels } }));
+        refreshLabels();
+      },
       transcript: () => settings?.coding?.transcript ?? "standard",
       setTranscript: async (view) => writeSettings((s) => { const { transcript: _was, ...coding } = s.coding ?? {}; return { ...s, coding: view === "standard" ? coding : { ...coding, transcript: view } }; }),
       branchPrefix, setBranchPrefix: async (typed) => { const prefix = branchPrefixOf(typed); writeSettings((s) => ({ ...s, coding: { ...s.coding, branchPrefix: prefix } })); },
@@ -6283,6 +6291,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           side.host.showInputQuestions(on);
         };
         suggestions();
+        if (internalRouter !== null) {
+          sessionLabels = new StatusLabels(side.host, mossLabelWriter(internalRouter, () => settings), () => Date.now());
+          refreshLabels();
+          settingsChangeListeners.add(refreshLabels);
+        }
         const offSuggestions = host.settings.watch((c) => { if (c.pluginId === "moss/composer" && c.key === "nextMessages") suggestions(); });
         // A bot-built plugin's OK card names its builder as the user sees the bot (the workshop rule, §5.6).
         partsRegistry?.folders.setBotNames((id) => (side.bots.has(id) ? plainText(side.bots.effective(id).name) : undefined));
@@ -6315,7 +6328,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The core's own updates for the notifiers (a bot's message, an agent's report, a routine's result, a card or a
         // question that waits), through the notify service (`notify/core-updates.ts`).
         const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, title) => { void phoneAlerts.notify(u, preview, title).catch(() => {}); }, standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line) });
-        return () => { offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; };
+        return () => { settingsChangeListeners.delete(refreshLabels); sessionLabels?.close(); sessionLabels = undefined; offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; };
       },
       registry: registry,
       // The engine titles a code session after a turn of it ends (§9.5 "Titles"), on the light model of its own model's

@@ -98,6 +98,7 @@ export interface SettingsSources {
     instructions(): Promise<string | undefined>; setInstructions(text: string): Promise<void>;
     memory(): boolean; setMemory(on: boolean): Promise<void>;
     branchPrefix(): string; setBranchPrefix(text: string): Promise<void>;
+    statusLabels?(): boolean; setStatusLabels?(on: boolean): Promise<void>;
     /** How much of its work a new session shows. */
     transcript(): TranscriptView; setTranscript(view: TranscriptView): Promise<void>;
   };
@@ -268,7 +269,7 @@ export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript"> };
+export type SettingsSetters = Pick<SettingsSources, "setHelperLimit" | "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setStatusLabels"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -321,7 +322,7 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
     bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id) })),
     toolType: s.toolType?.(),
-    coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript() })),
+    coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript(), statusLabels: s.coding!.statusLabels?.() })),
   };
 }
 
@@ -471,6 +472,10 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     else put({ ...at, id: "coding.instructions", title: "Instructions for every project", help: told, kind: "text", value: coding.instructions, belongs: "computer", rule: "open" }, async (value) => { await c.setInstructions(value as string); });
     put({ ...at, id: "coding.memory", title: "Memory", help: "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts.", kind: "toggle", value: coding.memory, belongs: "computer", rule: "open" }, async (value) => { await c.setMemory(value as boolean); });
     put({ ...at, id: "coding.branchPrefix", title: "New branches start with", help: "The branch of a new worktree, like moss/quiet-river. Empty: only the name.", kind: "text", value: coding.branchPrefix, belongs: "person", rule: "open" }, async (value) => { await c.setBranchPrefix(value as string); });
+    if (coding.statusLabels !== undefined && c.setStatusLabels) put({
+      ...at, id: "coding.statusLabels", title: "Session status labels", kind: "toggle", value: coding.statusLabels, belongs: "computer", rule: "open",
+      help: "After a reply from MOSS’s coding agent, a light model on the same provider picks a label for grouping. Up to 60 requests an hour. Your own label comes first.",
+    }, async (value) => c.setStatusLabels!(value as boolean));
     put({ ...at, id: "coding.transcript", title: "New sessions show", help: "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it.", kind: "choice", choices: TRANSCRIPT_VIEWS, value: coding.transcript, belongs: "computer", rule: "open" }, async (value) => {
       const view = TRANSCRIPT_VIEWS.find((v) => v.value === value)?.value;
       if (view === undefined) throw new ContractError("invalid", "New sessions show takes one of its choices");

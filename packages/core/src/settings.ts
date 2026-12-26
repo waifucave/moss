@@ -678,7 +678,7 @@ export const Settings = z.object({
     routines: z.enum(ROUTINES_OFFLINE).optional(),
   }).optional(),
   /** Coding sessions: what the branches MOSS names start with (none written: `moss/`), and how much of its work a new one shows (none written: the usual). */
-  coding: z.object({ branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional() }).optional(),
+  coding: z.object({ statusLabels: z.boolean().optional(), branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional() }).optional(),
   /** Talking with a session aloud (`talks/service.ts`). Off unless the person turned it on: no real provider has been tried yet. Live. */
   talks: z.object({ enabled: z.boolean().optional() }).optional(),
   /** Whether the window that shows a conversation goes small in a corner while it works with this environment's whole screen (approvals/screen-use.ts);
@@ -1548,6 +1548,9 @@ export const keywordTriggerEnabledFrom = (s: Settings): boolean => s.workflows?.
  *  off. The single place THIS decision is made — engine.ts's post-write/edit/notebook_edit hook
  *  calls this (via a live getter over the `settings` holder) rather than re-deriving it inline. */
 export const lspAutoDiagnosticsEnabledFrom = (s: Settings): boolean => s.lsp?.autoDiagnostics !== false;
+
+/** A session's status label costs a light model call. Only after the person turns it on. */
+export const statusLabelsFrom = (s: Settings | null | undefined): boolean => s?.coding?.statusLabels === true;
 
 /** session-activity-hygiene T7: same default-ON shape as `memoryEnabledFrom`/`workflowsEnabledFrom`
  *  above — absent block, absent field, or `true` all mean the session cleaner's pass runs; only an

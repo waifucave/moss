@@ -481,7 +481,11 @@ describe("settings.set on this environment", () => {
   test("New sessions show: standard until changed, one of three, from the desktop and a phone alike", async () => {
     const w = world();
     let view: "short" | "standard" | "all" = "standard";
-    w.sources.coding = { instructions: async () => "", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => view, setTranscript: async (v) => { view = v; } };
+    let labels = false;
+    w.sources.coding = { instructions: async () => "", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => view, setTranscript: async (v) => { view = v; }, statusLabels: () => labels, setStatusLabels: async (on) => { labels = on; } };
+    expect((await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.statusLabels")).toMatchObject({ kind: "toggle", value: false, apps: ["moss-code"] });
+    await w.list.set(phone, { computer: "Studio", id: "coding.statusLabels", value: true });
+    expect(labels).toBe(true);
     const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.transcript");
     expect(await read()).toMatchObject({ section: "coding", kind: "choice", value: "standard", apps: ["moss-code"], change: "yes" });
     await w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "all" });
