@@ -217,6 +217,7 @@
 "Answer · {0}" = "正解・{0}";
 "Answer · %@" = "正解・%1$@";
 "Answer · %lld" = "正解・%1$lld";
+"Answered" = "回答済み";
 "Answered by a plugin" = "プラグインが回答しました";
 "Answers" = "回答";
 "Answers this request" = "このリクエストに回答します";
@@ -242,6 +243,7 @@
 "Armed" = "準備完了";
 "Arrow" = "矢印";
 "Ask" = "確認";
+"Ask a bot to do something every day or every week." = "毎日、または毎週繰り返す作業をボットに頼んでみましょう。";
 "Ask about this" = "これについて質問";
 "Ask about this in a side chat" = "サイドチャットでこれについて質問";
 "Ask before every action" = "操作ごとに確認";
@@ -287,6 +289,7 @@
 "Asleep: no environment is available to run it." = "実行できる環境がないためスリープ中です。";
 "At a time" = "時刻を指定";
 "At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone." = "「全自動」では他社のエージェントも確認なしで動作します。読み取りルールと「常にブロック」はMOSSのツールにだけ適用されます。";
+"At intervals" = "一定間隔";
 "Attached" = "接続先";
 "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names." = "「接続先」では一度に1つの環境で作業し、別の環境に接続すると作業場所が移ります。「フォルダ別（ベータ1）」では、指定したフォルダがある環境で各コマンドを実行します。";
 "Attachment" = "添付ファイル";
@@ -363,7 +366,8 @@
 "By folder" = "フォルダ別";
 "By folder (Beta 1)" = "フォルダ別（ベータ1）";
 "By label" = "ラベル順";
-"By time" = "時刻順";
+"By name" = "名前順";
+"By time" = "日時順";
 "Calling" = "呼び出し中";
 "Calm" = "穏やか";
 "Camera" = "カメラ";
@@ -518,7 +522,7 @@
 "Comparison" = "比較";
 "Completed" = "完了";
 "Compose" = "作成";
-"Computer" = "環境";
+"Computer" = "コンピュータ";
 "Computer use" = "コンピュータ操作";
 "Confirm" = "確認";
 "Connect" = "接続";
@@ -694,6 +698,7 @@
 "Curious" = "好奇心旺盛";
 "Current branch" = "現在のブランチ";
 "Current commit" = "現在のコミット";
+"Custom" = "カスタム";
 "Customize" = "カスタマイズ";
 "Cut short. Show all" = "一部省略。すべて表示";
 "Cut short: the rest was too long to keep." = "長すぎるため一部を省略しました。";
@@ -774,6 +779,7 @@
 "Dots" = "点";
 "Dotted" = "点線";
 "Down arrow" = "下矢印";
+"Download" = "ダウンロード";
 "Draft" = "下書き";
 "Drag a block to move it" = "ブロックをドラッグして移動";
 "Drag to move it" = "ドラッグして移動";
@@ -794,6 +800,9 @@
 "Edit message" = "メッセージを編集";
 "Edit project" = "プロジェクトを編集";
 "Edit routine" = "ルーチンを編集";
+"Edit {0}" = "{0}を編集";
+"Edit %@" = "%1$@を編集";
+"Edit %lld" = "%1$lldを編集";
 "Edited" = "編集済み";
 "Editing" = "編集中";
 "Edits files freely, asks before other risky actions" = "ファイルを自由に編集し、他のリスクのある操作は先に確認します";
@@ -831,12 +840,13 @@
 "Environment, %lld" = "環境：%1$lld";
 "Environments" = "環境";
 "Equals" = "等しい";
-"Every" = "間隔";
+"Every" = "一定間隔";
 "Every day" = "毎日";
 "Every day at 9 AM" = "毎日午前9時";
 "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first." = "すべてのデバイスから全ボットを利用できます。ボットはメイン環境で動作します。デバイスを削除したりメイン環境を変更したりする前にカードで確認します。";
 "Every file" = "すべてのファイル";
-"Every hour" = "毎時";
+"Every hour" = "1時間ごと";
+"Every minute" = "1分ごと";
 "Every project" = "すべてのプロジェクト";
 "Every provider here has its key." = "すべてのプロバイダーにキーがあります。";
 "Every session is on the bar." = "全セッションがバーにあります。";
@@ -844,6 +854,15 @@
 "Every {0}" = "{0}ごと";
 "Every %@" = "%1$@ごと";
 "Every %lld" = "%1$lldごと";
+"Every {0} days" = "{0}日ごと";
+"Every %@ days" = "%1$@日ごと";
+"Every %lld days" = "%1$lld日ごと";
+"Every {0} hours" = "{0}時間ごと";
+"Every %@ hours" = "%1$@時間ごと";
+"Every %lld hours" = "%1$lld時間ごと";
+"Every {0} minutes" = "{0}分ごと";
+"Every %@ minutes" = "%1$@分ごと";
+"Every %lld minutes" = "%1$lld分ごと";
 "Everyone's" = "全員のもの";
 "Everything" = "すべて";
 "Everything it sends" = "送信する内容";
@@ -882,6 +901,7 @@
 "File: %lld, %@" = "ファイル：%1$lld、%2$@";
 "File: %lld, %lld" = "ファイル：%1$lld、%2$lld";
 "Files" = "ファイル";
+"Files and pictures" = "ファイルと画像";
 "Files can't be added here." = "ここにはファイルを追加できません。";
 "Fill the window" = "ウィンドウ全体に表示";
 "Filter" = "絞り込み";
@@ -956,9 +976,14 @@
 "Free up context by turning the conversation so far into a summary" = "これまでの会話を要約してコンテキストに空きを作る";
 "From" = "送信元";
 "From MOSS" = "MOSSから";
+"From agents" = "エージェントから";
 "From agents on the linked environment" = "連携中の環境のエージェントから";
+"From bots" = "ボットから";
 "From current commit" = "現在のコミットから";
 "From other agents" = "他のエージェントから引き継ぐ";
+"From sessions" = "セッションから";
+"From this phone" = "この端末から";
+"From your bots" = "ボットから";
 "From {0}" = "変更前：{0}";
 "From %@" = "変更前：%1$@";
 "From %lld" = "変更前：%1$lld";
@@ -986,6 +1011,8 @@
 "Go on from here in a session of its own" = "ここから別のセッションで続ける";
 "Go on only if this code is on your own environment's screen." = "自分の環境の画面にこのコードが表示されている場合のみ続けてください。";
 "Go on with a copy" = "コピーで続ける";
+"Go to chat" = "チャットを開く";
+"Go to session" = "セッションを開く";
 "Go to the agent’s question" = "エージェントの質問へ移動";
 "Go to the end" = "最新のメッセージへ";
 "Goal" = "目標";
@@ -1092,7 +1119,8 @@
 "Interactive reply" = "操作できる返信";
 "Interface from the bot" = "ボットの操作画面";
 "Interrupt" = "中断";
-"Interrupted" = "中断しました";
+"Interrupted" = "中断";
+"Interval" = "間隔";
 "Invalid" = "無効";
 "Island" = "アイランド";
 "It came without any answers." = "回答の選択肢がありません。";
@@ -1101,7 +1129,7 @@
 "It can’t be read right now." = "現在読み取れません。";
 "It could not be sent. Try again." = "送信できませんでした。もう一度お試しください。";
 "It couldn’t be opened. It may have been moved, or your environment can’t be reached." = "開けませんでした。移動されたか、環境に接続できない可能性があります。";
-"It doesn’t run any more. What its runs did stays." = "今後は実行されません。過去の実行結果は残ります。";
+"It doesn’t run any more. What its runs did stays." = "今後は実行しません。これまでの実行結果は残ります。";
 "It goes from the library on {0}, for all your devices. Its messages can't open it any more." = "{0}のライブラリからすべてのデバイスで削除され、メッセージから開けなくなります。";
 "It goes from the library on %@, for all your devices. Its messages can't open it any more." = "%1$@のライブラリからすべてのデバイスで削除され、メッセージから開けなくなります。";
 "It goes from the library on %lld, for all your devices. Its messages can't open it any more." = "%1$lldのライブラリからすべてのデバイスで削除され、メッセージから開けなくなります。";
@@ -1133,6 +1161,7 @@
 "Its reaction: %@" = "相手のリアクション：%1$@";
 "Its reaction: %lld" = "相手のリアクション：%1$lld";
 "Its rules and what it should know of you. A project's own file counts more. It counts from your next message." = "守るルールや知っておいてほしいことです。プロジェクト内の指示が優先されます。次のメッセージから反映されます。";
+"Its session can’t be reached right now." = "現在、このセッションに接続できません。";
 "Its tools show here once it's connected." = "接続するとツールがここに表示されます。";
 "Its words are back in the box. Add its files again." = "テキストを入力欄に戻しました。ファイルはもう一度追加してください。";
 "Japanese" = "日本語";
@@ -1378,12 +1407,18 @@
 "New chat" = "新しいチャット";
 "New coding session" = "新しいコーディングセッション";
 "New file" = "新しいファイル";
+"New for {0}" = "{0}に新規作成";
+"New for %@" = "%1$@に新規作成";
+"New for %lld" = "%1$lldに新規作成";
 "New message" = "新しいメッセージ";
 "New messages" = "新しいメッセージ";
 "New private chat" = "新しいプライベートチャット";
 "New project" = "新規プロジェクト";
 "New pull request" = "新しいプルリクエスト";
 "New routine" = "新しいルーチン";
+"New routine for {0}" = "{0}のルーチンを作成";
+"New routine for %@" = "%1$@のルーチンを作成";
+"New routine for %lld" = "%1$lldのルーチンを作成";
 "New secret" = "新しいシークレット";
 "New session" = "新しいセッション";
 "New session in " = "新しいセッションの作成先：";
@@ -1435,6 +1470,7 @@
 "No environment can be reached right now." = "現在どの環境にも接続できません。";
 "No file by that name" = "その名前のファイルはありません";
 "No file picker is available." = "ファイル選択画面を開けません。";
+"No files yet." = "ファイルはまだありません。";
 "No folder" = "フォルダなし";
 "No folders" = "フォルダはありません";
 "No folders inside." = "中にフォルダはありません。";
@@ -1477,6 +1513,7 @@
 "No results for “%@”" = "「%1$@」に一致する項目はありません";
 "No results for “%lld”" = "「%1$lld」に一致する項目はありません";
 "No results." = "結果がありません。";
+"No routines yet." = "ルーチンはまだありません。";
 "No running servers found." = "実行中のサーバーはありません。";
 "No saved edits for this turn." = "このターンの編集は保存されていません。";
 "No saved sessions" = "保存済みセッションなし";
@@ -1505,6 +1542,9 @@
 "No %@ yet." = "%1$@はまだありません。";
 "No %lld yet." = "%1$lldはまだありません。";
 "None" = "なし";
+"None is active." = "実行中のものはありません。";
+"None is completed." = "完了したものはありません。";
+"None is paused." = "一時停止中のものはありません。";
 "None." = "なし。";
 "Normal" = "標準";
 "Not available" = "利用できません";
@@ -1561,8 +1601,10 @@
 "Old version" = "旧バージョン";
 "Older conversations" = "以前の会話";
 "Oldest" = "古い順";
+"Oldest first" = "古い順";
 "On" = "オン";
 "On " = "環境：";
+"On a date" = "日付を指定";
 "On a schedule" = "スケジュールで実行";
 "On demand" = "必要時";
 "On hold" = "保留中";
@@ -1578,6 +1620,9 @@
 "On %@, which is off" = "%1$@にありますが、オフラインです";
 "On %lld, which is off" = "%1$lldにありますが、オフラインです";
 "Once" = "1回のみ";
+"Once, {0}" = "{0}に1回";
+"Once, %@" = "%1$@に1回";
+"Once, %lld" = "%1$lldに1回";
 "One of its answers came without a name." = "名前のない回答があります。";
 "One of its boxes came without a name." = "名前のないチェックボックスがあります。";
 "One path per line, starting with home/ and the environment name." = "home/ と環境名から始まるパスを1行ずつ入力してください。";
@@ -1608,7 +1653,7 @@
 "Open file" = "ファイルを開く";
 "Open folder" = "フォルダを開く";
 "Open in" = "開く場所";
-"Open in Files" = "「ファイル」で開く";
+"Open in Files" = "ファイルで開く";
 "Open in Maps" = "マップで開く";
 "Open in browser" = "ブラウザで開く";
 "Open in current tab" = "現在のタブで開く";
@@ -1686,7 +1731,7 @@
 "Options for %lld" = "%1$lldのオプション";
 "Orange" = "オレンジ";
 "Orchid" = "蘭色";
-"Order" = "並び順";
+"Order" = "順序";
 "Original order" = "元の順序";
 "Other" = "その他";
 "Other apps" = "他のアプリ";
@@ -2050,7 +2095,7 @@
 "Scan instead" = "カメラで読み取る";
 "Scanning isn't supported on this device." = "このデバイスでは読み取りを使えません。";
 "Schedule" = "スケジュール";
-"Scheduled" = "予定済み";
+"Scheduled" = "予約済み";
 "Screen" = "画面";
 "Screen is still" = "画面に動きがありません";
 "Scroll through every checkbox above to allow." = "許可するには上のすべてのチェック項目をスクロールして確認してください。";
@@ -2070,6 +2115,7 @@
 "Search is unavailable on this connection." = "この接続では検索できません。";
 "Search links" = "リンクを検索";
 "Search more sessions" = "さらにセッションを検索";
+"Search routines" = "ルーチンを検索";
 "Search sessions" = "セッションを検索";
 "Search the archive" = "アーカイブを検索";
 "Search what was said" = "会話を検索";
@@ -2083,7 +2129,7 @@
 "Section" = "セクション";
 "Section order" = "セクションの順序";
 "Sections" = "セクション";
-"See and use an environment’s screen from here." = "ここから環境の画面を見たり操作したりできます。";
+"See and use an environment’s screen from here." = "ここから環境の画面を表示して操作できます。";
 "See apps while this Mac is locked" = "このMacのロック中もアプリを表示";
 "Seen" = "確認済み";
 "Sees only what you send it" = "送信した内容だけを読み取ります";
@@ -2340,6 +2386,7 @@
 "Table: " = "表：";
 "Tables" = "表";
 "Tablet" = "タブレット";
+"Tabs" = "タブ";
 "Take back" = "許可を取り消す";
 "Take back {0}{1} Always allow" = "{0}{1}の「常に許可」を取り消す";
 "Take back %@%@ Always allow" = "%1$@%2$@の「常に許可」を取り消す";
@@ -2805,6 +2852,7 @@
 "What this session changed in its folder" = "このセッションがフォルダ内で変更した内容";
 "What you copied there couldn't be put on this phone's clipboard." = "コピーした内容をこの端末のクリップボードに保存できませんでした。";
 "What your bots and agents make shows here" = "ボットやエージェントの作成物がここに表示されます";
+"What your bots and agents make, and what you send them, shows up here." = "ボットやエージェントが作ったもの、あなたが送ったものがここに表示されます。";
 "What your bots send you shows up here." = "ボットから届いたファイルがここに表示されます。";
 "What {0} remembers about you and your work shows up here." = "{0}があなたや作業について覚えていることをここに表示します。";
 "What %@ remembers about you and your work shows up here." = "%1$@があなたや作業について覚えていることをここに表示します。";
@@ -2823,6 +2871,7 @@
 "White" = "白";
 "Whiteboard" = "ホワイトボード";
 "Whose" = "作成者";
+"Whose and order" = "作成者と並び順";
 "Why" = "理由";
 "Will summarise after this turn" = "このターンの後で要約します";
 "Windows key" = "Windowsキー";
@@ -2838,6 +2887,7 @@
 "Workspace" = "ワークスペース";
 "Write the new name after /rename." = "/rename の後に新しい名前を入力してください。";
 "Writing" = "書き込み中";
+"Written" = "直接入力";
 "Wrote" = "書き込み";
 "Wrote: " = "書き込み：";
 "Yellow" = "黄";
@@ -2891,7 +2941,7 @@
 "Your environment has no screen to share right now." = "現在、環境に共有できる画面がありません。";
 "Your environment sent something this phone couldn't show." = "この端末で表示できないデータが環境から届きました。";
 "Your environment stopped sharing its screen." = "環境で画面共有が停止されました。";
-"Your environments show up here." = "自分の環境一覧がここに表示されます。";
+"Your environments show up here." = "ご利用の環境がここに表示されます。";
 "Your linked environment sends audio to the voice provider you chose. Your words become session messages. Approvals still need a tap. Leaving this screen ends voice." = "接続先の環境から選択した音声プロバイダーに音声が送信され、話した内容がセッションのメッセージになります。承認にはタップが必要です。この画面を離れると通話が終了します。";
 "Your message wasn't sent. It is still here." = "メッセージを送信できませんでした。入力内容は残っています。";
 "Your phone still needs to fetch your language. Check the internet connection, then tap the microphone again in a while." = "言語データの取得が必要です。インターネット接続を確認し、しばらくしてからもう一度マイクをタップしてください。";
@@ -3042,6 +3092,11 @@
 "{0} asks" = "{0}からの質問";
 "%@ asks" = "%1$@からの質問";
 "%lld asks" = "%1$lldからの質問";
+"{0} at {1}" = "{0} {1}";
+"%@ at %@" = "%1$@ %2$@";
+"%@ at %lld" = "%1$@ %2$lld";
+"%lld at %@" = "%1$lld %2$@";
+"%lld at %lld" = "%1$lld %2$lld";
 "{0} can't be reached right now." = "現在{0}に接続できません。";
 "%@ can't be reached right now." = "現在%1$@に接続できません。";
 "%lld can't be reached right now." = "現在%1$lldに接続できません。";
@@ -3285,6 +3340,11 @@
 "{0}'s screen" = "{0}の画面";
 "%@'s screen" = "%1$@の画面";
 "%lld's screen" = "%1$lldの画面";
+"{0}'s screen: {1}" = "{0}の画面：{1}";
+"%@'s screen: %@" = "%1$@の画面：%2$@";
+"%@'s screen: %lld" = "%1$@の画面：%2$lld";
+"%lld's screen: %@" = "%1$lldの画面：%2$@";
+"%lld's screen: %lld" = "%1$lldの画面：%2$lld";
 "{0}, and remember" = "{0}して記憶";
 "%@, and remember" = "%1$@して記憶";
 "%lld, and remember" = "%1$lldして記憶";

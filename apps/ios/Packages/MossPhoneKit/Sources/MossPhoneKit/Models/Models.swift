@@ -523,7 +523,7 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
         public let type: String?
         public init(summary: String, type: String? = "schedule") { self.summary = summary; self.type = type }
         /// In words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it.
-        public var words: String { type == "schedule" ? RoutineSchedule(summary).words() : summary }
+        public var words: String { type == "schedule" ? RoutineSchedule(summary).words(locale: PhoneWords.current.locale) : summary }
     }
     public let id, bot, name, state: String
     public let triggers: [Trigger]

@@ -75,7 +75,7 @@ struct BotScreenPage: View {
                 if full {
                     ScrollView { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity) }
                         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).ignoresSafeArea(edges: .bottom)
-                        .accessibilityLabel(Text(verbatim: "\(bot.name)'s screen: \(now.title)"))
+                        .accessibilityLabel(Text(verbatim: phoneText("{0}'s screen: {1}", bot.name, now.title)))
                 } else { ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Image(uiImage: image).resizable().scaledToFit()

@@ -82,9 +82,9 @@ struct LibraryView: View {
         let found = model.items, tiles = kind == .pictures ? found : narrowed ? [] : Array(found.prefix(2 * columns)), rows = Array(found.dropFirst(tiles.count))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageTabs(items: [(nil, "All")] + Kind.allCases.map { ($0, $0.rawValue) }, picked: $kind, small: strip).padding(.bottom, 14)
+                PageTabs(items: [(nil, phoneText("All"))] + Kind.allCases.map { ($0, phoneText($0.rawValue)) }, picked: $kind, small: strip).padding(.bottom, 14)
                 if by != nil || from != nil || sort != .newest { chips.padding(.bottom, 14) }
-                if let said = model.errorText { Text(said).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.bottom, 10) }
+                if let said = model.errorText { Text(phoneText(said)).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.bottom, 10) }
                 if !tiles.isEmpty {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: columns),
                               alignment: .leading, spacing: 16) { ForEach(tiles) { tile($0) } }
@@ -94,7 +94,7 @@ struct LibraryView: View {
                     blocks(rows)
                 }
                 if !model.loaded { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
-                else if found.isEmpty, !model.hasMore { EmptyLine(model.failed ? "Your environment can’t be reached right now." : narrowed ? "Nothing found." : "What your bots and agents make, and what you send them, shows up here.").padding(.top, 40) }
+                else if found.isEmpty, !model.hasMore { EmptyLine(model.failed ? phoneText("Your environment can’t be reached right now.") : narrowed ? phoneText("Nothing found.") : phoneText("What your bots and agents make, and what you send them, shows up here.")).padding(.top, 40) }
                 // What it is narrowed to may lie further back: the list is read on until something is there, and as its end comes into view.
                 if model.hasMore { ProgressView().frame(maxWidth: .infinity).padding(.top, 20).id(model.items.count).onScrollVisibilityChange(threshold: 0.01) { if $0 { Task { await model.more() } } } }
                 if let foot = model.foot, !model.items.isEmpty, !narrowed, !model.hasMore {
@@ -117,10 +117,10 @@ struct LibraryView: View {
         .quickLookPreview($shown)
         .modifier(AsksBeforeLarge(kept: model.kept))
         .alert("Couldn’t open it", isPresented: Binding(get: { lost != nil }, set: { if !$0 { lost = nil } }), presenting: lost) { _ in Button("OK") {} } message: { Text($0) }
-        .alert(model.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
+        .alert(model.deleting.map { phoneText("Delete {0}?", $0.name) } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
             Button("Delete", role: .destructive) { Task { await model.delete(item) } }
             Button("Keep it", role: .cancel) {}
-        } message: { item in Text("It goes from the library on \(model.space?.on ?? item.on), for all your devices. Its messages can't open it any more.") }
+        } message: { item in Text(phoneText("It goes from the library on {0}, for all your devices. Its messages can't open it any more.", model.space?.on ?? item.on)) }
         .task { if ways.bot != nil { bots = (try? await client.bots()) ?? [] } }
         .task(id: ask) {
             // (Words are waited for a moment as they are typed; a tab or a choice asks at once.)
@@ -137,19 +137,19 @@ struct LibraryView: View {
     private var bar: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
-                PageSearch(words: $words, prompt: "Search files", id: "library-search", typing: $typing)
+                PageSearch(words: $words, prompt: phoneText("Search files"), id: "library-search", typing: $typing)
                 Menu {
                     Picker("Whose", selection: $by) {
                         Text("All files").tag(LibraryAsk.By?.none)
-                        ForEach(ways.bot == nil ? [.sessions, .person] : LibraryAsk.By.allCases, id: \.self) { Text(Self.whose[$0]!).tag(LibraryAsk.By?.some($0)) }
+                        ForEach(ways.bot == nil ? [.sessions, .person] : LibraryAsk.By.allCases, id: \.self) { Text(phoneText(Self.whose[$0]!)).tag(LibraryAsk.By?.some($0)) }
                     }.pickerStyle(.inline)
                     if bots.count > 1 {
-                        Picker(from.flatMap { id in bots.first { $0.id == id }?.name } ?? "All bots", selection: $from) {
+                        Picker(from.flatMap { id in bots.first { $0.id == id }?.name } ?? phoneText("All bots"), selection: $from) {
                             Text("All bots").tag(String?.none)
                             ForEach(bots) { Text($0.name).tag(String?.some($0.id)) }
                         }.pickerStyle(.menu)
                     }
-                    Picker("Order", selection: $sort) { ForEach(LibraryAsk.Sort.allCases, id: \.self) { Text(Self.orders[$0]!).tag($0) } }.pickerStyle(.inline)
+                    Picker("Order", selection: $sort) { ForEach(LibraryAsk.Sort.allCases, id: \.self) { Text(phoneText(Self.orders[$0]!)).tag($0) } }.pickerStyle(.inline)
                 } label: {
                     let on = by != nil || from != nil || sort != .newest
                     MossGlyph(.filterLines, size: 22).foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
@@ -163,9 +163,9 @@ struct LibraryView: View {
     /// What it is narrowed to, each taken off by a press.
     private var chips: some View {
         HStack(spacing: 8) {
-            if let by { chip(Self.whose[by]!) { self.by = nil } }
+            if let by { chip(phoneText(Self.whose[by]!)) { self.by = nil } }
             if let from, let bot = bots.first(where: { $0.id == from }) { chip(bot.name) { self.from = nil } }
-            if sort != .newest { chip(Self.orders[sort]!) { sort = .newest } }
+            if sort != .newest { chip(phoneText(Self.orders[sort]!)) { sort = .newest } }
         }
     }
     private func chip(_ name: String, off: @escaping () -> Void) -> some View {
@@ -188,13 +188,13 @@ struct LibraryView: View {
         Task {
             if let url = await model.open(item) { shown = url }
             // (Why it didn't come stands on it; stopped, it says nothing.)
-            else if model.kept.refused[key] == nil, !model.stopped(item) { lost = "It may have been moved, or your environment can’t be reached." }
+            else if model.kept.refused[key] == nil, !model.stopped(item) { lost = phoneText("It may have been moved, or your environment can’t be reached.") }
         }
     }
     /// What can be done with one that is held: back to where it is from, and Delete for one the library keeps.
     @ViewBuilder private func more(_ item: LibraryItem) -> some View {
         if let id = item.session, let open = ways.session {
-            Button(item.chat ? "Go to chat" : "Go to session") { typing = false; Task { if !(await open(id)) { lost = "Its session can’t be reached right now." } } }
+            Button(item.chat ? phoneText("Go to chat") : phoneText("Go to session")) { typing = false; Task { if !(await open(id)) { lost = phoneText("Its session can’t be reached right now.") } } }
         } else if let id = item.bot, let open = ways.bot { Button("Go to chat") { typing = false; open(id) } }
         if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } }
     }
@@ -241,7 +241,7 @@ struct LibraryView: View {
                     .contentShape(.hoverEffect, shape).hoverEffect(.highlight)
                 }
                 .buttonStyle(.plain).contextMenu { more(item) }
-                .accessibilityLabel((coming == nil ? "" : "Stop getting ") + "\(item.name), \(line(item))").accessibilityIdentifier("library-" + item.name)
+                .accessibilityLabel((coming == nil ? "" : phoneText("Stop getting ")) + "\(item.name), \(line(item))").accessibilityIdentifier("library-" + item.name)
             }
         }
     }

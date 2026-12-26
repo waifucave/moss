@@ -1,7 +1,11 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,11 +18,15 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.PhoneApp
+import com.waifucave.moss.phone.model.SessionRow
+import com.waifucave.moss.phone.model.SessionStatus
 import com.waifucave.moss.phone.ui.LocalNow
 import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.PhoneWords
+import com.waifucave.moss.phone.ui.SessionBlock
 import com.waifucave.moss.phone.ui.SettingsScreen
+import com.waifucave.moss.phone.ui.phoneText
 import com.waifucave.moss.phone.vm.SettingsModel
 import org.junit.Rule
 import org.junit.Test
@@ -32,6 +40,35 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-xxhdpi")
 class PhoneLanguageUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun sessionCardsAtTheLargestTextKeepTheEnvironmentAndTheTranslatedState() {
+        val rows = listOf(SessionStatus.prompting, SessionStatus.idle, SessionStatus.stopped).map { status ->
+            SessionRow(status.name, kind = "side-thread", bot = "luna", computer = "Studio", title = null,
+                status = status, startedAt = 0, updatedAt = 1, backend = "fork")
+        }
+        rule.runOnUiThread {
+            rule.activity.actionBar?.hide()
+            PhoneWords.bind(rule.activity, "en")
+            PhoneWords.choose("ja")
+        }
+        try {
+            rule.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f), LocalStill provides true) {
+                    MossTheme(dark = false) {
+                        Surface {
+                            Column { rows.forEach { SessionBlock(it.id, phoneText("A copy of it"), null, given = it) } }
+                        }
+                    }
+                }
+            }
+            for (state in listOf("実行中", "待機中", "終了")) {
+                rule.onNodeWithText(state, substring = true).assertIsDisplayed()
+            }
+            rule.onRoot().captureRoboImage("build/outputs/roborazzi/phone-language-session-ja-large.png")
+        } finally {
+            rule.runOnIdle { PhoneWords.choose("system") }
+        }
+    }
 
     @Test fun languageChangesOnTheOpenPageAndSearchFindsTheSameSetting() {
         val model = SettingsModel(FakeEngineClient(), "1", PhoneApp.code)

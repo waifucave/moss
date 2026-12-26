@@ -217,6 +217,7 @@
 "Answer · {0}" = "Answer · {0}";
 "Answer · %@" = "Answer · %1$@";
 "Answer · %lld" = "Answer · %1$lld";
+"Answered" = "Answered";
 "Answered by a plugin" = "Answered by a plugin";
 "Answers" = "Answers";
 "Answers this request" = "Answers this request";
@@ -242,6 +243,7 @@
 "Armed" = "Armed";
 "Arrow" = "Arrow";
 "Ask" = "Ask";
+"Ask a bot to do something every day or every week." = "Ask a bot to do something every day or every week.";
 "Ask about this" = "Ask about this";
 "Ask about this in a side chat" = "Ask about this in a side chat";
 "Ask before every action" = "Ask before every action";
@@ -287,6 +289,7 @@
 "Asleep: no environment is available to run it." = "Asleep: no environment is available to run it.";
 "At a time" = "At a time";
 "At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone." = "At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone.";
+"At intervals" = "At intervals";
 "Attached" = "Attached";
 "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names." = "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.";
 "Attachment" = "Attachment";
@@ -363,6 +366,7 @@
 "By folder" = "By folder";
 "By folder (Beta 1)" = "By folder (Beta 1)";
 "By label" = "By label";
+"By name" = "By name";
 "By time" = "By time";
 "Calling" = "Calling";
 "Calm" = "Calm";
@@ -694,6 +698,7 @@
 "Curious" = "Curious";
 "Current branch" = "Current branch";
 "Current commit" = "Current commit";
+"Custom" = "Custom";
 "Customize" = "Customize";
 "Cut short. Show all" = "Cut short. Show all";
 "Cut short: the rest was too long to keep." = "Cut short: the rest was too long to keep.";
@@ -774,6 +779,7 @@
 "Dots" = "Dots";
 "Dotted" = "Dotted";
 "Down arrow" = "Down arrow";
+"Download" = "Download";
 "Draft" = "Draft";
 "Drag a block to move it" = "Drag a block to move it";
 "Drag to move it" = "Drag to move it";
@@ -794,6 +800,9 @@
 "Edit message" = "Edit message";
 "Edit project" = "Edit project";
 "Edit routine" = "Edit routine";
+"Edit {0}" = "Edit {0}";
+"Edit %@" = "Edit %1$@";
+"Edit %lld" = "Edit %1$lld";
 "Edited" = "Edited";
 "Editing" = "Editing";
 "Edits files freely, asks before other risky actions" = "Edits files freely, asks before other risky actions";
@@ -837,6 +846,7 @@
 "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first." = "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.";
 "Every file" = "Every file";
 "Every hour" = "Every hour";
+"Every minute" = "Every minute";
 "Every project" = "Every project";
 "Every provider here has its key." = "Every provider here has its key.";
 "Every session is on the bar." = "Every session is on the bar.";
@@ -844,6 +854,15 @@
 "Every {0}" = "Every {0}";
 "Every %@" = "Every %1$@";
 "Every %lld" = "Every %1$lld";
+"Every {0} days" = "Every {0} days";
+"Every %@ days" = "Every %1$@ days";
+"Every %lld days" = "Every %1$lld days";
+"Every {0} hours" = "Every {0} hours";
+"Every %@ hours" = "Every %1$@ hours";
+"Every %lld hours" = "Every %1$lld hours";
+"Every {0} minutes" = "Every {0} minutes";
+"Every %@ minutes" = "Every %1$@ minutes";
+"Every %lld minutes" = "Every %1$lld minutes";
 "Everyone's" = "Everyone's";
 "Everything" = "Everything";
 "Everything it sends" = "Everything it sends";
@@ -882,6 +901,7 @@
 "File: %lld, %@" = "File: %1$lld, %2$@";
 "File: %lld, %lld" = "File: %1$lld, %2$lld";
 "Files" = "Files";
+"Files and pictures" = "Files and pictures";
 "Files can't be added here." = "Files can't be added here.";
 "Fill the window" = "Fill the window";
 "Filter" = "Filter";
@@ -956,9 +976,14 @@
 "Free up context by turning the conversation so far into a summary" = "Free up context by turning the conversation so far into a summary";
 "From" = "From";
 "From MOSS" = "From MOSS";
+"From agents" = "From agents";
 "From agents on the linked environment" = "From agents on the linked environment";
+"From bots" = "From bots";
 "From current commit" = "From current commit";
 "From other agents" = "From other agents";
+"From sessions" = "From sessions";
+"From this phone" = "From this phone";
+"From your bots" = "From your bots";
 "From {0}" = "From {0}";
 "From %@" = "From %1$@";
 "From %lld" = "From %1$lld";
@@ -986,6 +1011,8 @@
 "Go on from here in a session of its own" = "Go on from here in a session of its own";
 "Go on only if this code is on your own environment's screen." = "Go on only if this code is on your own environment's screen.";
 "Go on with a copy" = "Go on with a copy";
+"Go to chat" = "Go to chat";
+"Go to session" = "Go to session";
 "Go to the agent’s question" = "Go to the agent’s question";
 "Go to the end" = "Go to the end";
 "Goal" = "Goal";
@@ -1093,6 +1120,7 @@
 "Interface from the bot" = "Interface from the bot";
 "Interrupt" = "Interrupt";
 "Interrupted" = "Interrupted";
+"Interval" = "Interval";
 "Invalid" = "Invalid";
 "Island" = "Island";
 "It came without any answers." = "It came without any answers.";
@@ -1133,6 +1161,7 @@
 "Its reaction: %@" = "Its reaction: %1$@";
 "Its reaction: %lld" = "Its reaction: %1$lld";
 "Its rules and what it should know of you. A project's own file counts more. It counts from your next message." = "Its rules and what it should know of you. A project's own file counts more. It counts from your next message.";
+"Its session can’t be reached right now." = "Its session can’t be reached right now.";
 "Its tools show here once it's connected." = "Its tools show here once it's connected.";
 "Its words are back in the box. Add its files again." = "Its words are back in the box. Add its files again.";
 "Japanese" = "Japanese";
@@ -1378,12 +1407,18 @@
 "New chat" = "New chat";
 "New coding session" = "New coding session";
 "New file" = "New file";
+"New for {0}" = "New for {0}";
+"New for %@" = "New for %1$@";
+"New for %lld" = "New for %1$lld";
 "New message" = "New message";
 "New messages" = "New messages";
 "New private chat" = "New private chat";
 "New project" = "New project";
 "New pull request" = "New pull request";
 "New routine" = "New routine";
+"New routine for {0}" = "New routine for {0}";
+"New routine for %@" = "New routine for %1$@";
+"New routine for %lld" = "New routine for %1$lld";
 "New secret" = "New secret";
 "New session" = "New session";
 "New session in " = "New session in ";
@@ -1435,6 +1470,7 @@
 "No environment can be reached right now." = "No environment can be reached right now.";
 "No file by that name" = "No file by that name";
 "No file picker is available." = "No file picker is available.";
+"No files yet." = "No files yet.";
 "No folder" = "No folder";
 "No folders" = "No folders";
 "No folders inside." = "No folders inside.";
@@ -1477,6 +1513,7 @@
 "No results for “%@”" = "No results for “%1$@”";
 "No results for “%lld”" = "No results for “%1$lld”";
 "No results." = "No results.";
+"No routines yet." = "No routines yet.";
 "No running servers found." = "No running servers found.";
 "No saved edits for this turn." = "No saved edits for this turn.";
 "No saved sessions" = "No saved sessions";
@@ -1505,6 +1542,9 @@
 "No %@ yet." = "No %1$@ yet.";
 "No %lld yet." = "No %1$lld yet.";
 "None" = "None";
+"None is active." = "None is active.";
+"None is completed." = "None is completed.";
+"None is paused." = "None is paused.";
 "None." = "None.";
 "Normal" = "Normal";
 "Not available" = "Not available";
@@ -1561,8 +1601,10 @@
 "Old version" = "Old version";
 "Older conversations" = "Older conversations";
 "Oldest" = "Oldest";
+"Oldest first" = "Oldest first";
 "On" = "On";
 "On " = "On ";
+"On a date" = "On a date";
 "On a schedule" = "On a schedule";
 "On demand" = "On demand";
 "On hold" = "On hold";
@@ -1578,6 +1620,9 @@
 "On %@, which is off" = "On %1$@, which is off";
 "On %lld, which is off" = "On %1$lld, which is off";
 "Once" = "Once";
+"Once, {0}" = "Once, {0}";
+"Once, %@" = "Once, %1$@";
+"Once, %lld" = "Once, %1$lld";
 "One of its answers came without a name." = "One of its answers came without a name.";
 "One of its boxes came without a name." = "One of its boxes came without a name.";
 "One path per line, starting with home/ and the environment name." = "One path per line, starting with home/ and the environment name.";
@@ -2070,6 +2115,7 @@
 "Search is unavailable on this connection." = "Search is unavailable on this connection.";
 "Search links" = "Search links";
 "Search more sessions" = "Search more sessions";
+"Search routines" = "Search routines";
 "Search sessions" = "Search sessions";
 "Search the archive" = "Search the archive";
 "Search what was said" = "Search what was said";
@@ -2340,6 +2386,7 @@
 "Table: " = "Table: ";
 "Tables" = "Tables";
 "Tablet" = "Tablet";
+"Tabs" = "Tabs";
 "Take back" = "Take back";
 "Take back {0}{1} Always allow" = "Take back {0}{1} Always allow";
 "Take back %@%@ Always allow" = "Take back %1$@%2$@ Always allow";
@@ -2805,6 +2852,7 @@
 "What this session changed in its folder" = "What this session changed in its folder";
 "What you copied there couldn't be put on this phone's clipboard." = "What you copied there couldn't be put on this phone's clipboard.";
 "What your bots and agents make shows here" = "What your bots and agents make shows here";
+"What your bots and agents make, and what you send them, shows up here." = "What your bots and agents make, and what you send them, shows up here.";
 "What your bots send you shows up here." = "What your bots send you shows up here.";
 "What {0} remembers about you and your work shows up here." = "What {0} remembers about you and your work shows up here.";
 "What %@ remembers about you and your work shows up here." = "What %1$@ remembers about you and your work shows up here.";
@@ -2823,6 +2871,7 @@
 "White" = "White";
 "Whiteboard" = "Whiteboard";
 "Whose" = "Whose";
+"Whose and order" = "Whose and order";
 "Why" = "Why";
 "Will summarise after this turn" = "Will summarise after this turn";
 "Windows key" = "Windows key";
@@ -2838,6 +2887,7 @@
 "Workspace" = "Workspace";
 "Write the new name after /rename." = "Write the new name after /rename.";
 "Writing" = "Writing";
+"Written" = "Written";
 "Wrote" = "Wrote";
 "Wrote: " = "Wrote: ";
 "Yellow" = "Yellow";
@@ -3042,6 +3092,11 @@
 "{0} asks" = "{0} asks";
 "%@ asks" = "%1$@ asks";
 "%lld asks" = "%1$lld asks";
+"{0} at {1}" = "{0} at {1}";
+"%@ at %@" = "%1$@ at %2$@";
+"%@ at %lld" = "%1$@ at %2$lld";
+"%lld at %@" = "%1$lld at %2$@";
+"%lld at %lld" = "%1$lld at %2$lld";
 "{0} can't be reached right now." = "{0} can't be reached right now.";
 "%@ can't be reached right now." = "%1$@ can't be reached right now.";
 "%lld can't be reached right now." = "%1$lld can't be reached right now.";
@@ -3285,6 +3340,11 @@
 "{0}'s screen" = "{0}'s screen";
 "%@'s screen" = "%1$@'s screen";
 "%lld's screen" = "%1$lld's screen";
+"{0}'s screen: {1}" = "{0}'s screen: {1}";
+"%@'s screen: %@" = "%1$@'s screen: %2$@";
+"%@'s screen: %lld" = "%1$@'s screen: %2$lld";
+"%lld's screen: %@" = "%1$lld's screen: %2$@";
+"%lld's screen: %lld" = "%1$lld's screen: %2$lld";
 "{0}, and remember" = "{0}, and remember";
 "%@, and remember" = "%1$@, and remember";
 "%lld, and remember" = "%1$lld, and remember";
