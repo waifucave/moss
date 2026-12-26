@@ -8,7 +8,7 @@ import type { Cdp } from "../acceptance/cdp";
 import type { MossClient } from "../acceptance/client";
 import type { FakeProvider } from "../acceptance/fake-anthropic";
 import { engineBlocks, lateSyncClocks } from "../ci/acceptance-unit";
-import { cost, disk, report, sample, time } from "./meter";
+import { cost, disk, millis, report, sample, time } from "./meter";
 import { MODEL, OTHER, seed, type Bot } from "./seed";
 import { until, Window } from "./window";
 
@@ -79,9 +79,11 @@ export async function run(ctx: Context) {
     const { cdp, proc } = await ctx.again.startWindow(name === "moss");
     return { window: await Window.ready(cdp, name), pid: proc.pid! };
   });
+  const opened = performance.now();
   const { window: code, pid: codePid } = await launch("code");
   const sessions = async () => (await client.request<{ sessions: { id: string; status: string }[] }>("session.list", { kinds: ["coding"] })).sessions;
   const list = await time("engine_list", sessions);
+  report("code_launch_through_list_ms", millis(opened));
   const count = (await client.request<{ bots: Bot[] }>("bot.list", {})).bots.length;
   report("loaded", { coding: list.length, bots: count });
   if (list.length !== 300 || count !== 5) throw new Error("wrong home");
@@ -118,18 +120,20 @@ export async function run(ctx: Context) {
   };
   await measure("ten replies", async () => {
     const from = ctx.fake.requests.length;
-    const streams = () => ctx.fake.requests.slice(from).filter(r => r.stream && r.answered === "stream").length;
+    const sent = Date.now();
+    const streams = () => ctx.fake.requests.slice(from).filter(r => r.stream && r.answered === "stream" && !r.job);
     await time("requests_to_ten_streams", async () => {
       await Promise.all(working.map(id => client.request("session.send", { id, message: { text: "ACCEPTANCE-STREAM-8", clientMessageId: crypto.randomUUID() } }, 60_000)));
-      await until("ten active replies", async () => streams() >= 10 && await running() === 10 ? true : undefined, 250);
+      await until("ten active replies", async () => streams().length >= 10 && await running() === 10 ? true : undefined, 250);
     });
+    report("model_requests_ms", streams().map(r => (r.at ?? sent) - sent));
     const first = sample(roots);
     await measure("typing in MOSS", () => moss.type());
     await measure("typing in MOSS Code", () => code.type());
     await Bun.sleep(5000);
     cost("working", first, sample(roots));
     const active = await running();
-    report("still_working", { active, streams: streams() });
+    report("still_working", { active, streams: streams().length });
     if (active !== 10) throw new Error("incomplete overlap");
   });
   client.close();
@@ -137,6 +141,15 @@ export async function run(ctx: Context) {
   const file = join(ctx.home, "logs", "daemon.log");
   const logs = [{ file: "daemon.log", text: readFileSync(file, "utf8") }];
   const blocks = engineBlocks(logs);
+  for (const line of logs[0]!.text.split("\n")) {
+    if (line.includes("[loop] sync callers")) {
+      const where = line.match(/realpathSync: [^;]+/)?.[0];
+      if (where) report("resolutions", where);
+    }
+    if (line.includes("[loop] named step totals")) report("costs", line.split("totals")[1]?.slice(0, 650));
+    const start = line.match(/(?:moss-code start|first turn) took [\d ]+ms: [\w ,()-]+/);
+    if (start) report("agent", start[0]);
+  }
   report("main_thread", blocks.lines);
   errors.push(...blocks.problems, ...lateSyncClocks(logs));
   if (errors.length) throw new Error(errors.join(", "));
