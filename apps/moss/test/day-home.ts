@@ -1,13 +1,12 @@
 // Only the real-day scene of pictures.yml. The same source daemon, in-memory network, scripted provider,
 // temporary stores and trusted input as acceptance. No installed app, persistent login or public provider.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { MOSS_PROTOCOL_VERSION } from "@waifucave/moss-protocol";
 import { devBundledBuildSource } from "../../../scripts/dev-plugin-stage";
-import { TEST_KEYCHAIN_PASSWORD } from "../../../packages/core/src/auth/login-keychain";
 import { sessionLogPath } from "../../../packages/core/src/sessions/ids";
 import { Cdp } from "../../../scripts/acceptance/cdp";
 import { hello, type MossClient } from "../../../scripts/acceptance/client";
@@ -45,12 +44,13 @@ export function dayHome(app: string, electron: string, pictures: string) {
   const env: NodeJS.ProcessEnv = {
     HOME: user, USERPROFILE: user, MOSS_HOME: home, MOSS_PROFILE: "dev", LANG: "en_US.UTF-8",
     TMPDIR: temp, TMP: temp, TEMP: temp, MOSS_LOGIN_SHELL_PATH: "off",
-    MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.core.test." + randomUUID(), MOSS_TEST_KEYCHAIN: join(root, "test.keychain-db"),
+    // The embedded runtime accepts at most 64 characters, including the throwaway service prefix.
+    MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.core.test.day-" + randomBytes(8).toString("hex"), MOSS_TEST_KEYCHAIN: join(root, "test.keychain-db"),
     MOSS_USAGE_SOURCES: "off", MOSS_USAGE_BACKGROUND: "off", MOSS_USAGE_CATCH_UP: "off",
     MOSS_OWN_WORK: "on", MOSS_BOT_SOURCE: "records", MOSS_ACCEPTANCE_PLUGIN_WORLD: join(root, "plugin-world"),
     MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_RUN_PID: String(process.pid),
     MOSS_TEST_SECRETS_FILE_IN: root,
-    ...(process.platform === "darwin" ? {} : { MOSS_ACCEPTANCE_SECRETS_DIR: home + "/secret-files" }),
+    MOSS_ACCEPTANCE_SECRETS_DIR: home + "/secret-files",
     MOSS_USER_DATA: join(root, "app"), MOSS_TEST_ANSWER_KEY: join(root, "answer"), MOSS_TEST_DEBUG: "1", MOSS_TEST_FRONT: "1",
   };
   for (const k of ["PATH", "SHELL", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "SystemRoot", "WINDIR", "SystemDrive", "OS", "PROCESSOR_ARCHITECTURE", "COMPUTERNAME", "USERNAME", "ComSpec", "PATHEXT", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"]) {
@@ -96,12 +96,6 @@ export function dayHome(app: string, electron: string, pictures: string) {
     },
     get client() { if (!client) throw new Error("No engine"); return client; },
     async build() {
-      // Match the source acceptance run. The Mac has an isolated test keychain file, never the login keychain.
-      if (process.platform === "darwin") {
-        const keychain = env.MOSS_TEST_KEYCHAIN!;
-        const made = spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain], { stdio: "ignore" });
-        if (made.status !== 0) throw new Error("Cannot create the runner’s throwaway keychain");
-      }
       const built = spawnSync(process.execPath, ["-e", devBundledBuildSource({ root: repo, mossHome: home, staged: {} })], { cwd: repo, env, stdio: "inherit" });
       if (built.status !== 0) throw new Error("Cannot stage the runner’s bundled plugins");
     },
