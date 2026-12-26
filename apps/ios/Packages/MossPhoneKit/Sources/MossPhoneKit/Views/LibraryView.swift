@@ -187,7 +187,7 @@ struct LibraryView: View {
         if model.kept.coming[key] != nil { return model.stop(item) }
         guard !model.away(item) else { return }
         // A picture or a film grows out of its place, also in the strip.
-        if let kind = kind(of: item) {
+        if let kind = opensAs(item) {
             zoom.shown = ZoomedFile(id: item.id, name: item.name, film: kind == .film, preview: LibraryPreviews.had(item), kept: model.kept, key: key) { await model.open(item) }
             return
         }
@@ -198,7 +198,7 @@ struct LibraryView: View {
             else if model.kept.refused[key] == nil, !model.stopped(item) { lost = "It may have been moved, or your environment can’t be reached." }
         }
     }
-    private func kind(of item: LibraryItem) -> ZoomedFile.Kind? { item.kind == "video" ? .film : ZoomedFile.kind(item.name, picture: item.kind == "picture") }
+    private func opensAs(_ item: LibraryItem) -> ZoomedFile.Kind? { item.kind == "video" ? .film : ZoomedFile.kind(item.name, picture: item.kind == "picture") }
     /// What can be done with one that is held: back to where it is from, and Delete for one the library keeps.
     @ViewBuilder private func more(_ item: LibraryItem) -> some View {
         if let id = item.session, let open = ways.session {
