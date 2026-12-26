@@ -42,11 +42,10 @@ export function InputPill({ viewport, question, card, onGo, onDismiss }: {
   useEffect(() => {
     const view = viewport.current;
     if (!view) return;
-    const target = card === undefined
-      ? view.querySelector<HTMLElement>(`[data-reply="${question?.seq}"]`)
-      : view.querySelector<HTMLElement>('[data-kind="question"][data-state="pending"]');
-    if (!target) { setDirection("up"); return; }
+    // Looked up each time: the card may be drawn anew under the same key, and the old one, out of the page, would read as far above.
     const look = () => {
+      const target = view.querySelector<HTMLElement>(card === undefined ? `[data-reply="${question?.seq}"]` : '[data-kind="question"][data-state="pending"]');
+      if (!target) { setDirection("up"); return; }
       const area = view.getBoundingClientRect(), box = target.getBoundingClientRect();
       const style = getComputedStyle(view);
       const top = area.top + (parseFloat(style.scrollPaddingTop) || 0);
@@ -59,7 +58,6 @@ export function InputPill({ viewport, question, card, onGo, onDismiss }: {
     view.addEventListener("scroll", look, { passive: true });
     const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(look);
     resize?.observe(view);
-    resize?.observe(target);
     if (view.firstElementChild) resize?.observe(view.firstElementChild);
     return () => { view.removeEventListener("scroll", look); resize?.disconnect(); };
   }, [viewport, card, question?.seq]);
