@@ -8,6 +8,7 @@ import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
 import { writeCredentialMaterial } from "../../src/auth/credential-material";
 import { FileSecretStore } from "../../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../../src/daemon";
+import type { BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
 import { MemoryNetwork } from "../../src/links/memory-wire";
 import { ANTHROPIC_CREDENTIAL_SECRET_NAME } from "../../src/runtime-sdk/keychain";
 import { KeychainValues, memoryVault, MossSecretStore } from "../../src/secrets/moss-secret-store";
@@ -82,7 +83,7 @@ function anthropic(): { url: string; asked: Asked[]; /** What the safety reviewe
 }
 
 /** `web`: what plugins fetch, answered here; `before`: what the home has when the engine starts; `life`: told each runtime that starts and ends. */
-export async function engine(o: { web?: (url: URL) => Response; before?: (home: string) => void | Promise<void>; life?: (e: { backendSessionId: string; event: string }) => void } = {}) {
+export async function engine(o: { web?: (url: URL) => Response; before?: (home: string) => void | Promise<void>; life?: (e: { backendSessionId: string; event: string }) => void; rest?: BotDriverDeps["rest"] } = {}) {
   const api = anthropic();
   root = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-bot-tools-"))); // (Its long name: Windows may give the temp folder by its short one.)
   const home = join(root, "Studio");
@@ -100,7 +101,7 @@ export async function engine(o: { web?: (url: URL) => Response; before?: (home: 
     ...(o.web === undefined ? {} : { pluginFetch: { resolve: async () => ["93.184.216.34"], fetch: async (url: string, init: { headers?: HeadersInit }) => { const at = new URL(url); at.host = new Headers(init.headers).get("host") ?? at.host; return o.web!(at); } } as never }),
     ...(o.life === undefined ? {} : { embeddedHost: { onLifecycle: o.life } as never }),
     links: { wire: (k: { publicKey: never }) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio" } } as never,
-    parts: { userHome: join(root!, "Studio-user") },
+    parts: { userHome: join(root!, "Studio-user"), botRest: o.rest },
   });
   await daemon.mossParts.ready;
   app = await appConn(daemon.socketPath, readFileSync(join(home, "run", "app.token"), "utf8"));
