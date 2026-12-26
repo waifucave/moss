@@ -28,6 +28,10 @@ final class ReplyThreadUITests: XCTestCase {
         XCTAssertTrue(close.exists)
         close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         XCTAssertTrue(thread.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reply to: '")).firstMatch.waitForExistence(timeout: 10))
+        let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reply to: '")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        // Just over the line, in the gap to the message above it: that is the line's too.
+        line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: -17)).tap()
+        XCTAssertTrue(thread.waitForExistence(timeout: 10))
     }
 }

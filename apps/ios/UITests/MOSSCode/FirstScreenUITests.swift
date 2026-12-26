@@ -148,7 +148,9 @@ final class FirstScreenCodeUITests: XCTestCase {
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         XCTAssertGreaterThan(search.frame.width, app.windows.firstMatch.frame.width * 0.5)
-        XCTAssertLessThan(search.frame.midY, app.windows.firstMatch.frame.height * 0.4)
+        // It is there from the start of its way up.
+        let half = app.windows.firstMatch.frame.height * 0.4, up = NSPredicate { _, _ in search.frame.midY < half }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: up, object: nil)], timeout: 10), .completed, "\(search.frame) in the upper part")
         search.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         search.typeText("flaky")

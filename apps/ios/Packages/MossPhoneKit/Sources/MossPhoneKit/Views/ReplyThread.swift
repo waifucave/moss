@@ -30,7 +30,8 @@ struct ReplyLine: View {
             }
             .font(.footnote.weight(.medium)).foregroundStyle(Theme.subtle)
             .padding(.horizontal, ChatRhythm.horizontal + 2).padding(.top, 10).padding(.bottom, 2)
-            .contentShape(.rect)
+            // As far as the gap to the message on either side goes.
+            .contentShape(.rect.inset(by: -ChatRhythm.sameSpeaker))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Reply to: \(words)").accessibilityHint("Shows the whole thread")
