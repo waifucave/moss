@@ -6,7 +6,7 @@
 //   bun scripts/ci/local-model-e2e.ts <app's resources folder>
 //
 // On a runner only: it starts the model. Never on a person's computer.
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { modelsRoot } from "../../packages/core/src/local-model/where";
 import { cpus, totalmem } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,8 @@ import { check, dir, engineMemory, failures, home, prove, request, say, userHome
 const log: string[] = [];
 const error = console.error;
 console.error = (...said: unknown[]) => { log.push(said.join(" ")); error(...said); };
-const begunAnew = (): number => log.filter((l) => /bot driver \S+: reopening:/.test(l)).length;
+const beginnings = (): string[] => log.flatMap((l) => /bot driver \S+: reopening: (.+)/.exec(l)?.[1] ?? []);
+const begunAnew = (): number => beginnings().length;
 
 /** The one line in Settings: where the model's files stand, in its words. */
 const line = async (): Promise<string> => {
@@ -71,10 +72,16 @@ await prove(async () => {
   const seen = await say(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
   check("reads a short text in a picture", /thursday/i.test(seen.text), seen);
   check("the first picture a person sends doesn't begin the conversation anew", begunAnew() === before, log.slice(-20));
-  // As after a start of the engine, or without internet: the model knows the conversation from its last messages. (A new folder in the home does it.)
-  mkdirSync(join(home, "something-new"));
+  // As after a start of the engine, or without internet: the model knows the conversation from its last messages. The person keeping a folder from
+  // the bots does it, at every level and on every system. (A new folder in MOSS's home did it while every bot worked in a sandbox.)
+  await request("reads.deny", { rule: "~/Private" });
   const again = await say(bot, "When is the meeting in this picture? [Image #1]", [{ n: 1, path }]);
-  check("reads a picture in a conversation begun anew", begunAnew() > before && /15[:.]30|3[:.]30/.test(again.text), { begunAnew: begunAnew() - before, ...again });
+  const by = beginnings().slice(before);
+  console.log(`     the conversation began anew by: ${by.join("; ") || "nothing, it went on"}`);
+  // Of its own row, so a red one says which it was: the way to a new beginning is gone (the product changed: find another), or the picture isn't read.
+  const anew = by.some((why) => /read rules changed/.test(why));
+  check("a folder the person keeps from the bots begins the conversation anew", anew, by);
+  check("reads a picture in a conversation begun anew", anew && /15[:.]30|3[:.]30/.test(again.text), { begunAnew: by, ...again });
   const what = await say(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
   check("and the one after it", /thursday/i.test(what.text), what);
   const memoryMb = engineMemory();
