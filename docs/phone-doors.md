@@ -207,6 +207,7 @@ gets no new controls. This describes the engine, independently of which phone bu
 - `agent.startPrivate` starts a private chat on the linked environment. Never substitute an ordinary start. Only that phone's private IDs
   come back with its features. `session.closePrivate` names one of them. The last connection holding those chats may be away for one minute.
 - `terminal.open` takes the session, its environment and the size. The engine supplies the working folder. `terminal.join` follows an agent tab.
+  Leave the screen with `terminal.join` and `watch: false` to stop output without ending the shell. Join again for the latest bounded output.
   `terminal.write`, `terminal.resize` and `terminal.close` name the session and the terminal. Only that connection receives `terminal_output`.
   A paste keeps the normal paste handling. `terminal.runLine` checks the line at its place in the saved reply.
 - `session.toolPreview` returns up to eight already recorded JPEG previews for a call after its step. The ordinary stream still omits pictures.

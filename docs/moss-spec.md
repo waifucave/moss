@@ -1538,7 +1538,8 @@ This works like Winter's auto mode with the safety reviewer. The user can change
 
 **Paired phones (2026-12-26).** A phone can operate the session on its environment under the person's existing levels and cards.
 The [phone method list](phone-doors.md#moss-code-session-controls) describes the named controls and the smaller replies. A terminal
-runs in the session's folder on its environment. A private chat belongs to the device that started it, closes by ID, and follows the
+runs in the session's folder on its environment. Leaving its screen stops the stream to that phone. Returning reads a bounded tail.
+A private chat belongs to the device that started it, closes by ID, and follows the
 same one-minute disconnect rule as a desktop window. A phone asks again for its open private chats on reconnect. An older engine
 never substitutes an ordinary chat. The overview keeps unrecognised section names when moving a section. Tool pictures are fetched
 only as stored thumbnails on demand. No remote browser internals or raw model reasoning are exposed.

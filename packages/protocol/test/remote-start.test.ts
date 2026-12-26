@@ -80,6 +80,8 @@ describe("the remote role's calls", () => {
     expect(takes("terminal.open", size)).toBe(true);
     expect(takes("terminal.open", { computer: "Studio", rows: 24, cols: 80 })).toBe(false);
     expect(takes("terminal.open", { ...size, cwd: "home/Studio/code" })).toBe(false);
+    expect(takes("terminal.join", { session: "s_one", terminalId: "tab", watch: false })).toBe(true);
+    expect(takes("terminal.join", { terminalId: "tab", watch: false })).toBe(false);
     expect(allowedEvents("remote").has("terminal_output")).toBe(true);
     expect(takes("session.closePrivate", {})).toBe(false);
     expect(takes("session.closePrivate", { id: "s_one" })).toBe(true);

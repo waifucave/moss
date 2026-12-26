@@ -584,7 +584,8 @@ export const COMPUTERS_METHODS = {
   }),
   terminalJoin: defineMethod({
     name: "terminal.join", owner: "J", roles: ["app", "layer", "remote"], capability: "terminal",
-    params: z.object({ session: SessionId, terminalId: TerminalId }),
+    // A phone leaving the screen stops receiving bytes without ending a shell on the environment.
+    params: z.object({ session: SessionId, terminalId: TerminalId, watch: z.boolean().optional() }),
     result: z.object({ data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional() }),
     doc: "Shows a terminal tab the session's agent opened (`SessionView.terminals`): what it said so far, and from then on its output as `terminal_output`; the person types into it, stops it and closes it by the calls their own terminals take.",
   }),

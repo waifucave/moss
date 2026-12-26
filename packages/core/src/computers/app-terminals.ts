@@ -44,6 +44,7 @@ export interface AppTerminalsOptions {
 export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string, MossHandler>; close(): Promise<void> } {
   /** Each open terminal's owner: the connection that opened it. */
   const owners = new Map<string, MossConn>();
+  const hidden = new Set<string>();
   const phoneSessions = new WeakMap<MossConn, Map<string, string>>();
   function remember(conn: MossConn, id: string, session?: string): void {
     if (conn.role !== "remote" || !session) return;
@@ -65,10 +66,11 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     const conn = owners.get(out.terminalId);
     if (!conn) return;
     o.tabs?.output(out);
-    o.coreEvent({ type: "terminal_output", terminalId: out.terminalId, data: out.data, ...(out.exited ? { exited: out.exited } : {}), ...(out.pipes ? { pipes: true as const } : {}) }, { to: (c) => c === conn });
+    if (!hidden.has(out.terminalId)) o.coreEvent({ type: "terminal_output", terminalId: out.terminalId, data: out.data, ...(out.exited ? { exited: out.exited } : {}), ...(out.pipes ? { pipes: true as const } : {}) }, { to: (c) => c === conn });
     if (out.exited) {
+      hidden.delete(out.terminalId);
       owners.delete(out.terminalId);
-      phoneSessions.get(conn)?.delete(out.terminalId);
+      // The owner can still read and close the tab after its shell ends.
       conn.follows.delete(followKey(out.terminalId));
     }
   });
@@ -118,6 +120,8 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
   const closeOne = async (id: string): Promise<void> => {
     const conn = owners.get(id);
     owners.delete(id);
+    hidden.delete(id);
+    if (conn) phoneSessions.get(conn)?.delete(id);
     conn?.follows.delete(followKey(id));
     await o.terminals.close(id).catch((e: Error) => o.log?.(`terminal ${id} didn't close: ${e.message}`));
   };
@@ -145,6 +149,25 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     }),
     [M.terminalJoin.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalJoin, raw);
+      if (conn.role === "remote") {
+        if (p.watch === false) {
+          checkSession(conn, p);
+          if (owners.get(p.terminalId) === conn) hidden.add(p.terminalId);
+          else if (!conn.follows.has(tabKey(p.terminalId))) {
+            leave(p.terminalId, conn);
+            conn.follows.delete(joinKey(p.terminalId));
+            phoneSessions.get(conn)?.delete(p.terminalId);
+          }
+          return { data: "" };
+        }
+        if (conn.follows.has(tabKey(p.terminalId))) {
+          checkSession(conn, p);
+          const own = o.tabs?.kept(p.session, p.terminalId);
+          if (!own) throw new MethodError(ERR.NOT_FOUND, "No such terminal in this session.");
+          hidden.delete(p.terminalId);
+          return joinedHere(conn, p, own);
+        }
+      }
       const shared = o.shared?.();
       if (conn.connId >= 0 && shared?.elsewhere(p.session) === true) {
         offFar ??= shared.onOutput(tellJoined);
@@ -207,8 +230,13 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
       if (there !== undefined) { await o.shared!()!.close(there, p.terminalId); joined.delete(p.terminalId); far.delete(p.terminalId); return { ok: true }; }
       const agent = agentTab(conn, p.terminalId) ?? fromThere(conn, p);
       if (agent !== undefined) { agent.close(p.terminalId); joined.delete(p.terminalId); return { ok: true }; }
+      const hadTab = conn.follows.has(tabKey(p.terminalId));
       conn.follows.get(tabKey(p.terminalId))?.();
       conn.follows.delete(tabKey(p.terminalId));
+      if (conn.role === "remote" && hadTab && !owners.has(p.terminalId)) {
+        phoneSessions.get(conn)?.delete(p.terminalId);
+        return { ok: true };
+      }
       mine(conn, p.terminalId);
       await closeOne(p.terminalId);
       return { ok: true };
