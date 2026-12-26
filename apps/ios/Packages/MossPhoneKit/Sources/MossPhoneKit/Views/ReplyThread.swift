@@ -137,7 +137,7 @@ struct ThreadOver: View {
                 VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
                     if let first = messages.first {
                         Text(TimeText.chatDivider(at: first.at, now: now ?? Int64(Date().timeIntervalSince1970 * 1000))).font(.caption).foregroundStyle(Theme.subtle)
-                            .frame(maxWidth: .infinity).padding(.top, 20).padding(.bottom, 12).opacity(ground ? 1 : 0)
+                            .frame(maxWidth: .infinity).padding(.top, Self.edge - 28).padding(.bottom, 12).opacity(ground ? 1 : 0)
                     }
                     ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
                         VStack(alignment: m.role == .user ? .trailing : .leading, spacing: 3) {
@@ -213,6 +213,8 @@ struct ThreadOver: View {
             return (m.id, min(max(from, above), below) - to.minY)
         })
     }
+    /// How far down the page's soft edge reaches.
+    static let edge: CGFloat = 92
     static func place(of piece: String, in message: String) -> String { message + "/" + piece }
     /// The bubble that is held to be answered stays in sight, however long its message is.
     private func sight(_ page: ScrollViewProxy) {
