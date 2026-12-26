@@ -97,7 +97,7 @@ describe("it steps aside for an agent's press", () => {
     const at = (x: number, y: number) => ({ x, y });
     expect(clearPlace(SMALL, [at(200, 200)], AREA)).toBeUndefined();
     expect(clearPlace(SMALL, [at(1200, 500)], AREA)).toEqual({ ...SMALL, x: 16 });
-    expect(clearPlace(SMALL, [at(1200, 500), at(100, 700)], AREA)).toEqual({ ...SMALL, y: 41 });
+    expect(clearPlace(SMALL, [at(1200, 500), at(100, 700)], AREA)).toEqual({ ...SMALL, x: 16, y: 41 });
   });
 
   test("the engine hears that it is there, on a Mac with its number, and nothing of a window that isn't small", async () => {
