@@ -68,8 +68,8 @@ public actor FakeEngineClient: EngineClient {
         /// run commands, the mouse and keyboard).
         case appAccess
         case appAccessAll
-        /// A locked Mac that Alpha needs: with the password's field, and with one kept.
-        case unlockScreen, unlockKept
+        /// A locked Mac that Alpha needs: with the password's field, with one kept, and back after a wrong one.
+        case unlockScreen, unlockKept, unlockWrong
         /// What a bot proposes to connect: one in its conversation, and all of them.
         case connect
         case connectHistory
@@ -478,10 +478,12 @@ public actor FakeEngineClient: EngineClient {
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
-        case .unlockScreen, .unlockKept:
+        case .unlockScreen, .unlockKept, .unlockWrong:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-            cardList = [SampleData.unlockCard]
-            unlockable[SampleData.unlockCard.id] = scenario == .unlockScreen ? SampleData.unlockAbout : UnlockAbout(computer: "Delta", field: false, ask: SampleData.unlockAbout.ask, key: SampleData.unlockAbout.key)
+            var card = SampleData.unlockCard
+            if scenario == .unlockWrong { card.fields["reason"] = .text("That isn't Delta's password. Nothing was typed.") }
+            cardList = [card]
+            unlockable[SampleData.unlockCard.id] = scenario != .unlockKept ? SampleData.unlockAbout : UnlockAbout(computer: "Delta", field: false, ask: SampleData.unlockAbout.ask, key: SampleData.unlockAbout.key)
         case .browserAsks, .browserRefused, .browserPermissions:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.browserCards[scenario == .browserAsks ? 0 : scenario == .browserRefused ? 1 : 2]]

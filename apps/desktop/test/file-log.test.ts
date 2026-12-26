@@ -304,6 +304,7 @@ const REDUCED: [string, string][] = [
   [`sealed: answer refused at handler (${SECRET})`, "sealed: answer refused at handler"],
   [`sealed: answer refused (${SECRET})`, "sealed: answer refused (reason not kept)"],
   [`sealed: core refused answer (${SECRET})`, "sealed: the core refused an answer"],
+  ["sealed: the password wasn't taken", "sealed: the password wasn't taken"],
   [`sealed: answer accepted for ${CARD}`, "sealed: an answer was accepted"],
   [`sealed: the key for ${CARD}`, "sealed: the person pressed the key that allows a card"],
   [`sealed: the key for ${CARD} did nothing (its button isn't showing)`, "sealed: the key that allows a card did nothing"],
@@ -504,7 +505,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 223, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 224, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
