@@ -12,6 +12,7 @@ For a signature, read the name on each call and save the text with the new entry
 A rename then affects only later entries.
 
 ```ts
+if (!("tools" in api) || !api.tools) throw new Error("This host has no tool caller information");
 const caller = await api.tools.currentCaller();
 const signature = caller.botName ?? caller.bot ?? (caller.sessionKind === "coding" ? "MOSS Code" : "Agent");
 ```
