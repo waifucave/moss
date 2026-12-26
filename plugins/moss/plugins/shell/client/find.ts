@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // What the search window finds, and in what order: pure, so 1,000 sessions are narrowed while the person types and a test can say how long it takes.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 
@@ -104,7 +105,7 @@ export function when(at: number, now: number): string {
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days} days ago`;
   const d = new Date(at);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+  return d.toLocaleDateString(windowLanguage(), { month: "short", day: "numeric", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
 }
 
 const SHOWN: Readonly<Record<FoundKind, number>> = { session: 6, project: 4, file: 5, routine: 4, setting: 5, action: 5 };
