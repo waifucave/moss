@@ -4,7 +4,7 @@
 import { lastLines, screenOf, type TerminalChunk, waitsForPerson } from "@waifucave/moss-plugin-sdk/terminal-screen";
 import { WINDOWS_MARKS } from "@waifucave/moss-plugin-sdk/shell-line";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { IconPlay, IconTerminal } from "./icons";
+import { IconPlay, IconPrompt } from "./icons";
 import { CopyButton } from "./parts";
 import { S } from "./strings";
 import type { ConversationActions, RanLine } from "./types";
@@ -91,7 +91,7 @@ export function ShellLine({ at, line, language, onCopy, children }: { at: number
             {chunks.length > 0 && <pre className="cl-conv-shell__screen" role="group" aria-label={S.lineSays}><code>{chunks.map((c, i) => <span key={i} data-style={c.style}>{c.text}</span>)}</code></pre>}
             <div className="cl-conv-shell__end" role="status">{end}</div>
           </div>
-          {onOpenTerminal !== undefined && <button type="button" className="cl-conv-action" aria-label={S.openTerminal} title={S.openTerminal} onClick={() => onOpenTerminal(tab.id)}><IconTerminal /></button>}
+          {onOpenTerminal !== undefined && <button type="button" className="cl-conv-action" aria-label={S.openTerminal} title={S.openTerminal} onClick={() => onOpenTerminal(tab.id)}><IconPrompt /></button>}
         </div>
       )}
       {tab !== undefined && waits && onOpenTerminal !== undefined && <button type="button" className="cl-conv-shell__type" onClick={() => onOpenTerminal(tab.id, true)}>{S.typeInTerminal}</button>}

@@ -144,6 +144,8 @@ export const S = {
   toolOpenDiff: (path: string) => `Open the diff for ${path}`,
   toolShowDetails: "Show details",
   showTasks: "Show background tasks",
+  /** Beside a step whose command still runs in the background: the way to what it prints. */
+  viewLiveOutput: "View live output",
   toolHideDetails: "Hide details",
 
   // Approvals.

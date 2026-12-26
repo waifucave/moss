@@ -42,6 +42,7 @@
     "./own-address": "./src/api/own-address.ts",
     "./plain": "./src/plain-text.ts",
     "./session-words": "./src/session-words.ts",
+    "./work-labels": "./src/ui/work-labels.ts",
     "./own-day": "./src/own-day.ts",
     "./chat-versions": "./src/chat-versions.ts",
     "./sealed-look": "./src/sealed-look.ts",

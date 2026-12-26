@@ -11,6 +11,16 @@
       "client/styles.css"
     ]
   },
+  "settings": {
+    "sections": {
+      "type": "string",
+      "title": "The order of the overview's sections",
+      "description": "Kept by the overview when you move one of its sections, the same in every session. Clear it to put them back.",
+      "default": "",
+      "scope": "account",
+      "hidden": true
+    }
+  },
   "capabilities": [
     "sessions.read",
     "computers.read",

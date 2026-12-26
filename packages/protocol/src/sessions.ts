@@ -594,6 +594,8 @@ export const SessionTask = z.object({
   steps: z.boolean().optional(),
   /** What it printed can be read (`session.taskOutput`). */
   output: z.boolean().optional(),
+  /** The step of the session's conversation that started this command, by its call (`tool_call.callId`), where the agent said so. */
+  step: utf16(128, 1).optional(),
   /** Work a connector does for the session. It travels as a `command` with this mark, so that a window, a phone or an environment from
    *  before it shows an ordinary background task. */
   connector: z.literal(true).optional(),
@@ -964,8 +966,8 @@ export const SESSIONS_METHODS = {
   sessionTaskOutput: defineMethod({
     name: "session.taskOutput", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: z.object({ id: SessionId, task: utf16(128, 1) }),
-    result: z.object({ text: utf16(200_000), cut: z.boolean() }),
-    doc: "What one of a session's background commands printed so far, its last 200,000 characters (`cut`: there is more before them).",
+    result: z.object({ text: utf16(200_000), cut: z.boolean(), /** What it runs, where the agent said so. */ command: utf16(8_000).optional() }),
+    doc: "What one of a session's background commands runs, and what it printed so far, its last 200,000 characters (`cut`: there is more before them).",
   }),
   sessionServers: defineMethod({
     name: "session.servers", owner: "D", roles: ["app", "cli", "layer", "remote"], capability: "conversation.*",
@@ -1043,6 +1045,16 @@ export const SESSIONS_METHODS = {
     params: SessionParams,
     result: z.object({ messages: z.array(utf16(80, 1)).max(3) }),
     doc: "What the person might write next to a coding session's agent: one to three short messages for the box, made after an answer by the light model that writes titles, once an answer and only when asked for. None while the agent works or waits for the person, for an answer older than half an hour, or without such a model. Nothing is sent: a press puts one into the box.",
+  }),
+  sessionLabels: defineMethod({
+    name: "session.labels", owner: "D", roles: ["app", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({
+      id: SessionId, /** Tool calls and tasks of `session.tasks`, by their ids there. */ of: z.array(utf16(160, 6).regex(/^(call|task):/)).min(1).max(100),
+      /** Begins on those that have none yet, where one may be made; without it only what is there already. */ make: z.literal(true).optional(),
+    }),
+    result: z.object({ labels: z.array(z.object({ of: utf16(160, 6), label: utf16(40, 1) })).max(100), /** Being made now: asked again in a moment. */ making: z.array(utf16(160, 6)).max(100) }),
+    doc: "Two to five words for a coding session's work where a list would show a cut-off command or prompt: a background command, an agent, a step the agent gave no words for. Made by the light model that writes titles on the session's own provider, one small request each and at most 20 an hour in a session, kept with the session; it answers at once and never waits for the model. None for an outside agent's session, while titles are off, or for words that are short already: the plain text stands.",
   }),
   sessionContext: defineMethod({
     name: "session.context", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",

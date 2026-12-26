@@ -10,6 +10,7 @@
     "./release": "./src/release.ts",
     "./engine-launch": "./src/engine-launch.ts",
     "./updater": "./src/updater.ts",
+    "./engine-gone": "./src/engine-gone.ts",
     "./test-feed": "./src/test-feed.ts",
     "./app-log": "./src/app-log.ts",
     "./stall-watch": "./src/stall-watch.ts",

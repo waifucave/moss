@@ -71,7 +71,7 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     fireEvent.click(account);
     expect([...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Settings", "Usage"]);
     // The window's own key stands beside it.
-    expect(["⌘ ,", "Ctrl+,"]).toContain(document.querySelector("[role=menuitem] .cl-menu__end")!.textContent!);
+    expect(["⌘,", "Ctrl+,"]).toContain(document.querySelector("[role=menuitem] .cl-menu__end")!.textContent!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
     expect([h.onOpenSettings.mock.calls.length, document.querySelector("[role=menu]")]).toEqual([2, null]);
     fireEvent.click(account);

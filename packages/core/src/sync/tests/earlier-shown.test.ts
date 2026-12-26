@@ -237,6 +237,40 @@ describe("what an environment set aside stays in the person's view until it is c
     expect(calls).toBe(ups);
   }, 30_000);
 
+  test("a link that goes while both ask each other what they have: the one whose question it cut starts nothing more until the link is back, and then one catch-up", async () => {
+    const w = await together();
+    const laptop = w.c.devices.get("Laptop")!, studio = w.c.devices.get("Studio")!, sync = w.syncs.get("Laptop")!, other = w.syncs.get("Studio")!;
+    const cut = async () => {
+      w.c.net.partition(laptop.key.publicKey, studio.key.publicKey);
+      await waitFor("the link down", () => ![laptop, studio].some((d) => d.transport.links().some((l) => l.up)));
+    };
+    await cut();
+    // The laptop's question waits here until the link has gone again; the studio's is answered.
+    const connect = laptop.transport.connect.bind(laptop.transport), gate = Promise.withResolvers<void>();
+    laptop.transport.connect = async (...a: Parameters<typeof connect>) => {
+      const link = await connect(...a), request = link.request.bind(link);
+      link.request = (async (method: string, ...rest: [unknown]) => { if (method === "sync.heads") await gate.promise; return request(method, ...rest); }) as typeof link.request;
+      return link;
+    };
+    const own = sync.catchUpFrom.bind(sync), its = other.catchUpFrom.bind(other);
+    let calls = 0, answered = false;
+    sync.catchUpFrom = (peer) => { calls++; return own(peer); };
+    other.catchUpFrom = (peer) => { const p = its(peer); p.then(() => { answered = true; }, () => {}); return p; };
+    await w.meet();
+    await waitFor("the studio's question answered", () => answered);
+    expect(calls).toBe(1);
+    await cut();
+    gate.resolve();
+    await waitFor("the laptop's own question failed", () => w.logs.some((l) => l.startsWith("Laptop [sync] catching up from")));
+    await Bun.sleep(50);
+    expect(calls).toBe(1);
+    laptop.transport.connect = connect;
+    await w.meet();
+    await w.turn("Laptop", "two", 2);
+    await waitFor("the studio's copy", () => conversation(w.host("Studio")).includes("two"));
+    expect(calls).toBe(2);
+  }, 30_000);
+
   test("a clean hand-over: the old runner's last record, written as it hears the studio runs the bot now, reaches the studio in order, with nothing set aside", async () => {
     const w = await together();
     // The laptop still runs the bot and writes; in the same moment it hears the lease moved (the studio not switched yet).

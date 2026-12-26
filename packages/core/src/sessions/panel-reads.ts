@@ -22,6 +22,7 @@ import { osOpen } from "./reply-file-door";
 import { keptContext, windowOf } from "./context-kept";
 import type { SessionRecord } from "../contracts/session-host";
 import type { NextMessages } from "./next-messages";
+import type { WorkLabels, WorkRef } from "./work-labels";
 import { sessionWork, type SessionWorkService } from "./work/rpc";
 
 export { DIFF_PLUGIN_CAPABILITY, phoneDiff } from "./work/rpc";
@@ -67,6 +68,8 @@ export interface SessionPanelDeps {
   };
   /** What the person might write next (`next-messages.ts`); absent, none. */
   nextMessages?: Pick<NextMessages, "of">;
+  /** Short labels for its work (`work-labels.ts`); absent, none. */
+  labels?: Pick<WorkLabels, "of">;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
   open?(path: string, reveal: boolean): Promise<void>;
   /** Where the programs a folder opens in are looked for, and how one is started; a test's own. */
@@ -164,6 +167,11 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
     [M.sessionNextMessages.name]: handler(M.sessionNextMessages, async ({ id }, ctx) => {
       requireUser(ctx, "ask for next messages");
       return { messages: waiting(id) ? [] : await deps.nextMessages?.of(id) ?? [] };
+    }),
+
+    [M.sessionLabels.name]: handler(M.sessionLabels, async ({ id, of, make }, ctx) => {
+      requireUser(ctx, "ask for labels");
+      return waiting(id) ? { labels: [], making: [] } : await deps.labels?.of(id, of as WorkRef[], make === true) ?? { labels: [], making: [] };
     }),
 
     [M.sessionContext.name]: handler(M.sessionContext, async ({ id, parts }) => {

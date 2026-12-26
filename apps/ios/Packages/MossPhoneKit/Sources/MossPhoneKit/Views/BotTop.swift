@@ -60,6 +60,8 @@ struct BotTopBar: View {
     @Environment(\.windowControls) private var windowControls
     @Environment(\.botControls) private var controls
     static let faceSize: CGFloat = 64
+    /// The free room under the name's capsule, part of the bar.
+    static let foot: CGFloat = 14
     /// The face starts this far above the safe area; the round buttons beside it are level with its middle.
     private static let lift: CGFloat = -6
     /// How far under the safe area those buttons start: the side panel's own top button stands at the same height.
@@ -140,7 +142,7 @@ struct BotTopBar: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
-        .padding(.top, Self.lift).padding(.bottom, 14)
+        .padding(.top, Self.lift).padding(.bottom, Self.foot)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bot-top")

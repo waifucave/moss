@@ -26,6 +26,10 @@ export interface MessageContext {
   many?: ManyAtWork;
   /** Opens the background tasks, where each of the many agents and its stop stand. */
   onOpenTasks?: () => void;
+  /** The calls whose command still runs in the background, each with its task's id. */
+  live?: ReadonlyMap<string, string>;
+  /** Opens the background tasks with this one unfolded. */
+  onOpenTask?: (task: string) => void;
   /** The sessions of the project this conversation leads, by id: each one's name and how it stands. */
   members?: Readonly<Record<string, MemberLive>>;
   /** The session plans, and goes on with this level once its plan is started. */
@@ -54,6 +58,8 @@ export interface MessageContext {
   environment?: string;
   /** The connectors with a picture of their own, by the name their tools go by (`mcp__<name>__…`): where the app serves it. */
   connectors?: Readonly<Record<string, string>>;
+  /** Short labels for steps with no words of their own, and how a row asks for them. */
+  stepLabels?: import("./work-labels").StepLabels;
   /** Every step stands open at first (the view "all"). */
   stepsOpen?: boolean;
   /** Which replies a new session can go on from: any that is finished (`before`: the message the running turn answers), or the last alone (`only`). */

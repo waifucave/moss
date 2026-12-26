@@ -333,7 +333,9 @@ describe("the rest of the class: a native call that can wait on the main thread"
       // It waited out the busy timeout (on the performance clock), and the block says so.
       expect(Math.max(...longest)).toBeGreaterThanOrEqual(250);
       const block = said.find((l) => l.includes("the event loop was blocked"))!;
-      expect(block).toMatch(/a sync call was under way in it: sqlite routines (?:Statement\.all|query) 0\.\d s at /);
+      // As long as it really waited: a slow machine sleeps past the 300 ms (1.3 s on a runner, 2026-12-26).
+      const told = /a sync call was under way in it: sqlite routines (?:Statement\.all|query) (\d+\.\d) s at /.exec(block)?.[1];
+      expect(Math.abs(Number(told) * 1000 - Math.max(...longest))).toBeLessThanOrEqual(51);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

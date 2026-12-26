@@ -6,7 +6,7 @@
 /** A run of output in one style. */
 export interface TerminalChunk {
   text: string;
-  style?: "error" | "warning" | "success" | "prompt" | "dim" | "bold" | "link";
+  style?: "error" | "warning" | "success" | "prompt" | "dim" | "bold" | "link" | "magenta";
 }
 
 type Style = TerminalChunk["style"];
@@ -24,8 +24,8 @@ export function kept(raw: string, data: string): string {
 
 interface Pen { bold: boolean; dim: boolean; line: boolean; color?: Style }
 const styleOf = (p: Pen): Style => p.color ?? (p.line ? "link" : p.dim ? "dim" : p.bold ? "bold" : undefined);
-/** The panel's styles for the eight colours that say something; blue, magenta and cyan are no more than emphasis here. */
-const COLOURS: Record<number, Style> = { 1: "error", 2: "success", 3: "warning", 4: "prompt", 5: "prompt", 6: "prompt" };
+/** The panel's styles for the eight colours that say something; blue and cyan are no more than emphasis here. */
+const COLOURS: Record<number, Style> = { 1: "error", 2: "success", 3: "warning", 4: "prompt", 5: "magenta", 6: "prompt" };
 
 function pen(p: Pen, codes: string): Pen {
   const n = codes === "" ? [0] : codes.split(/[;:]/).map(Number);

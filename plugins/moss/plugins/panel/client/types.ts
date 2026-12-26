@@ -9,6 +9,8 @@ export type SessionAgentStatus = "running" | "needs-you" | "completed" | "failed
 export interface SessionTaskRow {
   id: string;
   title: string;
+  /** The whole command or task, where the title is a short label for it. */
+  full?: string;
   backend: string;
   status: SessionAgentStatus;
   /** A command, not an agent. */
@@ -37,7 +39,7 @@ export interface SessionTaskRow {
 
 /** One step of a task, and all that one holds. */
 export interface TaskStep { id: string; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number }
-export interface TaskInside { steps: TaskStep[]; /** Earlier steps than these. */ more: number; tasks: SessionTaskRow[]; output?: { text: string; cut: boolean } }
+export interface TaskInside { steps: TaskStep[]; /** Earlier steps than these. */ more: number; tasks: SessionTaskRow[]; output?: { text: string; cut: boolean; /** What it runs. */ command?: string } }
 
 export interface TasksPanelProps {
   tasks: SessionTaskRow[];
@@ -59,6 +61,8 @@ export interface TasksPanelProps {
   tools?: HTMLElement | null;
   /** Opens the page a command serves, in the panel's browser. */
   onOpenAddress?: (url: string) => void;
+  /** One the person asked to see (a step's "View live output"): it is unfolded and brought into sight, each ask (`n`) once. */
+  openTask?: { id: string; n: number };
   /** The gallery's pictures only. */
   initiallyOpen?: string;
 }
@@ -84,6 +88,9 @@ export interface SessionViewProps {
   /** The session's kind; a coding session's when absent. A bot's tab (and a side thread) draws only the agents
    *  and outputs. */
   kind?: SessionKind;
+  /** The order of its sections, by their names (`order.ts`), and where a new one is kept; without that none can be moved. */
+  order?: readonly string[];
+  onOrder?: (order: string[]) => void;
   /** Its agents and tasks: the coding agents (ACP) it runs, and its background tasks. */
   agents?: SessionTaskRow[];
   /** How many ran and are over, and the way to the panel that lists them all (a coding session's). */

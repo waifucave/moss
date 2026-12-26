@@ -11,6 +11,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, No
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
+import { engineGone } from "@waifucave/moss-app-release/engine-gone";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -290,16 +291,7 @@ let updater: Updater | undefined;
 const installs = new InstallGate(mossInstallGateDeps({
   client: () => connection.client,
   stopApp: () => { presence.stop(); connection.stop(); },
-  engineGone: async () => {
-    const until = Date.now() + 15_000;
-    while (Date.now() < until) {
-      const c = await dial(daemonEndpoint(home), 500);
-      if (c === undefined) return;
-      c.close();
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    log("updater: the engine was still answering after 15 s; installing anyway");
-  },
+  engineGone: () => engineGone({ home, log: (line) => log(line), answers: async () => { const c = await dial(daemonEndpoint(home), 500); c?.close(); return c !== undefined; } }),
   install: (relaunch) => updater?.install(relaunch) ?? false,
   recover: (relaunch, why) => {
     log(`updater: ${why}; ${relaunch ? "starting again" : "quitting"}`);

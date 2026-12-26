@@ -466,7 +466,9 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", "session-environment": ".cl-composer", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-waits": "[data-over-waits]", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
-  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-tab-cross": ".cl-tabs__scroll", "look-note": ".cl-conv-approval__note", "look-note-left": ".cl-conv-left-note", "look-note-left-long": ".cl-conv-left-note", "look-note-open": ".cl-conv__unit[data-pending]", "look-tab-cross-panel": ".cl-window__panel .cl-panel-tabs", "look-outputs": ".cl-library__cell", "look-output-open": ".cl-library__beside", "look-answer": ".cl-conv-bot", "look-agent-terminal": ".cl-term", "look-agent-terminal-closed": ".cl-panel-toggle[data-news]", "look-proposed": ".cl-conv-proposal", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-new-running": ".cl-conv", "look-new-done": ".cl-conv", "look-new-line": ".cl-conv-new", "look-pins": ".cl-session__pin", "look-next": ".cl-composer__next", "look-question-menu": ".cl-conv-ask", "look-every-step": ".cl-conv-tools__calls", "look-nested": ".cl-sidebar__scroll", "look-account": ".cl-sidebar__scroll", "look-changes-files": ".cl-diff", "look-changes-menu": ".cl-diff", "look-panel-start": "[data-panel-option=diff]", "look-bell-card": ".cl-bell__button", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]", "look-float": "[data-panel-float]:not(:disabled)", "look-float-empty": "[data-panel-float]:disabled",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-live": ".cl-conv-tools__live", "look-live-open": ".cl-conv-tools__live", "look-live-printed": ".cl-conv-tools__live", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-tab-cross": ".cl-tabs__scroll", "look-note": ".cl-conv-approval__note", "look-note-left": ".cl-conv-left-note", "look-note-left-long": ".cl-conv-left-note", "look-note-open": ".cl-conv__unit[data-pending]", "look-tab-cross-panel": ".cl-window__panel .cl-panel-tabs", "look-outputs": ".cl-library__cell", "look-output-open": ".cl-library__beside", "look-answer": ".cl-conv-bot", "look-agent-terminal": ".cl-term", "look-agent-terminal-closed": ".cl-panel-toggle[data-news]", "look-proposed": ".cl-conv-proposal", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-new-running": ".cl-conv", "look-new-done": ".cl-conv", "look-new-line": ".cl-conv-new", "look-pins": ".cl-session__pin", "look-next": ".cl-composer__next", "look-question-menu": ".cl-conv-ask", "look-every-step": ".cl-conv-tools__calls", "look-nested": ".cl-sidebar__scroll", "look-account": ".cl-sidebar__scroll", "look-changes-files": ".cl-diff", "look-changes-menu": ".cl-diff", "look-panel-start": "[data-panel-option=diff]", "look-bell-card": ".cl-bell__button", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]", "look-float": "[data-panel-float]:not(:disabled)", "look-float-empty": "[data-panel-float]:disabled",
+  "labels-plain": ".cl-session__task", "labels-made": ".cl-session__task",
+  "sections-grip": '[data-section="outputs"]', "sections-own": '.cl-session__section:first-child[data-section="changes"]',
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-device-away": ".cl-settings__card", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   library: ".cl-library__cell", "library-file": ".cl-conv-file:not([data-small])", archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
@@ -692,7 +694,9 @@ const README_SCREEN: ScreenConfig = {
   start: { route: { route: "agent", params: { session: "shop-orders" } }, tabs: ["shop-orders", "shop-checkout"], panels: ["files", "diff"] },
   world: {
     ownSessions: true, extraSessions: SHOP_SESSIONS, transcripts: { "shop-orders": { items: SHOP_ITEMS } }, changes: SHOP_CHANGES, models: CURRENT_MODELS.map(({ detail, ...m }) => ({ ...m, provider: detail, efforts: ["low", "medium", "high"] })),
-    beside: { id: "moss-code", branches: "answer", sideChats: true }, answers: { "session.tasks": () => ({ tasks: [], running: 0, finished: 0 }), "session.servers": () => ({ servers: [] }) },
+    beside: { id: "moss-code", branches: "answer", sideChats: true }, answers: { "session.tasks": () => ({ tasks: [], running: 0, finished: 0 }), "session.servers": () => ({ servers: [] }),
+      // No plan's name beside the person's: in the README it would read as one of MOSS's.
+      "usage.plans": () => ({ readings: [{ source: "codex", computer: "Studio", window: "weekly", usedPercent: 43, resetsAt: NOW + 3 * 86_400_000, readAt: NOW }] }) },
   },
 };
 const MODEL_PILL = ".cl-composer [data-model]", ADD = '.cl-composer button[aria-label="Add"]', DOTS = '[data-session-menu="session-panels"]';
@@ -760,12 +764,70 @@ const inputStory = (scene: "alone" | "plan" | "later" | "back"): ScreenConfig =>
     ...(scene === "back" ? { act: { kind: "press", target: ".cl-conv-input__go", closes: ".cl-conv__jump" } } : {}),
   };
 };
+/** The overview beside a conversation, its sections in an order of the person's. */
+const sections = (more: Partial<ScreenConfig> = {}, order?: string): ScreenConfig => { const c = code(["session"], LONG_ITEMS); return { ...c, world: { ...c.world, ...(order === undefined ? {} : { settings: { sections: order } }) }, ...more }; };
+/** Commands and a task their agent gave no words for: what a list shows of them until each has its short label, and then. */
+const RAW_STEPS = ["cd ~/projects/garden && bun install --frozen-lockfile && bun test src/beds --timeout 20000", "grep -rn \"wateringDays\" src --include='*.ts' | grep -v test | sort | uniq -c"];
+const RAW_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 2), "Do the garden beds still pass their tests?"),
+  tool(at(0, 15, 2), { callId: "raw-0", name: "Bash", command: RAW_STEPS[0], detail: RAW_STEPS[0], output: "31 pass" }),
+  bot(at(0, 15, 3), "They do. Next, where the watering days are read:"),
+  tool(at(0, 15, 3), { callId: "raw-1", name: "Bash", command: RAW_STEPS[1], detail: RAW_STEPS[1], output: "4 src/beds.ts" }),
+  bot(at(0, 15, 4), "Only the beds read them, so the change stays in one file."),
+];
+const RAW_TASKS = [["raw-a", "command", "cd ~/projects/garden && bun run dev --port 5173 --host 127.0.0.1", 26], ["raw-b", "agent", "Go through every page of the garden planner and list the pictures that are larger than they are shown", 9], ["raw-c", "command", "Watch the build", 3]] as const;
+const RAW_LABELS: Record<string, string> = { "call:raw-0": "Run the garden bed tests", "call:raw-1": "Find the watering days", "task:raw-a": "Start the dev server", "task:raw-b": "List oversized pictures" };
+const labels = (made: boolean): ScreenConfig => { const c = code(["session"], RAW_ITEMS); return { ...c, world: { ...c.world, settings: { sections: "tasks,environment" }, answers: {
+  "session.tasks": () => ({ tasks: RAW_TASKS.map(([id, kind, title, minutes]) => ({ id, kind, title, state: "running", startedAt: Date.now() - minutes * 60_000, failed: 0, canStop: true })), running: 3, finished: 0 }),
+  "session.labels": (p: unknown) => ({ labels: made ? (p as { of: string[] }).of.flatMap((of) => (RAW_LABELS[of] === undefined ? [] : [{ of, label: RAW_LABELS[of] }])) : [], making: [] }),
+} } }; };
+/** A command that waits in the background, one the person ran from the reply, and the plan's note: with the panel shut, and with the background tasks open at that very task. */
+const POSTER_LINE = 'cd "/Users/sam/projects/print shop/poster" && bun run login && bun run deliver --paper matte && poster status';
+const POSTER_REPLY = `The poster is ready to print: two sides, the fold on the left and the same colours as last spring. It isn't sent yet, because only you can sign in at the print shop.\n\nPaste this into your terminal:\n\n\`\`\`bash\n${POSTER_LINE}\n\`\`\`\n\nIt opens the print shop in your browser to sign in and may ask once more before the poster is sent. After that it says when the poster will be printed.\n\nIf you'd rather only sign in, run \`bun run login\` and tell me when you're done. I'll do the rest, unless the print shop asks for a code.`;
+const WAIT_COMMAND = `for i in $(seq 1 60); do p=$(curl -s https://print.example/orders/poster-24/proof | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["state"], d["sheet"]["size"])' 2>/dev/null); case "$p" in ready*) echo "proof: $p"; exit 0;; esac; sleep 15; done; echo "no proof after 15 minutes: $p"`;
+const POSTER_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 2), "Send the poster to the print shop and tell me when its proof is there."),
+  tool(at(0, 15, 2), { callId: "poster-0", name: "Bash", about: "Check the sign-in and the poster's pages", detail: "bun run check", output: "2 pages" }),
+  bot(at(0, 15, 3), POSTER_REPLY),
+  tool(at(0, 15, 6), { callId: "poster-1", name: "Bash", about: "Read the print shop's answer", detail: "poster status", output: "signed in" }),
+  bot(at(0, 15, 6), "Your sign-in worked, but the print shop wants one more yes before it prints: press Enter in that terminal, then agree on the page. I'll watch for the proof and tell you here."),
+  tool(at(0, 15, 7), { callId: "poster-2", name: "Bash", about: "Wait for the proof to appear at the print shop", detail: WAIT_COMMAND, output: "background task t-1 started" }),
+  bot(at(0, 15, 7), "The check runs in the background for up to 15 minutes. There's nothing else for you to do after you agree."),
+];
+const POSTER_SAID = ["\u001b[1mprint\u001b[0m \u001b[35mnotice\u001b[0m Sign in on https://print.example/", "\u001b[1mprint\u001b[0m \u001b[35mnotice\u001b[0m keys that skip the second sign-in are limited for new orders and for changes to an account. How to prepare: https://print.example/help/keys-second-sign-in", "Sign in at:", "https://print.example/sign-in?next=/sign-in/cli/3f1c07aa-52d9-4e0b-8a61-7c44e0b1d2f9", "Press ENTER to open in the browser..."].join("\r\n");
+const poster = (panels: string[], more: Partial<ScreenConfig> = {}, printed = ""): ScreenConfig => ({
+  start: { route: { route: "agent", params: { session: "session-poster" } }, tabs: ["session-poster"], panels },
+  world: {
+    transcripts: { "session-poster": { items: POSTER_ITEMS } },
+    terminalSays: { tab_poster: POSTER_SAID },
+    extraSessions: [{
+      id: "session-poster", kind: "coding", computer: "Studio", backend: "Codex", title: "How the poster gets to the print shop, and what to check first", status: "idle", startedAt: NOW - 60_000, updatedAt: NOW - 30_000, root: "home/Studio/projects/poster", branch: "main", model: "openai/gpt-6", effort: "high", level: "automatic",
+      waiting: { tasks: 1, children: 0 }, terminals: [{ id: "tab_poster", title: "Send the poster", running: true, line: { seq: 4, at: POSTER_REPLY.indexOf("```") } }],
+    } as SessionView],
+    answers: {
+      "session.tasks": () => ({ tasks: [
+        { id: "t-1", kind: "command", title: "Wait for the proof to appear at the print shop", state: "running", startedAt: Date.now() - 41_000, failed: 0, canStop: true, output: true, step: "poster-2" },
+        ...Array.from({ length: 12 }, (_, i) => ({ id: `d-${i}`, kind: "command", title: `Print page ${i + 1} small`, state: i % 4 === 1 ? "failed" : "done", startedAt: Date.now() - 900_000, endedAt: Date.now() - 880_000 + i, failed: 0, canStop: false, output: true })),
+      ], running: 1, finished: 12 }),
+      "session.taskOutput": () => ({ text: printed, cut: false, command: WAIT_COMMAND }),
+      "usage.plans": () => ({ readings: [{ source: "Codex", computer: "Studio", plan: "Pro", window: "weekly", usedPercent: 94, readAt: NOW, resetsAt: NOW + 5 * 86_400_000 }] }),
+    },
+  },
+  ...more,
+});
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "look-live", title: "A command that waits in the background", notes: "1512 × 950. Its step says what it waits for and leads to what it prints. Under the reply's own command, the last lines of its terminal; over the box, the plan's note in one row.", config: poster([]) },
+  { id: "look-live-open", title: "The same, opened from the step", notes: "1512 × 950. View live output was pressed: the background tasks beside the conversation, that task unfolded with its command and what it printed. The conversation is narrow: the plan's note in three lines, signs alone under the box.", config: poster([], { act: { kind: "press", target: ".cl-conv-tools__live" } }) },
+  { id: "look-live-printed", title: "The same once it printed something", notes: "1512 × 950. What it prints stands under its command and goes on by itself.", config: poster([], { act: { kind: "press", target: ".cl-conv-tools__live" } }, "proof: drawing\nproof: drawing\nproof: colours checked\n") },
   { id: "look-input", title: "A question in a reply", notes: "The reminder stands just over the box.", config: inputStory("alone") },
   { id: "look-input-plan", title: "A question and the plan", notes: "The plan row sits between the reminder and the box.", config: inputStory("plan") },
   { id: "look-input-later", title: "A question several messages back", notes: "Later work leaves the decision open.", config: inputStory("later") },
   { id: "look-input-back", title: "Back at the question", notes: "A press brings the question into view. The way back to the end is above the reminder.", config: inputStory("back") },
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: { ...code(["session"], LONG_ITEMS), bell: [{ id: "agent-lint", title: "Lint warnings", minutes: 6 }] } },
+  { id: "sections-grip", title: "The pointer on a section's heading", notes: "1512 × 950. The grip at the heading's end, which moves the section.", config: sections({ act: { kind: "hover", target: '[data-section="outputs"] .cl-session__heading' } }) },
+  { id: "sections-own", title: "The sections in the person's own order", notes: "1512 × 950. The changes and the background tasks first, where it runs last.", config: sections({}, "changes,tasks,outputs,connectors,pins,agents,environment") },
+  { id: "labels-plain", title: "Commands with no words of their agent's", notes: "1512 × 950. Until a label is made, and where none can be: the start of the command or of the task, and that a command ran.", config: labels(false) },
+  { id: "labels-made", title: "The same with their short labels", notes: "1512 × 950. A few words for each; the whole command is in the tooltip and in the opened step.", config: labels(true) },
   { id: "owner-files", title: "Like the annotated shot: the files panel open", notes: "1512 × 950. The conversation beside the files panel, no file open; the sidebar's material and the title bar's blur are what the annotations point at.", config: code(["files"], LONG_ITEMS) },
   ...([["update", "An update to install, over the account and its plan", { state: "ready" }], ["update-waiting", "The update waits for an agent", { state: "waiting", agents: 1, bots: 0 }]] as const).map(([id, title, update]) => (
     { id: `look-${id}`, title, notes: "1512 × 950. At the foot of the sidebar: the update's row, the line, the person's name with the plan's word, and the ring of what is used of it.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, answers: { "app.update": () => update } } } })),

@@ -342,7 +342,7 @@ export function fenceSearchOutput(name: string, output: unknown, fence: FileFenc
     if (skipped) shownLines.push(SKIPPED_NOTE);
     return !dropped && !skipped ? undefined : shownLines.join("\n");
   }
-  let r: { files?: unknown; counts?: unknown; content?: unknown; skippedOversized?: unknown };
+  let r: { files?: unknown; counts?: unknown; content?: unknown; skippedOversized?: unknown; total?: unknown };
   try {
     r = JSON.parse(output) as typeof r;
   } catch {
@@ -365,7 +365,11 @@ export function fenceSearchOutput(name: string, output: unknown, fence: FileFenc
   if (Array.isArray(r.skippedOversized)) r.skippedOversized = r.skippedOversized.filter(shown);
   if (r.counts !== null && typeof r.counts === "object" && !Array.isArray(r.counts)) r.counts = Object.fromEntries(Object.entries(r.counts).filter(([f]) => shown(f)));
   if (Array.isArray(r.content)) r.content = r.content.filter((row: unknown) => shown((row as { file?: unknown } | null)?.file));
-  if (dropped && typeof r.skippedOversized === "number") delete (r as Record<string, unknown>)["skippedOversized"];
+  if (dropped) {
+    // Like Glob, never give the unfiltered total alongside a filtered page.
+    delete r.total;
+    if (typeof r.skippedOversized === "number") delete r.skippedOversized;
+  }
   if (skipped) (r as Record<string, unknown>)["note"] = SKIPPED_NOTE;
   return dropped || skipped ? JSON.stringify(r) : undefined;
 }

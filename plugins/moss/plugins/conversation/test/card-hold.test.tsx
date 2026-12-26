@@ -23,6 +23,7 @@ beforeEach(() => {
   put("clientHeight", { get: () => VIEW });
   put("scrollTop", { get: () => top, set: (v: number) => { top = Math.max(0, Math.min(v, height() - VIEW)); } });
   put("getBoundingClientRect", { value(this: HTMLElement) {
+    if (!this.isConnected) return new DOMRect();
     if (this.matches(".cl-conv__stack")) return new DOMRect(0, stackAt, 600, VIEW - stackAt);
     const i = rows().findIndex((r) => r.contains(this));
     return i < 0 ? new DOMRect(0, 0, 600, VIEW) : new DOMRect(0, i * ROW - top, 600, ROW);
@@ -67,6 +68,22 @@ test("the reminder points to an offscreen card and stays out of the way of a vis
   fireEvent.scroll(view());
   expect(pill() === null).toBe(true);
   set([said(1), said(2), card("a")]);
+  expect(pill() === null).toBe(true);
+});
+
+test("a card in sight that is drawn anew brings no reminder", () => {
+  const input = { question: undefined, cards: 0, onGo: () => {}, onDismiss: () => {} };
+  const draw = (question?: NonNullable<ConversationViewProps["renderers"]>["question"]) => <ConversationView bot={{ id: "a", name: "Alpha" }} session="s_1" now={at(1000)} items={start} {...waiting} input={input}
+    onAnswerQuestion={() => undefined} {...(question ? { renderers: { question } } : {})} />;
+  const shown = render(draw());
+  top = 200;
+  fireEvent.scroll(view());
+  const pill = () => document.querySelector(".cl-conv-input");
+  expect(pill() === null).toBe(true);
+  const was = question();
+  shown.rerender(draw(() => <section data-kind="question" data-state="pending">Which one?</section>));
+  expect(question() === was).toBe(false);
+  fireEvent.scroll(view());
   expect(pill() === null).toBe(true);
 });
 

@@ -354,6 +354,8 @@ export interface WorldOptions {
   nextMessages?: string[];
   /** Of a session's transcript, how many of its last things come only once `arrivals` says so. */
   comes?: { session: string; items: number };
+  /** What a terminal that holds one command has said, by its tab. */
+  terminalSays?: Record<string, string>;
   /** Plugins beyond MOSS's own: their entries and components. */
   /** The projects the core lists, and what one of them could hand over first. */
   projects?: readonly ProjectView[];
@@ -431,6 +433,7 @@ const coreHandlers: Handlers = {
   "session.context": ({ id }) => (id === "s_alpha" ? { used: 0.31, tokens: 62_000, window: 200_000 } : { used: 0.14, tokens: 28_000, window: 200_000 }),
   "session.connectors": () => ({ total: 7, needSignIn: 1, items: SESSION_COLUMN.connectors?.items ?? [] }),
   "session.outputOpen": () => ({ ok: true }),
+  "session.labels": () => ({ labels: [], making: [] }),
   "session.tasks": ({ id }) => (id === "session-panels" ? { tasks: TASKS.map((t) => ({ id: t.id, kind: t.command ? "command" : "agent", title: t.title, state: t.status === "completed" ? "done" : t.status === "failed" ? "failed" : "running", startedAt: t.startedAt!, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed ?? 0, canStop: t.canStop === true, ...(t.session === undefined ? {} : { session: t.session }), steps: t.steps === true, output: t.output === true, ...(t.server ? { server: { url: t.server.url, computer: "Studio" } } : {}) })), running: 4, finished: 3 }
     : { tasks: TASK_INSIDE.tasks.map((t) => ({ id: t.id, kind: "command" as const, title: t.title, state: "running" as const, startedAt: t.startedAt!, failed: 0, canStop: true })), running: 1, finished: 0 }),
   "session.taskSteps": () => ({ steps: TASK_INSIDE.steps, more: TASK_INSIDE.more }),
@@ -638,7 +641,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
                 return later({ terminalId: id });
               },
               // A tab the session's agent opened, whose program asks the person something.
-              join: () => later({ data: [
+              join: (_session: string, id: string) => later({ data: options.terminalSays?.[id] ?? [
                 "$ bunx wrangler login", "Resolving dependencies", "Resolved, downloaded and extracted [34]", "Saved lockfile", "",
                 "\u001b[1mSign in to deploy the shop\u001b[0m", "The shop is put online under your own account. Nothing is uploaded", "before you are signed in, and you can sign out at any time.", "",
                 "  1  In the browser", "  2  With a token", "", "Which one? ",

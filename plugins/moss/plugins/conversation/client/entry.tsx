@@ -40,6 +40,8 @@ import { liveKindOfSecret } from "../src/live";
 import type { MemberLive, MessageSpotProps } from "./context";
 import { firstOf, keptAtEnd, readBack, reaches } from "./earlier";
 import { project, type CoreEvent } from "./project";
+import { useStepLabels } from "./work-labels";
+import { commandMoves, useLiveCommands } from "./live-output";
 import type { Fresh } from "./fresh";
 import type { ActionOutcome, ConversationItem, MadeEdit, MessageAction, QuestionAnswer, RanLine, SharedTime, TranscriptView } from "./types";
 
@@ -55,6 +57,10 @@ export interface ConversationEntryProps {
   opening?: () => ReactNode;
   /** Opens the panel of background tasks (the shell's, in a coding session). */
   onOpenTasks?: () => void;
+  /** It stands in front now. */
+  tasksShown?: boolean;
+  /** Opens it with one of them unfolded. */
+  onOpenTask?: (task: string) => void;
   /** A reply's own ways on (the shell's, in a coding session): a side chat about it, and a new session from it; `branchFrom` says from which. */
   onSideChat?: (about: string) => void;
   onBranch?: (seq: number) => void;
@@ -590,6 +596,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     () => (archived || !code || core === undefined || loadedFor !== props.session || seen?.session !== props.session ? undefined : { came, seen: seen.upTo, onSeen }),
     [archived, code, core, loadedFor, seen, came, onSeen, props.session],
   );
+  // The steps whose commands still run lead to what they print.
+  const live = useLiveCommands(archived || props.onOpenTask === undefined ? undefined : core, props.session, background.commands, useMemo(() => commandMoves(items as ConversationItem[]), [items]));
+  // A step whose agent gave it no words gets a few of a light model's, while its row is in sight.
+  const stepLabels = useStepLabels(archived ? undefined : core, props.session);
   // The view's clock (day labels, deadlines): read again when the transcript changed or the shared clock moved, never at every
   // render of this entry. A `Date.now()` in the props would be new each render, and the view would build its timeline and
   // draw every message again for it (the cost grows with the conversation: an owner's has hundreds).
@@ -695,8 +705,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(here ? { device: here } : {})}
         renderers={RENDERERS}
         agentStatus={shownStatus}
-        background={background}
+        background={live === undefined ? background : { ...background, live }}
         {...(props.onOpenTasks !== undefined ? { onOpenTasks: props.onOpenTasks } : {})}
+        {...(props.onOpenTask !== undefined ? { onOpenTask: props.onOpenTask } : {})}
+        {...(props.tasksShown === true ? { tasksShown: true } : {})}
         renderToolResult={(call, standard): ReactNode => (
           <Inner name="tool.result" spotKey={call.name} props={{ ...at, tool: call.name, item: call, ctx: {} }} fallback={standard} />
         )}
@@ -733,6 +745,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         })}
         onOpenFile={props.onOpenFile ?? (shownKind === "coding" && !archived && core !== undefined ? openPath : undefined)}
         show={show}
+        {...(archived || shownKind !== "coding" && shownKind !== "agent" ? {} : { stepLabels })}
         showEdits={shownKind === "coding" || shownKind === "agent"}
         {...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {})}
         {...(props.onOpenTerminal !== undefined ? { terminals: props.terminals ?? [], onOpenTerminal: props.onOpenTerminal } : {})}

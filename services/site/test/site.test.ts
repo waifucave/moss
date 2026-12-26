@@ -16,6 +16,8 @@ import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
 import { runCodeCommand } from "../../../packages/cli/src/code-cli";
 import { TASK_USAGE } from "../../../packages/cli/src/task/cli";
+import { LEVELS } from "../../../packages/protocol/src/common";
+import { opensAt } from "../../../packages/core/src/fence/open-level";
 import { TASK_LEVELS } from "../../../packages/cli/src/task/core";
 import { parseRoutine } from "../../../packages/core/src/routines/file";
 import { MOSS_PLUGIN_VERBS, runPluginCommand, runPluginDev, runPluginList } from "../../../packages/cli/src/moss-plugin-cli";
@@ -657,6 +659,18 @@ describe("the reference pages name what the SDK and the engine really have", () 
   });
 });
 
+describe("the sandbox page's levels", () => {
+  test("say of each level what the engine does at it, and no page says that every command is sandboxed", () => {
+    const docs = join(SITE_DIR, "content", "docs"), page = readFileSync(join(docs, "sandbox.md"), "utf8");
+    const names = { "read-only": "Read only", ask: "Ask before every action", "ask-risky": "Ask before risky actions", "accept-edits": "Ask before risky actions, edits allowed", automatic: "Fully automatic" } as const;
+    const rows = new Map([...page.matchAll(/^\| \*\*([^*]+)\*\*[^|]*\| ([^|]+) \|$/gm)].map((m) => [m[1]!, m[2]!]));
+    for (const level of LEVELS) expect([level, /^(No sandbox|The same)/.test(rows.get(names[level]) ?? "")]).toEqual([level, opensAt(level)]);
+    const every = /(every|each) (shell )?command a bot runs (goes|runs)|commands? (inside|in) (a|its|the) sandbox at every level|works on its own inside its sandbox/i;
+    for (const f of readdirSync(docs)) expect([f, every.test(readFileSync(join(docs, f), "utf8"))]).toEqual([f, false]);
+    expect(every.test(readFileSync(join(SITE_DIR, "src", "landing.ts"), "utf8"))).toBe(false);
+  });
+});
+
 describe("the sandbox page's network sentence", () => {
   test("holds in the fence's code on every system", () => {
     const src = (...p: string[]) => readFileSync(join(REPO_ROOT, "packages", "core", "src", ...p), "utf8");
@@ -676,6 +690,6 @@ describe("the sandbox page's network sentence", () => {
     expect(page).toContain("other bots' commands, can reach it too");
     // No grant gives a command the network.
     expect(src("approvals", "request-access.ts")).toContain("Network access for shell commands isn't available yet");
-    expect(page).toContain("No level, folder or saved rule opens the network to a command");
+    expect(page).toContain("No folder or saved rule opens the network to a sandboxed command");
   });
 });

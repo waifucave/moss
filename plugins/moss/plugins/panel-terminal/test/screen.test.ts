@@ -10,6 +10,8 @@ test("colours become the panel's styles, and nothing of a sequence is drawn", ()
   expect(screenOf(`${E}]0;shop\u0007${E}[1m$${E}[0m bun test\r\n${E}[32m3 pass${E}[39m\r\n${E}[31m1 fail${E}[0m ${E}[90m[12ms]${E}[0m`)).toEqual([
     { text: "$", style: "bold" }, { text: " bun test\n" }, { text: "3 pass", style: "success" }, { text: "\n" }, { text: "1 fail", style: "error" }, { text: " " }, { text: "[12ms]", style: "dim" },
   ]);
+  // A program's own mark in magenta reads apart from its words.
+  expect(screenOf(`${E}[35mnotice${E}[0m Sign in`)).toEqual([{ text: "notice", style: "magenta" }, { text: " Sign in" }]);
   expect(text(`${E}[38;5;196mred${E}[0m ${E}[48;2;1;2;3mon${E}[0m ${E}[?2004h${E}(Bplain`)).toBe("red on plain");
 });
 

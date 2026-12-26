@@ -1,5 +1,5 @@
 import { ToolIcon, hasToolMotion, toolIcon, type ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useDropWhole } from "../drop-whole";
 import type { MessageContext, MessageSpotProps } from "../context";
 import { hostOf } from "../format";
@@ -15,6 +15,7 @@ import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
 import { callWords, computerUse, connectorName, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
+import { isRaw, labelled } from "../work-labels";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
 export const MAX_OUTPUT_LINES = 16;
@@ -253,9 +254,19 @@ function CallRow({ call, start, first = false, opens, where, body, under, aside,
   );
 }
 
+/** The way to what a step's command prints, while it runs. */
+function LiveOutput({ task, ctx }: { task: string | undefined; ctx: MessageContext }) {
+  return task === undefined ? null : <button type="button" className="cl-conv-tools__live" onClick={() => ctx.onOpenTask!(task)}>{S.viewLiveOutput}</button>;
+}
+
 export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = false }: ToolRunProps) {
   // What the run is counted, named and opened by; a load under way still shows as work going on.
-  const calls = runSteps(item.calls);
+  const steps = runSteps(item.calls);
+  // Where a raw command would stand: a run's only step, and each step of an opened one. A folded run of several counts them.
+  const raw = line ? "" : (expanded ? steps : steps.length === 1 && !sendsAgent(steps[0]!) ? steps : []).filter(isRaw).map((c) => c.callId).join("\n");
+  const want = ctx.stepLabels?.want;
+  useEffect(() => (raw === "" ? undefined : want?.(raw.split("\n"))), [raw, want]);
+  const calls = steps.map((c) => labelled(c, ctx.stepLabels?.labels));
   const loading = item.calls.some((c) => c.loads === true && (c.status === "running" || c.status === "waiting"));
   const bodyId = useId();
   const status = runStatus(loading ? item.calls : calls);
@@ -267,7 +278,10 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   const reviewing = item.calls.some((c) => c.reviewing);
   const failed = calls.filter((c) => c.status === "failed").length;
   const own = calls.filter((c) => isOwnTool(c.name, ctx.botId));
-  const others = calls.filter((c) => !isOwnTool(c.name, ctx.botId));
+  // A command sent to the background goes on after its call: its step says so while it does, and leads to what it prints.
+  const liveOf = (c: ToolCall) => (ctx.onOpenTask === undefined ? undefined : ctx.live?.get(c.callId));
+  const said = (c: ToolCall): ToolCall => (liveOf(c) === undefined ? c : { ...c, status: "running" });
+  const others = calls.filter((c) => !isOwnTool(c.name, ctx.botId)).map(said);
   const apps = calls.filter((c) => c.app);
   const seen = calls.flatMap((c) => { const url = safeAsset(c.picture?.url); return url === undefined ? [] : [{ id: c.callId, url }]; });
   const kind = runIcon(loading ? item.calls : calls);
@@ -278,6 +292,8 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others, false, ctx.atWork, ctx.many)}|${detail ?? ""}|${computer ?? ""}`);
   // A run of one call has nothing to choose from: opened, it shows the call's result at once.
   const alone = calls.length === 1;
+  // Of several commands that run, the one that began last; opened, each step has its own.
+  const live = expanded && !alone && !line ? undefined : calls.map(liveOf).findLast((t) => t !== undefined);
   // The row of many agents at work leads to them; there is nothing in the call itself to read.
   const toTasks = alone && ctx.many?.call === calls[0]!.callId ? ctx.onOpenTasks : undefined;
   function action(call: ToolCall, nested = false): ReactNode {
@@ -300,12 +316,13 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
           {call.command === undefined && (call.edits?.length ?? 0) < 2 && ((!nested && alone) || callWords(call) === undefined) && <CallDetail call={call} ctx={ctx} />}
           <DiffChip call={call} ctx={ctx} />
           {away(call.computer) && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer!)}</span>}
+          {!(alone && !nested) && <LiveOutput task={liveOf(call)} ctx={ctx} />}
           {ctx.atWork?.has(call.callId) === true && <span className="cl-conv-tools__working">{S.agentAtWork}</span>}
           {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
         </>}
       >
           <RunMark name={toolIcon(call.tool ?? call.name)} status={call.status} picture={pictureOf([call], ctx)} row />
-          <CallWords call={call} ctx={ctx} nested={nested} alone={!nested && alone} />
+          <CallWords call={said(call)} ctx={ctx} nested={nested} alone={!nested && alone} />
       </CallRow>
     );
   }
@@ -339,10 +356,18 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
         {reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
         {status === "running" && !line && item.since !== undefined && <Elapsed key={item.since} since={item.since} now={ctx.now} />}
         <Counts added={lines.added} removed={lines.removed} />
-        <span className="cl-conv-chevron" aria-hidden="true">
-          <IconChevron />
-        </span>
+        {live === undefined && (
+          <span className="cl-conv-chevron" aria-hidden="true">
+            <IconChevron />
+          </span>
+        )}
       </button>
+      {live !== undefined && (
+        <>
+          <LiveOutput task={live} ctx={ctx} />
+          <span className="cl-conv-chevron" aria-hidden="true" onClick={onToggle}><IconChevron /></span>
+        </>
+      )}
       {/* What the run looked at, small, at the row's end: the opened run has each with its path. A press opens it, as the words do. */}
       {!expanded && seen.length > 0 && (
         <span className="cl-conv-tools__pictures" aria-hidden="true" onClick={onToggle}>

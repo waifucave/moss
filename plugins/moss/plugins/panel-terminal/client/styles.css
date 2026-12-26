@@ -100,7 +100,7 @@
   color: var(--moss-color-success);
 }
 
-.cl-term__chunk[data-style="prompt"] {
+.cl-term__chunk:is([data-style="prompt"], [data-style="magenta"]) {
   color: var(--moss-color-accent-text);
 }
 

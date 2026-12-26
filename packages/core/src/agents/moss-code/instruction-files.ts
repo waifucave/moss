@@ -3,7 +3,7 @@
 //
 // Only their text goes in. The runtime's own sources (`settingSources`) stay off: with them a folder's settings, plugins and tool servers
 // would load too.
-import { open, stat } from "node:fs/promises";
+import { lstat, open, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { neutralizeReminderTags } from "../../agent/context";
 import { storeHomeFor } from "../../agent/paths";
@@ -75,6 +75,10 @@ export async function instructionFilesText(o: InstructionFilesInput): Promise<st
   for (const folder of foldersOf(o.root)) {
     for (const name of INSTRUCTION_NAMES) {
       const path = join(folder, name);
+      // Most folders have none. A negative directory lookup costs one asynchronous call,
+      // while deciding access to each candidate resolves every denied place. Don't follow
+      // a link here. Every file we might open still goes through the full check below.
+      if (await lstat(path).then(() => false, (err: NodeJS.ErrnoException) => err.code === "ENOENT")) continue;
       const f = o.refused(path) ? undefined : await read(path);
       if (f === undefined) continue;
       if (f.text !== "") parts.push(section(path, f, "Read the file for the rest."));

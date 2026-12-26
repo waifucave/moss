@@ -72,7 +72,8 @@ const KEPT: string[] = [
   "pair: this app is ahead of the engine (0.126.0); only the release door is open",
   "pair: the daemon doesn't serve usage.list yet; the app runs without it and asks again",
   "pair: setting up the connection failed; given up after 4 tries",
-  "updater: the daemon was still answering after 15000 ms; installing anyway",
+  "updater: the engine was still answering after 15 s; installing anyway",
+  "updater: the engine was still closing after 15 s; installing anyway",
   "leaving: 3 answer(s) to the app's pages were still going out; stopped after 52 ms",
   "leaving: 3 answer(s) to the app's pages were still going out; 1 still are after 800 ms",
   "release: the engine wasn't put under the home; this app starts its own copy",
@@ -276,7 +277,7 @@ const REDUCED: [string, string][] = [
   [`pair: reloading the registry failed: ${SECRET}`, "pair: reloading the registry failed"],
   [`pair: transferring notification settings failed: ${SECRET}`, "pair: transferring notification settings failed"],
   [`pair: usage.list failed: ${SECRET}`, "pair: usage.list failed"],
-  [`updater: the daemon was still answering after 15000 ms; ${SECRET}`, "updater: the daemon was still answering; installing anyway"],
+  [`updater: the engine was still closing after 15 s; ${SECRET}`, "updater: the engine was still there; installing anyway"],
   [`release: this app's record was not written: ${SECRET}`, "release: this copy of MOSS Code was not recorded"],
   [`release: looking for release 0.125.0: failed (${SECRET})`, "release: looking for release 0.125.0: failed"],
   [`release: the engine did not take release.bring: ${SECRET}`, "release: the engine did not take release.bring"],
@@ -507,7 +508,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 225, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 224, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
@@ -524,7 +525,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "leaving.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 17 });
+    expect(counts).toEqual({ "engine-gone.ts": 1, "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "leaving.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 17 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

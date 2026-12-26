@@ -261,7 +261,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
           {item.detail && <span className="cl-menu__detail">{item.detail}</span>}
         </span>
         {item.value && <span className="cl-menu__value">{item.value}</span>}
-        <span className="cl-menu__end" aria-hidden="true">{item.on !== undefined ? <span className="cl-menu__switch" data-on={item.on || undefined}><span /></span> : item.submenu || item.opens ? <IconChevronRight /> : item.leads ? <IconLeads /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : item.hotkey === "Backspace" ? backspaceSign() : item.hotkey ?? item.shortcut ?? null}</span>
+        <span className="cl-menu__end" aria-hidden="true">{item.on !== undefined ? <span className="cl-menu__switch" data-on={item.on || undefined}><span /></span> : item.submenu || item.opens ? <IconChevronRight /> : item.leads ? <IconLeads /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : item.hotkey === "Backspace" ? backspaceSign() : item.hotkey ?? (item.shortcut === undefined ? null : <span className="cl-menu__keys" data-signs={/^[⌃⌥⇧⌘]/.test(item.shortcut) || undefined}>{item.shortcut}</span>)}</span>
       </button>
     );
   };

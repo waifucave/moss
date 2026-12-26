@@ -198,7 +198,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       id: t.id.slice(0, 128), kind: t.kind, title: t.title.split("\n")[0]!.slice(0, 300) || "Background command", failed: 0, canStop: t.endedAt === undefined && t.stop !== undefined,
       state: t.endedAt === undefined ? "running" as const : t.failed === true ? "failed" as const : "done" as const,
       startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.connector === true ? { connector: true as const } : t.kind === "command" ? { output: true } : {}),
-      ...noteOf(t),
+      ...noteOf(t), ...(t.step === undefined ? {} : { step: t.step.slice(0, 128) }),
       ...(t.agents === undefined ? {} : { many: { running: t.agents.running, finished: t.agents.finished } }), ...(t.of === undefined ? {} : { of: t.of.slice(0, 128) }),
       ...(t.endedAt === undefined && servers.has(t.id) ? { server: { url: servers.get(t.id)!, computer: v.computer, ...(t.inside === true ? { inside: true } : {}) } } : {}),
     }));

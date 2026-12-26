@@ -11,6 +11,7 @@ import { connectCard } from "../../../../packages/core/src/registry/ok-cards";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_BOT_FACE } from "../../../../packages/core/src/bots/default-bot";
 import { noInternetCard } from "../../../../packages/core/src/local-model/card";
 import { retentionCard } from "../../../../packages/core/src/model-retention";
 import { MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
@@ -75,11 +76,11 @@ export function botId(name: string): string {
   return name.toLowerCase();
 }
 
-/** The next time it is `hour`:`minute` on a day `days` allows (0 Sunday), after `now`. */
+/** The next time it is `hour`:`minute` on a day `days` allows (0 Sunday), after `now`; at least an hour away, since in the minute before it a routine's time reads "now". */
 function nextAt(now: number, hour: number, minute: number, days: readonly number[] = [0, 1, 2, 3, 4, 5, 6]): number {
   const d = new Date(now);
   d.setHours(hour, minute, 0, 0);
-  while (d.getTime() <= now || !days.includes(d.getDay())) d.setDate(d.getDate() + 1);
+  while (d.getTime() <= now + 3_600_000 || !days.includes(d.getDay())) d.setDate(d.getDate() + 1);
   return d.getTime();
 }
 
@@ -376,6 +377,15 @@ export const PAGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" he
 // ---------------------------------------------------------------------------------------------
 
 export const README_BOTS: readonly FixtureBot[] = [
+  // The bot the app comes with, first (core's `default-bot.ts` has its name and face); the picture of its conversation (`readme-chat`).
+  {
+    name: "MOSS", mood: "idle", ago: 0, model: "anthropic/claude-opus-5-6", face: DEFAULT_BOT_FACE, talk: [
+      ["user", "Which train should I take to Porto on Friday?"],
+      ["bot", "There are three direct ones.\n\n| Leaves | Arrives | Price |\n|---|---|---|\n| 8:05 | 11:10 | €24 |\n| 9:35 | 12:40 | €31 |\n| 12:05 | 15:10 | €19 |\n\nI'd take the 9:35. You arrive in time for lunch."],
+      ["user", "Good. Put it in the trip plan"],
+      ["bot", "Done. The museum moves to the afternoon."],
+    ],
+  },
   {
     name: "Juniper", mood: "asking", ago: 1, model: "anthropic/claude-opus-5-6",
     instructions: "You plan trips. Book nothing without asking, keep receipts in the Travel folder, prefer window seats.", talk: [

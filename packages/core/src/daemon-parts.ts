@@ -28,7 +28,7 @@ import { PutAway } from "./deletion/put-away";
 import { refusedSessionRecords, tombstoneProblem } from "./deletion/tombstones";
 import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
 import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import { LEVELS, SESSIONS_METHODS, type AgentDefView, type Caller, type Level, type TabInputEvent, type TabView, PHONE_FILES_FEATURE } from "@waifucave/moss-protocol";
+import { LEVELS, SESSIONS_METHODS, type AgentDefView, type Caller, type Level, type SessionTask, type TabInputEvent, type TabView, PHONE_FILES_FEATURE } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
@@ -131,6 +131,7 @@ import { usageMethods } from "./usage/rpc";
 import { listedBackendOf, MOSS_BACKEND } from "./runtime-sdk/turn-loop/only-backends";
 import type { DurableSessionHost } from "./sessions/durable-host";
 import { type LightWriter, NextMessages } from "./sessions/next-messages";
+import { WorkLabels } from "./sessions/work-labels";
 import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-reads";
 import { sessionSearch, type OldSession } from "./sessions/search-rpc";
 import type { GhRunner } from "./sessions/work/github";
@@ -253,6 +254,8 @@ export interface DaemonBotsInput {
   connectorTasks?: BotSideOptions["connectorTasks"];
   /** The light model that writes titles, for a coding session's suggested next messages; absent, there are none. */
   lightWriter?: LightWriter;
+  /** The same on a session's own provider alone, for the labels of its work; absent, there are none. */
+  labelWriter?: LightWriter;
   /** The person's session icons: the one store the settings sync reads too. */
   icons?: BotSideOptions["icons"];
   /** What the person says about their projects: the one store its own sync reads too, and the model that suggests what a new one hands over. */
@@ -1348,6 +1351,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             remember: (id, hint) => s.host.rememberInput(id, hint),
             view: (id) => s.host.get(id), history: (id, o) => s.host.history(id, o), length: (id) => s.host.length(id), now: () => input.clock.now(), light: b.lightWriter, warn: (line) => log(`[sessions] ${line}`),
             modelOf: (v) => (v.backend === undefined || listedBackendOf(v.backend) === MOSS_BACKEND ? v.model : undefined),
+          }) }),
+          ...(b.labelWriter === undefined ? {} : { labels: new WorkLabels({
+            home: input.mossHome, view: (id) => s.host.get(id), history: (id, o) => s.host.history(id, o), length: (id) => s.host.length(id), now: () => input.clock.now(), light: b.labelWriter, warn: (line) => log(`[sessions] ${line}`),
+            tasks: async (id) => (await wired.service.handlers[SESSIONS_METHODS.sessionTasks.name]!({ id }, { caller: { kind: "user", client: "app" } } as MethodContext) as { tasks: SessionTask[] }).tasks,
+            modelOf: (v) => (v.backend === undefined || listedBackendOf(v.backend) === MOSS_BACKEND ? { model: v.model } : undefined),
           }) }),
           ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
           agentWindowOf: (id) => agents?.manager.windowOf(id),

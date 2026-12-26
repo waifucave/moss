@@ -88,7 +88,7 @@ export function MenuPlace({ opener, beside, width, over = false, whole = false, 
       setAt({ left: Math.max(8, Math.min(edge - of.left + 4, of.width - 8 - width)), top: Math.max(BAR, besideRow(r, h, of, "below") - of.top) });
       return;
     }
-    setAt({ left: whole ? r.left - of.left : Math.max(8, r.right - of.left - Math.min(width, r.width)), top: menuTop(r, h, of) });
+    setAt({ left: whole ? r.left - of.left : Math.max(8, r.right - of.left - Math.min(width, r.width)), top: Math.max(BAR, menuTop(r, h, of) - (whole ? 2 : 0)) });
   }, [row, host, width, whole, past, size]);
   return createPortal(
     <div ref={box} className="cl-sidebar__menu" data-over={over || undefined} data-row={whole || undefined} style={at === undefined ? { ...room, visibility: "hidden" } : { ...room, left: at.left, top: at.top, width: past ? width : whole ? row?.clientWidth : Math.min(width, row?.clientWidth ?? width) }}>{children}</div>,

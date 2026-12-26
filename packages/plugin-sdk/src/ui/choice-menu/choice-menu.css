@@ -6,7 +6,7 @@
 .cl-menu,
 .cl-menu-shadow {
   box-shadow: var(--cl-menu-shadow,
-    0 8px 20px light-dark(color-mix(in srgb, var(--moss-plugin-moss-scrim) 55%, transparent), var(--moss-plugin-moss-scrim)),
+    0 8px 20px light-dark(color-mix(in srgb, var(--moss-plugin-moss-scrim) 55%, transparent), color-mix(in srgb, var(--moss-plugin-moss-scrim) 62%, transparent)),
     0 1px 4px light-dark(color-mix(in srgb, var(--moss-plugin-moss-scrim) 30%, transparent), color-mix(in srgb, var(--moss-plugin-moss-scrim) 60%, transparent)));
 }
 
@@ -144,6 +144,12 @@
   min-width: 14px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
+}
+
+/* Keys written with signs (a Mac's) stand a little apart. */
+.cl-menu__keys[data-signs] {
+  margin-right: -2px;
+  letter-spacing: 2px;
 }
 
 /* A row with nothing at its end keeps no room for it: the menu is as wide as its words. */

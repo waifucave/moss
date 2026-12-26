@@ -1161,7 +1161,7 @@ button.cl-tab--start[data-selected] {
 .cl-tasks-one {
   --cl-conv-edge: 28px;
   --cl-composer-edge: 15px;
-  --cl-composer-foot: 38px;
+  --cl-composer-foot: 40px;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -1170,6 +1170,10 @@ button.cl-tab--start[data-selected] {
 
 .cl-tasks-one .cl-conv__column {
   padding-inline: 11px;
+}
+
+.cl-tasks-one .cl-composer__field {
+  padding-left: 5.5px;
 }
 
 .cl-tasks-one__head {
@@ -2620,7 +2624,7 @@ button.cl-tab--start[data-selected] {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 11px;
+  margin-bottom: 13px;
   padding: 0 16px;
 }
 

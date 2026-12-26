@@ -128,7 +128,7 @@
 
 .cv-start__field::placeholder,
 .cv-start__name::placeholder {
-  color: var(--moss-composer-placeholder);
+  color: light-dark(var(--moss-composer-placeholder), color-mix(in srgb, var(--moss-composer-text) 48%, transparent));
 }
 
 .cv-start__row,

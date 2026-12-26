@@ -2,8 +2,9 @@
 import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { LABEL_AFTER } from "@waifucave/moss-plugin-sdk/work-labels";
 import { lasted } from "../client/Elapsed";
 import { SessionColumn, SessionTasks } from "../client/entry";
 import { CONNECTOR_WAIT, GATHER, SERVER_WAIT } from "../client/tasks";
@@ -334,6 +335,25 @@ describe("the session column", () => {
     { id: "old", kind: "command", title: "Build", state: "failed", startedAt: now - 9_000_000, endedAt: now - 9_000_000 + 8_100_000, failed: 0, canStop: false, output: true },
   ];
 
+  test("a raw command and an agent's long task get a short label once it is made, the whole of it in the tooltip; short names ask for none", async () => {
+    const was = LABEL_AFTER.ms;
+    LABEL_AFTER.ms = 10;
+    try {
+      const raw = "cd packages/shop && bun install --frozen-lockfile && bun run dev --port 5173";
+      const task = (id: string, title: string) => ({ id, kind: "command", title, state: "running", startedAt: Date.now(), failed: 0, canStop: true });
+      const { of } = mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onOpenPanel: () => undefined }} />, [SESSIONS[0]!], {
+        "session.tasks": () => ({ tasks: [task("cmd", raw), task("two", "Watch the build")], running: 2, finished: 0 }),
+        "session.labels": ({ make }: { make?: true }) => ({ labels: make ? [{ of: "task:cmd", label: "Start the shop's server" }] : [], making: [] }),
+      });
+      await act(() => settle());
+      expect(screen.getByRole("button", { name: `Stop ${raw}` })).toBeTruthy();
+      await act(async () => { await Bun.sleep(40); });
+      expect(screen.getByRole("button", { name: /^Start the shop's server/ }).getAttribute("title")).toBe(raw);
+      expect(screen.getByRole("button", { name: "Stop Start the shop's server" })).toBeTruthy();
+      expect(of("session.labels")).toEqual([{ id: "code-1", of: ["task:cmd"] }, { id: "code-1", of: ["task:cmd"], make: true }]);
+    } finally { LABEL_AFTER.ms = was; }
+  });
+
   test("the overview shows the few that run, with how long and a stop, and the way to the panel that has them all", async () => {
     const panels: string[] = [];
     const more = ["a", "b", "c"].map((id) => ({ id, kind: "command", title: `Watch ${id}`, state: "running", startedAt: now - 19_860_000, failed: 0, canStop: false }));
@@ -373,7 +393,10 @@ describe("the session column", () => {
     const { of, say } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: list, running: 2, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }), "session.clearTasks": () => ({ ok: true }) });
     await act(() => settle());
     const texts = () => [...document.querySelectorAll(".cl-tasks__card")].map((e) => e.textContent);
-    expect([...document.querySelectorAll(".cl-tasks__head h3")].map((e) => e.textContent)).toEqual(["Running 2", "Finished 1"]);
+    expect([...document.querySelectorAll(".cl-tasks__head h3")].map((e) => e.textContent)).toEqual(["Running 2", "Finished 1 · 1 failed"]);
+    // While something runs the finished ones wait behind their count.
+    expect(texts()).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: /^Finished 1/ }));
     expect(texts()).toEqual(["Lint2 failed1m 09s", "Dev server9s", "BuildFailed2h 15m 00s"]);
     fireEvent.click(screen.getByRole("button", { name: "Stop Dev server" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop Lint" }));
@@ -387,6 +410,48 @@ describe("the session column", () => {
     list.splice(1, 1);
     await say({ ...CODE, waiting: { tasks: 0, children: 1 } });
     expect([of("session.tasks").length, texts().length]).toEqual([asked + 1, 1]);
+  });
+
+  test("the one a step's \"View live output\" asks for is unfolded, whether the list stands already or not, each ask once; one that is over by then too", async () => {
+    const row = (id: string, more: object = {}) => ({ id, kind: "command" as const, title: `Watch ${id}`, state: "running" as const, startedAt: Date.now() - 9_000, failed: 0, canStop: true, output: true, ...more });
+    const over = { state: "done" as const, endedAt: Date.now(), canStop: false };
+    const list = [row("t-1"), row("t-2"), row("t-3", over)];
+    let ask: (id: string, n: number) => void = () => undefined;
+    const Asked = () => { const [openTask, set] = useState({ id: "t-2", n: 1 }); ask = (id, n) => set({ id, n }); return <SessionTasks props={{ session: "code-1", openTask }} />; };
+    const { of } = mount(() => <Asked />, [CODE], { "session.tasks": () => ({ tasks: list, running: 2, finished: 1 }), "session.taskOutput": ({ task }: { task: string }) => ({ text: `${task} says`, cut: false }) });
+    await act(() => settle());
+    const open = () => [...document.querySelectorAll(".cl-tasks__card[data-open]")].map((e) => e.querySelector(".cl-tasks__name")!.textContent);
+    expect([open(), document.querySelector(".cl-tasks__output")?.textContent, of("session.taskOutput")[0]]).toEqual([["Watch t-2"], "t-2 says", { id: "code-1", task: "t-2" }]);
+    fireEvent.click(screen.getByRole("button", { name: /^Watch t-2/ }));
+    expect(open()).toEqual([]);
+    await act(async () => { ask("t-2", 2); await settle(); });
+    expect(open()).toEqual(["Watch t-2"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Watch t-2/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Finished 1" }));
+    await act(async () => { ask("t-3", 3); await settle(); });
+    expect([open(), screen.getByRole("button", { name: /^Finished 1/ }).getAttribute("aria-expanded")]).toEqual([["Watch t-3"], "true"]);
+    await act(async () => { ask("gone", 4); await settle(); });
+    expect(open()).toEqual(["Watch t-3"]);
+  });
+
+  test("an unfolded command shows what it runs, whole, then what it printed, read again as it comes; the finished ones wait behind their count, which says how many failed", async () => {
+    const list = [{ id: "t-1", kind: "command" as const, title: "Wait for the proof", state: "running" as "running" | "done", startedAt: Date.now() - 41_000, failed: 0, canStop: true, output: true, endedAt: undefined as number | undefined },
+      ...["done", "failed", "failed"].map((state, i) => ({ id: `d-${i}`, kind: "command" as const, title: `Print ${i}`, state, startedAt: 1, endedAt: 2, failed: 0, canStop: false, output: true }))];
+    let text = "";
+    const command = "for i in 1 2 3; do\n  sh ask.sh && break\ndone";
+    const { say } = mount(() => <SessionTasks props={{ session: "code-1" }} />, [CODE], { "session.tasks": () => ({ tasks: list, running: 1, finished: 3 }), "session.taskOutput": () => ({ text, cut: false, command }) });
+    await act(() => settle());
+    const heads = () => [...document.querySelectorAll(".cl-tasks__head h3")].map((e) => e.textContent);
+    expect([heads(), document.querySelectorAll(".cl-tasks__card").length]).toEqual([["Running 1", "Finished 3 · 2 failed"], 1]);
+    fireEvent.click(screen.getByRole("button", { name: /^Wait for the proof/ }));
+    await act(() => settle());
+    const inside = () => [...document.querySelector(".cl-tasks__inside")!.children].filter((e) => e.textContent !== "").map((e) => e.textContent);
+    expect(inside()).toEqual([`$ ${command}`, "No output yet"]);
+    text = "asked once\n\u001b[32masked twice\u001b[0m";
+    await say({ ...CODE, waiting: { tasks: 1, children: 1 } });
+    expect([inside(), document.querySelector(".cl-tasks__output [data-style=success]")?.textContent]).toEqual([[`$ ${command}`, "asked once\nasked twice"], "asked twice"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Finished 3/ }));
+    expect([heads()[1], document.querySelectorAll(".cl-tasks__card").length]).toEqual(["Finished 3", 4]);
   });
 
   test("where the window has a place for it the bin stands there, beside the tabs; while a transcript is open, nowhere", async () => {

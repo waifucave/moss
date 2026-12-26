@@ -1136,6 +1136,10 @@ li:first-child > .cl-settings__group {
   padding: 0 8px;
 }
 
+[data-code-settings] .cl-settings__search-input::placeholder {
+  color: light-dark(var(--moss-color-text-placeholder), color-mix(in srgb, var(--moss-color-text) 48%, transparent));
+}
+
 [data-code-settings] .cl-settings__search > svg[data-moss-icon] {
   flex: none;
   width: 18px;

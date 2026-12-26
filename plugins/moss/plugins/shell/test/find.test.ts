@@ -30,6 +30,7 @@ describe("finding", () => {
     ], words);
     expect(things.map((x) => [x.id, x.title, x.detail])).toEqual([["b", "b", "Harbour · Beta is offline"], ["c", "Untitled session", "Archived"], ["a", "a", "garden"]]);
     for (const [q, id] of [["garden", "a"], ["harbour", "b"], ["beta", "b"], ["tides", "b"], ["archived", "c"]] as const) expect(ids(things, q)).toEqual([id]);
+    expect(sessionThings([v("p", { title: "Harbour", project: { id: "p", name: "Harbour" } })], words)[0]!.detail).toBe("");
     expect(projectThings([v("b", { project: { id: "b", name: "Harbour" } }), v("m", { project: { id: "b", name: "Harbour" } })]).map((p) => p.title)).toEqual(["Harbour"]);
   });
 

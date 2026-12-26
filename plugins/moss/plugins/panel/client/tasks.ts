@@ -3,6 +3,7 @@
 import type { PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
+import { tooLong } from "@waifucave/moss-plugin-sdk/work-labels";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { S } from "./strings";
 import type { SessionAgentStatus, SessionTaskRow, TaskInside, TaskStep } from "./types";
@@ -121,6 +122,13 @@ export function rowsOf(data: { tasks?: Tasks; agents: Session[]; here?: string }
   return [...agents, ...others].sort((a, b) => Number(isOver(a)) - Number(isOver(b)));
 }
 
+/** The rows whose title is a raw command or prompt, as `session.labels` names them. (A session it started has a title of its own.) */
+export const rawOnes = (rows: readonly SessionTaskRow[]): string[] => rows.filter((r) => r.session === undefined && tooLong(r.title)).map((r) => `task:${r.id}`);
+
+/** The rows with their short labels, where there are any: the whole words go into the tooltip. */
+export const withLabels = (rows: SessionTaskRow[], labels: ReadonlyMap<string, string>): SessionTaskRow[] =>
+  rows.map((r) => { const label = r.session === undefined ? labels.get(`task:${r.id}`) : undefined; return label === undefined ? r : { ...r, title: label, full: r.title }; });
+
 /** It runs no more: its end is known, or its own state says so. */
 export const isOver = (t: SessionTaskRow): boolean => t.endedAt !== undefined || !["running", "needs-you"].includes(t.status);
 
@@ -130,7 +138,7 @@ export async function readInside(core: CoreClient, session: string, t: SessionTa
   const [steps, own, output] = await Promise.all([
     t.steps ? quiet(core.call("session.taskSteps", { id: session, task, limit: 200 }) as Promise<{ steps: TaskStep[]; more: number }>) : undefined,
     t.session !== undefined ? quiet(core.call("session.tasks", { id: t.session }) as Promise<Tasks>) : undefined,
-    t.output ? quiet(core.call("session.taskOutput", { id: session, task }) as Promise<{ text: string; cut: boolean }>) : undefined,
+    t.output ? quiet(core.call("session.taskOutput", { id: session, task }) as Promise<NonNullable<TaskInside["output"]>>) : undefined,
   ]);
   return { steps: steps?.steps ?? [], more: steps?.more ?? 0, tasks: t.agents ?? (own?.tasks ?? []).map((x) => rowOf(x)), ...(output ? { output } : {}) };
 }

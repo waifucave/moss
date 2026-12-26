@@ -331,7 +331,7 @@
   display: block;
   flex: none;
   width: 100%;
-  margin-top: 0;
+  margin-top: 3px;
   padding: 9px 12px;
   line-height: 20px;
   resize: vertical;
@@ -339,7 +339,7 @@
 
 .cv-project__name > input::placeholder,
 .cv-project__text::placeholder {
-  color: var(--moss-color-text-placeholder);
+  color: light-dark(var(--moss-color-text-placeholder), color-mix(in srgb, var(--moss-color-text) 48%, transparent));
 }
 
 .cv-project__label {
@@ -348,9 +348,12 @@
   font-size: var(--moss-font-size-control);
 }
 
-.cv-project .cl-over__body > .cv-project__label:not(:first-child),
 .cv-project .cl-over__body > .cv-project__context {
   margin-top: 20px;
+}
+
+.cv-project .cl-over__body > .cv-project__label:not(:first-child) {
+  margin-top: 17.5px;
 }
 
 .cv-project__label small,

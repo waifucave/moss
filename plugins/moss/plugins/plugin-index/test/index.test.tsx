@@ -271,7 +271,7 @@ describe("the Plugins page: what is installed", () => {
     expect(groupNames()).toEqual(["Needs you", "Your plugins", "Popular plugins"]);
     expect(names("Popular plugins")).toHaveLength(8);
     expect([known("site-0").querySelector(".cl-plugin-index__letter")?.textContent, known("site-0").querySelector("img")]).toEqual(["S", null]);
-    expect(known("site-0").textContent).toContain("Finds your notes.Connector · mcp.site-0.example");
+    expect(known("site-0").textContent).toContain("Finds your notes.Connector\u2002·\u2002mcp.site-0.example");
     expect(known("site-0").textContent).not.toContain("login");
     // What has to be so at the maker's first is behind its question mark.
     expect([within(known("site-1")).queryByRole("button", { name: "More about this" }) !== null, within(known("site-0")).queryByRole("button", { name: "More about this" })]).toEqual([true, null]);

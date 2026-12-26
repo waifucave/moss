@@ -167,7 +167,7 @@
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
-  color: var(--moss-color-text-muted);
+  color: var(--moss-color-text);
   cursor: pointer;
 }
 
@@ -182,7 +182,7 @@
 }
 
 .cl-browser__button:disabled {
-  color: var(--moss-color-text-placeholder);
+  color: color-mix(in srgb, var(--moss-color-text) 44%, transparent);
   cursor: default;
 }
 
@@ -210,7 +210,7 @@
   min-width: 0;
   height: 30px;
   margin: 0 -1px;
-  padding: 0 var(--moss-space-m);
+  padding: 0 10px;
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-medium);
   background: transparent;
