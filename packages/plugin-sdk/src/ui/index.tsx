@@ -26,7 +26,7 @@ import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
 import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession, type KeptHere } from "./bridge";
-import { EMPTY_STRINGS, translate } from "./strings";
+import { EMPTY_STRINGS, setWindowStrings, translate } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
 import { FaceCanvas, faceCss, makeBot } from "./faces";
@@ -130,6 +130,7 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
   };
   runtime = r;
   input.bridge.onMessage((m) => {
+    if (m.type === "strings") setWindowStrings(m.strings);
     if (m.type === "callback") {
       const fn = r.callbacks.get(m.child)?.get(m.id);
       if (fn !== undefined) {

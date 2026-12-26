@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // Settings on the runtime: the `main` entry keyed `settings`, which the shell shows as a dialog over the tab under it.
 // Only MOSS's own settings: the account, the devices, appearance (the theme plugin, the language), notifications,
 // the plugins with their states, OKs and logs, each computer's level, and the bots, which open in the bot editor.
@@ -102,7 +103,21 @@ const LANGUAGE_NAMES: Record<string, { native: string; name: string }> = {
   ja: { native: "日本語", name: "Japanese" },
   "pt-BR": { native: "Português (Brasil)", name: "Portuguese (Brazil)" },
 };
-const languageOf = (lang: string): Language => ({ id: lang, ...(LANGUAGE_NAMES[lang] ?? { native: lang, name: lang }) });
+export function languageOf(id: string): Language {
+  const known = LANGUAGE_NAMES[id];
+  const display = (locale: string, fallback: string) => {
+    try {
+      return new Intl.DisplayNames(locale, { type: "language", languageDisplay: "standard" }).of(id) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  return {
+    id,
+    native: known?.native ?? display(id, id),
+    name: windowLanguage().split("-")[0] === "en" && known ? known.name : display(windowLanguage(), known?.name ?? id),
+  };
+}
 
 interface Loaded {
   plugins: PluginSummary[];
@@ -569,7 +584,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   if (picking) {
     return (
       <LanguageChooser
-        languages={loaded?.languages ?? [languageOf("en-US")]}
+        languages={loaded?.languages.map(({ id }) => languageOf(id)) ?? [languageOf("en-US")]}
         current={values.language.id}
         onPick={(lang) => {
           setPicking(false);
