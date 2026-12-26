@@ -49,6 +49,9 @@ export class EngineCardRouter implements CardRouter {
   readonly #fronts = new Listeners<boolean>();
   #front = false;
   // lane HS: end
+  /** What the window in front shows changed (`watchSight`). */
+  readonly #sights = new Listeners<void>();
+  #sight = "";
 
   constructor(opts: { clock: Clock; ttlMs?: number; hostLive?: boolean }) {
     this.#clock = opts.clock;
@@ -139,7 +142,18 @@ export class EngineCardRouter implements CardRouter {
     const front = this.#focused() !== undefined;
     if (front !== this.#front) { this.#front = front; this.#fronts.emit(front); }
     // lane HS: end
+    const sight = JSON.stringify(this.#focused()?.w.showing ?? null);
+    if (sight !== this.#sight) { this.#sight = sight; this.#sights.emit(); }
   }
+
+  /** Whether the window in front shows this session. */
+  inSight(session: string): boolean {
+    const showing = this.#focused()?.w.showing;
+    return showing?.kind === "session" && showing.id === session;
+  }
+
+  /** Hears each change of what the window in front shows. */
+  watchSight(fn: () => void): Unsubscribe { return this.#sights.add(fn); }
 
   // lane HS: start
   /** Whether a window of the product is focused and visible now (by the same reports that place the cards). */

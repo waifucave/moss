@@ -16,6 +16,7 @@ import { ContractError } from "../contracts/common";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
+import { DESK_LEVELS, type DeskLevel } from "../notify/desk-notices";
 import { LOCAL_MODEL_LIMIT } from "../local-model/model";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
 
@@ -97,6 +98,8 @@ export interface SettingsSources {
     branchPrefix(): string; setBranchPrefix(text: string): Promise<void>;
     /** How much of its work a new session shows. */
     transcript(): TranscriptView; setTranscript(view: TranscriptView): Promise<void>;
+    /** What this computer's desktop tells the person of coding sessions. */
+    notices?(): DeskLevel; setNotices?(level: DeskLevel): Promise<void>;
   };
   setAgentsPerBot?(n: number): Promise<void>;
   /** Whether the person can talk with a session aloud here (`talks/service.ts`), and the switch. */
@@ -318,7 +321,7 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
     bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id) })),
     toolType: s.toolType?.(),
-    coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript() })),
+    coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript(), notices: s.coding!.notices?.() })),
   };
 }
 
@@ -472,6 +475,11 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       const view = TRANSCRIPT_VIEWS.find((v) => v.value === value)?.value;
       if (view === undefined) throw new ContractError("invalid", "New sessions show takes one of its choices");
       await c.setTranscript(view);
+    });
+    if (coding.notices !== undefined && c.setNotices) put({ id: "coding.notices", section: "notifications", apps: CODE, title: "Tell me about coding sessions", help: "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While you are at this computer, your phone stays quiet about it.", kind: "choice", choices: [...DESK_LEVELS], value: coding.notices, belongs: "computer", rule: "open" }, async (value) => {
+      const level = DESK_LEVELS.find((l) => l.value === value)?.value;
+      if (level === undefined) throw new ContractError("invalid", "Tell me about coding sessions takes one of its choices");
+      await c.setNotices!(level);
     });
   }
 

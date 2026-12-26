@@ -677,7 +677,9 @@ export const Settings = z.object({
     routines: z.enum(ROUTINES_OFFLINE).optional(),
   }).optional(),
   /** Coding sessions: what the branches MOSS names start with (none written: `moss/`), and how much of its work a new one shows (none written: the usual). */
-  coding: z.object({ branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional() }).optional(),
+  coding: z.object({ branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional(),
+    /** What this computer's desktop tells the person of coding sessions (`notify/desk-notices.ts`, `deskLevelFrom`). A plain string on purpose, as `computers.mode`. */
+    notices: z.string().max(32).optional() }).optional(),
   /** Talking with a session aloud (`talks/service.ts`). Off unless the person turned it on: no real provider has been tried yet. Live. */
   talks: z.object({ enabled: z.boolean().optional() }).optional(),
   /** Whether the window that shows a conversation goes small in a corner while it works with this environment's whole screen (approvals/screen-use.ts);

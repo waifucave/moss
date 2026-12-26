@@ -413,6 +413,7 @@
       "usage_changed"
     ],
     "daemonSends": [
+      "app.atDesk",
       "app.notify",
       "app.notify.close",
       "app.ping",

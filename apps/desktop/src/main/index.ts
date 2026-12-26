@@ -71,6 +71,7 @@ import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { AtDesk } from "./at-desk";
 import { clickPlace, KeptNotices, Notifications, type AboutSession } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
@@ -390,6 +391,9 @@ function personAway(): boolean {
   }
   return headless || powerMonitor.getSystemIdleTime() * 1000 >= AWAY_INSTALL_MS;
 }
+/** Whether the person is at this computer, for the engine (`app.atDesk`). */
+const atDesk = new AtDesk(process.platform);
+let screenIsLocked = false;
 /** When a downloaded update installs (updater.ts): at the person's "Relaunch to update" or Quit; by itself only while nobody is there. */
 const installs = new InstallGate({
   status: async () => {
@@ -593,8 +597,8 @@ async function ready(): Promise<void> {
   });
   powerMonitor.on("resume", () => windowPause.setSuspended(false));
   endTalksWithSleep(powerMonitor, () => endTalks({ sleep: true }));
-  powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));
-  powerMonitor.on("unlock-screen", () => windowPause.setScreenLocked(false));
+  powerMonitor.on("lock-screen", () => { screenIsLocked = true; windowPause.setScreenLocked(true); });
+  powerMonitor.on("unlock-screen", () => { screenIsLocked = false; windowPause.setScreenLocked(false); });
   if (process.platform === "darwin") {
     powerMonitor.on("user-did-resign-active", () => windowPause.setUserInactive(true));
     powerMonitor.on("user-did-become-active", () => windowPause.setUserInactive(false));
@@ -2287,6 +2291,7 @@ function makePair(): Pair {
     const r = notifications.notify({ ...parsed.data, ...(raw.urgent === true ? { urgent: true } : {}) }, front());
     return { ok: true, ...r };
   });
+  p.handle("app.atDesk", () => ({ active: atDesk.active(headless ? undefined : powerMonitor.getSystemIdleTime(), screenIsLocked) }));
   p.handle("app.notify.close", (params) => {
     const id = (params as { id?: unknown } | undefined)?.id;
     notifications.close(typeof id === "string" ? id : undefined);

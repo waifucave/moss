@@ -1,7 +1,7 @@
 // A session that begins with the whole conversation of the one whose agent starts or proposes it (begins-knowing.ts): over the real manager and the real
 // session host, with another program's agent (scripted) and with MOSS's own on the embedded runtime, before a stand-in for the provider.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
@@ -18,6 +18,8 @@ import type { StartedFor } from "../manager";
 import { MOSS_CODE_ID, MossCodeBackend } from "../moss-code/backend";
 import { agentGlossary } from "../plugin-reach";
 import { readAgentRecord } from "../records";
+import { StartPlaces } from "../places";
+import { agentMethods } from "../rpc";
 import { ALLOWS_SENDS, waitFor, World, type WorldOptions } from "./world";
 
 setDefaultTimeout(60_000);
@@ -129,6 +131,46 @@ describe("another program's agent", () => {
       expect([isError, text.endsWith(`can't copy a conversation. ${OR_THE_TASK}`)]).toEqual([true, true]);
     }
     expect([t.host.list().length, t.judged, t.proposals.of(id)]).toEqual([had, [], []]);
+  });
+});
+
+describe("in a worktree of its own, through the person's start", () => {
+  const git = (dir: string, ...args: string[]): void => {
+    const r = Bun.spawnSync(["git", ...args], { cwd: dir, env: { PATH: process.env.PATH ?? "", HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t.invalid" } });
+    if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+  };
+  const starting = async (fork: AgentQuirks["sessions"]["fork"]) => {
+    const t = make({ script: [[{ say: "The table is oak." }]], quirks: forks(fork) }), places = new StartPlaces({ self: () => t.w.computer, userHome: t.w.userHome, startRoot: (r) => t.w.manager.startRoot(r) });
+    git(t.w.project, "init", "-q");
+    writeFileSync(join(t.w.project, "a.txt"), "a");
+    git(t.w.project, "add", ".");
+    git(t.w.project, "commit", "-qm", "a");
+    const asked: string[] = [];
+    const methods = agentMethods({
+      manager: t.w.manager, backends: () => [t.w.backend], computer: t.w.computer, localDevice: () => "d_user",
+      place: () => ({ elsewhere: (c: string) => c !== t.w.computer, makes: () => {}, ask: async (_c: string, call: string, p: { root: string; branch: string }) => { asked.push(call); return call === "worktree.make" ? places.makeWorktree(p.root) : places.dropWorktree(p); } }) as never,
+    });
+    const id = await t.start("Which wood?");
+    const go = (more: object = {}) => methods["agent.start"]!({ backend: "fake", computer: t.w.computer, root: "home/Studio/project1", worktree: {}, prompt: "Write it down.", ...more }, { caller: { kind: "user", client: "app" }, named: {}, copyOf: id }) as Promise<{ session: string }>;
+    return { ...t, id, go, asked };
+  };
+
+  test("it knows the conversation, works in the worktree and is told so", async () => {
+    const t = await starting({ point: "air" });
+    const { session } = await t.go();
+    await t.idle(session, 1);
+    expect(t.host.get(session)!.root).toContain("/worktrees/");
+    expect(t.host.get(session)!.branchOf).toBe(t.id);
+    const heard = t.w.report("prompt").map((r) => String(r["text"])).find((p) => p.includes("Write it down."))!;
+    expect(heard).toContain("a git worktree made from the last commit");
+    expect(heard).not.toContain("You work in the same folder");
+  });
+
+  test("an agent that takes it along in its own folder only, and another environment: refused, and no worktree is made", async () => {
+    const t = await starting({}), had = t.host.list().length;
+    await expect(t.go()).rejects.toThrow("in the same folder only");
+    await expect(t.go({ computer: "Laptop", root: "home/Laptop/project1" })).rejects.toThrow("can't start on Laptop");
+    expect([t.asked, t.host.list().length]).toEqual([[], had]);
   });
 });
 
