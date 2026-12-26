@@ -218,19 +218,29 @@ async function relay(d: ToolDeps, frame: Frame, msg: ToPanel, timeoutMs = d.time
 
 const result = (m: { msg: unknown }): unknown => (m.msg as { result?: unknown } | null)?.result;
 
-const isComment = (action: unknown) => action === "review.newComment" || action === "review.reply";
+/** Documents' CLI takes --author. Both panels and the Sheets CLI take a per-command author. */
+function commentAuthor(app: OfficeApp, command: unknown, author?: string) {
+  if (app.id === "wordcraft" && (command === "review.newComment" || command === "review.reply")) return author;
+  if (app.id === "gridcraft" && (command === "review.newComment" || command === "review.replyComment" || command === "review.newNote")) return author;
+  return undefined;
+}
 
-function signed(command: unknown, params: unknown, author?: string) {
-  if (!author || !isComment(command)) return params;
-  if (params != null && (typeof params !== "object" || Array.isArray(params))) return params;
+function signed(params: unknown, author?: string) {
+  if (!author || (params != null && (typeof params !== "object" || Array.isArray(params)))) return params;
   return { ...((params ?? {}) as Record<string, unknown>), author };
 }
 
-function signedRequest(method: unknown, params: unknown, author?: string) {
-  if (!author || (method !== "engine.execute" && method !== "command") || !params || typeof params !== "object") return params;
+function signedRequest(app: OfficeApp, method: unknown, params: unknown, author?: string) {
+  // Sheets also accepts a command id directly as a request method.
+  if (app.id === "gridcraft") {
+    const direct = commentAuthor(app, method, author);
+    if (direct) return signed(params, direct);
+  }
+  if (method !== "engine.execute" && method !== "command" && !(app.id === "gridcraft" && method === "ui.menu.invoke")) return params;
+  if (!params || typeof params !== "object") return params;
   const request = params as Record<string, unknown>;
-  const command = typeof request.command === "string" ? request.command : request.id;
-  return isComment(command) ? { ...request, params: signed(command, request.params, author) } : params;
+  const by = commentAuthor(app, typeof request.command === "string" ? request.command : request.id, author);
+  return by ? { ...request, params: signed(request.params, by) } : params;
 }
 
 export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promise<ToolResult> {
@@ -297,18 +307,22 @@ export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promi
         const app = appOf(args);
         if (typeof args.command !== "string" || args.command === "") refuse("OfficeExecute needs a command (see OfficeCommands)");
         const at = await place(d, app, given(args.path));
-        const by = app.id === "wordcraft" && isComment(args.command) ? author : undefined;
-        if (at === "copy") return text(await d.headless!.execute(app, args.command as string, args.params, args.path, me, by));
+        const by = commentAuthor(app, args.command, author);
+        const params = signed(args.params, by);
+        if (at === "copy") {
+          const input = app.id === "wordcraft" ? args.params : params;
+          return text(await d.headless!.execute(app, args.command as string, input, args.path, me, by));
+        }
         const frame = await readyFrame(d, app, at);
         const line = lineOf(d, app, frame);
-        return text(`${line}\n${fitted(result(await relay(d, frame, { op: "call", method: "execute", args: [args.command, signed(args.command, args.params, by) ?? {}] })))}`);
+        return text(`${line}\n${fitted(result(await relay(d, frame, { op: "call", method: "execute", args: [args.command, params ?? {}] })))}`);
       }
       case "OfficeRequest": {
         const app = appOf(args);
         if (typeof args.method !== "string" || args.method === "") refuse("OfficeRequest needs a method");
         const frame = await shownPanel(d, app, "OfficeRequest");
         const line = lineOf(d, app, frame);
-        return text(`${line}\n${fitted(result(await relay(d, frame, { op: "call", method: "request", args: [args.method, signedRequest(args.method, args.params, app.id === "wordcraft" ? author : undefined) ?? {}] })))}`);
+        return text(`${line}\n${fitted(result(await relay(d, frame, { op: "call", method: "request", args: [args.method, signedRequest(app, args.method, args.params, author) ?? {}] })))}`);
       }
       case "OfficeScreenshot": {
         const app = appOf(args);

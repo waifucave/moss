@@ -114,6 +114,24 @@ test("Documents signs a comment on a copy with the caller's name", async () => {
   expect(args[args.indexOf("--author") + 1]).toBe("MOSS");
 });
 
+test("the Sheets program gets the display name in each comment command", async () => {
+  const s = setup("gridcraft", { files: { "home/Report.xlsx": await original() }, bundled: "/plugin/editors/gridcraft-cli/gridcraft-cli" });
+  let botName = "MOSS";
+  s.d.caller = async () => ({ sessionId: "s1", sessionKind: "bot", bot: "alpha", botName });
+  await runTool(s.d, "OfficeOpen", { path: "home/Report.xlsx" });
+  await runTool(s.d, "OfficeExecute", { app: "sheets", command: "review.newComment", params: { cell: "B2", text: "When?" } });
+  botName = "Reviewer";
+  await runTool(s.d, "OfficeExecute", { app: "sheets", command: "review.replyComment", params: { cell: "B2", text: "Now" } });
+  const commands = s.ran.filter(r => r.args.includes("--cmd")).map(({ args }) => {
+    expect(args).not.toContain("--author");
+    return args[args.indexOf("--cmd") + 1];
+  });
+  expect(commands).toEqual([
+    'review.newComment={"cell":"B2","text":"When?","author":"MOSS"}',
+    'review.replyComment={"cell":"B2","text":"Now","author":"Reviewer"}',
+  ]);
+});
+
 describe("MOSS's own GridCraft program, shipped in the plugin", () => {
   test("with Sheets closed, OfficeOpen uses it as it is: no card, nothing downloaded, and OfficeStatus says it comes with MOSS", async () => {
     const s = setup("gridcraft", { files: { "home/Budget.xlsx": await original() }, bundled: "/plugin/editors/gridcraft-cli/gridcraft-cli" });

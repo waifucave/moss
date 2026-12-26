@@ -99,6 +99,24 @@ describe("the office tools", () => {
     });
   }
 
+  test("Sheets signs new comments, replies and notes through both tool paths", async () => {
+    const frames = new Frames();
+    const view = await panel(frames, "gridcraft", { session: "s1" });
+    const d = deps(frames, fakeFiles(), { caller: async () => ({ sessionId: "s1", sessionKind: "bot", bot: "alpha", botName: "MOSS" }) });
+    const input = { cell: "B2", text: "Confirm the total" };
+    const marked = { ...input, author: "MOSS" };
+    await runTool(d, "OfficeExecute", { app: "sheets", command: "review.newComment", params: input });
+    await runTool(d, "OfficeRequest", { app: "sheets", method: "engine.execute", params: { command: "review.replyComment", params: input } });
+    await runTool(d, "OfficeRequest", { app: "sheets", method: "review.newNote", params: input });
+    await runTool(d, "OfficeExecute", { app: "sheets", command: "review.showComments", params: { on: true } });
+    expect(view.asked.map(a => a.m)).toEqual([
+      { op: "call", method: "execute", args: ["review.newComment", marked] },
+      { op: "call", method: "request", args: ["engine.execute", { command: "review.replyComment", params: marked }] },
+      { op: "call", method: "request", args: ["review.newNote", marked] },
+      { op: "call", method: "execute", args: ["review.showComments", { on: true }] },
+    ]);
+  });
+
   test("OfficeStatus: what is downloaded, which panels are open, their file and unsaved state", async () => {
     const frames = new Frames();
     await panel(frames, "gridcraft", { session: "s1", state: { name: "Budget.xlsx", target: "home/S/Budget.xlsx", dirty: true } });

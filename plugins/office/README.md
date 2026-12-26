@@ -15,7 +15,7 @@ An editor in MOSS's Quiet style (`vendor/craft/quiet/editors.json`) fills its pa
 - Bots use the `office` tools (`host/instructions.md`): OfficeStatus, OfficeOpen, OfficeCommands, OfficeInspect, OfficeExecute, OfficeRequest, OfficeScreenshot, OfficeSave.
 
 In Office settings, **Your name in Documents** signs new comments and tracked changes when an editor starts.
-With that field empty, Documents keeps its own name setting. A bot signs each new comment or reply with its current
+With that field empty, Documents keeps its own name setting. In Documents and Sheets a bot signs each new comment or reply with its current
 display name, including when it works on a copy. Renaming a bot leaves its earlier signatures alone.
 If the core supplies no name, Office uses the bot id. A coding session signs as MOSS Code.
 The document's option to remove personal information on save still applies.
