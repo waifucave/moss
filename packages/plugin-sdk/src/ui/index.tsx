@@ -1917,14 +1917,16 @@ export function useKeptHere(): {
  *  this frame give it one send within 30 s of the release, its activation no longer needed (hold-to-talk: the words come after
  *  the release and the transcription). A page's own events give neither; any other send is refused and sends nothing. `files`, with what they hold, go to a coding session
  *  only and are placed where its agent runs. */
-export function useUserSend(): ((to: UserSendTarget, message: UserSendMessage) => Promise<void>) | undefined {
+export function useUserSend(): ((to: UserSendTarget, message: UserSendMessage, recorded?: (seq: number) => void) => Promise<void>) | undefined {
   const part = usePart();
-  const send = useCallback(async (to: UserSendTarget, message: UserSendMessage) => {
+  const send = useCallback(async (to: UserSendTarget, message: UserSendMessage, recorded?: (seq: number) => void) => {
     // Whether this is the user's own words is the app's to say, not the page's: a send inside a press or click (the frame's own
     // activation, and the press seen by the app within a second), or after a hold the app saw released (once, within 30 s of the
     // release, with no activation needed). Any other send is refused there.
     const m = typeof message === "string" ? { text: message } : message;
-    await rt().bridge.userSend(part.mount, to, m);
+    // The composer can match a waiting message to its own files by the engine's receipt, even when two messages say the same thing.
+    const sent = await rt().bridge.userSend(part.mount, to, m);
+    if (sent?.seq !== undefined) recorded?.(sent.seq);
   }, [part.mount]);
   return send;
 }

@@ -56,6 +56,7 @@ async function mount(s: SessionView = session({}), opts: { onStop?: ComposerEntr
     userSend: () => async (to, message) => {
       if (opts.refuse !== undefined) throw new Error(opts.refuse);
       sends.push({ to, message });
+      return { seq: 10 * sends.length };
     },
     approvals,
     spot: (name) => (name === "composer.action" ? { shape: "keyed" } : undefined),
@@ -847,6 +848,35 @@ describe("the composer entry", () => {
       await act(() => settle());
       expect(rows()).toEqual([]);
       expect(asked).toEqual([{ id: "code-1", seq: 7 }, { id: "code-1", seq: 9 }]);
+    });
+
+    test("Edit brings back the files of that waiting message alone, even for identical words and pictures", async () => {
+      const waiting: { seq: number; text: string; images: number; files: number }[] = [];
+      const { changed, sends } = await mount(WORKS, { calls: agent({ waiting }, {
+        "session.takeBack": ({ seq }: { seq: number }) => { waiting.splice(waiting.findIndex((w) => w.seq === seq), 1); return { text: "same" }; },
+      }) });
+      for (const name of ["one", "two"]) {
+        const files = [new File([name], name + ".txt"), new File([name], name + ".png", { type: "image/png" })];
+        fireEvent.paste(box(), { clipboardData: { files, getData: () => "" } });
+        write("same");
+        fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+        await act(() => settle());
+        waiting.push({ seq: sends.length * 10, text: "same [Image #1] [File #1]", images: 1, files: 1 });
+        await act(async () => { changed({ ...WORKS, queued: waiting.length } as SessionView); await settle(); });
+      }
+      // Another window's identical message has no file in this window. This window can't edit it.
+      waiting.unshift({ ...waiting[0]!, seq: 7 });
+      await act(async () => { changed({ ...WORKS, queued: 3 } as SessionView); await settle(); });
+      const edits = screen.getAllByRole("button", { name: "Edit" });
+      expect(edits.length).toBe(2);
+      fireEvent.click(edits[1]!);
+      await act(() => settle());
+      expect(box().value).toBe("same");
+      expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => e.getAttribute("title"))).toEqual(["two.txt", "two.png"]);
+      fireEvent.keyDown(box(), { key: "Enter" });
+      await act(() => settle());
+      expect(sends[2]?.message).toMatchObject({ files: [{ name: "two.txt" }], images: [{ data: new TextEncoder().encode("two") }] });
+      expect(waiting.map((w) => w.seq)).toEqual([7, 10]);
     });
 
     test("one the agent has meanwhile: said, and the row goes", async () => {
