@@ -87,6 +87,7 @@
       "computer.setLevel",
       "computers.atWork",
       "computers.mountStatus",
+      "computers.screenCard",
       "computers.screenUse",
       "device.addBack",
       "device.answerKey.set",

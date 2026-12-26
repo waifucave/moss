@@ -252,6 +252,23 @@ async function clickIn(cdp: Cdp, what: string, docs: () => Promise<{ session: st
 }
 export const clickTree = (cdp: Cdp, what: string, selector: string, text?: string, ms?: number) => clickIn(cdp, what, () => treeDocs(cdp), selector, text, ms);
 
+/** Presses the small window's own Stop, while a call uses the whole screen: once the window is small and the button stands still, as a person would. Pressed while
+ *  it was still being laid out, the press landed where the button had been: on the large window's place for it (run 51888733207), or on the strip the window is
+ *  dragged by (run 51911477329), and no Stop was heard. The window's size then. */
+export async function pressSmallStop(cdp: Cdp): Promise<string> {
+  const at = async () => {
+    for (const d of await treeDocs(cdp)) {
+      const seen = await cdp.evaluate(d.session, "(() => { if (document.querySelector('.cl-window')?.hasAttribute('data-small') !== true) return null; const b = document.querySelector('.cl-small__stop')?.getBoundingClientRect(); return b === undefined ? null : [innerWidth, innerHeight, b.x, b.y].join(' '); })()").catch(() => null);
+      if (typeof seen === "string") return seen;
+    }
+    return undefined;
+  };
+  let last: string | undefined, same = 0;
+  const place = await until("the small window's Stop to stand still", scaled(6_000), async () => { const now = await at(); same = now !== undefined && now === last ? same + 1 : 0; last = now; return same >= 2 ? now : undefined; });
+  await clickTree(cdp, "the small window's Stop", ".cl-small__stop");
+  return place.split(" ").slice(0, 2).join("x");
+}
+
 /** Clicks the element one of whose lines, or whose accessible name, is exactly `text` (the sidebar's Notes entry, beside
  *  Notes keeper; a bot's row, its initial on a line of its own). */
 export async function clickExact(cdp: Cdp, what: string, selector: string, text: string, ms = 20_000): Promise<void> {

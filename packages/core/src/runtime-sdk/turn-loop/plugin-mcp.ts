@@ -544,6 +544,8 @@ export interface PluginMcpOptions {
     notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
     /** The server these sessions asked is gone. */
     gone?(sessions: readonly string[]): void;
+    /** Who makes a call that may work with the screen, for the sign that names them (`approvals/screen-use.ts`): more of the call's `_meta`. */
+    who?(call: { as: Caller; session: string }): Promise<Record<string, unknown>>;
     /** A call is about to go to such a server; what it answers is the call's whole result, and nothing is sent. */
     before?(call: { as: Caller; session: string; input: unknown }): Promise<string | undefined>;
     /** The last call of a session that ran on such a server is over, however it ended. */
@@ -2063,6 +2065,11 @@ export class PluginMcp {
     for (const server of servers) this.#clients.get(server)?.client.tell(SCREEN_ENDED, { _meta: { [SESSION_META]: session } });
   }
 
+  /** Tells every server that works with the screen something it doesn't answer. */
+  tellScreens(method: string, params: Record<string, unknown>): void {
+    for (const server of new Set([...this.#onScreen.values()].flatMap((s) => [...s]))) this.#clients.get(server)?.client.tell(method, params);
+  }
+
   /** Runs one tool call on this computer (lane J's `McpCaller`), as the session's caller. */
   readonly call: McpCaller = async ({ server: named, tool, input, as, signal, session, sessionLevel, pages }) => {
     const server = this.#resolve(named, tool);
@@ -2091,7 +2098,8 @@ export class PluginMcp {
       if (asks !== undefined && l.stopped === undefined && this.#wordOf(server)?.modules !== asks.modules) throw new ContractError("refused", `${tool} no longer asks about each app in the way it did. Nothing was done. Call it again: the call itself is asked about now.`);
     }
     if (l.stopped !== undefined) throw new ContractError("plugin_stopped", l.stopped);
-    const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}) };
+    const who = session && actsOnScreen(l) ? await this.#o.appAccess?.who?.({ as, session }).catch(() => ({})) : undefined;
+    const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}), ...who };
     if (session && actsOnScreen(l)) this.#onScreen.set(session, (this.#onScreen.get(session) ?? new Set<string>()).add(server));
     const running = session ? this.#calls(server, session, as) : undefined;
     // Only a session of this environment's own can be told later: for any other caller the server isn't offered that.

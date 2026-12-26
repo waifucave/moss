@@ -58,7 +58,7 @@ import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrows
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
-import { ASIDE_TAKES, AsideQuestion, asideAnswer, ScreenUseList, screenUseMethods } from "./approvals/screen-use";
+import { ASIDE_TAKES, AsideQuestion, asideAnswer, SCREEN_CARD, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
 import { namesScreen, ScreenLock } from "./approvals/screen-lock";
 import { DisplayKeeper } from "./screen/display";
 import { startDisplayHelper } from "./screen/binary";
@@ -4310,7 +4310,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, atWorkMethods(atWork));
   /** Who works with the whole screen here now, for the window that goes small meanwhile (approvals/screen-use.ts). */
   const screenUse = new ScreenUseList({ now: () => Date.now(), small: () => settings?.smallWindow !== false, changed: (now) => void mossServer?.coreEvent({ type: "computers_screen_use_changed", ...now }) });
-  Object.assign(mossLaneHandlers, screenUseMethods(screenUse));
+  Object.assign(mossLaneHandlers, screenUseMethods(screenUse, (card) => pluginMcp?.tellScreens(SCREEN_CARD, { card })));
+  /** The person pressed Stop on the sign OpenSky draws: the turn ends as with the chat's Stop, wherever it runs. OpenSky does nothing more for the session until
+   *  it hears that the use is over: from the turn's end, or from here when none ran any more. */
+  const stoppedOnScreen = async (session: string): Promise<void> => {
+    const method = SESSIONS_METHODS.sessionInterrupt.name, caller = { kind: "user", client: "app" } as const, run = personMethods(mossLaneHandlers)(method);
+    try {
+      if (run === undefined) throw new Error("the sessions aren't up yet");
+      await oneDoor.through(method, { id: session }, caller, () => run({ id: session }, { caller }));
+      pluginMcp?.screenEnded(session);
+    } catch (err) { console.error(`[screen] ${session}'s turn couldn't be ended from the screen's Stop: ${err instanceof Error ? err.message : String(err)}`); }
+  };
   const accessComputer = (): string => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment";
   /** The display on while an app or the screen here is used (screen/display.ts), and what happens where the screen is locked (approvals/screen-lock.ts). */
   let guideWatched = false;
@@ -6062,7 +6072,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // bot's turn doesn't wait on the card; a coding agent's call does.
       appAccess: {
         meta: ACCESS_META, version: ACCESS_VERSION, takes: { ...BROWSER_CHOICE_TAKES, ...ASIDE_TAKES, ...(ownBrowser.shown ? { connect: true } : {}) },
+        who: async ({ as, session }) => {
+          const asker = as.kind === "peer" ? accessLink?.asker(as.device, session) : undefined;
+          const id = as.kind === "session" ? as.bot : (await Promise.race([asker, Bun.sleep(1_000)]))?.bot, bots = daemonParts?.bots?.bots;
+          const bot = id === undefined ? undefined : bots?.records?.get(id);
+          return { [WHO_META]: whoOnScreen(bot === undefined ? undefined : { name: plainText(bot.name), ...(bot.face === undefined ? {} : { face: bot.face }) }) };
+        },
         notice: (said, ask) => {
+          const stop = StoppedNotice.safeParse(said);
+          if (stop.success) return void stoppedOnScreen(stop.data.session);
           const free = FreeNotice.safeParse(said);
           if (free.success) return browserChoice.free(free.data);
           const connection = connectionSaid(said);

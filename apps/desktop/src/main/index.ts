@@ -31,7 +31,7 @@ import { refusedLaunchSwitches, TEST_BUILD_MARKER } from "./debug-guard";
 import { testBuildAppRefusal } from "./test-build";
 import { housingFor, loadScreens } from "./housing";
 import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed-miss";
-import { coverAdvice, coverName, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
+import { coverAdvice, coverName, drawnAt, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
@@ -2750,7 +2750,24 @@ function tellFloating(only?: number, problem?: string): void {
 const smallWindows = new Map<number, SmallWindow>();
 let screenUses: ScreenUse[] = [];
 let screenUseHeard = false;
+let screenUsed = false;
+/** Where the island draws was last said so, while an agent works with the screen. */
+let cardSaid = "null";
+/** The sign that names the agent (OpenSky's) stands at the top of the screen, where the island opens a card: it goes below what the island draws. */
+function sayScreenCard(): void {
+  const island = screenUsed ? [...surfaces.values()].find((s) => s.cards && !s.win.isDestroyed() && s.win.isVisible() && s.regions.length > 0) : undefined;
+  const at = island === undefined ? null : drawnAt(island.win.getContentBounds(), island.regions);
+  const card = at === null || process.platform !== "win32" ? at : screen.dipToScreenRect(island!.win, at);
+  const said = JSON.stringify(card);
+  if (said === cardSaid) return;
+  cardSaid = said;
+  void pair?.client?.request("computers.screenCard", { card }, 5_000).catch(() => { cardSaid = "unsaid"; });
+}
 function screenUseNow(now: { list: ScreenUse[]; small: boolean }): void {
+  screenUsed = now.list.length > 0;
+  // (A new user of the screen may be a new OpenSky, which hasn't heard where the island is.)
+  if (screenUsed && cardSaid !== "null") cardSaid = "unsaid";
+  sayScreenCard();
   screenUses = now.small ? now.list : [];
   followScreenUse();
 }
@@ -4421,6 +4438,7 @@ function clickThrough(s: Surface): void {
     return at.x >= 0 && at.y >= 0 && at.x < b.width && at.y < b.height ? at : undefined;
   };
   s.clicks.set(s.regions, s.win.isVisible(), cursor());
+  if (s.cards) sayScreenCard();
   const macCard = process.platform === "darwin" && s.cards && (s.regions.length > 1 || islandHoldsCard());
   if ((process.platform === "linux" || macCard) && s.clicks.active) {
     s.poll = setInterval(() => {

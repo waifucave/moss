@@ -99,6 +99,13 @@ export const PRESS_BOX_HALF = 12;
 
 const meets = (a: Rect, b: Rect): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
+/** The one place a surface draws in, on the desktop: the rect around its regions (window coordinates, from the content's top left). */
+export function drawnAt(origin: { x: number; y: number }, regions: readonly Rect[]): Rect | null {
+  if (regions.length === 0) return null;
+  const x = Math.min(...regions.map((r) => r.x)), y = Math.min(...regions.map((r) => r.y));
+  return { x: origin.x + x, y: origin.y + y, width: Math.max(...regions.map((r) => r.x + r.width)) - x, height: Math.max(...regions.map((r) => r.y + r.height)) - y };
+}
+
 /** The first of our programs' windows above ours that covers the box around `point` (global points), or undefined. `ours`:
  *  whether a pid is one of our programs (another app's window never counts). `own`: this program's own surfaces by window
  *  number with the regions they draw (window coordinates, from the content's top left), so a transparent click-through

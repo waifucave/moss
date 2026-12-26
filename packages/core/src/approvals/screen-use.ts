@@ -7,14 +7,39 @@
 // * **It ends** with the session's turn, with the session and with OpenSky's process, at once; else `IDLE_MS` after its last call that used the screen, so the
 //   window doesn't jump while the model thinks.
 // * In memory alone, and of this environment alone.
+//
+// OpenSky draws a sign at the top of the screen meanwhile that names who works, with a Stop of its own (its pill.mjs). MOSS says with each call who that is
+// and in what colour (`whoOnScreen`), where the island draws (`SCREEN_CARD`: the sign goes below it), and that the use is over (`notifications/opensky/screen-ended`);
+// the person's press on that Stop comes back as `StoppedNotice`, and ends the turn as the chat's Stop does. OpenSky has ended the call by then and refuses the
+// session's next ones until it hears that the use is over.
 import { z } from "zod";
-import { APP_METHODS, COMPUTERS_METHODS as M, type ScreenUse } from "@waifucave/moss-protocol";
+import { APP_METHODS, COMPUTERS_METHODS as M, type BotFace, type ScreenUse } from "@waifucave/moss-protocol";
+import { completeFace } from "../bots/face";
 import { ACCESS_VERSION } from "./app-access";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 
 /** OpenSky's question about the small window (its access.mjs, `aside`), before a picture of the whole screen and before an act that would land in a window of
  *  MOSS's: what this side says that it takes, and the question. */
-export const ASIDE_TAKES = { aside: true } as const;
+export const ASIDE_TAKES = { aside: true, stopped: true } as const;
+export const StoppedNotice = z.object({ version: z.literal(ACCESS_VERSION), kind: z.literal("stopped"), session: z.string().min(1).max(256) });
+/** OpenSky's names for who works, in a call's `_meta`, and for the island's place. */
+export const WHO_META = "opensky/who";
+export const SCREEN_CARD = "notifications/opensky/screen-card";
+
+/** The sign's colours: a coding session's blue (the owner, 2026-12-26: this sign alone is blue), and a bot's as its own bubbles have it (`bubbleFill` in MOSS's
+ *  conversation); OpenSky makes one darker where white words need it. A black bot is white in dark. */
+const SESSION_COLOUR = "#1767D2";
+const BOT_COLOURS: Readonly<Record<string, string>> = {
+  gold: "#A97715", coral: "#EC421E", sky: "#1981E7", mint: "#2E906A", violet: "#8B68EE", lagoon: "#198E97", lime: "#708A27", orchid: "#BE54CE", ember: "#D15F0C", iris: "#5F70E2",
+};
+
+/** Whom the sign names: the bot, or MOSS for a coding session. */
+export function whoOnScreen(bot?: { name: string; face?: BotFace }): { name: string; color: string; darkColor?: string } {
+  if (bot === undefined) return { name: "MOSS", color: SESSION_COLOUR };
+  const { color } = completeFace(bot.name, bot.face);
+  const own = BOT_COLOURS[color] ?? (/^#[0-9a-f]{6}$/i.test(color) ? color : undefined);
+  return own === undefined ? { name: bot.name, color: "#141414", darkColor: "#FAFAFA" } : { name: bot.name, color: own };
+}
 export const AsideQuestion = z.object({ version: z.literal(ACCESS_VERSION), kind: z.literal("aside"), session: z.string().min(1).max(256), points: z.array(z.tuple([z.number().finite(), z.number().finite()])).max(4).optional() });
 export type AsideQuestion = z.infer<typeof AsideQuestion>;
 /** How long an app may take for it. */
@@ -85,8 +110,13 @@ export class ScreenUseList {
   told(): void { this.o.changed(this.now()); }
 }
 
-export function screenUseMethods(use: Pick<ScreenUseList, "now">): Record<string, MethodHandler> {
+export function screenUseMethods(use: Pick<ScreenUseList, "now">, card: (at: { x: number; y: number; width: number; height: number } | null) => void): Record<string, MethodHandler> {
   return {
+    [M.computersScreenCard.name]: handler(M.computersScreenCard, (p, ctx) => {
+      requireUser(ctx, "say where the island is");
+      card(p.card);
+      return { ok: true as const };
+    }),
     [M.computersScreenUse.name]: handler(M.computersScreenUse, (_p, ctx) => {
       requireUser(ctx, "read who works with the screen");
       return use.now();
