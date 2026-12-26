@@ -364,6 +364,20 @@ const README_CONVERSATION = `(async () => {
   if (!line) throw new Error("no status line in Maple's conversation");
   if (!inView(card) || !inView(line)) throw new Error("the card or the status line is not in view");
 })()`;
+/** The README's picture of MOSS's window: the bots, and the conversation with the one the app comes with, up to the plan it sent; and the Mac's window buttons
+ *  where the system draws them (an offscreen window has none; the gallery's frames draw the same three). */
+const README_CHAT = `(async () => {
+  const there = () => !document.getElementById("moss-start") && document.body.innerText.includes("Trip plan") && document.body.innerText.includes("9:35");
+  for (let i = 0; i < 120 && !there(); i++) await new Promise((r) => setTimeout(r, 250));
+  if (!there()) throw new Error("no trip plan in MOSS's conversation");
+  const row = document.createElement("div");
+  row.id = "readme-window-buttons";
+  row.style.cssText = "position:fixed;z-index:99999;left:15px;top:15px;display:flex;gap:10px;pointer-events:none";
+  for (const c of ["#ff5f57", "#febc2e", "#28c840"]) { const b = document.createElement("span"); b.style.cssText = "width:13px;height:13px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgb(0 0 0 / .18);background:" + c; row.append(b); }
+  document.getElementById(row.id)?.remove();
+  document.body.append(row);
+  await new Promise((r) => setTimeout(r, 1200));
+})()`;
 /** The README's approval: Juniper's card drawn in her conversation, its sealed frame there. */
 const README_APPROVAL = `(async () => {
   for (let i = 0; i < 40 && !document.querySelector("iframe[data-card-frame]"); i++) await new Promise((r) => setTimeout(r, 250));
@@ -943,6 +957,7 @@ export const SCENES: readonly Scene[] = [
   { name: "cloud-settings-on", cards: "cloud-on", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(false) },
   { name: "cloud-guide-on", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
   { name: "cloud-used-up", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  { name: "readme-chat", go: { bot: "moss", panel: false, strip: false }, run: README_CHAT },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
   { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", botTab: "model", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
   { name: "readme-plugins", go: { page: "plugins", strip: false } },
@@ -1178,7 +1193,7 @@ const WORDS = `(() => {
 
 /** The file a scene's picture goes to. */
 export function sceneFile(scene: string, theme: string, size: string): string {
-  if (scene.startsWith("readme-")) return `${scene}.png`;
+  if (scene.startsWith("readme-")) return theme === "dark" ? `${scene}-dark.png` : `${scene}.png`;
   return `${scene.startsWith("ma2-") ? "" : "moss-"}${scene}-${theme}-${size}.png`;
 }
 
@@ -1295,7 +1310,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       return true;
     };
     // Layout does not depend on the colours: the measure looks at the light theme only.
-    for (const theme of process.env.MOSS_RENDER_MEASURE === "1" || readme ? ["light" as const] : ["light", "dark"] as const) {
+    for (const theme of process.env.MOSS_RENDER_MEASURE === "1" || (readme && only !== "readme-chat") ? ["light" as const] : ["light", "dark"] as const) {
       // The render's theme holds: a page that reads the person's look (the window at each load, Settings at each open) no longer
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
