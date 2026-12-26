@@ -28,8 +28,11 @@ export interface Group {
 }
 
 const types = (cwd: string): Group => ({ name: `types ${cwd}`, cwd, args: ["run", "typecheck"], minutes: 15 });
-const tests = (cwd: string): Group => ({ name: cwd, cwd, args: ["test"], minutes: 15 });
-const core = (k: number): Group => ({ name: `c${k}`, cwd: "packages/core", args: ["test", "--timeout", "30000"], minutes: 25, core: k });
+/** For a test that names no time of its own. A hosted Mac stands still for seconds now and then (reading the sources 5.3 s for 1, otool's first start 5.1,
+ *  both 2026-12-26), and Bun's five seconds then fail a test that has nothing to do with time. One that times something has its own number. */
+const PATIENT = ["--timeout", "30000"];
+const tests = (cwd: string): Group => ({ name: cwd, cwd, args: ["test", ...PATIENT], minutes: 15 });
+const core = (k: number): Group => ({ name: `c${k}`, cwd: "packages/core", args: ["test", ...PATIENT], minutes: 25, core: k });
 
 export interface Leg {
   name: string;
@@ -57,12 +60,12 @@ export const LEGS: readonly Leg[] = [
     groups: [
       ...["shell", "conversation", "composer", "sidebar", "panel", "canvas", "settings"].map((p) => tests(`${M}/${p}`)),
       ...["packages/protocol", "packages/plugin-sdk", "plugins/vscode", "scripts/ci", "scripts/acceptance"].map(tests),
-      { name: "rename", cwd: "packages/core", args: ["test", "./test/rename"], minutes: 15 },
-      { name: "site", cwd: "services/site", args: ["test"], minutes: 15 },
-      { name: "browser-view", cwd: `${M}/browser-view`, args: ["test"], minutes: 15 },
-      { name: "web", cwd: `${M}/web`, args: ["test"], minutes: 15 },
-      { name: "sign-in", cwd: `${M}/sign-in`, args: ["test"], minutes: 15 },
-      { name: "services", cwd: "scripts", args: ["test", "./services", "./platform-tests.test.ts"], minutes: 15 },
+      { name: "rename", cwd: "packages/core", args: ["test", ...PATIENT, "./test/rename"], minutes: 15 },
+      { name: "site", cwd: "services/site", args: ["test", ...PATIENT], minutes: 15 },
+      { name: "browser-view", cwd: `${M}/browser-view`, args: ["test", ...PATIENT], minutes: 15 },
+      { name: "web", cwd: `${M}/web`, args: ["test", ...PATIENT], minutes: 15 },
+      { name: "sign-in", cwd: `${M}/sign-in`, args: ["test", ...PATIENT], minutes: 15 },
+      { name: "services", cwd: "scripts", args: ["test", ...PATIENT, "./services", "./platform-tests.test.ts"], minutes: 15 },
       // (what `protocol:generate` calls through pnpm, which a runner has not got)
       { name: "generate", cwd: "packages/protocol", args: ["run", "generate"], minutes: 10 },
     ],
