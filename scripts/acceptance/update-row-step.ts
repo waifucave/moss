@@ -65,6 +65,9 @@ async function rowOf(cdp: Cdp): Promise<Row | undefined> {
   return undefined;
 }
 
+/** The window's own line and quiet grey, as the sidebar has them. */
+const COLOURS_JS = `(() => { const e = document.querySelector('.cl-sidebar__footer'); if (!e) return null; const s = getComputedStyle(e); return ['--moss-color-hairline', '--moss-color-text-muted'].map((n) => s.getPropertyValue(n).trim()).join(' ') + ' ' + s.borderTopColor; })()`;
+
 /** The sidebar's foot, 104 high as in the picture it is held to, at two pixels a point, into the job's log. */
 async function picture(cdp: Cdp, row: Row, name: string): Promise<void> {
   const page = cdp.mainPage();
@@ -90,17 +93,23 @@ export async function updateRowStep(c: UpdateRowCtx): Promise<string> {
     const first = await shows(ROW_WORDS.ready, 120_000);
     if (!said().includes(`${FEED_SEAM_MARKER}: ${VERSION} downloaded and checked`)) fail(`the row is there, but the app never said it checked the update: ${updaterSaid()}`);
     if (!/waits for the person: this computer is in use/.test(said()) || !c.running().app) fail(`an idle engine and a person at the computer: the app didn't wait for the press: ${updaterSaid()}`);
-    for (const scheme of ["light", "dark"] as const) {
-      c.appearance(scheme);
-      await Bun.sleep(1_500);
-      await picture(win, (await rowOf(win)) ?? first, `ready-${scheme}`);
-    }
+    const inBoth = async (state: string): Promise<void> => {
+      for (const scheme of ["light", "dark"] as const) {
+        c.appearance(scheme);
+        await Bun.sleep(1_500);
+        await picture(win, (await rowOf(win)) ?? first, `${state}-${scheme}`);
+      }
+    };
+    await inBoth("ready");
+    const switched = await win.evaluate(first.session, COLOURS_JS);
     // The window's page loads anew.
     const page = win.mainPage();
     if (page === undefined) fail("no main window page to load anew");
     await win.send("Page.reload", {}, page);
     await Bun.sleep(2_000);
-    await shows(ROW_WORDS.ready, 60_000);
+    const again = await shows(ROW_WORDS.ready, 60_000);
+    const loaded = await win.evaluate(again.session, COLOURS_JS);
+    if (typeof switched !== "string" || switched !== loaded) fail(`the window's line and quiet grey are others after a switch to dark (${String(switched)}) than after the window loaded in dark (${String(loaded)})`);
 
     const session = await c.session(), tag = `ACCEPTANCE-SLOW-${createHash("sha256").update(String(from)).digest("hex").slice(0, 6).toUpperCase()}`;
     await c.rpc.request("session.send", { id: session, message: { text: `${tag} keep going`, clientMessageId: crypto.randomUUID() } }, 30_000);
@@ -109,8 +118,8 @@ export async function updateRowStep(c: UpdateRowCtx): Promise<string> {
     await win.click(ready.session, ready.x, ready.y);
     const waiting = await shows(ROW_WORDS.waiting, 30_000);
     if (waiting.pressable) fail("the row that waits can still be pressed");
-    await picture(win, waiting, "waiting-dark");
-    await Bun.sleep(5_000);
+    await inBoth("waiting");
+    await Bun.sleep(2_000);
     const now = c.running();
     if (!now.app || !now.engine) fail(`pressed while an agent worked, and ${now.app ? "the engine" : "the app"} went: ${updaterSaid()}`);
 
