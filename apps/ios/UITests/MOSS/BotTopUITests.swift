@@ -271,7 +271,7 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(close.waitForNonExistence(timeout: 10))
         XCTAssertTrue(film.isHittable)
         app.otherElements["phone-tabs"].buttons["Library"].tap()
-        let picture = app.buttons["library-Market.jpg"]
+        let picture = app.buttons["library-Album page.png"]
         XCTAssertTrue(picture.waitForExistence(timeout: 10))
         picture.tap()
         XCTAssertTrue(close.waitForExistence(timeout: 10))
