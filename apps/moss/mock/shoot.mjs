@@ -47,16 +47,6 @@ try {
     await open({ look, mac: size });
     await shot(`mac-${size}-${look}`);
   }
-  await open({});
-  await press('[data-bot-row="juniper"]');
-  await mac().locator(".conversation__who", { hasText: "Juniper" }).waitFor({ timeout: 10_000 });
-  await press(".composer__box textarea");
-  await mac().locator(".composer__box textarea").fill("Yes, the same card.");
-  await page.keyboard.press("Enter");
-  await mac().locator(".bubble--user", { hasText: "Yes, the same card." }).waitFor({ timeout: 10_000 });
-  await page.waitForTimeout(5_000);
-  await shot("mac-conversation");
-
   // A file is let go of on the card that stands in the message box, as the browser itself does it: it is said over the card, which stays where it
   // was, and lies in the box once the card is answered.
   const paper = join(out, "Quarterly report.pdf"), wire = await page.context().newCDPSession(page);
@@ -86,6 +76,16 @@ try {
     await shot(`file-after-card-${look}`);
   }
   rmSync(paper);
+
+  await open({});
+  await press('[data-bot-row="juniper"]');
+  await mac().locator(".conversation__who", { hasText: "Juniper" }).waitFor({ timeout: 10_000 });
+  await press(".composer__box textarea");
+  await mac().locator(".composer__box textarea").fill("Yes, the same card.");
+  await page.keyboard.press("Enter");
+  await mac().locator(".bubble--user", { hasText: "Yes, the same card." }).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(5_000);
+  await shot("mac-conversation");
 
   // A style and a part, saved while the mockup stands open: both are drawn at once, and the page is still the same one.
   await mac().evaluate(() => { window.sameOne = true; });
