@@ -16,7 +16,7 @@ import { MethodError, handler, requireUser, type MethodContext, type MethodHandl
 import { mountStatusSource } from "../mount/mount-status";
 import { shownCode } from "../approvals/strings";
 import { verbs } from "../approvals/verbs";
-import type { ApprovalBroker } from "../contracts/approval-broker";
+import type { ApprovalBroker, ApprovalRequest } from "../contracts/approval-broker";
 import { noticeFolderName, type EngineNoticeStore } from "../engine-notices/store";
 
 export interface ComputerMethodsDeps {
@@ -39,6 +39,18 @@ export function computersEvents(registry: Pick<ComputerRegistry, "watch">, emit:
 /** The user in their own terminal (§5.1): a raise there needs no card. */
 const inTerminal = (ctx: MethodContext): boolean => ctx.caller.kind === "user" && ctx.caller.client === "cli";
 
+/** A folder the person has checked on this Windows environment. */
+export function reviewFolderCard(folder: string): ApprovalRequest {
+  const title = "Have you checked this folder?";
+  const line = "Commands from your other environments will be able to change files here again.";
+  return {
+    kind: "confirm", origin: "user", computers: [], computersOnly: { thisOnly: true }, effect: "other",
+    words: { title, line, acts: ["paths"], labels: { paths: "Folder" } },
+    fields: { title: { type: "text", text: title }, what: { type: "text", text: line }, paths: { type: "code", code: shownCode(folder) } },
+    options: verbs("Allow changes", "Not now"),
+  };
+}
+
 /** Only the notice id comes from the window. Match its display name to just one record, show the full folder on
  *  this environment's card, and apply the answer only while that same notice and record still stand. */
 async function reviewFolder({ review, peerFolders }: ComputerMethodsDeps, id: string): Promise<{ cleared: boolean }> {
@@ -53,14 +65,7 @@ async function reviewFolder({ review, peerFolders }: ComputerMethodsDeps, id: st
     return { notice, record: matches[0]! };
   };
   const { notice, record } = current();
-  const title = "Have you checked this folder?";
-  const line = "Commands from your other environments will be able to change files here again.";
-  const answer = await review.approvals.request({
-    kind: "confirm", origin: "user", computers: [], computersOnly: { thisOnly: true }, effect: "other",
-    words: { title, line, acts: ["paths"], labels: { paths: "Folder" } },
-    fields: { title: { type: "text", text: title }, what: { type: "text", text: line }, paths: { type: "code", code: shownCode(record.path) } },
-    options: verbs("Allow changes", "Not now"),
-  });
+  const answer = await review.approvals.request(reviewFolderCard(record.path));
   if (!answer.allowed || answer.by !== "card") return { cleared: false };
   const now = current();
   if (now.notice.at !== notice.at || now.notice.count !== notice.count || now.record.at !== record.at || now.record.path !== record.path) throw unavailable();
