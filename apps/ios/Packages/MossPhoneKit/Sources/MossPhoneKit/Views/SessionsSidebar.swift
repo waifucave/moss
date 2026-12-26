@@ -29,6 +29,7 @@ struct SessionsSidebar: View {
     @State private var archived = false
     /// The sessions whose own ones are folded away.
     @State private var folded: Set<String> = []
+    @State private var foldedFolders = Set<Project.Location>()
     @State private var restoreFailed = false
     @State private var query = ""
     @State private var searching = false
@@ -235,6 +236,24 @@ struct SessionsSidebar: View {
                 else if rows.isEmpty {
                     if !query.isEmpty { Text("No matching titles or folders").font(.footnote).foregroundStyle(Theme.subtle) }
                     else { ContentUnavailableView { Label("No sessions", moss: .terminal, size: 48) } }
+                } else if order == .label {
+                    let unpinned = rows.filter { $0.pinned != true }
+                    ForEach(rows.filter { $0.pinned == true }) { row in
+                        sessionButton(Nested(row: row, depth: 0, parent: false), waiting: waiting.contains(row.id))
+                    }
+                    let labels = Array(Set(unpinned.compactMap(\.label))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                    ForEach(labels, id: \.self) { label in
+                        Text(Sealed.visible(label)).font(.headline).padding(.horizontal, 24).accessibilityAddTraits(.isHeader)
+                        ForEach(unpinned.filter { $0.label == label }) { row in
+                            sessionButton(Nested(row: row, depth: 0, parent: false), waiting: waiting.contains(row.id))
+                        }
+                    }
+                    if unpinned.contains(where: { $0.label == nil }) {
+                        Text("No label").font(.headline).padding(.horizontal, 24).accessibilityAddTraits(.isHeader)
+                        ForEach(unpinned.filter { $0.label == nil }) { row in
+                            sessionButton(Nested(row: row, depth: 0, parent: false), waiting: waiting.contains(row.id))
+                        }
+                    }
                 } else if order != .project {
                     ForEach(nested(archived ? rows : rows.filter { $0.codingProject != nil || nest.depth($0) == 0 }, nest)) { n in
                         sessionButton(n, waiting: waiting.contains(n.id))
@@ -290,8 +309,10 @@ struct SessionsSidebar: View {
                     }
                     ForEach(visible) { group in
                         project(group, duplicate: (counts[group.project]?.count ?? 0) > 1, first: group.id == visible.first?.id)
-                        ForEach(nested(group.sessions, nest)) { n in
-                            sessionButton(n, waiting: waiting.contains(n.id))
+                        if !foldedFolders.contains(group.id) || !query.isEmpty {
+                            ForEach(nested(group.sessions, nest)) { n in
+                                sessionButton(n, waiting: waiting.contains(n.id))
+                            }
                         }
                     }
                     // The last row stands clear of the message field, as a conversation's end does.
@@ -325,6 +346,7 @@ struct SessionsSidebar: View {
         } label: {
             HStack {
                 SessionListRow(session: row, waiting: waiting || nested.needsYouBelow, grouped: order == .project && row.pinned != true && !row.chat, depth: nested.depth,
+                               offline: environments.first(where: { $0.name == row.computer })?.state == "offline",
                                folds: nested.parent ? open : nil) { withAnimation(.snappy(duration: 0.22)) { if open { folded.insert(row.id) } else { folded.remove(row.id) } } }
                 if archived { Label("Restore", moss: .restore).font(.callout) }
                 else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
@@ -338,7 +360,15 @@ struct SessionsSidebar: View {
 
     private func project(_ group: Project, duplicate: Bool, first: Bool) -> some View {
         let begins = group.sessions.first.flatMap { $0.root?.isEmpty == false ? $0 : nil }
-        return FolderHeading(name: group.project, detail: duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil,
-                             first: first, label: "New session in " + group.project, action: begins.map { row in { onProject(row) } })
+        let closed = foldedFolders.contains(group.id)
+        let attention = group.sessions.filter { waiting.contains($0.id) || $0.badge == .needsYou }.count
+        let progress = group.sessions.filter { $0.badge == .running }.count
+        let place = duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil
+        let info = [place, attention > 0 ? "\(attention) need you" : nil, progress > 0 ? "\(progress) working" : nil].compactMap { $0 }
+        return FolderHeading(name: group.project, detail: info.isEmpty ? nil : info.joined(separator: " · "),
+                             first: first, label: "New session in " + group.project, action: begins.map { row in { onProject(row) } },
+                             folded: query.isEmpty ? closed : nil, fold: {
+            if closed { foldedFolders.remove(group.id) } else { foldedFolders.insert(group.id) }
+        })
     }
 }

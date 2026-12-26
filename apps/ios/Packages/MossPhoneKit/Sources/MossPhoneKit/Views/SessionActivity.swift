@@ -122,6 +122,15 @@ struct SessionActivity: View {
     let changes: () -> Void
     @State private var seen: Int64?
     var body: some View {
+        if row.many == nil, let list = board.list, list.running > 0 {
+            let commands = list.tasks.filter { $0.running && $0.kind == "command" }.count
+            Button { board.showing = .tasks } label: {
+                let words = commands == list.running ? (commands == 1 ? "1 background command" : "\(commands) background commands") :
+                    (list.running == 1 ? "1 running task" : "\(list.running) running tasks")
+                Text(row.turnTokens.map { words + " · \($0) tokens" } ?? words).font(.footnote.monospacedDigit())
+                    .frame(minHeight: 44)
+            }.buttonStyle(.plain).accessibilityHint("Show background tasks")
+        }
         if let request = row.shows, seen != request.n {
             switch request.what {
             case "tasks": link("View background tasks", request) { board.showing = .tasks }

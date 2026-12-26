@@ -58,6 +58,7 @@ struct CodeSessionHeader: View {
         var panels: [Entry] = []
         if let board, board.list != nil {
             panels.append(Entry(title: "Overview", icon: .panel) { board.showing = .overview })
+            panels.append(Entry(title: "Go to message", icon: .history) { board.showing = .messages })
             if board.voiceReady { panels.append(Entry(title: "Voice conversation", icon: .voiceWave) { board.showing = .voice }) }
             if board.features.contains("simulator") {
                 panels.append(Entry(title: "Device preview", icon: .phone) { board.showing = .simulator })
@@ -144,7 +145,10 @@ struct CodeSessionHeader: View {
             }
         }
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
-        if let board { SessionActivity(row: row, board: board) { panel = .changes } }
+        if let board {
+            PendingInput(board: board, row: row)
+            SessionActivity(row: row, board: board) { panel = .changes }
+        }
         if let many = row.many {
             Button { board?.showing = .tasks } label: {
                 let count = "\(many.running) running · \(many.finished) finished"
@@ -258,6 +262,12 @@ struct CodeAnswerActions: View {
                 Button { board.pin(seq, on: !pinned) } label: {
                     MossGlyph(pinned ? .unpin : .pin, size: 19).frame(width: 44, height: 44).contentShape(.rect)
                 }.accessibilityLabel(pinned ? "Unpin answer" : "Pin answer").disabled(board.busy)
+            }
+            if let board, !message.coming {
+                let reading = board.reader.reading == message.id
+                Button { board.reader.toggle(message) } label: {
+                    MossGlyph(reading ? .stop : .volume, size: 19).frame(width: 44, height: 44).contentShape(.rect)
+                }.accessibilityLabel(reading ? "Stop reading" : "Read answer aloud")
             }
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())

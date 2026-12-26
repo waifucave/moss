@@ -3,6 +3,20 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testOnlyFinishedSuccessfulCommandsFoldTogether() {
+        func step(_ n: Int, result: Bool? = nil) -> ChatMessage {
+            var message = ChatMessage(id: "c3#\(n)", role: .note, text: "", at: Int64(n))
+            message.step = WorkStep(call: "t\(n)", name: result == nil ? "Bash" : nil, failed: result)
+            return message
+        }
+        let messages = [step(1), step(1, result: false), step(2), step(2, result: false), step(3), step(3, result: true), step(4)]
+        let rows = workRows(messages)
+        XCTAssertEqual(rows.map(\.stepsTogether.count), [2, 0, 0])
+        XCTAssertEqual(workRows(messages, style: "all").count, 4)
+        XCTAssertEqual(rows[1].step?.failed, true)
+        XCTAssertNil(rows[2].step?.failed)
+    }
+
     func testReadOnlySimulatorPicturesHandleFragmentedDescriptionsAndFrames() throws {
         var frames = SimulatorFrames()
         let config: [UInt8] = [1, 100, 0, 30, 255, 225, 0, 2, 103, 1, 1, 0, 2, 104, 2]

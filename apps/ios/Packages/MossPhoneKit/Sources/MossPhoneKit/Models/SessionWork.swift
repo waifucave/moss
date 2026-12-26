@@ -53,6 +53,12 @@ public struct WorkProposal: Hashable, Sendable {
     }
 }
 
+struct FinishedStep: Hashable, Sendable, Identifiable {
+    let id: String
+    let step: WorkStep
+    let at: Int64
+}
+
 /// Keep both records in the log so a result whose call is on an earlier page can still resolve it.
 func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMessage] {
     guard style == "short" || messages.contains(where: { $0.step != nil || $0.proposal != nil }) else { return messages }
@@ -90,7 +96,22 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
         if style != "short" || m.thinking == nil { rows.append(m) }
     }
     finishTurn()
-    return rows
+    guard style != "all" else { return rows }
+    // Keep an unfinished step, a failure, a proposed session and a turn boundary on their own lines.
+    // The full list remains available by expanding the summary or choosing Every step.
+    var folded = [ChatMessage]()
+    for row in rows {
+        if let step = row.step, step.command, step.failed == false, let prior = folded.indices.last,
+           let previous = folded[prior].step, previous.command, previous.failed == false, folded[prior].changedCalls.isEmpty {
+            if folded[prior].stepsTogether.isEmpty {
+                let first = FinishedStep(id: folded[prior].id, step: previous, at: folded[prior].at)
+                folded[prior].stepsTogether.append(first)
+            }
+            folded[prior].stepsTogether.append(FinishedStep(id: row.id, step: step, at: row.at))
+            folded[prior].changedCalls = row.changedCalls
+        } else { folded.append(row) }
+    }
+    return folded
 }
 
 public struct SessionWork: Decodable, Equatable, Sendable {

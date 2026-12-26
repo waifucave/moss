@@ -309,8 +309,10 @@ struct ConversationRows: View, Equatable {
                 }
                 if !chat, model.fresh?.shown.line == m.rowID { NewLine().id(NewLine.id) }
                 VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
-                    if let step = m.step, let board {
-                        WorkLine(board: board, step: step, seq: EarlierShown.seq(ofMessage: m.id))
+                    if !m.stepsTogether.isEmpty, let board {
+                        CommandSummary(board: board, steps: m.stepsTogether)
+                    } else if let step = m.step, let board {
+                        WorkLine(board: board, step: step, seq: EarlierShown.seq(ofMessage: m.id), at: m.at)
                     } else if let proposal = m.proposal, let board {
                         ProposalLine(board: board, proposal: proposal)
                     } else if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {

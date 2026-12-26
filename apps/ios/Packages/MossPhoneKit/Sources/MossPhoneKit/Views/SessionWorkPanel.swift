@@ -5,12 +5,13 @@ import SwiftUI
 final class WorkBoard {
     enum Place: Identifiable {
         case edits([String]), file(FolderMatches.Hit)
-        case simulator
+        case simulator, messages
         case overview, tasks, controls, browser, terminal, commands, export, folders, memory, plugins, connectors, voice, detail(SessionWork.Row)
         var id: String {
             switch self {
             case .overview: "overview"
             case .simulator: "simulator"
+            case .messages: "messages"
             case .edits: "edits"
             case .file(let hit): "file-" + hit.id
             case .tasks: "tasks"
@@ -30,6 +31,7 @@ final class WorkBoard {
     }
     let id: String
     let client: EngineClient
+    let reader = AnswerReader()
     weak var conversation: ConversationModel?
     var features: [String] = []
     var voiceReady = false
@@ -112,6 +114,9 @@ struct ShowsWork: ViewModifier {
                               last: row.waiting == nil ? nil : model.messages.last(where: { $0.step != nil })?.id,
                               reconnecting: model.reconnecting)
             content.environment(\.workBoard, here)
+                .onDisappear { here?.reader.stop() }
+                .onChange(of: scene) { _, state in if state != .active { here?.reader.stop() } }
+                .onChange(of: here?.showing?.id) { _, id in if id != nil { here?.reader.stop() } }
                 .onChange(of: sessions?.match?.session == row.id, initial: true) { _, yes in
                     if yes, let hit = sessions?.match {
                         model.pinnedTarget = "\(row.id)#\(hit.seq)"
@@ -227,10 +232,36 @@ struct WorkName: View {
     }
 }
 
+struct CommandSummary: View {
+    let board: WorkBoard
+    let steps: [FinishedStep]
+    @State private var expanded = false
+    var body: some View {
+        let live = steps.filter { board.list?.live($0.step.call) != nil }
+        VStack(alignment: .leading, spacing: 4) {
+            DisclosureGroup(isExpanded: $expanded) {
+                ForEach(steps) { row in
+                    WorkLine(board: board, step: row.step, seq: EarlierShown.seq(ofMessage: row.id), at: row.at)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } label: {
+                Text("\(steps.count) commands").font(.subheadline).frame(minHeight: 44)
+            }
+            if !expanded {
+                ForEach(live) { row in
+                    WorkLine(board: board, step: row.step, seq: EarlierShown.seq(ofMessage: row.id), at: row.at)
+                }
+            }
+        }.tint(.primary)
+    }
+}
+
 struct WorkLine: View {
     let board: WorkBoard
     let step: WorkStep
     var seq: Int64?
+    var at: Int64?
+    @Environment(\.nowMs) private var fixed
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.sessionControls) private var controls
 
@@ -243,6 +274,12 @@ struct WorkLine: View {
                     WorkName(board: board, key: step.mark == .longLabel ? "call:" + step.call : nil, fallback: step.words)
                 } else { Text(verbatim: Sealed.visible(step.words)) }
                 if live == nil && step.mark == nil && step.failed == false { MossGlyph(.checkCircle, size: 15) }
+                if step.failed == nil, let at, board.conversation?.isRunning == true {
+                    TimelineView(.periodic(from: .now, by: 1)) { clock in
+                        let time = fixed ?? Int64(clock.date.timeIntervalSince1970 * 1000)
+                        Text(ThinkingBlock.duration(max(0, time - max(0, at)))).font(.caption.monospacedDigit())
+                    }
+                }
             }
             .font(.subheadline).foregroundStyle(Theme.subtle).frame(minHeight: 28)
             if let seq, !EarlierShown.isShown(seq), step.looksAtPicture, board.features.contains("toolPreview") {
@@ -332,6 +369,7 @@ private struct WorkPanel: View {
             Group {
                 switch place {
                 case .overview: WorkOverview(board: board, controls: controls)
+                case .messages: TurnList(board: board)
                 case .simulator: DevicePreviewScreen(board: board, environment: controls.row.computer)
                 case .edits(let calls): TurnChangesView(board: board, calls: calls)
                 case .file(let hit):
