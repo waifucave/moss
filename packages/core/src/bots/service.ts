@@ -79,7 +79,7 @@ import { moveInputs, pendingPluginBots } from "./move";
 import { botOrderFile, readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
-import { ENDING_QUESTION, endingOf } from "../routines/ending";
+import { ENDING_QUESTION, endingOf, wantedToSay } from "../routines/ending";
 import type { OutboxHooks } from "../links/outbox";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
@@ -871,7 +871,9 @@ export class BotService {
     let end = await turn(run.text), nothing = false;
     // A routine that comes back says with its last message whether there is something for the conversation; one that says neither is asked, once.
     if (end.reason === "end_turn" && run.always !== true && run.lately !== undefined) {
-      const ending = endingOf(end.text) ?? await turn(ENDING_QUESTION).then((r) => (r.reason === "end_turn" && (r.text ?? "").trim() !== "" ? endingOf(r.text) : undefined), () => undefined);
+      // What it tried to send the person and couldn't is its report, where its last message holds none: "I've told them" would lose it.
+      const wanted = endingOf(end.text) === undefined ? wantedToSay(host.history(session)) : "";
+      const ending = endingOf(end.text) ?? (wanted === "" ? undefined : { report: wanted }) ?? await turn(ENDING_QUESTION).then((r) => (r.reason === "end_turn" && (r.text ?? "").trim() !== "" ? endingOf(r.text) : undefined), () => undefined);
       if (ending !== undefined && "nothing" in ending) nothing = true;
       else if (ending !== undefined && ending.report !== "") end = { ...end, text: ending.report };
     }

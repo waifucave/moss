@@ -18,8 +18,8 @@ export interface CopiedChat {
   open: boolean;
 }
 
-const REPORT = "Put it in your report instead, the last thing you write here: you read it in the conversation, and decide there.";
-const NOBODY = `Not done: this is a routine's run beside your conversation, and nothing goes out to the person from here. ${REPORT}`;
+const REPORT = "Your last message here is the report, and the only thing your conversation gets: write there, in full, what you wanted to say, beginning with REPORT:. You read it in the conversation, and tell the person there.";
+const NOBODY = `Not sent, and nobody has read it: this is a routine's run beside your conversation, and nothing goes out to the person from here. ${REPORT}`;
 /** What a copy has like its conversation, and may not use. */
 export const NOT_IN_A_RUN: Readonly<Record<string, string>> = {
   MessagePerson: NOBODY, EditMessage: NOBODY, ReactToMessage: NOBODY,

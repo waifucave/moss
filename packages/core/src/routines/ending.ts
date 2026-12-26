@@ -7,6 +7,17 @@
 export const ENDING_WORDS = "[Your last message decides whether anything reaches your conversation. When there is something the person or you need to know there, begin it with REPORT: and say it. When all is as it should be, nothing is new, or what you do says to stay silent then, make it the single word NOTHING: a line like \"all looks well\" is no report.]";
 export const ENDING_QUESTION = "[Does your conversation need to hear what you just wrote? If all is as it should be, nothing is new, or what you do says to stay silent then, answer with the single word NOTHING, and nobody is told. Otherwise answer with the single word REPORT, and it goes there as you wrote it.]";
 
+/** What the run wanted to send the person and couldn't: nothing goes out from a run, and the tool says so. Its words, the latest last; "" where it didn't try. */
+export function wantedToSay(records: readonly { type: string; event?: unknown }[]): string {
+  return records.flatMap((r) => {
+    const e = r.type === "driver" ? r.event as { type?: unknown; name?: unknown; argsJson?: unknown } : undefined;
+    if (e?.type !== "tool_call" || typeof e.name !== "string" || !/(?:^|__)MessagePerson$/.test(e.name) || typeof e.argsJson !== "string") return [];
+    let text: unknown;
+    try { text = (JSON.parse(e.argsJson) as { text?: unknown } | null)?.text; } catch { return []; }
+    return typeof text === "string" && text.trim() !== "" ? [text.trim()] : [];
+  }).join("\n\n");
+}
+
 export const isNothing = (text: string): boolean => /^[\s"'`*_.]*nothing[\s"'`*_.!]*$/i.test(text);
 
 /** What a run's last message says: there is nothing, a report, or (undefined) neither word. */
