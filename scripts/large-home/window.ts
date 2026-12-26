@@ -111,11 +111,35 @@ export class Window {
   }
 
   async library() {
+    // Keep the full press-to-paint measure below. Also time the actual trusted input
+    // inside the document to distinguish two IPC trips from mounting and drawing.
+    await this.read(`(() => {
+      const marks = {}, once = { once: true, capture: true };
+      document.addEventListener("pointerdown", e => { marks.down = e.timeStamp; }, once);
+      document.addEventListener("click", e => { marks.click = e.timeStamp; }, once);
+      const observe = new MutationObserver(() => {
+        if (marks.click === undefined) return;
+        if (!marks.route && document.querySelector('[data-moss-spot="main"][data-moss-key="library"]')) marks.route = performance.now();
+        if (!marks.page && document.querySelector('.cl-library:not([data-made])')) marks.page = performance.now();
+        if (marks.page && document.querySelector('.cl-library__file')?.title.startsWith('review-')) {
+          marks.file = performance.now();
+          observe.disconnect();
+          requestAnimationFrame(() => requestAnimationFrame(() => { marks.paint = performance.now(); }));
+        }
+      });
+      observe.observe(document, { subtree: true, childList: true });
+      window.libraryReading = () => {
+        observe.disconnect();
+        delete window.libraryReading;
+        return Object.fromEntries(Object.entries(marks).map(([k, at]) => [k, Math.round(at - marks.down)]));
+      };
+    })()`);
     const since = await this.press(".cl-sidebar__action", "Library");
     const pressed = performance.now();
     await this.paint("document.querySelector('.cl-library__file')?.title.startsWith('review-')");
     report("code_library_ms", millis(since));
     report("library_phases", { pressMs: Math.round(pressed - since), afterPressMs: millis(pressed) });
+    report("library_from_pointer_ms", await this.read("window.libraryReading()"));
   }
 
   async front() {

@@ -17,17 +17,20 @@ const ICONS: Record<LibraryKind, "browser" | "file-text" | "sheet" | "presenter-
 const Icon = ({ name, size = 16 }: { name: Parameters<typeof MossIcon>[0]["name"]; size?: number }) => <MossIcon name={name} size={size} className="cl-library__icon" />;
 
 /** True once the element has come near the view (at once where that can't be told). */
-function useNear(on: boolean): [(el: Element | null) => void, boolean] {
+function useNear(on: boolean) {
   const [near, setNear] = useState(false);
-  const [el, setEl] = useState<Element | null>(null);
+  // The thumbnail keeps its span. Storing that node in state forced a second
+  // render of every card during the first commit, before any file could paint.
+  const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
+    const el = box.current;
     if (!on || el === null || near) return;
     if (typeof IntersectionObserver === "undefined") return setNear(true);
     const see = new IntersectionObserver((all) => { if (all.some((e) => e.isIntersecting)) setNear(true); }, { rootMargin: "300px" });
     see.observe(el);
     return () => see.disconnect();
-  }, [el, on, near]);
-  return [setEl, near];
+  }, [on, near]);
+  return [box, near] as const;
 }
 
 function Paper({ item, text, draw }: { item: LibraryItem; text: string; draw: LibraryProps["draw"] }) {
@@ -60,12 +63,13 @@ const from = (item: LibraryItem): string => (item.own !== undefined ? L.yours : 
 const last = (item: LibraryItem, now: number): string => (item.off === true ? L.off(item.computer) : when(item.at, now));
 
 function File({ item, look, on, props }: { item: LibraryItem; look: LibraryProps["look"]; on: boolean; props: LibraryProps }) {
+  const time = last(item, props.now);
   return (
     <li className="cl-library__cell">
-      <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${titleOf(item)}, ${last(item, props.now)}`} title={item.name} onClick={() => props.onSelect(item)}>
+      <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${titleOf(item)}, ${time}`} title={item.name} onClick={() => props.onSelect(item)}>
         {look === "grid" ? <Thumb item={item} preview={props.preview} draw={props.draw} /> : <Icon name={ICONS[item.kind]} />}
         <span className="cl-library__name">{item.name}</span>
-        <span className="cl-library__under"><span className="cl-library__from">{props.made ? L.kind[item.kind] : from(item)}</span><span className="cl-library__when">{` · ${last(item, props.now)}`}</span></span>
+        <span className="cl-library__under"><span className="cl-library__from">{props.made ? L.kind[item.kind] : from(item)}</span><span className="cl-library__when">{` · ${time}`}</span></span>
       </button>
     </li>
   );

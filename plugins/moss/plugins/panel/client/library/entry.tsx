@@ -1,7 +1,7 @@
 // The library on the runtime: `main` keyed `library`. The list, the previews and the file shown are the engine's (`library.*`); it
 // answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
 import { AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fieldText } from "./local";
 import { Library } from "./Library";
 import { L } from "./strings";
@@ -79,7 +79,8 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const of = JSON.stringify(ask);
 
   // The first files, asked again while the page is open; what was scrolled to stays under them.
-  useEffect(() => {
+  // Send the asynchronous read as soon as the page mounts, before painting its frame.
+  useLayoutEffect(() => {
     if (core === undefined) return;
     let live = true, timer: ReturnType<typeof setTimeout> | undefined;
     let emptyWait = 50;

@@ -55,6 +55,21 @@ const type = async (menu: string, choice: string) => { await press(menu); await 
 const names = () => [...document.querySelectorAll(".cl-library__name")].map((e) => e.textContent);
 
 describe("the library", () => {
+  test("the whole first page is named before the thumbnails answer", async () => {
+    const files = Array.from({ length: 60 }, (_, i) => item(i, "entry-" + i + ".md"));
+    const previews = Promise.withResolvers<{ text: string }>();
+    const w = mount({
+      "library.list": () => ({ items: files, more: false, asking: false }),
+      "library.preview": () => previews.promise,
+    });
+    await ready();
+    expect(w.of("library.list")).toEqual([{ limit: 60 }]);
+    expect(names()).toEqual(files.map(f => f.name));
+    expect(document.querySelectorAll(".cl-library__thumb")).toHaveLength(60);
+    await act(async () => { previews.resolve({ text: "ready" }); await settle(); });
+    expect(names()).toEqual(files.map(f => f.name));
+  });
+
   test("lists what the sessions made; kinds and words narrow it, and the layout changes", async () => {
     const w = mount();
     await ready();
