@@ -64,6 +64,7 @@ import { readJson } from "../sessions/atomic-file";
 import type { LeftCopy } from "./left-copies";
 import { COUNTER_STEP, MAX_AHEAD_MS, MAX_COUNTER, isVv, leq, merge, type Vv, vvText } from "./memory";
 import { mountSyncStreams } from "./streams";
+import { StoredFields } from "./stored-fields";
 
 const DEVICE_RE = /^[a-z0-9]{16,64}$/;
 const PREFIX_RE = /^[a-z][a-z0-9-]{0,31}:$/;
@@ -208,6 +209,7 @@ export class RecordStream<V> {
   readonly #o: RecordStreamOptions<V>;
   readonly #limits: RecordLimits;
   readonly #records = new Map<string, Tracked>();
+  #stored = new StoredFields(undefined, []);
   readonly #signed: Vv = {};
   readonly #offs: Unsubscribe[] = [];
   readonly #watchers = new Set<(ids: string[]) => void>();
@@ -836,10 +838,15 @@ export class RecordStream<V> {
       return false;
     }
     const saved = readJson(this.#file()) as { records?: unknown; signed?: unknown } | undefined;
+    this.#stored = new StoredFields(saved, ["stream", "records", "signed"]);
     if (isVv(saved?.signed)) Object.assign(this.#signed, saved.signed);
     if (saved && Array.isArray(saved.records)) {
       for (const r of saved.records as { id?: unknown; vv?: unknown; ts?: unknown; by?: unknown; deleted?: unknown; sig?: unknown; mac?: unknown; ctx?: unknown; quiet?: unknown }[]) {
-        if (!validId(r.id) || !isVv(r.vv) || !isVv(r.ctx) || typeof r.ts !== "number" || typeof r.by !== "string" || typeof r.deleted !== "boolean" || typeof r.sig !== "string") continue;
+        if (!validId(r?.id) || !isVv(r.vv) || !isVv(r.ctx) || typeof r.ts !== "number" || typeof r.by !== "string" || typeof r.deleted !== "boolean" || typeof r.sig !== "string") {
+          if (r && typeof r === "object") this.#stored.other.push(r);
+          continue;
+        }
+        this.#stored.remember(r.id, r, ["id", "vv", "ts", "by", "deleted", "sig", "ctx", "mac", "quiet"]);
         const cur: Version = { vv: r.vv, ts: r.ts, by: r.by, deleted: r.deleted, sig: r.sig };
         // An older MOSS kept what it cleared when it was removed (`true`): the others' copies are wanted again once it is paired again.
         if (r.quiet === true) { this.#noteSigned(cur); continue; }
@@ -856,8 +863,9 @@ export class RecordStream<V> {
   /** Resolves once the records are on the drive. Awaited inside the queue (`#serial`), so no version is sent, offered or answered for before it is kept. */
   #save(): Promise<void> {
     // The signatures stay as they are: this file is in the person's own home on his own computer.
-    const records = [...this.#records].filter(([, t]) => t.quiet !== "left").sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => ({ id, ...t.cur, ctx: t.ctx, ...(t.mac !== undefined ? { mac: t.mac } : {}), ...(t.quiet ? { quiet: t.quiet } : {}) }));
-    return queueFileWrite(this.#file(), `${JSON.stringify({ v: 1, stream: this.stream, records, signed: this.#signed }, null, 2)}\n`, { mode: 0o600, flush: true, what: `sync ${this.stream}`, log: (l) => this.#log(l) });
+    const rows = [...this.#records].filter(([, t]) => t.quiet !== "left").sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => ({ ...this.#stored.row(id), id, ...t.cur, ctx: t.ctx, ...(t.mac !== undefined ? { mac: t.mac } : {}), ...(t.quiet ? { quiet: t.quiet } : {}) }));
+    const records = [...rows, ...this.#stored.other];
+    return queueFileWrite(this.#file(), `${JSON.stringify({ v: 1, ...this.#stored.extra, stream: this.stream, records, signed: this.#signed }, null, 2)}\n`, { mode: 0o600, flush: true, what: `sync ${this.stream}`, log: (l) => this.#log(l) });
   }
 
   #file(): string {

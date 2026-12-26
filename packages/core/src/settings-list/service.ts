@@ -411,7 +411,7 @@ export class SettingsList {
         if (from.writer !== id) throw new ContractError("refused", "only an environment writes its own settings record");
         const all = this.#o.store.read();
         if (value === undefined) delete all[id];
-        else all[id] = { text: value, at: this.#o.now() };
+        else all[id] = { ...all[id], text: value, at: this.#o.now() };
         await this.#o.store.write(all);
         const c = this.#o.computers().find((x) => x.device === id);
         if (c !== undefined) this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: c.name, ids: value === undefined ? [] : recordEntries(value).map((e) => e.id).slice(0, 512) });

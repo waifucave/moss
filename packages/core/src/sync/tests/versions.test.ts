@@ -6,6 +6,8 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileRuleStore, savedRulesPath } from "../../approvals/rule-store";
 import { ruleKeyHash } from "../../approvals/strings";
+import { saveAnswerEverywhere, SavedAnswerRefused } from "../../agent/saved-answers";
+import { FileAnswerLedger, FileSelfStateStore, selfStatePath, usedAnswersPath, usedCardsPath } from "../../computers/store";
 import { pausedFile, readPaused, syncedPause } from "../../bots/gate";
 import { userLayerFile } from "../../bots/paths";
 import { UserLayerStore } from "../../bots/user-layer";
@@ -13,6 +15,8 @@ import { SyncedListSchema } from "../../registry/synced-schema";
 import { parseRoutine, patchRoutine } from "../../routines/file";
 import { KeptStore, newKeptId } from "../../sessions/kept-files/store";
 import { SessionIcons, sessionIconsPath } from "../../sessions/session-icons";
+import { fileRecordStore } from "../../settings-list/wiring";
+import { recordEntries, toRule } from "../../settings-list/service";
 import { sessionIconsRecordSource } from "../icons";
 
 const homes: string[] = [];
@@ -21,6 +25,47 @@ afterEach(() => { for (const h of homes.splice(0)) rmSync(h, { recursive: true, 
 const write = (p: string, value: unknown) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, JSON.stringify(value)); };
 const read = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 const extra = { style: "later", rows: [{ next: 1 }] };
+
+test("an unknown environment level is read-only and a rename leaves the original choice on disk", () => {
+  const path = selfStatePath(home()), store = new FileSelfStateStore(path);
+  write(path, { name: "Studio", level: "later", extra });
+  const before = store.load();
+  expect(before.level).toBe("read-only");
+  store.save({ ...before, name: "Study" });
+  expect(read(path)).toEqual({ name: "Study", level: "later", extra });
+  store.save({ ...before, name: "Study" }, true);
+  expect(read(path).level).toBe("read-only");
+});
+
+for (const [label, pathOf] of [["card", usedCardsPath], ["answer", usedAnswersPath]] as const) {
+  test(`a used ${label} stays used and a new claim preserves the ledger's other fields`, () => {
+    const path = pathOf(home());
+    write(path, { used: { first: 1 }, extra });
+    const ledger = new FileAnswerLedger(path, { now: () => 2 });
+    expect(ledger.claim("first")).toBe(false);
+    expect(ledger.claim("second")).toBe(true);
+    expect(read(path)).toEqual({ used: { first: 1, second: 2 }, extra });
+  });
+}
+
+test("a runtime answer in an unfamiliar form is left intact", () => {
+  const h = home(), path = join(h, "sdk", "settings.json"), doc = { permissions: { allow: [extra] } };
+  write(path, doc);
+  expect(() => saveAnswerEverywhere(h, "Edit")).toThrow(SavedAnswerRefused);
+  expect(read(path)).toEqual(doc);
+});
+
+test("the settings list keeps the original text, new rows and metadata, with unfamiliar rules local only", async () => {
+  const h = home(), path = join(h, "settings", "settings-lists.json");
+  const text = JSON.stringify([{ nextKind: 1 }]), store = fileRecordStore(h);
+  const doc = { studio: { text, at: 1, extra }, next: extra };
+  write(path, doc);
+  const all = store.read();
+  expect(recordEntries(all.studio!.text)).toEqual([]);
+  expect(toRule("later")).toBe("here");
+  await store.write({ ...all, laptop: { text: "[]", at: 2 } });
+  expect(read(path)).toMatchObject(doc);
+});
 
 test("a bot's local overrides keep the fields they cannot show even when the last visible one is cleared", () => {
   const h = home(), path = userLayerFile(h, "nova");
@@ -43,7 +88,10 @@ test("a routine edit leaves new frontmatter and triggers in place and an unfamil
   const text = "---\nid: r_laterone\nname: Start\nextra: later\ntriggers:\n  - type: later\n    next: 3\n---\nGo\n";
   const edit = patchRoutine(text, "file", { name: "Again" });
   expect(edit.ok && edit.text).toContain("extra: later\ntriggers:\n  - type: later\n    next: 3");
-  expect(parseRoutine(text.replace("extra: later", "level: later"), "file").ok).toBe(false);
+  const next = patchRoutine(text.replace("extra: later", "missed: later\noffline: later"), "file", { name: "Again" });
+  expect(next.ok && next.routine).toMatchObject({ missed: "skip", offline: "wait" });
+  expect(next.ok && next.text).toContain("missed: later\noffline: later");
+  expect(parseRoutine(text.replace("extra: later", "level: later"), "file", true).ok).toBe(false);
 });
 
 test("unfamiliar icon names travel and an unreadable neighbour is not a removal", async () => {

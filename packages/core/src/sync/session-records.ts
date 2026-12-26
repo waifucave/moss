@@ -32,6 +32,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { SessionRecord } from "../contracts/session-host";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { onlyOpening } from "../sessions/earlier-shown";
+import { copiedFields } from "../sessions/copied-fields";
 import { projectRecords } from "../sessions/wire";
 import { mountSyncStreams } from "./streams";
 
@@ -44,6 +45,7 @@ const BATCH = 500;
 
 /** Lane D's host as the computer running sessions sees it (`DurableSessionHost`), structurally. */
 export interface SessionRecordSource {
+  viewForSync?(view: SessionView): SessionView;
   tap(fn: (entry: { record: SessionRecord; view: SessionView }) => void): Unsubscribe;
   /** As far as the records may be told of; `written`: all the log holds, for this side's own comparing (`DurableSessionHost.history`). */
   history(id: string, opts?: { afterSeq?: number; limit?: number; written?: true }): SessionRecord[];
@@ -477,7 +479,9 @@ export class SessionRecordSync {
     const moved = known !== undefined && known.kind === "bot" && writer !== undefined && named !== writer && this.#o.holder?.() === from;
     if (writer === undefined || (named !== writer && !moved)) return undefined;
     // A peer's view never rewrites a known session's (its runner, its title); only a new session takes the sender's.
-    return known ? (moved ? { ...known, computer: writer } : known) : view;
+    if (!known) return view;
+    const extras = offered?.id === id && offered.kind === known.kind ? copiedFields(offered) : {};
+    return { ...extras, ...known, ...(moved ? { computer: writer } : {}) };
   }
 
   /** How many of a session's records another environment may be told of. */
@@ -720,7 +724,7 @@ export class SessionRecordSync {
 
   #entry(record: SessionRecord, view: SessionView | undefined): Entry {
     const scope = this.#o.scope?.();
-    return { seq: record.seq, epoch: record.epoch ?? 0, ...(scope ? { scope } : {}), ts: record.ts, device: this.#o.self, payload: { record, ...(view ? { view } : {}) } };
+    return { seq: record.seq, epoch: record.epoch ?? 0, ...(scope ? { scope } : {}), ts: record.ts, device: this.#o.self, payload: { record, ...(view ? { view: this.#o.host.viewForSync?.(view) ?? view } : {}) } };
   }
 
   #isComputer(id: string): boolean {

@@ -132,7 +132,7 @@ export function dropLeftoverLinks(folder: string): string[] {
   for (const names of byFile.values()) {
     if (names.length !== 2) continue;
     const text = readFileSync(join(folder, names[0]!), "utf8").slice(0, ROUTINE_FILE_MAX_BYTES);
-    const parsed = parseRoutine(text, basename(names[0]!, ".md"));
+    const parsed = parseRoutine(text, basename(names[0]!, ".md"), true);
     if (!parsed.ok) continue;
     const wanted = `${routineFileName(parsed.routine.name)}.md`;
     const drop = names[0] === wanted ? names[1] : names[1] === wanted ? names[0] : undefined;
@@ -510,7 +510,7 @@ export class RoutineEngine {
     if (!l || l.bot !== bot) throw new ContractError("not_found", `no routine ${id} of this bot on this environment`);
     const read = readOwnFile(this.#o.home, l.path, { maxBytes: ROUTINE_FILE_MAX_BYTES, whole: true });
     if (!read.ok) throw new ContractError("refused", `${basename(l.path)} can't be read (${read.why})`);
-    const parsed = parseRoutine(read.data.toString("utf8"), basename(l.path, ".md"));
+    const parsed = parseRoutine(read.data.toString("utf8"), basename(l.path, ".md"), true);
     if (!parsed.ok) throw new ContractError("invalid", `${basename(l.path)} doesn't read: ${parsed.reason}`);
     if (parsed.routine.id !== id) throw new ContractError("conflict", `${basename(l.path)} now holds another routine (${parsed.routine.id}); list the routines again`);
     return { routine: this.#view(l), instructions: parsed.routine.body };
@@ -796,7 +796,7 @@ export class RoutineEngine {
             continue;
           }
           let text = read.data.toString("utf8");
-          const parsed = parseRoutine(text, basename(file, ".md"));
+          const parsed = parseRoutine(text, basename(file, ".md"), true);
           if (!parsed.ok) {
             this.#warn(`${path} isn't loaded: ${parsed.reason}`);
             continue;

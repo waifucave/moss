@@ -104,6 +104,7 @@ import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-pr
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionFileStem, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
+import { copiedFields } from "./copied-fields";
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { SessionIcons, sessionIconsPath } from "./session-icons";
@@ -251,6 +252,8 @@ const REFUSED_MAX = 200, REFUSED_CHARS = 2_000;
 
 export interface SessionMeta {
   meta: 1;
+  /** Opaque fields of a copied view, for transcript sync alone. */
+  copiedFields?: Record<string, unknown>;
   project?: SessionView["project"];
   id: string;
   kind: SessionKind;
@@ -941,6 +944,7 @@ class Replay {
         this.ranFolds = [];
         break;
       case "status":
+        if (!SessionViewSchema.shape.status.safeParse(r.status).success) break;
         this.status = r.status;
         // A status that carries no failure clears one (a turn that ended well after a failed one); an ended one keeps its own.
         if (r.failure !== undefined) this.failure = r.failure;
@@ -1420,6 +1424,11 @@ export class DurableSessionHost implements SessionHost {
   get(id: string): SessionView | undefined {
     const s = this.#sessions.get(id);
     return s ? this.#viewOf(s) : undefined;
+  }
+
+  viewForSync(view: SessionView): SessionView {
+    const fields = this.#sessions.get(view.id)?.meta.copiedFields;
+    return fields ? { ...copiedFields(fields), ...view } : view;
   }
 
   #inputQuestions = true;
@@ -2685,7 +2694,13 @@ export class DurableSessionHost implements SessionHost {
    *  one running it is refused, unless it is a bot's main conversation whose lease is elsewhere (review S1). */
   /** `handed`: a coding session handed over, or an agent another environment keeps: it has the id its agent was started under. */
   #checkCopiedView(view: SessionView, handed = false): void {
-    const parsed = SessionViewSchema.safeParse(view);
+    // The status comes from replay, never from the view. A future status or
+    // transcript style is no reason to refuse the session's whole history.
+    const parsed = SessionViewSchema.safeParse({
+      ...view,
+      ...(typeof view.status === "string" && view.status.length > 0 && view.status.length <= 64 ? { status: "idle" } : {}),
+      ...(typeof view.transcript === "string" && view.transcript.length <= 64 ? { transcript: undefined } : {}),
+    });
     if (!parsed.success) throw new ContractError("invalid", `a copied session's view doesn't parse: ${parsed.error.issues[0]?.message ?? "invalid"}`);
     if (!view.id.startsWith(SESSION_ID_PREFIX[view.kind]) && !(handed && (view.kind === "coding" || view.kind === "agent") && view.id.startsWith("agent_"))) throw new ContractError("invalid", `session ${view.id} isn't a ${view.kind}'s id`);
     if (view.kind === "bot" && (view.bot === undefined || view.id !== mainSessionIdFor(view.bot))) {
@@ -3024,9 +3039,11 @@ export class DurableSessionHost implements SessionHost {
       if (r.seq > next) throw new ContractError("invalid", `session ${view.id}: a gap before seq ${r.seq} (this environment holds up to ${next - 1}); the history comes first`);
       next++;
     }
+    const fields = copiedFields(view);
     if (s === undefined) {
       const meta: SessionMeta = {
         meta: SESSION_META_VERSION, id: view.id, kind: view.kind, startedAt: view.startedAt, computer: view.computer,
+        ...(Object.keys(fields).length ? { copiedFields: fields } : {}),
         ...(view.project ? { project: { ...view.project } } : {}),
         ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.parent === undefined ? {} : { parent: view.parent }),
         ...(view.sideOf === undefined ? {} : { sideOf: view.sideOf }), ...(view.branchOf === undefined ? {} : { branchOf: view.branchOf }),
@@ -3048,9 +3065,14 @@ export class DurableSessionHost implements SessionHost {
       s.copy = true;
       this.#sessions.set(meta.id, s);
       this.#graphAdd(s);
-    } else if (view.computer !== s.meta.computer) {
-      this.#patchMeta(s, { computer: view.computer });
-      s.view = { ...s.view, computer: view.computer };
+    } else {
+      if (Object.keys(fields).length && !Bun.deepEquals(fields, s.meta.copiedFields)) {
+        this.#writeMeta(s, { copiedFields: { ...s.meta.copiedFields, ...fields } });
+      }
+      if (view.computer !== s.meta.computer) {
+        this.#patchMeta(s, { computer: view.computer });
+        s.view = { ...s.view, computer: view.computer };
+      }
     }
     // The computer the session acts on, as the computer running it last said (a copy only: where it runs here, its own
     // attach is the truth).

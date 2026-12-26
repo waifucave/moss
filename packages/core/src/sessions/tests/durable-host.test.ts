@@ -917,6 +917,25 @@ describe("DurableSessionHost when things go wrong", () => {
     await again.close();
   });
 
+  test("a peer's new view fields and log entries survive a restart and are only passed to transcript sync", async () => {
+    const { home, clock, host } = durable();
+    const id = "c_saved", view = { id, kind: "coding", computer: "Studio", status: "later", startedAt: 1, updatedAt: 2, extra: { next: true } };
+    const records = [
+      { sessionId: id, seq: 0, ts: 1, type: "status", status: "idle", extra: 2 },
+      { sessionId: id, seq: 1, ts: 2, type: "later", details: [3] },
+      { sessionId: id, seq: 2, ts: 3, type: "status", status: "later" },
+    ];
+    host.ingest(view as SessionView, records as SessionRecord[], { from: "studio", late: false });
+    await host.close();
+    const again = new DurableSessionHost({ home, clock });
+    const here = again.get(id)!;
+    expect(here.status).toBe("idle");
+    expect(here).not.toHaveProperty("extra");
+    expect(again.viewForSync(here)).toMatchObject({ extra: view.extra });
+    expect(again.history(id).slice(0, 3)).toMatchObject(records);
+    await again.close();
+  });
+
   test("metadata keeps additions and unfamiliar choices on an unrelated edit", async () => {
     const { home, clock, host } = durable();
     const id = "c_saved";
