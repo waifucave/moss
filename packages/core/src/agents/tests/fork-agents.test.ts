@@ -116,17 +116,19 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
   const host = () => world!.host as unknown as DurableSessionHost;
   const started: unknown[] = [];
   /** A session of the person's (or a bot's), told the secret and GO, once its turn is over. */
-  const run = async (api: { url: string }, o: { by?: "bot"; level?: Level; model?: string; provider?: string; agents?: { name: string; pluginId: string; markdown: string }[]; tools?: BridgeToolSource } = {}): Promise<string> => {
+  const run = async (api: Pick<ReturnType<typeof provider>, "url" | "asked">, o: { by?: "bot"; level?: Level; model?: string; provider?: string; agents?: { name: string; pluginId: string; markdown: string }[]; tools?: BridgeToolSource } = {}): Promise<string> => {
     const model = o.model ?? WIRES[0]![2];
     started.length = 0;
+    const said: string[] = [], begun = Date.now();
     const w: World = world = new World({
-      durableHost: true, bridgeServerName: BRIDGE, ...(o.level === undefined ? {} : { level: o.level }),
+      durableHost: true, bridgeServerName: BRIDGE, log: (line) => said.push(`${Date.now() - begun} ms ${line}`), ...(o.level === undefined ? {} : { level: o.level }),
       ...(o.tools === undefined ? {} : { pluginTools: o.tools }),
       ...(o.agents === undefined ? {} : { pluginParts: { parts: async () => ({ skills: [], agents: o.agents!, hooks: [] }) } }),
       sessionCalls: async () => ({ sessions: [] }), sessionStart: async (p) => { started.push(p); return { session: "s_new" }; },
       glossary: (id, q, s) => agentGlossary({ registry: { entries: () => [], get: () => undefined, list: () => [], points: () => [] } as never, servers: () => [] } as never)(id, q, s),
       extraBackends: (wire, self) => [new MossCodeBackend({
         clock: { now: () => Date.now() } as never, wire, defaultModel: () => model, sandboxReady: () => true, home: self.mossHome, pause: { mayAct: () => true },
+        log: (line) => said.push(`${Date.now() - begun} ms ${line}`),
         questions: (id, inner) => botQuestions({ host: host() }).canUseTool(id, inner),
         tasks: { started: (s, t, info) => host().taskStarted(s, t, info), ended: (s, t, failed) => host().taskEnded(s, t, failed), gone: (s) => host().tasksGone(s) },
         botChild: { sandbox: () => ({ filesystem: { allowWrite: [self.project] } }), runsLater: () => false } as never,
@@ -141,7 +143,12 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
     const prompt = `${SECRET} GO`;
     const { sessionId } = o.by === "bot" ? await w.delegate(prompt, { backend: MOSS_CODE_ID, computer: "Studio", model })
       : await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, computer: "Studio", root: "home/Studio/project1", model, prompt } as never);
-    await waitFor(() => host().history(sessionId).some((r) => r.type === "turn_ended"), "the first turn");
+    // One that stands still says how far it came: what reached the provider, what the runtime told, and what the session's log holds.
+    await waitFor(() => host().history(sessionId).some((r) => r.type === "turn_ended"), "the first turn").catch((e: Error) => {
+      const asked = api.asked.map((a) => `${a.copy ? "the copy" : "the session"}, ${a.items.length} items, ${a.items.filter(isResult).length} results`);
+      throw new Error(`${e.message}\nasked of the provider: ${asked.join("; ") || "nothing"}\nthe session: ${JSON.stringify({ status: host().get(sessionId)?.status, agents: host().get(sessionId)?.subagents })}`
+        + `\nits log: ${host().history(sessionId).map((r) => (r.type === "driver" ? `driver ${r.event.type}` : r.type)).join(", ")}\nsaid:\n${said.slice(-60).join("\n")}`);
+    });
     return sessionId;
   };
   const row = (id: string) => host().get(id)?.subagents?.[0];
