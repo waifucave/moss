@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-15-intel, macos-26-intel, macos-14]
     env:
       SCREEN_RUNNER: ${{ matrix.os }}
     steps:
@@ -38,7 +38,14 @@ jobs:
           ADMIN_PASSWORD="Cd$(openssl rand -hex 7)"
           echo "::add-mask::$ADMIN_PASSWORD"
           sudo sysadminctl -addUser moss-run-admin -fullName "Made for this run" -password "$ADMIN_PASSWORD" -admin 2>&1 | grep -v -i password | sed "s/^/[screen] $SCREEN_RUNNER admin: /" || true
-          sudo sysadminctl -adminUser moss-run-admin -adminPassword "$ADMIN_PASSWORD" -resetPasswordFor "$USER" -newPassword "$MOSS_RUN_PASSWORD" 2>&1 | sed "s/^/[screen] $SCREEN_RUNNER reset: /" || true
+          sudo dscl . -passwd "/Users/$USER" "$MOSS_RUN_PASSWORD" </dev/null 2>&1 | tail -1 | sed "s/^/[screen] $SCREEN_RUNNER as root: /" || true
+          dscl . -authonly "$USER" "$MOSS_RUN_PASSWORD" >/dev/null 2>&1 || sudo sysadminctl -adminUser moss-run-admin -adminPassword "$ADMIN_PASSWORD" -resetPasswordFor "$USER" -newPassword "$MOSS_RUN_PASSWORD" 2>&1 | sed "s/^/[screen] $SCREEN_RUNNER reset: /" || true
+          echo "[screen] $SCREEN_RUNNER $(sysadminctl -secureTokenStatus "$USER" 2>&1 | tail -1 | sed 's/^.*] //')"
+          for who in "$USER" moss-run-admin; do
+            pw="$MOSS_RUN_PASSWORD"; [ "$who" = moss-run-admin ] && pw="$ADMIN_PASSWORD"
+            dscl . -authonly "$who" "$pw" >/dev/null 2>&1 && echo "[screen] $SCREEN_RUNNER the_system_takes_the_made_up_password_of_$([ "$who" = "$USER" ] && echo the_session || echo the_admin)=true" || echo "[screen] $SCREEN_RUNNER the_system_takes_the_made_up_password_of_$([ "$who" = "$USER" ] && echo the_session || echo the_admin)=false"
+          done
+          export MOSS_ADMIN_PASSWORD="$ADMIN_PASSWORD"
           echo "[screen] $SCREEN_RUNNER asks_for_it=$(sysadminctl -screenLock status 2>&1 | tail -1 | sed 's/^.*sysadminctl[^ ]* //')"
           export MOSS_RUN_PASSWORD
           native/screen/macos/.build/release/screen-harness unlock

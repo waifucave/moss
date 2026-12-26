@@ -18,10 +18,17 @@ enum UnlockRun {
         var failed = false
         func check(_ k: String, _ ok: Bool, _ detail: String = "") { row(k, "\(ok)\(detail.isEmpty ? "" : " (\(detail))")"); if !ok { failed = true } }
 
-        for (name, value, want) in [("right", password, true), ("wrong", password + "x", false)] {
+        for (name, value, want) in [("wrong", password + "x", false), ("right", password, true)] {
             let began = Date(), found = verify(value)
             check("check_says_\(name)", found.ok == want, "\(found.why), \(String(format: "%.2f", Date().timeIntervalSince(began))) s")
         }
+        // The same check with an account made for the run alone, which nobody is signed in to: whether the check itself works here.
+        if let other = ProcessInfo.processInfo.environment["MOSS_ADMIN_PASSWORD"], !other.isEmpty {
+            unsetenv("MOSS_ADMIN_PASSWORD")
+            check("check_of_another_account_says_right", verify(other, of: "moss-run-admin").ok)
+            check("check_of_another_account_says_wrong", !verify(other + "x", of: "moss-run-admin").ok)
+        }
+        guard verify(password).ok else { row("result", "can't run: this runner doesn't let the session's account have a password made up for the run"); exit(1) }
         row("session_says", (CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]).keys.sorted().joined(separator: " "))
         row("open_look", look())
 
@@ -53,10 +60,10 @@ enum UnlockRun {
     }
 
     /// Open Directory's own check of the signed-in user's password: nothing is typed anywhere.
-    private static func verify(_ password: String) -> (ok: Bool, why: String) {
+    private static func verify(_ password: String, of name: String = NSUserName()) -> (ok: Bool, why: String) {
         do {
             let node = try ODNode(session: ODSession.default(), type: ODNodeType(kODNodeTypeLocalNodes))
-            let me = try node.record(withRecordType: kODRecordTypeUsers, name: NSUserName(), attributes: nil)
+            let me = try node.record(withRecordType: kODRecordTypeUsers, name: name, attributes: nil)
             try me.verifyPassword(password)
             return (true, "accepted")
         } catch { return (false, "\((error as NSError).domain) \((error as NSError).code)") }
