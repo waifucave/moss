@@ -135,6 +135,8 @@ export interface SidebarSession {
   offline?: boolean;
   /** The app the person is using, which it waits for. */
   waitsFor?: string;
+  /** `waitsFor` is an environment whose screen the person has to unlock. */
+  waitsLocked?: true;
   /** The person speaks with it aloud now. */
   talks?: true;
 }
