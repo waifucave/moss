@@ -228,13 +228,6 @@ jobs:
             probe=scripts/large-home/new-session.ts
           fi
           code=0; bun scripts/acceptance/ui-probe.ts "$probe" || code=$?
-          if [ "$FULL_WINDOW_SCENES" = new-session ] && [ "$code" = 0 ]; then
-            git fetch --depth 5 origin d2ae9ac2dcbb2069a42ebb87a329f5a2d936eca9
-            git diff 2cd9f51d8b784a41b73f98bb6f241693a6242093 d2ae9ac2dcbb2069a42ebb87a329f5a2d936eca9 -- apps/desktop/src/main packages/plugin-sdk/src/ui/shards packages/app-release/ | git apply
-            (cd apps/desktop && bun run build --acceptance)
-            echo "Shared clock"
-            bun scripts/acceptance/ui-probe.ts "$probe" || code=$?
-          fi
           kill "$screen" || true
           exit "$code"
 
