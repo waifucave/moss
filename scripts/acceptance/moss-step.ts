@@ -22,6 +22,7 @@ import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
 import { barProblem, edgeProblem } from "./bar-look";
 import type { MossClient } from "./client";
+import { desktopLogin } from "./desktop-login";
 import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
 
@@ -1572,6 +1573,7 @@ async function smallRow(s: UnitState): Promise<string> {
   if (own.small || own.stop) s.x.fail(`before anything the window is ${JSON.stringify(own)}`);
   const running = async () => (await s.c.request<{ session?: { status?: string } }>("session.get", { id: a.mainSession })).session?.status;
   try {
+    desktopLogin();
     // Nobody was asked about the screen in this home yet: she looks, her card asks, and the person allows it for good in MOSS's window.
     const before = await cardIds(s.c);
     await sendInMoss(s, "MOSS", callText("js", { code: "await cua.screen.getScreenshot({ emit: false }); nodeRepl.write('SEEN');", timeout_ms: 60_000 }));
