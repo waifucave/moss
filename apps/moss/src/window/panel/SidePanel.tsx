@@ -13,7 +13,7 @@ import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/Pa
 import { PanelOptions } from "../../../../../plugins/moss/plugins/shell/client/PanelOptions";
 import { PanelHost } from "../../../../../plugins/moss/plugins/shell/client/PanelHost";
 import * as T from "../../../../../plugins/moss/plugins/shell/client/panel-tabs";
-import { IconFolder, IconGlobe, IconScreen, IconClock, IconMemory } from "../../../../../plugins/moss/plugins/shell/client/icons";
+import { IconGlobe, IconScreen, IconClock, IconMemory } from "../../../../../plugins/moss/plugins/shell/client/icons";
 import { fileSign } from "../fileSign";
 import { Memory } from "../bots/BotPanel";
 import type { Attachment } from "../../shared/view";
@@ -166,7 +166,6 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
   const types = [
     { id: "screen", title: `${name}'s screen`, icon: <IconGlobe /> },
     { id: "routines", title: "Routines", icon: <IconClock /> },
-    { id: "bot-files", title: "Files", icon: <IconFolder /> },
     { id: "memory", title: "Memory", icon: <IconMemory /> },
     ...(props.environment !== undefined ? [{ id: ENVIRONMENT_SCREEN, title: "Screen", icon: <IconScreen /> }] : []),
     ...available.map(p => ({ id: pageKey(p), title: titles[p.id] ?? p.publisherName ?? p.publisher, icon: <IconGlobe /> })),
@@ -182,9 +181,6 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
       : t.kind === ENVIRONMENT_SCREEN ? (props.environment !== undefined && <HostSlot host={props.environment.host} />)
       : t.kind === "routines" ? <Routines front={model.front === t.id} bot={props.bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} {...(props.readAgain !== undefined ? { readAgain: props.readAgain } : {})} />
       : t.kind === "memory" ? <Memory bot={id} name={name} />
-      : t.kind === "bot-files" ? <section className="panel-files">
-          {files.length === 0 ? <p className="muted">What {name} sends you shows here.</p> : <><h3>Files from replies</h3>{files.map(f => <button key={fileKey(f)} type="button" onClick={() => choose(fileKey(f))}>{fileSign(f.name)}<bdi>{f.name}</bdi></button>)}</>}
-        </section>
       : file ? <ReplyDocument bot={id} file={file} /> : <p className="muted">File unavailable</p>;
     return { id: t.id, title: look(t).title, content };
   });

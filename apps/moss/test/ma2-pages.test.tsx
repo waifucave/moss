@@ -119,14 +119,13 @@ const callsOf = (e: FakeEngine, method: string) => e.calls().filter((c) => c.met
 const lookAt = (engine: Awaited<ReturnType<typeof setup>>["engine"], id = "juniper", onClose = () => {}) => render(h(BotLook, { bot: engine.view().bots.find((b) => b.id === id)!, rev: 0, onClose }));
 
 describe("the side panel", () => {
-  test("Files has what the bot sent, and no way into the bot's own folder", async () => {
+  test("the bot's own folder has no place in it: its kinds are the screen, the routines, the memory and the environment's screen", async () => {
     const { engine, e } = await setup();
     const bot = engine.view().bots.find(b => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
     await click(r.container.querySelector(".cl-panel-tabs__new"));
-    await click(r.container.querySelector("[data-panel-option=bot-files]"));
-    await until(() => r.container.querySelector(".panel-files") !== null);
-    expect([r.container.querySelector("[data-bot-home], [data-home-entry]"), callsOf(e, "bot.home")]).toEqual([null, []]);
+    await until(() => r.container.querySelector("[data-panel-option=memory]") !== null);
+    expect([r.container.querySelector("[data-panel-option=bot-files]"), callsOf(e, "bot.home")]).toEqual([null, []]);
     const before = callsOf(e, "routine.list").length;
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
     await until(() => callsOf(e, "routine.list").length > before);
