@@ -22,6 +22,12 @@ class CodeFoldersTest {
         assertNull(model.worktree)
     }
 
+    @Test fun unchangedLinesUseNewNumbersAndNeverTheDeletedSide() {
+        val lines = listOf(PatchLine("header", "@@"), PatchLine("del", "before", 5), PatchLine("add", "after", new = 4),
+            PatchLine("header", "@@"), PatchLine("context", "same", 11, 10))
+        assertEquals(mapOf(0 to 1L..3L, 3 to 5L..9L), com.waifucave.moss.phone.ui.patchGaps(lines))
+    }
+
     @Test fun onlySuccessfulAdjacentCallsFold() {
         fun step(id: String, failed: Boolean?) = ChatMessage(id, MessageRole.note, "", 1, action = ToolAction(id, null, "Read", failed))
         val messages = listOf(step("a", false), step("b", false), step("c", true), step("d", false), step("e", null))

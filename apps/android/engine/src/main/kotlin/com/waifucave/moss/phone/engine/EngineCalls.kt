@@ -181,6 +181,44 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun dismissQuestion(id: String, seq: Long) {
         check(call("session.read", p("id" to id, "dismissQuestion" to seq))["ok"].bool() == true)
     }
+    private fun pr(o: JsonElement?): PullRequest? {
+        val n = o["number"].long() ?: return null
+        val counts = o["counts"]
+        val line = listOfNotNull(o["state"].str(), o["checks"].str(), counts?.let {
+            "${it["done"].long()}/${it["total"].long()} checks · ${it["failed"].long()} failed"
+        }).joinToString(" · ")
+        return PullRequest(n, clean(o["title"].str().orEmpty()), o["url"].str() ?: return null, clean(line), o["linked"].bool() == true)
+    }
+    override suspend fun overview(id: String): ChangeOverview {
+        val o = call("session.changes", p("id" to id))
+        return ChangeOverview(o["repository"].str()?.let(clean), o["base"].str(), clean(o["label"].str().orEmpty()),
+            o["added"].long() ?: 0, o["removed"].long() ?: 0, o["uncommitted"].long() ?: 0,
+            o["canCreatePr"].bool() == true, o["prs"].arr().mapNotNull(::pr))
+    }
+    override suspend fun createPr(id: String, title: String?, body: String?, base: String?, draft: Boolean) =
+        requireNotNull(pr(call("session.createPr", p("id" to id, "title" to title, "body" to body, "base" to base, "draft" to draft))["pr"]))
+    override suspend fun unlinkPr(id: String, url: String) {
+        check(call("session.unlinkPr", p("id" to id, "url" to url))["ok"].bool() == true)
+    }
+    override suspend fun markSeen(id: String, path: String, mark: String, seen: Boolean) {
+        check(call("session.markSeen", p("id" to id, "path" to path, "mark" to mark, "seen" to seen))["ok"].bool() == true)
+    }
+    override suspend fun diffLines(id: String, path: String, base: String?, target: String?, from: Long, to: Long) =
+        requireNotNull(call("session.diffLines", p("id" to id, "path" to path, "base" to base, "target" to target,
+            "from" to from, "to" to to))["lines"] as? JsonArray).map { clean(requireNotNull(it.str())) }
+    override suspend fun turnChanges(id: String, calls: List<String>): SessionChanges {
+        val result = call("session.turnChanges", p("id" to id, "calls" to JsonArray(calls.map { JsonPrimitive(it) })))
+        return SessionChanges(result["edits"].arr().map { file ->
+            val lines = patchLines(file)
+            FileChange(clean(requireNotNull(file["path"].str())), "edit", lines.count { it.kind == "add" },
+                lines.count { it.kind == "del" }, lines, tooLarge = file["hunks"] == null)
+        }, result["notice"].str()?.let(clean) ?: if (result["dropped"].bool() == true) "Older edits were dropped." else null)
+    }
+    private fun patchLines(file: JsonElement?) = file["hunks"].arr().flatMap { hunk ->
+        listOf(PatchLine("header", clean(hunk["header"].str().orEmpty()))) +
+            hunk["lines"].arr().map { PatchLine(it["kind"].str().orEmpty(), clean(it["text"].str().orEmpty()), it["old"].long(), it["new"].long()) }
+    }
+
     private fun folder(o: JsonElement?): CodeFolder? {
         val root = o["root"].str() ?: return null
         return CodeFolder(root, clean(o["name"].str() ?: root), o["branch"].str()?.let(clean))
@@ -372,18 +410,18 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         }, o["more"].long()?.toInt() ?: 0, o["away"].str()?.let(clean))
     }
 
-    suspend fun sessionChanges(id: String): SessionChanges {
-        val result = call("session.diff", p("id" to id))
+    suspend fun sessionChanges(id: String) = compare(id, null, null)
+    override suspend fun compare(id: String, base: String?, target: String?): SessionChanges {
+        val result = call("session.diff", p("id" to id, "base" to base, "target" to target))
         require(result["files"] is JsonArray)
         return SessionChanges(result["files"].arr().map { file ->
-            val lines = file["hunks"].arr().flatMap { hunk ->
-                listOf(PatchLine("header", clean(hunk["header"].str().orEmpty()))) +
-                    hunk["lines"].arr().map { PatchLine(it["kind"].str().orEmpty(), clean(it["text"].str().orEmpty())) }
-            }
+            val lines = patchLines(file)
             FileChange(clean(requireNotNull(file["path"].str())), clean(file["status"].str().orEmpty()),
                 file["added"].long()?.toInt() ?: 0, file["removed"].long()?.toInt() ?: 0, lines,
-                file["from"].str()?.let(clean), file["binary"].bool() == true, file["tooLarge"].bool() == true)
-        }, result["notice"].str()?.let(clean))
+                file["from"].str()?.let(clean), file["binary"].bool() == true, file["tooLarge"].bool() == true,
+                file["mark"].str(), file["seen"].bool() == true, requireNotNull(file["path"].str()))
+        }, result["notice"].str()?.let(clean), result["base"].str(), result["bases"].arr().mapNotNull { it.str() },
+            result["target"].str(), result["targets"].arr().mapNotNull { it.str() })
     }
 
     suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage {
@@ -416,7 +454,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 AgentRow(agent["id"].str() ?: return@agent null, clean(agent["name"].str().orEmpty()),
                     clean(agent["state"].str() ?: return@agent null), agent["model"].str()?.let(clean))
             }
-            id to SessionDetail(kind, parent, item["effort"].str()?.let(clean), agents, info(item))
+            id to SessionDetail(kind, parent, item["effort"].str()?.let(clean), agents, info(item), item["prs"].arr().mapNotNull(::pr))
         }.toMap()
         val pairs = read("session.links")["pairs"]
         val edges = pairs.arr().mapNotNull { item ->

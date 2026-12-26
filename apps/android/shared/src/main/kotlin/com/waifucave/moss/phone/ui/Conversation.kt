@@ -640,6 +640,7 @@ fun ConversationScreen(
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
+                                if (sessions != null) TurnChanges(model, item.m)
                                 item.m.agent?.let { agent -> sessions?.rows?.firstOrNull { it.id == agent }?.let { child ->
                                     TextButton({ onOpenSession(child) }) { Text(child.title ?: "Open agent conversation") }
                                 } }

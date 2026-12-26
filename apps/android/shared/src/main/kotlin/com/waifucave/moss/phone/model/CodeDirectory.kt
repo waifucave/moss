@@ -1,7 +1,7 @@
 package com.waifucave.moss.phone.model
 
 data class CodeEnvironment(val name: String, val state: String?)
-data class SessionDetail(val starter: String?, val parent: String?, val effort: String?, val agents: List<AgentRow>, val turn: TurnInfo = TurnInfo())
+data class SessionDetail(val starter: String?, val parent: String?, val effort: String?, val agents: List<AgentRow>, val turn: TurnInfo = TurnInfo(), val prs: List<PullRequest> = emptyList())
 data class AgentRow(val id: String, val name: String, val state: String, val model: String? = null)
 data class CodeDirectory(
     val environments: List<CodeEnvironment> = emptyList(),

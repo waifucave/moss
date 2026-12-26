@@ -676,7 +676,8 @@ fun SessionsScreen(
     var hosts by remember { mutableStateOf(emptyList<CodeEnvironment>()) }
     var details by remember(model) { mutableStateOf(emptyMap<String, com.waifucave.moss.phone.model.SessionDetail>()) }
     var foldedFolders by remember(model) { mutableStateOf(emptySet<Pair<String, String?>>()) }
-    fun rowDetail(s: SessionRow) = listOfNotNull(details[s.id]?.turn?.label, "Unread".takeIf { details[s.id]?.turn?.unread == true },
+    fun rowDetail(s: SessionRow) = listOfNotNull(details[s.id]?.turn?.label,
+        details[s.id]?.prs?.takeIf { it.isNotEmpty() }?.let { "PR #${it.first().number} · ${it.first().status}" + if (it.size > 1) " · +${it.size - 1}" else "" }, "Unread".takeIf { details[s.id]?.turn?.unread == true },
         "Offline".takeIf { hosts.any { h -> h.name == s.computer && h.state == "offline" } }).joinToString(" · ")
     var order by remember { mutableStateOf("By folder") }
     var newest by remember { mutableStateOf(true) }

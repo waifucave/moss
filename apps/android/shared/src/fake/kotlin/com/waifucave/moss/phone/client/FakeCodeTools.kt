@@ -3,6 +3,22 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.*
 
 class FakeCodeTools : CodeTools {
+    val seen = mutableSetOf<Pair<String, String>>()
+    override suspend fun compare(id: String, base: String?, target: String?) = SessionChanges(listOf(
+        FileChange("notes.md", "modified", 1, 1, listOf(PatchLine("header", "@@ -1 +1 @@"), PatchLine("del", "Draft", 1),
+            PatchLine("add", "Ready for review", new = 1)), mark = "notes", seen = (id to "notes") in seen),
+        FileChange("src/theme.kt", "added", 1, 0, listOf(PatchLine("add", "val padding = 16")))),
+        base = base ?: "main", bases = listOf("main", "next"), target = target ?: "working tree", targets = listOf("working tree", "last commit"))
+    override suspend fun markSeen(id: String, path: String, mark: String, seen: Boolean) {
+        if (seen) this.seen.add(id to mark) else this.seen.remove(id to mark)
+    }
+    override suspend fun turnChanges(id: String, calls: List<String>) = compare(id, null, null)
+    override suspend fun diffLines(id: String, path: String, base: String?, target: String?, from: Long, to: Long) = (from..to).map { "Line $it" }
+    private val prs = mutableMapOf<String, PullRequest>()
+    override suspend fun overview(id: String) = ChangeOverview("sample/notes", "main", "next", 2, 1, 1, id !in prs, listOfNotNull(prs[id]))
+    override suspend fun createPr(id: String, title: String?, body: String?, base: String?, draft: Boolean) =
+        PullRequest(42, title ?: "Review notes", "", if (draft) "draft" else "open", false).also { prs[id] = it }
+    override suspend fun unlinkPr(id: String, url: String) { prs.remove(id) }
     val turns = mutableMapOf<String, TurnInfo>()
     override suspend fun turnInfo(id: String) = turns[id] ?: TurnInfo()
     override suspend fun dismissQuestion(id: String, seq: Long) { dismissed[id] = seq }

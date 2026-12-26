@@ -33,10 +33,12 @@ sealed interface SessionOption {
     data class Connector(val id: String, val on: Boolean) : SessionOption
 }
 
-data class PatchLine(val kind: String, val text: String)
+data class PatchLine(val kind: String, val text: String, val old: Long? = null, val new: Long? = null)
 data class FileChange(val path: String, val status: String, val added: Int, val removed: Int,
-    val lines: List<PatchLine>, val from: String? = null, val binary: Boolean = false, val tooLarge: Boolean = false)
-data class SessionChanges(val files: List<FileChange>, val notice: String? = null)
+    val lines: List<PatchLine>, val from: String? = null, val binary: Boolean = false, val tooLarge: Boolean = false,
+    val mark: String? = null, val seen: Boolean = false, val sourcePath: String = path)
+data class SessionChanges(val files: List<FileChange>, val notice: String? = null,
+    val base: String? = null, val bases: List<String> = emptyList(), val target: String? = null, val targets: List<String> = emptyList())
 data class FolderItem(val name: String, val folder: Boolean)
 class SessionFilePage(val entries: List<FolderItem>? = null, val data: ByteArray? = null, val next: Long? = null,
                       val size: Long? = null, val modified: Long? = null)

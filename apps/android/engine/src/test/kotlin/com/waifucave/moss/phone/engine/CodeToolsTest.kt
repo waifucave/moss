@@ -32,6 +32,26 @@ class CodeToolsTest {
         assertEquals(1L, calls.goBack("s", "p", preview.now))
     }
 
+    @Test fun comparisonKeepsItsMarkAndUsesTheOfferedTarget() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            when (method) {
+                "session.diff" -> {
+                    assertEquals("last commit", p["target"].str())
+                    Decode.parse("""{"base":"main","target":"last commit","files":[{"path":"file","status":"modified","mark":"v1","hunks":[{"header":"@@","lines":[{"kind":"add","new":4,"text":"Added"}]}]}]}""")
+                }
+                "session.markSeen" -> {
+                    assertEquals("file", p["path"].str())
+                    assertEquals("v1", p["mark"].str())
+                    Decode.parse("""{"ok":true}""")
+                }
+                else -> error(method)
+            }
+        }) { "shown $it" }
+        val file = calls.compare("s", "main", "last commit").files.single()
+        assertEquals(4L, file.lines.last().new)
+        calls.markSeen("s", file.sourcePath, requireNotNull(file.mark), true)
+    }
+
     @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("Studio", p["computer"].str())

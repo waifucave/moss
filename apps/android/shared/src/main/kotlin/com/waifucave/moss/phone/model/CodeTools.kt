@@ -39,7 +39,18 @@ enum class CodePage(val title: String) {
 data class TurnInfo(val mode: String = "standard", val tokens: Long? = null, val running: Long? = null, val finished: Long? = null,
     val agentTokens: Long? = null, val label: String? = null, val unread: Boolean = false)
 
+data class PullRequest(val number: Long, val title: String, val url: String, val status: String, val linked: Boolean)
+data class ChangeOverview(val repo: String?, val base: String?, val branch: String, val added: Long, val removed: Long,
+    val uncommitted: Long, val canCreate: Boolean, val prs: List<PullRequest>)
+
 interface CodeTools {
+    suspend fun compare(id: String, base: String?, target: String?): SessionChanges
+    suspend fun diffLines(id: String, path: String, base: String?, target: String?, from: Long, to: Long): List<String>
+    suspend fun markSeen(id: String, path: String, mark: String, seen: Boolean)
+    suspend fun turnChanges(id: String, calls: List<String>): SessionChanges
+    suspend fun overview(id: String): ChangeOverview
+    suspend fun createPr(id: String, title: String?, body: String?, base: String?, draft: Boolean): PullRequest
+    suspend fun unlinkPr(id: String, url: String)
     suspend fun turnInfo(id: String): TurnInfo
     suspend fun dismissQuestion(id: String, seq: Long)
     suspend fun context(id: String): ContextReport

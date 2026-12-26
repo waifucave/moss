@@ -70,12 +70,18 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
     var path by remember { mutableStateOf("") }
     var file by remember { mutableStateOf(false) }
     var patch by remember { mutableStateOf<FileChange?>(null) }
+    var base by remember { mutableStateOf<String?>(null) }
+    var target by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf<String?>(null) }
+    val op = rememberSheetOperation()
+    val code = sessions.client.code
     var changes by remember { mutableStateOf<SessionChanges?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf(false) }
     val c = MossTheme.colors
     fun back() {
         when {
+            preview != null -> preview = null
             patch != null -> patch = null
             path.isNotEmpty() -> { path = path.substringBeforeLast('/', ""); file = false }
             else -> close()
@@ -87,7 +93,7 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp).testTag("panel-" + action.name)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, "Back") }
-                NameText(patch?.path ?: path.ifEmpty { action.name }, MossType.title, c.text, Modifier.weight(1f))
+                NameText(preview ?: patch?.path ?: path.ifEmpty { action.name }, MossType.title, c.text, Modifier.weight(1f))
                 TextButton(onClick = close) { Text("Done") }
             }
             val shown = patch
@@ -97,22 +103,45 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                     else FolderBrowser(id, path, sessions) { child, isFile -> path = child; file = isFile }
                 }
                 action == CodeAction.Options -> OptionsPanel(id, sessions)
-                shown != null -> PatchView(shown)
+                preview != null -> key(preview) { FilePreview(id, requireNotNull(preview), sessions) }
+                shown != null -> {
+                    op.Status()
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        shown.mark?.let { mark ->
+                            TextButton(enabled = !op.busy, onClick = {
+                                op.run {
+                                    code.markSeen(id, shown.sourcePath, mark, !shown.seen)
+                                    patch = shown.copy(seen = !shown.seen)
+                                    retry++
+                                }
+                            }) { Text(if (shown.seen) "Mark unseen" else "Mark seen") }
+                        }
+                        if (shown.status != "deleted") TextButton({ preview = shown.sourcePath }) { Text("Open file") }
+                    }
+                    PatchView(shown, code, id, base, target)
+                }
                 else -> {
-                    LaunchedEffect(id, retry) {
+                    LaunchedEffect(id, retry, base, target) {
                         error = false
-                        try { changes = sessions.changes(id) }
+                        changes = null
+                        try { changes = code.compare(id, base, target) }
                         catch (e: CancellationException) { throw e } catch (_: Exception) { error = true }
                     }
                     val result = changes
                     if (error) RetryPanel { retry++ }
                     else if (result == null) CircularProgressIndicator()
                     else LazyColumn {
+                        item {
+                            if (result.bases.isNotEmpty()) AdvancedChoice("Compare with", result.bases, result.bases.indexOf(result.base)) { base = result.bases[it] }
+                            if (result.targets.isNotEmpty()) AdvancedChoice("Compare", result.targets, result.targets.indexOf(result.target)) { target = result.targets[it] }
+                            Text("${result.files.size} files   +${result.files.sumOf { it.added }}   −${result.files.sumOf { it.removed }}", style = MossType.name)
+                            PullRequests(id, code)
+                        }
                         result.notice?.let { item { Text(it, color = c.secondary) } }
                         if (result.files.isEmpty() && result.notice == null) item { Text("No changes") }
                         items(result.files) { change ->
                             ListItem(headlineContent = { FadingText(change.path, MossType.body, c.text, maxLines = 2) },
-                                supportingContent = { Text("${change.status}   +${change.added}   −${change.removed}") },
+                                supportingContent = { Text("${change.status}   +${change.added}   −${change.removed}" + if (change.seen) " · Seen" else "") },
                                 modifier = Modifier.clickable { patch = change }.testTag("changed-file"))
                         }
                     }
@@ -163,14 +192,32 @@ private fun OptionsPanel(id: String, sessions: SessionsListModel) {
 }
 
 @Composable
-private fun PatchView(change: FileChange) {
+internal fun PatchView(change: FileChange, code: CodeTools? = null, id: String = "", base: String? = null, target: String? = null) {
     val c = MossTheme.colors
+    var split by remember { mutableStateOf(false) }
+    val gaps = remember(change.lines) { patchGaps(change.lines) }
+    if (change.lines.isNotEmpty()) TextButton({ split = !split }) { Text(if (split) "Unified" else "Side by side") }
     LazyColumn(Modifier.fillMaxSize().testTag("file-patch")) {
         change.from?.let { item { Text("From $it", color = c.secondary) } }
         if (change.lines.isEmpty()) item {
             Text(when { change.binary -> "Binary file"; change.tooLarge -> "Too large to compare"; else -> "No line changes" })
         }
-        items(change.lines) { line ->
+        items(change.lines.size) { i ->
+            val line = change.lines[i]
+            if (code != null) gaps[i]?.let { gap -> UnchangedLines(gap, code, id, change.sourcePath, base, target) }
+            if (split && line.kind != "header") {
+                Row(Modifier.fillMaxWidth()) {
+                    for (left in listOf(true, false)) {
+                        val show = if (left) line.kind != "add" else line.kind != "del"
+                        val number = if (left) line.old else line.new
+                        val color = when { !show -> Color.Transparent; line.kind == "add" -> c.success.copy(alpha = .13f)
+                            line.kind == "del" -> c.destructive.copy(alpha = .13f); else -> Color.Transparent }
+                        Text(if (show) (number?.let { "$it  " } ?: "") + line.text else "", style = MossType.footnote.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier.weight(1f).background(color).padding(3.dp))
+                    }
+                }
+                return@items
+            }
             // As on the iPhone: the words in their own colour, and what came or went on a tint.
             val ground = when (line.kind) { "add" -> c.success.copy(alpha = 0.13f); "del" -> c.destructive.copy(alpha = 0.13f); else -> Color.Transparent }
             val prefix = when (line.kind) { "add" -> "+"; "del" -> "−"; "header" -> ""; else -> " " }
