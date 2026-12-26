@@ -52,7 +52,7 @@ scripts/ci/lane rerun       # only the failed jobs, once
 | `--scoped` | Every area you touched with all its checks, and the acceptance units the change reaches |
 | `--all` | Every job except the parked ones: the old Chrome extension's native host and Cowork's launcher, which run when their own sources change |
 | A push to `lane-int/moss` | The quick checks only. Its scope line says `TIP CHECKS ONLY, NOT A FULL RUN` |
-| Full | Everything, on every system: in main's merge queue, and on `lane-int/moss` throughout the day (`.github/workflows/nightly-lane-int.yml`) |
+| Full | Everything, on every system: on `lane-int/moss` throughout the day (`.github/workflows/nightly-lane-int.yml`), and in main's merge queue unless such a run has tested the very same content (below) |
 
 - **A green own run is not a full run.** It says what it covered. Repeat that when you report it.
 - Read the finished run and both gates. `lane gate` leaves out most Windows jobs. The overall `gate` counts them too. `lane wait` returns success only when the run and both gates succeeded.
@@ -72,6 +72,17 @@ scripts/ci/lane rerun       # only the failed jobs, once
 - A job that fails twice is a fault to find, not one to run again. `lane rerun` refuses a second time.
 
 **When you change which tests run** (`scripts/ci-changes.ts`): an area lists what its tests *read*, not only where its code is. `scripts/ci/test-reads.test.ts` finds a path that a test names but that doesn't start its job. The core's tests are two areas: `core` also starts the macOS jobs, which run only the `*.darwin.test.ts` files and tests marked with the darwin helper (`scripts/platform-tests.ts`); `corelinux` is what only the Linux jobs read. Tests hold `release.md` and `settings-and-migrations.md` here to the code; a change to either, or to `usage.md`, starts the core's Linux tests.
+
+## Landing on main
+
+Main doesn't test the same content twice. The rule and its reasons are in `scripts/ci/proven.ts`; `changes` in `ci.yml` asks it and `gate` holds it.
+
+- A landing is left untested when a full run of `lane-int/moss` has tested exactly its content: every job of the queue green on the first attempt, less than a day ago, and none of them red in another test of that content. (A job stopped by its own time limit is red too, though GitHub calls it cancelled.) The gate then names that run. So land the very commit that has a green full run.
+- Everything runs when there is no such run, when the landing changes `ci.yml` or a script that decides which tests run, and whenever the question has no answer. The `changes` job says which it was.
+- One such landing in ten is tested in full all the same. Its content chooses it, so a second try is chosen like the first.
+- When one of those is red, nothing is left out any more. Find out what it was, then add the run's number with a sentence to `scripts/ci/repeats-looked-at.json`. It counts once it is on main.
+- The check of a pull request into main tests nothing itself when its content is a commit of `lane-int/moss`. The queue does that.
+- In the queue and on a pull request a job that should have run and was skipped is red.
 
 ## Acceptance units
 

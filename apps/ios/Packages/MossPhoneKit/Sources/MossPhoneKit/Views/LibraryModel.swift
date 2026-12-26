@@ -1,5 +1,4 @@
 import Observation
-import QuickLook
 import SwiftUI
 
 /// The library's list as the phone shows it, and what is done with a file of it.
@@ -7,7 +6,9 @@ import SwiftUI
 final class LibraryModel {
     @ObservationIgnored private let client: any EngineClient
     let kept: KeptFiles
-    var query = ""
+    /// What of the library is asked for.
+    var ask = LibraryAsk()
+    var query: String { get { ask.words } set { ask.words = newValue } }
     private(set) var items: [LibraryItem] = []
     private(set) var space: LibrarySpace?
     private(set) var loaded = false
@@ -24,7 +25,7 @@ final class LibraryModel {
     /// How soon it asks again: while the environment is still looking, and otherwise for what is made while the page is open.
     @ObservationIgnored var again: (asking: Duration, open: Duration) = (.seconds(1), .seconds(10))
     /// What the list shown was asked for.
-    @ObservationIgnored private var of: String?
+    @ObservationIgnored private var of: LibraryAsk?
     /// Deleted here: out of the list at once, also while the environment's still has it.
     @ObservationIgnored private var gone: Set<String> = []
     private static let page = 60
@@ -39,10 +40,10 @@ final class LibraryModel {
     /// Whether the environment is still looking.
     @discardableResult
     func load() async -> Bool {
-        let asked = query
+        let asked = ask
         do {
             let page = try await client.library(asked, cursor: nil)
-            guard asked == query, !Task.isCancelled else { return false }
+            guard asked == ask, !Task.isCancelled else { return false }
             let first = page.items.filter { !gone.contains($0.id) }
             if of != asked || items.count <= Self.page { items = first; next = page.next } else {
                 // What was scrolled to stays under them, after the last one both know.
@@ -55,7 +56,7 @@ final class LibraryModel {
             if !unknown.isEmpty { await kept.ask(unknown) }
             return page.asking
         } catch {
-            guard asked == query, !Task.isCancelled else { return false }
+            guard asked == ask, !Task.isCancelled else { return false }
             if of != asked { items = []; next = nil; of = asked }
             failed = true; loaded = true
             return false
@@ -67,8 +68,8 @@ final class LibraryModel {
         guard let from = next, !paging else { return }
         paging = true
         defer { paging = false }
-        let asked = query
-        guard let page = try? await client.library(asked, cursor: from), asked == query else { return }
+        let asked = ask
+        guard let page = try? await client.library(asked, cursor: from), asked == ask else { return }
         let have = gone.union(items.map(\.id)), new = page.items.filter { !have.contains($0.id) }
         items += new; next = page.next
         await kept.ask(new.compactMap(\.kept.first))
@@ -117,93 +118,6 @@ final class LibraryModel {
         case "sound": .music
         default: .file
         }
-    }
-}
-
-/// Every file of the person's: what the bots and agents made and what was sent, wherever it lies. A press gets one and opens it; one the library keeps can be deleted.
-struct LibraryScreen: View {
-    @State private var model: LibraryModel
-    @State private var open: URL?
-    init(client: any EngineClient) { _model = State(initialValue: LibraryModel(client: client)) }
-
-    var body: some View {
-        PhoneList {
-            if let e = model.errorText { Text(phoneText(e)).font(.footnote).foregroundStyle(Theme.subtle) }
-            ForEach(model.items) { item in
-                row(item)
-                    .task { await model.more(after: item) }
-                    .swipeActions(allowsFullSwipe: false) { if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } } }
-                    .contextMenu { if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } } }
-            }
-            if let foot = model.foot, !model.items.isEmpty { Text(foot).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("library-space") }
-        }
-        .overlay {
-            if !model.loaded { DaybreakConnecting(loading: phoneText("Opening the library"), retry: { await model.load() }) }
-            else if model.items.isEmpty {
-                if model.failed { ContentUnavailableView { Label(phoneText("The library can't be read now"), moss: .library, size: 48) } actions: { Button("Try again") { Task { await model.load() } } } }
-                else if !model.query.isEmpty { ContentUnavailableView.search(text: model.query) }
-                else { ContentUnavailableView { Label(phoneText("What your bots and agents make shows here"), moss: .library, size: 48) }.allowsHitTesting(false) }
-            }
-        }
-        #if DEBUG
-        .launchScroll()
-        #endif
-        .safeAreaBar(edge: .top) { LibrarySearch(text: $model.query) }
-        .fadesUnderTabs()
-        .task(id: model.query) {
-            if model.loaded { try? await Task.sleep(for: .milliseconds(250)) }
-            guard !Task.isCancelled else { return }
-            await model.follow()
-        }
-        .refreshable { await model.load() }
-        .navigationTitle("All files").navigationBarTitleDisplayMode(.inline)
-        .quickLookPreview($open)
-        .modifier(AsksBeforeLarge(kept: model.kept))
-        .alert(model.deleting.map { phoneText("Delete {0}?", $0.name) } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
-            Button("Delete", role: .destructive) { Task { await model.delete(item) } }
-            Button("Keep it", role: .cancel) {}
-        } message: { item in Text(phoneText("It goes from the library on {0}, for all your devices. Its messages can't open it any more.", model.space?.on ?? item.on)) }
-    }
-
-    private func row(_ item: LibraryItem) -> some View {
-        let away = model.away(item), key = LibraryModel.key(item), coming = model.kept.coming[key]
-        return Button {
-            if coming != nil { model.kept.stop(key) } else if !away { Task { open = await model.open(item) } }
-        } label: {
-            HStack(spacing: 12) {
-                MossGlyph(LibraryModel.icon(item.kind), size: 22).foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).font(.subheadline).fadesWhenLong(wrapLines: 2)
-                    Text(model.line(item)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                if let coming { FetchRing(coming: coming) }
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain).allowsHitTesting(!away)
-        .accessibilityLabel((coming == nil ? "" : phoneText("Stop getting ")) + "\(item.name), \(model.line(item))").accessibilityRemoveTraits(away ? .isButton : [])
-        .accessibilityIdentifier("library-" + item.name)
-    }
-}
-
-/// The field over the list: as tall as its text and a little around it, at every text size (the system's own grows to several rows).
-private struct LibrarySearch: View {
-    @Binding var text: String
-    @FocusState private var typing: Bool
-    var body: some View {
-        HStack(spacing: 10) {
-            MossGlyph(.search, size: 20)
-            TextField("Search", text: $text).focused($typing).submitLabel(.search).autocorrectionDisabled().accessibilityIdentifier("library-search")
-            if !text.isEmpty {
-                Button { text = "" } label: { MossGlyph(.close, size: 18).foregroundStyle(.secondary).contentShape(.rect) }
-                    .buttonStyle(.plain).accessibilityLabel("Clear")
-            }
-        }
-        .padding(.horizontal, 16).padding(.vertical, 11)
-        .contentShape(Capsule()).onTapGesture { typing = true }
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .padding(.horizontal, 16).padding(.bottom, 8)
     }
 }
 

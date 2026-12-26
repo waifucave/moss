@@ -30,7 +30,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, LibraryPage, LibraryRow, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineNew, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -465,6 +465,13 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
+/** A routine the window asks for, kept as an edit is; undefined while its name, its schedule or its instructions are missing. */
+export function routineNewOf(v: unknown): RoutineNew | undefined {
+  const e = routineEditOf(v);
+  if (e?.name === undefined || e.schedule === undefined || e.instructions === undefined) return undefined;
+  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.model != null ? { model: e.model } : {}), ...(e.effort != null ? { effort: e.effort } : {}), ...(e.offline != null ? { offline: e.offline } : {}) };
+}
+
 /** What MOSS says when the engine gave up starting the background host (MOSS Code's `host-down`, MOSS's own words). */
 export const HOST_DOWN_NOTICE = "The island couldn't start: MOSS tried several times and stopped. Cards show in this window while it's in front; when it isn't, MOSS tells you a bot needs you and brings this window forward when you click. Quit and open MOSS again to try once more.";
 
@@ -554,6 +561,8 @@ export class MossEngine {
   private questions = new QuestionLog();
   /** The bot session the window follows live now. */
   private attached: string | undefined;
+  /** Only the last conversation opened can change the live subscription. Paging and search don't open one. */
+  private opening = 0;
   /** The highest event seq heard (or read) on the attached session: a reconnect attaches again from there. */
   private attachedSeq: number | undefined;
   /** The pairing the person started in Settings (the engine's steps fill it in), and how often the devices changed. */
@@ -868,6 +877,7 @@ export class MossEngine {
     this.client = client;
     // The conversation that was open stays open: it is attached again below, from the last event seen, on the new connection.
     const reopen = this.attached !== undefined ? { session: this.attached, since: this.attachedSeq } : undefined;
+    const opening = ++this.opening;
     this.attached = undefined;
     this.attachedSeq = undefined;
     this.placements.clear();
@@ -900,7 +910,7 @@ export class MossEngine {
     this.deviceRows.clear();
     if (this.connectedOnce) this.devicesRev++;
     this.connectedOnce = true;
-    if (reopen !== undefined) {
+    if (reopen !== undefined && opening === this.opening && client === this.client) {
       // The engine replays what came after `since` as events on this connection: what was missed while away is drawn once (the window
       // keeps a message by its id).
       this.attached = reopen.session;
@@ -1402,9 +1412,13 @@ export class MossEngine {
   // What the window asks
   // ---------------------------------------------------------------------------------------------
 
-  async conversation(bot: string, before?: number, followed = false): Promise<ConversationPage | { waiting: true }> {
+  async conversation(bot: string, before?: number): Promise<ConversationPage | { waiting: true }> {
+    return this.readConversation(bot, before, before === undefined ? ++this.opening : undefined);
+  }
+
+  private async readConversation(bot: string, before: number | undefined, opening: number | undefined, followed = false): Promise<ConversationPage | { waiting: true }> {
     const r = await this.read<{ session: string; events: Record<string, unknown>[]; hasMore: boolean }>("bots", "bot.conversation", { id: bot, limit: 100, ...(before !== undefined ? { before } : {}) });
-    if (r === undefined) return { waiting: true };
+    if (r === undefined || (opening !== undefined && opening !== this.opening)) return { waiting: true };
     // An empty conversation has no event to follow from: followed from now and read once more, so a first message written in between is in the page.
     if (before === undefined && r.events.length === 0 && !followed && this.client !== undefined) {
       const client = this.client;
@@ -1412,7 +1426,8 @@ export class MossEngine {
       this.attached = r.session;
       this.attachedSeq = undefined;
       await client.request("session.attach", { id: r.session }, 10_000).catch(() => undefined);
-      return this.conversation(bot, undefined, true);
+      if (client !== this.client || opening !== this.opening) return { waiting: true };
+      return this.readConversation(bot, undefined, opening, true);
     }
     this.sessionBot.set(r.session, bot);
     this.questions.learn(r.events);
@@ -1481,6 +1496,7 @@ export class MossEngine {
     const started = Date.now();
     try {
       const answers = replyTo === undefined ? undefined : this.messageIdOf(replyTo);
+      if (replyTo !== undefined && answers === undefined) return { ok: false, why: "That message isn’t here anymore. Open the thread again to reply." };
       const params = { to: { bot }, text, clientMessageId, ...(answers !== undefined ? { replyTo: answers, ...(on !== undefined ? { replyOn: on } : {}) } : {}), ...(files.length > 0 ? { files } : {}) };
       if (images.length) {
         // Each picture has to fit when staged, and all of them travel in one request. Count the
@@ -1593,6 +1609,11 @@ export class MossEngine {
     return r.ok ? { ok: true } : r;
   }
 
+  async createRoutine(bot: string, routine: RoutineNew): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
+    const r = await this.act<{ routine: RoutineView }>("routine.create", { bot, ...routine }, "Making a routine here", 15_000);
+    return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
+  }
+
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
     const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, "Changing a routine", 15_000);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
@@ -1601,11 +1622,6 @@ export class MossEngine {
   async removeRoutine(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const r = await this.act("routine.remove", { bot, id }, "Removing a routine", 15_000);
     return r.ok ? { ok: true } : r;
-  }
-
-  async botHome(bot: string, path: string): Promise<BotHomeView> {
-    const r = await this.act<Exclude<BotHomeView, { why: string }>>("bot.home", { bot, path }, "Reading the bot's files");
-    return r.ok ? r.value : { why: r.why };
   }
 
   async memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }> {
@@ -1777,7 +1793,7 @@ export class MossEngine {
     const client = this.client;
     if (client === undefined || !Object.hasOwn(SETTINGS_CALLS, method)) return { ok: false };
     try {
-      return { ok: true, value: await client.request(method, params, 30_000) };
+      return { ok: true, value: await client.request(method, params, method === "library.open" ? 30 * 60_000 : 30_000) };
     } catch (err) {
       // What is missing before a plugin can go on is for the person ("Fill in App id first …").
       if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: err.message.slice(0, 300) };
@@ -2193,16 +2209,7 @@ export class MossEngine {
     return why === undefined ? { ok: true } : { ok: false, why };
   }
 
-  /** The library's list (`library.list`), a page at a time, newest first. */
-  async library(query: string, cursor?: string): Promise<LibraryPage> {
-    const r = await this.act<{ items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean }>("library.list", { limit: 60, ...(query === "" ? {} : { query }), ...(cursor === undefined ? {} : { cursor }) }, "Reading the library");
-    if (!r.ok) return { why: r.why };
-    const items = r.value.items.map((i): LibraryRow => {
-      const of = i.kept?.bot ?? i.title;
-      return { id: i.id, name: i.name, kind: i.kind, at: i.at, ...(i.size !== undefined ? { size: i.size } : {}), ...(of !== undefined ? { of } : {}), ...(i.kept?.attached === true ? { attached: true as const } : {}), ...(i.own !== undefined ? { own: true as const } : {}), ...(i.off === true ? { away: i.computer } : {}), ...(i.kept !== undefined ? { kept: { on: i.computer, files: i.kept.files } } : {}) };
-    });
-    return { items, asking: r.value.asking, ...(r.value.more && r.value.cursor !== undefined ? { next: r.value.cursor } : {}) };
-  }
+  /** A small preview of one of the library's files: a picture (a data URL), or a text's beginning. */
   async libraryPreview(id: string): Promise<{ picture?: string; text?: string }> {
     const r = await this.act<{ picture?: string; text?: string }>("library.preview", { id }, "Reading a file", 30_000);
     return !r.ok ? {} : r.value.picture !== undefined ? { picture: `data:image/jpeg;base64,${r.value.picture}` } : r.value;

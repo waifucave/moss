@@ -164,7 +164,7 @@ async fn the_librarys_list_space_and_deleting() {
         { "id": "o.s1.made.png", "name": "made.png", "kind": "picture", "at": 4, "computer": "Laptop", "off": true, "session": "s1", "title": "Fix the login" },
         { "id": "p.1", "name": " ", "kind": "file", "at": 3, "computer": "Studio" },
     ] }));
-    let page = engine::library_list(&c, " plan ", Some("9 k.0")).await.unwrap();
+    let page = engine::library_list(&c, &engine::LibraryAsk { words: " plan ".into(), ..Default::default() }, Some("9 k.0")).await.unwrap();
     assert_eq!(c.1.lock().unwrap().as_slice(), [json!({ "limit": 60, "query": "plan", "cursor": "9 k.0" })]);
     let items: Vec<_> = page.items.into_iter().map(|i| (i.name, i.on, i.off, i.of, i.attached, i.kept)).collect();
     assert_eq!(items, [
@@ -172,6 +172,21 @@ async fn the_librarys_list_space_and_deleting() {
         ("made.png".into(), "Laptop".into(), true, Some("Fix the login".to_string()), false, vec![]),
     ]);
     assert_eq!((page.next.as_deref(), page.asking), (Some("5 k.1"), true));
+
+    // Whose, one bot's, the kind and the order go along; what an older engine answers beyond that is left out.
+    let c = Answers("library.list", Default::default(), json!({ "more": false, "asking": false, "items": [
+        { "id": "k.2", "name": "trip.pdf", "kind": "document", "at": 5, "computer": "Studio", "title": "Luna", "bot": { "id": "luna", "name": "Luna" }, "kept": { "files": [id("a")], "bot": "Luna" } },
+        { "id": "o.a1.fix.png", "name": "fix.png", "kind": "picture", "at": 4, "computer": "Studio", "session": "a1", "chat": true, "title": "Fix it", "bot": { "id": "luna", "name": "Luna" } },
+        { "id": "p.Studio/letter.docx", "name": "letter.docx", "kind": "document", "at": 3, "computer": "Studio", "own": { "folder": "MOSS/Library" } },
+    ] }));
+    let names = |p: engine::LibraryPage| p.items.into_iter().map(|i| (i.name, i.session, i.chat, i.bot)).collect::<Vec<_>>();
+    let ask = |by: &str| engine::LibraryAsk { by: Some(by.into()), ..Default::default() };
+    assert_eq!(names(engine::library_list(&c, &ask("bots"), None).await.unwrap()), [("trip.pdf".to_string(), None, false, Some("luna".to_string()))]);
+    assert_eq!(names(engine::library_list(&c, &ask("sessions"), None).await.unwrap()), [("fix.png".to_string(), Some("a1".to_string()), true, Some("luna".to_string()))]);
+    assert_eq!(names(engine::library_list(&c, &ask("person"), None).await.unwrap()), [("letter.docx".to_string(), None, false, None)]);
+    let all = engine::LibraryAsk { words: String::new(), kinds: vec!["picture".into()], by: None, bot: Some("luna".into()), sort: Some("name".into()) };
+    assert_eq!(engine::library_list(&c, &all, None).await.unwrap().items.len(), 2);
+    assert_eq!(c.1.lock().unwrap().last(), Some(&json!({ "limit": 60, "kinds": ["picture"], "bot": "luna", "sort": "name" })));
 
     let c = Answers("library.space", Default::default(), json!({ "on": "Studio", "bytes": 1.5e9, "files": 3, "waiting": [{ "computer": "Laptop", "files": 2, "bytes": 5 }] }));
     let s = engine::library_space(&c).await.unwrap();

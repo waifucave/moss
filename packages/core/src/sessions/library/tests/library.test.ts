@@ -44,7 +44,7 @@ test("the library still opens familiar rows and remembers a newer row and its ex
 });
 
 test("a file's kind is its name's", () => {
-  expect(["a.html", "a.MD", "a.xlsx", "a.pptx", "a.png", "a.mov", "a.mp3", "a.zip", "README", ".env"].map(libraryKind)).toEqual(["page", "document", "sheet", "slides", "picture", "video", "sound", "file", "file", "file"]);
+  expect(["a.html", "a.MD", "a.whiteboard", "a.xlsx", "a.datapage", "a.pptx", "a.png", "a.mov", "a.mp3", "a.zip", "README", ".env"].map(libraryKind)).toEqual(["page", "document", "document", "sheet", "sheet", "slides", "picture", "video", "sound", "file", "file", "file"]);
 });
 
 test("what was shown and what was delivered, once each and newest first; shown again it moves up, a missing one is left out", async () => {
@@ -155,8 +155,37 @@ test("thousands of files come in pages, each once, while the engine does other t
 test("a word finds the files of a bot by its name too, together with words of the file's own", async () => {
   const { library } = set([]);
   const kept = (id: string, name: string, bot: string, at: number) => ({ id, name, sha: id, by: "agent", at, size: 1, bot });
-  const l = library({ kept: { list: async () => ({ on: "Studio", files: [kept("file_1", "Trip plan.pdf", "b1", 3), kept("file_2", "Budget.xlsx", "b1", 2), kept("file_3", "Juniper berries.jpg", "b2", 1)] as never }), botName: (id) => ({ b1: "Juniper", b2: "Wren" })[id] } });
+  const l = library({ kept: { list: async () => ({ on: "Studio", files: [kept("file_1", "Trip plan.pdf", "b1", 3), kept("file_2", "Budget.xlsx", "b1", 2), kept("file_3", "Juniper berries.jpg", "b2", 1)] as never }) }, botName: (id) => ({ b1: "Juniper", b2: "Wren" })[id] });
   await settled(l);
   const names = async (query: string) => (await l.list({ query })).items.map((i) => i.name);
   expect([await names("juniper"), await names("Juniper plan"), await names("wren")]).toEqual([["Trip plan.pdf", "Budget.xlsx", "Juniper berries.jpg"], ["Trip plan.pdf"], ["Juniper berries.jpg"]]);
+});
+
+test("a bot's conversation, a routine's run and an agent it started are in it as every session is, and each can be asked for by whose it is", async () => {
+  const t = set(["s0"]);
+  const view = (id: string, kind: string, bot: string) => ({ id, kind, bot, computer: "Studio", title: `${kind} title`, status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 } }) as unknown as SessionView;
+  t.views.push(view("b_luna", "bot", "luna"), view("t_run", "side-thread", "luna"), view("agent_1", "agent", "luna"));
+  const log = (id: string, text: string) => { const p = sessionLogPath(t.home, "luna", id); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); };
+  writeFileSync(t.log("s0"), t.shows("/work/code.md", 1));
+  log("b_luna", t.shows("/me/old plan.pdf", 2));
+  log("t_run", t.shows("/me/digest.md", 3));
+  log("agent_1", t.shows("/work/fix.png", 4));
+  const kept = (id: string, name: string, by: string, at: number, session?: string) => ({ id, name, sha: id, by, at, size: 1, bot: "luna", ...(session === undefined ? {} : { session }) });
+  const l = t.library({ kept: { list: async () => ({ on: "Studio", files: [kept("file_1", "Trip.pdf", "session", 6, "b_luna"), kept("file_2", "Ticket.pdf", "person", 5, "b_luna")] as never }) }, botName: (id) => (id === "luna" ? "Luna" : undefined) });
+  const all = await settled(l);
+  // One of a session leads there; one of a bot's names the bot.
+  expect(all.map((f) => [f.name, f.session, f.bot?.id, f.title])).toEqual([
+    ["Trip.pdf", undefined, "luna", "Luna"], ["Ticket.pdf", undefined, "luna", "Luna"], ["fix.png", "agent_1", "luna", "agent title"], ["digest.md", undefined, "luna", "Luna"], ["old plan.pdf", undefined, "luna", "Luna"], ["code.md", "s0", undefined, "Session 0"],
+  ]);
+  const names = async (q: object) => (await l.list(q)).items.map((f) => f.name);
+  expect(await names({ by: "bots" })).toEqual(["Trip.pdf", "digest.md", "old plan.pdf"]);
+  expect(await names({ by: "sessions" })).toEqual(["fix.png", "code.md"]);
+  expect(await names({ by: "person" })).toEqual(["Ticket.pdf"]);
+  expect(await names({ bot: "luna", kinds: ["picture"] })).toEqual(["fix.png"]);
+  expect((await names({ bot: "luna" })).includes("code.md")).toBe(false);
+  // A run that is over isn't read again; one that goes on is.
+  log("t_run", t.shows("/me/digest.md", 3) + t.shows("/me/second.md", 9));
+  expect((await settled(l, { by: "bots" })).map((f) => f.name)).not.toContain("second.md");
+  (t.views.find((v) => v.id === "t_run") as { updatedAt: number }).updatedAt = 2;
+  expect((await settled(l, { by: "bots" })).map((f) => f.name)).toContain("second.md");
 });

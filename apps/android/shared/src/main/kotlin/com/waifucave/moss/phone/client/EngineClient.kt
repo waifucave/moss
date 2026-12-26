@@ -168,7 +168,7 @@ interface EngineClient {
     /** The small picture (JPEG) of a file of the library (`library.preview`), by its id in the list; one a message carries by `k.` and its id. null: there is none now. */
     suspend fun libraryPreview(id: String): ByteArray? = null
     /** The library's list, newest first (`library.list`): [query], words of a name; [cursor]: where the last page ended. */
-    suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage = throw UnsupportedOperationException("library.list")
+    suspend fun library(ask: com.waifucave.moss.phone.model.LibraryAsk, cursor: String?): com.waifucave.moss.phone.model.LibraryPage = throw UnsupportedOperationException("library.list")
     /** What the kept files take, and where. */
     suspend fun librarySpace(): com.waifucave.moss.phone.model.LibrarySpace = throw UnsupportedOperationException("library.space")
     /** Deletes files the library keeps, on every environment. */

@@ -55,15 +55,28 @@ struct BotScreenPage: View {
     let bot: Bot
     let client: any EngineClient
     var strip = false
+    /// It has the window: the picture runs from edge to edge, and what it shows is told in the strip's head.
+    var full = false
+    var onLooks: ((Looks?) -> Void)?
+    /// What stands on it, in the head's words.
+    struct Looks: Equatable { let title, address: String }
     @State private var now: BotScreenNow?
     @State private var read = false
     @State private var watched: TabWatchModel?
     var body: some View {
         Group {
             if let watched {
-                ScrollView { TabWatchScreen(model: watched, within: true).id(ObjectIdentifier(watched)).frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity).padding(.top, 2) }
-            } else if let now, let image = Data(base64Encoded: now.picture).flatMap(UIImage.init(data:)) {
                 ScrollView {
+                    TabWatchScreen(model: watched, within: true, filled: full).id(ObjectIdentifier(watched))
+                        .frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity).padding(.top, full ? 0 : 2)
+                }
+                .scrollIndicators(full ? .hidden : .automatic)
+            } else if let now, let image = Data(base64Encoded: now.picture).flatMap(UIImage.init(data:)) {
+                if full {
+                    ScrollView { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity) }
+                        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).ignoresSafeArea(edges: .bottom)
+                        .accessibilityLabel(Text(verbatim: "\(bot.name)'s screen: \(now.title)"))
+                } else { ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Image(uiImage: image).resizable().scaledToFit()
                             .clipShape(.rect(cornerRadius: strip ? 18 : 24, style: .continuous)).cardRim(strip ? 18 : 24)
@@ -76,7 +89,7 @@ struct BotScreenPage: View {
                     }
                     .frame(maxWidth: strip ? .infinity : ReadingColumn.width, alignment: .leading).frame(maxWidth: .infinity)
                     .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10)
-                }
+                } }
             } else if read {
                 let line = phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name)
                 if strip { SideNone(more: line) } else { EmptyLine(line).frame(maxHeight: .infinity) }
@@ -91,6 +104,7 @@ struct BotScreenPage: View {
                 guard !Task.isCancelled else { return }
                 if found?.tab.id != watched?.tab.id { watched = found.map { TabWatchModel(tab: $0.tab, client: client, on: $0.on) } }
                 read = true
+                onLooks?(found.map { Looks(title: $0.tab.name, address: URL(string: $0.tab.url)?.host ?? "") } ?? now.map { Looks(title: $0.title, address: $0.address) })
                 try? await Task.sleep(for: .seconds(4))
             }
         }

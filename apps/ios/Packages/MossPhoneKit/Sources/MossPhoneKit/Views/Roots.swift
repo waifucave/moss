@@ -321,7 +321,7 @@ public struct MossRoot: View {
             if launch.settingsTab == "more" { _botTab = State(initialValue: .more) }
             if let place = launch.settingsTab.flatMap(BotPlace.init), place != .routines { _botTab = State(initialValue: .place(place)) }
             if launch.settingsTab == "files" { _botTab = State(initialValue: .files) }
-            if launch.settingsTab == "routines" || launch.settingsTab == "routine-edit" { _botTab = State(initialValue: .routines) }
+            if let at = launch.settingsTab, ["routines", "routine-edit", "routine-new"].contains(at) { _botTab = State(initialValue: .routines) }
         }
         #endif
     }
@@ -557,7 +557,7 @@ public struct MossRoot: View {
                         } else { railOpen.toggle() }
                     }
                 }
-                .sheet(item: $settingsBot) { bot in
+                .fullScreenCover(item: $settingsBot) { bot in
                     BotPreferences(bot: bot, client: client, simulated: !real) { lookSaved(bot, on: paired, key: $0, value: $1) }
                 }
                 .sheet(item: $lookBot) { bot in
@@ -581,8 +581,13 @@ public struct MossRoot: View {
                     environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
+                .modifier(LibraryLeads(client: client, hostID: paired.id, drafts: drafts, cards: cards) { id in
+                    guard let row = bots.rows.first(where: { $0.id == id }) else { return }
+                    select(row.bot, on: paired)
+                    botTab = .chat; sideFull = false
+                })
                 .modifier(OpensSetUp(cards: cards, client: client, app: .moss, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
-                .sheet(isPresented: $showSettings) {
+                .fullScreenCover(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
                         appName: "MOSS",

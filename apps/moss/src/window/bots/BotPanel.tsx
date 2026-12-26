@@ -116,8 +116,10 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
       className="cl-settings ma2-bot-panel"
       root={{ "data-bot-panel": id, tabIndex: -1 }}
       rootRef={box}
-      title={windowText("moss.bots.named.botSettings", { name: props.bot.name })}
-      closeLabel={windowText("moss.bots.close")}
+      title={`${props.bot.name}'s settings`}
+      closeLabel="Back to app"
+      backLabel="Back to app"
+      navTop={<p className="ma2-bot-panel__who"><Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{props.bot.name}</span></p>}
       close={{ "data-bot-panel-close": true }}
       onClose={props.onClose}
       navLabel={windowText("moss.bots.dynamic.sections")}

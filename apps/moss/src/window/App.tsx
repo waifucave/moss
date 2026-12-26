@@ -16,7 +16,7 @@ import { Strip } from "./cards/CardFrame";
 import { MossIcon, OverWaitsLine, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
 import { FilesOf, useFileDrops } from "./drags";
-import { FilePage, FileTabs, homeFile, sentFile, shownFile, useFileTabs } from "./FileTabs";
+import { FilePage, FileTabs, sentFile, shownFile, useFileTabs } from "./FileTabs";
 import { FilePreview, SideButton, SideStrip, type SideEntry } from "./SideStrip";
 import { Bell } from "./Bell";
 import { PluginsPage } from "./plugins/PluginsPage";
@@ -53,6 +53,8 @@ export function App() {
   const [panel, setPanel] = useState(false);
   /** The strip on the right, and what it shows. */
   const [side, setSide] = useState<{ open: boolean; at?: SideEntry; file?: Attachment; owner?: string; wide?: boolean }>({ open: false });
+  /** The Library stands there: always as wide as the window. */
+  const library = side.open && side.at === "files" && side.file === undefined;
   /** A Mac has room in its bar: a file opens as a tab there. Elsewhere it shows in the strip. */
   const tabs = useFileTabs();
   // A bot or a page that is chosen comes to the front, before the files.
@@ -122,6 +124,13 @@ export function App() {
    *  scene's open draws the panel afresh, on its face unless the scene names a tab (as a person's open always starts there). */
   const [botTab, setBotTab] = useState<string | undefined>(undefined);
   const [botOpens, setBotOpens] = useState(0);
+  // Archiving here or elsewhere takes the dialog's bot away. Close it for good, so shortcuts
+  // still work and bringing the bot back cannot also bring back an old edit.
+  useEffect(() => {
+    if (view.botsLoading || view.connection.kind !== "connected") return;
+    if (botPanel && !view.bots.some(b => b.id === botPanel)) { setBotPanel(undefined); setBotTab(undefined); }
+    if (look && !view.bots.some(b => b.id === look)) setLook(undefined);
+  }, [botPanel, look, view.bots, view.botsLoading, view.connection.kind]);
   // Counts the bot panel's closes: the side panel under it stayed open, and reads its routines again on each (one written
   // meanwhile is listed once the dialog is gone).
   const [panelCloses, setPanelCloses] = useState(0);
@@ -159,11 +168,10 @@ export function App() {
   const edges = useEdges();
   const [, setTick] = useState(0);
   useEffect(() => {
-    let current = true;
-    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
-    const off = bridge().onView(v => { current = false; show(v); });
-    void bridge().view().then(v => { if (current) show(v); });
-    return () => { current = false; off(); };
+    let updated = false;
+    const off = bridge().onView(v => { updated = true; setView(v); });
+    void bridge().view().then(v => { if (!updated) setView(v); });
+    return () => { updated = true; off(); };
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {
@@ -278,8 +286,9 @@ export function App() {
     onBot: (id) => setPage({ bot: id }), onNew: () => { setSide({ open: false }); ask("new"); }, onFind: () => { setSide({ open: false }); ask("find"); }, onSettings: () => openPage({ page: "settings" }),
     onCloseTab: tabs.front !== undefined ? () => tabs.close(tabs.front!.key) : undefined,
     onNextTab: tabs.files.length === 0 ? undefined : (by) => { const all = tabs.files.map((f) => f.key), at = tabs.front === undefined ? (by > 0 ? -1 : 0) : all.indexOf(tabs.front.key); tabs.show(all[(at + by + all.length) % all.length]); },
-    onClose: side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => setSide({ open: false }) : tabs.front !== undefined ? () => tabs.show(undefined) : undefined,
+    onClose: library ? () => setSide({ open: true }) : side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => setSide({ open: false }) : tabs.front !== undefined ? () => tabs.show(undefined) : undefined,
   });
+  const toBot = useCallback((id: string) => { setSide({ open: false }); setPage({ bot: id }); }, []);
   const openFile = useCallback((file: Attachment) => { if (MAC && botId !== undefined) tabs.open(sentFile(botId, file)); else setSide({ open: true, at: "files", file }); }, [botId, tabs.open]);
   const front = tabs.front;
   useEffect(() => { bridge().fileInFront?.(front === undefined ? undefined : () => tabs.close(front.key)); }, [front, tabs.close]);
@@ -311,7 +320,7 @@ export function App() {
       // A press with the mouse on the strips, the bar or the bottom row does its work and leaves the keyboard where it was (the message
       // box): a button that kept it wore the keyboard's ring once the window was left and came back.
       if (e.target instanceof Element && e.target.closest(".rail-button, .round-button, .top-tab__close, .row") !== null) e.preventDefault();
-    }} data-keys={keysHeld ? "" : undefined} data-small={small ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && side.wide === true ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
+    }} data-keys={keysHeld ? "" : undefined} data-small={small ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && (side.wide === true || library) ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
@@ -364,7 +373,7 @@ export function App() {
           <HostSlot host={environmentHost.current} />
         </aside>
       ) : null}
-      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined && MAC) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} {...(MAC ? { onHomeFile: (path: string) => tabs.open(homeFile(bot.id, path)) } : {})} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
+      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined && MAC) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} onBot={toBot} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step

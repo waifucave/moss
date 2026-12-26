@@ -47,6 +47,6 @@ class ApprovalMappingTest {
         val m = map(null)!!
         assertEquals(MessageRole.note, m.role)
         assertNull(m.approval)
-        assertEquals("Command approval: Approved: run it now.", m.text)
+        assertEquals("its label isn't said", "Approved: run it now.", m.text)
     }
 }

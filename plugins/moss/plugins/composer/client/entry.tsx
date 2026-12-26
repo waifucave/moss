@@ -14,7 +14,7 @@ import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 //
 // Attachments: the + button picks through the page's `files` door, and pictures dropped or pasted into the box are taken
 // the same way (a drop also arrives as grants, beside the composer's own files — one picture, once). PNG, JPEG and WebP
-// pictures ride a message to a session (`user.send`'s images), at most four; in a coding session any other file goes too
+// pictures ride a message to a session (`user.send`'s images), at most eight; in a coding session any other file goes too
 // (its files, at most eight). Their bytes are read when attached, the chips clear only when the send lands, and anything
 // else (a folder, a file over the bounds) is refused in a line by the box.
 //
@@ -192,7 +192,7 @@ function optionsOf(catalog: unknown): { id: string; name: string; current?: stri
 
 /** A message carries at most this many pictures (the desktop app's own check): a coding session's, and any other. */
 export const SESSION_PICTURES = 8;
-export const MAX_PICTURES = 4;
+export const MAX_PICTURES = SESSION_PICTURES;
 /** One picture is at most this many bytes (the desktop app's `sendImages` bound). */
 export const MAX_PICTURE_BYTES = 7_500_000;
 

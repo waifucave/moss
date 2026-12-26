@@ -2,19 +2,18 @@ import { windowWords, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import en from "../../locales/en.json" with { type: "json" };
 import type { LibraryFilter, LibraryFrom, LibraryKind, LibrarySort } from "./types";
 
-const t = windowWords(en.strings);
-
-const FROM: Record<LibraryFrom, string> = { get all() { return t("moss.panel.library.from.all"); }, get sessions() { return t("moss.panel.library.from.sessions"); }, get own() { return t("moss.panel.library.from.own"); } };
-const SORTS: Record<LibrarySort, string> = { get newest() { return t("moss.panel.library.sorts.newest"); }, get oldest() { return t("moss.panel.library.sorts.oldest"); }, get name() { return t("moss.panel.library.sorts.name"); } };
-const FILTERS: Record<LibraryFilter, string> = { get all() { return t("moss.panel.library.filters.all"); }, get page() { return t("moss.panel.library.filters.page"); }, get document() { return t("moss.panel.library.filters.document"); }, get sheet() { return t("moss.panel.library.filters.sheet"); }, get slides() { return t("moss.panel.library.filters.slides"); }, get picture() { return t("moss.panel.library.filters.picture"); }, get video() { return t("moss.panel.library.filters.video"); }, get other() { return t("moss.panel.library.filters.other"); } };
-const KINDS: Record<LibraryKind, string> = { get page() { return t("moss.panel.library.kinds.page"); }, get document() { return t("moss.panel.library.kinds.document"); }, get sheet() { return t("moss.panel.library.kinds.sheet"); }, get slides() { return t("moss.panel.library.kinds.slides"); }, get picture() { return t("moss.panel.library.kinds.picture"); }, get video() { return t("moss.panel.library.kinds.video"); }, get sound() { return t("moss.panel.library.kinds.sound"); }, get file() { return t("moss.panel.library.kinds.file"); } };
+const FROM: Record<LibraryFrom, string> = { all: "All", sessions: "From agents", own: "Yours", "by.bots": "From your bots", "by.sessions": "From sessions", "by.person": "Yours" };
+const SORTS: Record<LibrarySort, string> = { newest: "Newest first", oldest: "Oldest first", name: "By name" };
+const FILTERS: Record<LibraryFilter, string> = { all: "All types", page: "Pages", document: "Documents", sheet: "Sheets", slides: "Slides", picture: "Pictures", video: "Videos", other: "Other" };
+const KINDS: Record<LibraryKind, string> = { page: "Page", document: "Document", sheet: "Sheet", slides: "Slides", picture: "Picture", video: "Video", sound: "Sound", file: "File" };
 
 export const L = {
   get title() { return t("moss.panel.library.title"); },
   get search() { return t("moss.panel.library.search"); },
   from: FROM,
-  get whose() { return t("moss.panel.library.whose"); },
-  get sort() { return t("moss.panel.library.sort"); },
+  whose: "Whose",
+  bots: "All bots",
+  sort: "Sort",
   sorts: SORTS,
   get filters() { return t("moss.panel.library.filters"); },
   filter: FILTERS,

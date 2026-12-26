@@ -12,6 +12,7 @@ import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ChangeResult, Empty, Ok, SessionId, Text, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { MessageId, MessageReplyOn } from "./messages";
+import { USER_SEND_PICTURES_MAX } from "./raster-picture";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { WindowProgram } from "./surfaces";
 
@@ -442,7 +443,7 @@ export const APP_METHODS = {
       /** With `replyTo`: the bubble of it that was held (`UserMessageInput.replyOn`). */
       replyOn: MessageReplyOn.optional(),
       /** Pictures the user made or chose (an annotated screenshot from the browser view's strip), base64. */
-      images: z.array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]), data: utf16(10_000_000, 1) })).max(4).optional(),
+      images: z.array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]), data: utf16(10_000_000, 1) })).max(USER_SEND_PICTURES_MAX).optional(),
       /** Files the user chose or dropped, for a BOT's conversation only (§6, §8.5 "other attachments are passed as folder-tree
        *  paths"): each is an absolute path on the computer the app runs on, picked by the app's own dialog or drop, never
        *  by a script. The file stays where it is and the bot is given its folder-tree path; one outside the user's home

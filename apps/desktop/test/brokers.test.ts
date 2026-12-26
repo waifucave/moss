@@ -234,7 +234,9 @@ describe("sends counted as the user's (§5.5)", () => {
     for (const bad of [{ bot: "Alpha!" }, { bot: "alpha", session: "x" }, { target: "nohash" }, "alpha", null]) expect(sendTarget(bad)).toBeUndefined();
     expect(sendImages([{ mediaType: "image/png", data: new Uint8Array([1, 2]) }])).toEqual([{ mediaType: "image/png", data: "AQI=" }]);
     expect(sendImages([{ mediaType: "image/gif", data: new Uint8Array([1]) }])).toHaveProperty("error");
-    expect(sendImages(Array.from({ length: 5 }, () => ({ mediaType: "image/png", data: new Uint8Array([1]) })))).toHaveProperty("error");
+    const pictures = Array.from({ length: 9 }, () => ({ mediaType: "image/png", data: new Uint8Array([1]) }));
+    expect(sendImages(pictures.slice(0, 8))).toHaveLength(8);
+    expect(sendImages(pictures)).toEqual({ error: "at most eight pictures" });
     // A coding session's message takes eight.
     const many = (n: number) => sendImages(Array.from({ length: n }, () => ({ mediaType: "image/png", data: new Uint8Array([1]) })), SESSION_PICTURES_MAX);
     expect(many(8)).toHaveLength(8);

@@ -1,14 +1,13 @@
-import { windowText } from "./window-text";
-// Files in the Mac's top bar: a file that is pressed (in a reply, in the right strip, in the bot's folder) opens as a tab, and
+// Files in the Mac's top bar: a file that is pressed (in a reply, in the right strip) opens as a tab, and
 // fills the page while it is in front; without one in front the page is the chat. Only files stand there, no bots. The files are the window's, whichever bot is.
 import { shortName } from "./fileName";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { documentIcon } from "../../../../plugins/moss/plugins/shell/client/icons";
+import { fileSign } from "./fileSign";
 import { bridge } from "./bridge";
 import { dragOf } from "./drags";
 import { FileView } from "./SideStrip";
-import type { Attachment, BotHomeView, ShownFile } from "../shared/view";
+import type { Attachment, ShownFile } from "../shared/view";
 
 const ROUND = 12, FLARE = 14, HIGH = 40;
 /** The outline of the tab in front, its foot running out into the page's edge; every curve is Apple's continuous one (corners.ts). `rim`: one
@@ -27,12 +26,11 @@ function outline(rim: 0 | 1): string {
 }
 const SHAPE = { "--foot": `${FOOT}px`, "--tab-outline": outline(0), "--tab-rim-outline": outline(1) } as CSSProperties;
 
-/** A file a bot sent (`file`), or one in its own folder (`path`). */
-export type OpenFile = { key: string; bot: string; name: string } & ({ file: Attachment } | { path: string });
+/** A file a bot sent. */
+export type OpenFile = { key: string; bot: string; name: string; file: Attachment };
 export const sentFile = (bot: string, file: Attachment): OpenFile => ({ key: file.library ?? `${bot}/${file.seq}/${file.n}/${file.name}`, bot, name: file.name, file });
-export const homeFile = (bot: string, path: string): OpenFile => ({ key: `${bot}:${path}`, bot, name: path.split("/").at(-1) ?? path, path });
 
-export const shownFile = (open: OpenFile): ShownFile => ("file" in open ? { ...open.file, bot: open.bot } : { bot: open.bot, name: open.name, kind: "file", path: open.path });
+export const shownFile = (open: OpenFile): ShownFile => ({ ...open.file, bot: open.bot });
 
 export interface Tabs { files: readonly OpenFile[]; front: OpenFile | undefined; open: (file: OpenFile) => void; show: (key: string | undefined) => void; close: (key: string) => void }
 export function useFileTabs(): Tabs {
@@ -56,8 +54,8 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
       {tabs.files.map((file) => { const { key, name } = file; return (
         <div key={key} className="top-tab" data-file={key === front ? JSON.stringify(shownFile(file)) : undefined} data-front={key === front || undefined} title={name} {...dragOf(shownFile(file))} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
           {/* A press on the one in front goes back to the chat. */}
-          <button type="button" role="tab" className="top-tab__show" aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{documentIcon(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
-          <button type="button" className="top-tab__close" aria-label={windowText("moss.bots.named.closeNamed", { name })} title={windowText("moss.bots.close")} onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
+          <button type="button" role="tab" className="top-tab__show" aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{fileSign(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
+          <button type="button" className="top-tab__close" aria-label={`Close ${name}`} title="Close" onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
         </div>); })}
     </div>
   );
@@ -75,7 +73,7 @@ export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell
     <main className="file-page" aria-label={open.name}>
       {corner !== undefined ? <div className="conversation__actions">{corner}</div> : null}
       {strip}
-      {"file" in open ? <FileView key={open.key} bare bot={open.bot} file={open.file} /> : <HomeFile bot={open.bot} path={open.path} />}
+      <FileView key={open.key} bare bot={open.bot} file={open.file} />
       {act === undefined ? null : <div className="file-page__does">
         <button type="button" className="round-button" aria-label={windowText("moss.bots.openInItsOwnApp")} title={windowText("moss.bots.openInItsOwnApp")} onClick={() => press("open")}><MossIcon name="open" size={20} /></button>
         <button type="button" className="round-button" aria-label={windowText("moss.bots.showInFolder")} title={windowText("moss.bots.showInFolder")} onClick={() => press("reveal")}><MossIcon name="folder" size={20} /></button>
@@ -83,16 +81,4 @@ export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell
       </div>}
     </main>
   );
-}
-
-function HomeFile({ bot, path }: { bot: string; path: string }) {
-  const [view, setView] = useState<BotHomeView>();
-  useEffect(() => {
-    let live = true;
-    setView(undefined);
-    void bridge().botHome(bot, path).then((v) => { if (live) setView(v); }, () => { if (live) setView({ why: windowText("moss.bots.dynamic.fileUnavailable") }); });
-    return () => { live = false; };
-  }, [bot, path]);
-  if (view === undefined) return null;
-  return "text" in view ? <pre className="file-page__text">{view.text}</pre> : <p className="side__none">{"why" in view ? view.why : windowText("moss.bots.thisIsAFolder")}</p>;
 }

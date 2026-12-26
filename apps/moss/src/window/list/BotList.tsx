@@ -59,7 +59,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
         <button type="button" ref={plus} className="rail-button" aria-label={windowText("moss.bots.newBot")} title={windowText("moss.bots.newBot")} aria-haspopup="dialog" aria-expanded={open === "new"} onClick={() => setOpen((o) => (o === "new" ? undefined : "new"))}>
           <MossIcon name="plus" size={22} /><kbd className="key-hint" aria-hidden="true">N</kbd>
         </button>
-        {open === "new" ? <NewBot opener={() => plus.current} onMade={go} onClose={() => setOpen(undefined)} /> : null}
+        {open === "new" ? <NewBot opener={() => plus.current} defaultModel={view.setup?.default?.model} onMade={go} onClose={() => setOpen(undefined)} /> : null}
       </div>
       <Rows
         bots={bots} selected={selected} waiting={waiting} more={bots.length > 0 && view.botsLoading === true} {...(shownTip !== undefined ? { tip: { id: tipId, bot: shownTip.id } } : {})}

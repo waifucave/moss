@@ -534,6 +534,14 @@ describe("#179's review and H-M1's asks", () => {
     expect(spec.params.safeParse({ to: { bot: "alpha", session: "s_alpha" }, text: "hi", clientMessageId: "m1" }).success).toBe(false);
   });
 
+  test("one message to a bot accepts eight pictures and refuses nine", () => {
+    const withPictures = (count: number) => params("user.send").safeParse({
+      to: { bot: "alpha" }, text: "Compare these", clientMessageId: "pictures",
+      images: Array.from({ length: count }, () => ({ mediaType: "image/png", data: "iVBORw0KGgo=" })),
+    }).success;
+    expect([withPictures(8), withPictures(9)]).toEqual([true, false]);
+  });
+
   test("a plugin acting as itself has a partition of its own (S1)", () => {
     expect(params("browser.open").safeParse({ owner: { kind: "plugin", plugin: "moss/browser-tool" } }).success).toBe(true);
   });

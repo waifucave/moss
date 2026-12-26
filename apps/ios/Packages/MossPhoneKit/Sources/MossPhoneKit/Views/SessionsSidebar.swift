@@ -220,7 +220,16 @@ struct SessionsSidebar: View {
                         // (The chats' heading is as tall as its button, and brings the room itself.)
                         .padding(.bottom, ordinary.first?.pinned != true && projects.isEmpty && !chats.isEmpty ? 0 : 14)
                         .sheet(isPresented: $showLibrary) {
-                            NavigationStack { LibraryScreen(client: client).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLibrary = false } } } }
+                            NavigationStack {
+                                LibraryView(client: client).navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
+                                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLibrary = false } } }
+                            }
+                            .environment(\.libraryWays, LibraryWays(session: { id in
+                                guard let row = model.sessions.first(where: { $0.id == id }) else { return false }
+                                showLibrary = false
+                                onPick(row)
+                                return true
+                            }))
                         }
                     }
                     if ordinary.first?.pinned == true {
