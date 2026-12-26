@@ -22,6 +22,13 @@ enum LockedRun {
         NSRunningApplication(processIdentifier: used.text)?.activate()
         usleep(1_000_000)
         row("open_in_front_wheel_sent", wheel(used))
+        used.toStart()
+        let was = picture(used.text).hash
+        key(used.text)
+        usleep(800_000)
+        row("open_key_sent_seen_in_the_picture", was != picture(used.text).hash)
+        row("open_menu", menu(used))
+        used.toStart()
         guard Unlocker.lock() else { row("result", "can't run: the screen didn't lock"); exit(1) }
         usleep(3_000_000)
         let awake = Awake(name: "Used by MOSS")
@@ -34,7 +41,7 @@ enum LockedRun {
         Watchdog.enter("locked: an app opened now", seconds: 60)
         if let late = Pair() { try_("on_opened_now", late) } else { row("on_opened_now", "the app didn't open") }
 
-        Watchdog.enter("locked: the display asleep", seconds: 60)
+        Watchdog.enter("locked: the display asleep", seconds: 200)
         awake.release()
         shell("/usr/bin/pmset", ["displaysleepnow"])
         usleep(4_000_000)
@@ -73,6 +80,14 @@ enum LockedRun {
             shown = all.first { string($0, kAXRoleAttribute) == kAXStaticTextRole as String }
             area = elements(text).first { string($0, kAXRoleAttribute) == kAXTextAreaRole as String }
             bar = scrollBar(text)
+        }
+        /// The caret at the start, the start in view.
+        func toStart() {
+            guard let area = area, let bar = bar else { return }
+            var r = CFRange(location: 0, length: 0)
+            if let v = AXValueCreate(.cfRange, &r) { AXUIElementSetAttributeValue(area, kAXSelectedTextRangeAttribute as CFString, v) }
+            AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0 as CFNumber)
+            usleep(300_000)
         }
         static func open(_ id: String, _ file: URL?) -> pid_t? {
             guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
@@ -130,15 +145,34 @@ enum LockedRun {
         usleep(800_000)
         let then = picture(p.calculator).hash
         row("\(name)_click_sent_seen_in_the_picture", clicked != nil && then != nil && clicked != then)
+        // The caret stood at the start of the text, and that text is in the picture's view.
         let still = picture(p.text).hash
         key(p.text)
         usleep(800_000)
         let wrote = picture(p.text).hash
         row("\(name)_key_sent_seen_in_the_picture", still != nil && wrote != nil && still != wrote)
+        row("\(name)_menu", menu(p))
         turn(p.text)
         usleep(800_000)
         let turned = picture(p.text).hash
         row("\(name)_wheel_sent_seen_in_the_picture", wrote != nil && turned != nil && wrote != turned)
+    }
+
+    /// The app's menus, and one of them pressed: everything selected, which the picture shows.
+    private static func menu(_ p: Pair) -> String {
+        guard let bar = value(root(p.text), kAXMenuBarAttribute) else { return "no menu bar" }
+        var next = [bar as! AXUIElement], seen = 0, found: AXUIElement?
+        while let e = next.first, seen < 900 {
+            next.removeFirst(); seen += 1
+            if string(e, kAXIdentifierAttribute) == "selectAll:" { found = e; break }
+            next += (value(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+        }
+        guard let item = found else { return "\(seen) parts, not the one looked for" }
+        let was = picture(p.text).hash
+        let r = name1(AXUIElementPerformAction(item, kAXPressAction as CFString))
+        usleep(800_000)
+        let now = picture(p.text).hash
+        return "found, press \(r), seen in the picture \(was != nil && now != nil && was != now)"
     }
 
     /// The point of the "8" while it could be read: the calculator's window stays where it is.
