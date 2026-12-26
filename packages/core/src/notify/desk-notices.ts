@@ -24,7 +24,7 @@ import { notifyLine, type DesktopPort } from "./service";
 export type DeskLevel = "all" | "needs" | "none";
 export const DESK_LEVELS: readonly { value: DeskLevel; title: string }[] = [{ value: "all", title: "Needs me and done" }, { value: "needs", title: "Needs me" }, { value: "none", title: "None" }];
 /** The one reader of `settings.coding.notices`. */
-export const deskLevelFrom = (settings: { coding?: { notices?: string | undefined } | undefined } | undefined): DeskLevel => DESK_LEVELS.find((l) => l.value === settings?.coding?.notices)?.value ?? "all";
+export const deskLevelFrom = (settings: { coding?: { notices?: string | undefined } | undefined } | null | undefined): DeskLevel => DESK_LEVELS.find((l) => l.value === settings?.coding?.notices)?.value ?? "all";
 
 /** How long it must stay so before it is told. */
 export const SETTLE_MS = 4_000;

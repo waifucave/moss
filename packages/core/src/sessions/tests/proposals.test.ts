@@ -76,6 +76,7 @@ test("a start that fails leaves it open, to be pressed again; a phone that isn't
 
 test("one that is to know the conversation is started with the one it was proposed in; the others with none", async () => {
   const w = world();
+  await flush();
   w.proposals.propose("s_one", { ...START, copyOf: "s_one" }, "Carry it through.");
   expect(w.shown()).toMatchObject([{ state: "open", conversation: true }]);
   await w.press(true);

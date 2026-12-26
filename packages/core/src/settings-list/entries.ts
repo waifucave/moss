@@ -268,7 +268,7 @@ export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;

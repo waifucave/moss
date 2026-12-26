@@ -34,7 +34,7 @@ function world() {
   const open = (id: string, more: Partial<SessionSpec> = {}) => { const d = new FakeSessionDriver(); host.open({ id, kind: "coding", computer: "Studio", root: "home/Studio/shop", title: `Title of ${id}`, ...more }, d); return d; };
   const say = async (id: string) => { await host.sendUser(id, { text: "walnut", device: "d".repeat(16), sentAt: clock.now(), clientMessageId: crypto.randomUUID() }); await settle(); };
   /** Long enough for a notice to come. */
-  const due = async () => { await pass(SETTLE_MS); await pass(GATHER_MS); };
+  const due = async () => { await settle(); await pass(SETTLE_MS); await pass(GATHER_MS); };
   const card = (session: string) => approvals.request({ kind: "tool", session, origin: "user", computers: ["Studio"], effect: "delete", fields: {} });
   const look = async (id: string | undefined) => { now.sight = id; looks(); await settle(); };
   return { host, clock, approvals, now, shown, closed, pushed, settle, pass, open, say, due, card, look };
