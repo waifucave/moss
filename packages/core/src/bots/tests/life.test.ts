@@ -624,7 +624,16 @@ describe("the memory block (§6.5, pre-C5 paths)", () => {
     const index = readMemoryIndex(p)!;
     expect(index.cut).toBe(true);
     expect(index.text.split("\n")).toHaveLength(MEMORY_INDEX_MAX_LINES);
-    expect(memoryBlock({ paths: p, computer: "Studio" })).toContain("(cut here; read the file for the rest)");
+    expect(memoryBlock({ paths: p, computer: "Studio" })).toContain(`(cut at ${Buffer.byteLength(index.text)} of ${index.bytes} bytes. Read home/memory/MEMORY.md for the rest)`);
+  });
+
+  test("the memory index names its byte limit and the whole file even when the cut falls inside a character", () => {
+    const p = paths();
+    writeFileSync(join(p.memory, "MEMORY.md"), "星".repeat(9000));
+    const block = memoryBlock({ paths: p, computer: "Studio" });
+    expect(block).toContain("200 lines (up to 25000 bytes)");
+    expect(block).toContain("cut at 24999 of 27000 bytes. Read home/memory/MEMORY.md");
+    expect(block).not.toContain("�");
   });
 
   test("no tag in the bot's file is a tag in the prompt: it can't close its block or open a harness one", () => {

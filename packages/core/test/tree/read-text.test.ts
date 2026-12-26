@@ -131,7 +131,7 @@ describe("Read on another environment", () => {
     expect(String(big.output)).toContain("-character limit per read -- reduce limit and retry");
     const one = String((await studio.node.tools.run("Read", { file_path: "home/Laptop1/oneline.txt" }, { ...ctx, callId: "c3" })).output);
     expect(one).toContain("…[line truncated]");
-    expect(one.endsWith("\n[one or more lines exceeded 2000 characters and were truncated]")).toBe(true);
+    expect(one).toEndWith("\n[500 characters omitted beyond column 2000. Split long lines in a copy before reading it.]");
   });
 
   test("LS is no tree tool", async () => {
