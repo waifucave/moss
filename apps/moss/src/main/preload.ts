@@ -97,7 +97,6 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     handFile: (bot, file) => ipcRenderer.invoke("moss:hand-file", { bot, file: named(file) }),
     onHanded: (fn) => listen<[string, Attached[], string | undefined]>("moss:handed", fn),
     openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),
-    library: (query, cursor) => ipcRenderer.invoke("moss:library", { query, ...(cursor !== undefined ? { cursor } : {}) }),
     libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
     fileLook: (file) => ipcRenderer.invoke("moss:file-look", { file: named(file) }),
     dragOut: (file, start) => ipcRenderer.invoke("moss:drag-out", { file: named(file), start }),
@@ -115,13 +114,9 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     routines: (bot) => ipcRenderer.invoke("moss:routines", { bot }),
     routineInstructions: (bot, id) => ipcRenderer.invoke("moss:routine-instructions", { bot, id }),
     runRoutine: (id) => ipcRenderer.invoke("moss:run-routine", { id }),
-<<<<<<< ours
     removeRoutine: (bot, id) => ipcRenderer.invoke("moss:remove-routine", { bot, id }),
-=======
     createRoutine: (bot, routine) => ipcRenderer.invoke("moss:create-routine", { bot, routine }),
->>>>>>> theirs
     editRoutine: (bot, id, patch) => ipcRenderer.invoke("moss:edit-routine", { bot, id, patch }),
-    botHome: (bot, path) => ipcRenderer.invoke("moss:bot-home", { bot, path }),
     memory: (bot) => ipcRenderer.invoke("moss:memory", { bot }),
     botLooks: (bot) => ipcRenderer.invoke("moss:bot-looks", { bot }),
     memoryFile: (bot, path) => ipcRenderer.invoke("moss:memory-file", { bot, path }),

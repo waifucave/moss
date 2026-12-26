@@ -731,12 +731,16 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       // Two pages of three files.
       case "library.list": {
         const all = [
-          { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, computer: "Studio", kept: { files: ["file_1"], bot: "Juniper" } },
-          { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, computer: "Studio", kept: { files: ["file_2"], bot: "Juniper", attached: true } },
+          { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_1"], bot: "Juniper" } },
+          { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, computer: "Studio", title: "Juniper", bot: { id: "juniper", name: "Juniper" }, kept: { files: ["file_2"], bot: "Juniper", attached: true } },
           { id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: 1_000, computer: "Laptop", off: true, session: "c1", title: "Plan the year" },
         ].filter((i) => i.name.toLowerCase().includes(String(params.query ?? "").toLowerCase()));
         return params.cursor === "2" ? { items: all.slice(2), more: false, asking: false } : { items: all.slice(0, 2), more: all.length > 2, ...(all.length > 2 ? { cursor: "2" } : {}), asking: false };
       }
+      case "library.read":
+        return params.id === "k.file_2" ? { name: "Harbour.jpg", dataBase64: HARBOUR, mediaType: "image/jpeg" } : { name: "Trip plan.pdf" };
+      case "library.open":
+        return params.id === "o.c1.Budget.xlsx" ? { name: "Budget.xlsx", why: "Laptop can't be reached." } : { name: "Trip plan.pdf", exists: true };
       case "library.preview":
         return params.id === "k.file_2" ? { picture: HARBOUR } : {};
       case "bot.file": {

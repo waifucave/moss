@@ -34,6 +34,7 @@ const sheets: Record<string, () => string> = {
   "plugins/moss/plugins/settings/client/styles.css": () => file("plugins/moss/plugins/settings/client/styles.css"),
   "plugins/moss/plugins/voice/client/styles.css": () => file("plugins/moss/plugins/voice/client/styles.css"),
   "plugins/moss/plugins/screen-view/client/styles.css": () => file("plugins/moss/plugins/screen-view/client/styles.css"),
+  "plugins/moss/plugins/panel/client/styles.css": () => `@scope (.library-page) {\n${["packages/plugin-sdk/src/ui/choice-menu/choice-menu.css", "packages/plugin-sdk/src/ui/page/page.css", "packages/plugin-sdk/src/ui/answers/answers.css", "plugins/moss/plugins/panel/client/styles.css"].map(file).join("\n")}\n}`,
   "apps/moss/src/window/parts.css": () => file("apps/moss/src/window/parts.css"),
   "packages/plugin-sdk/src/ui/daybreak/daybreak.css": () => file("packages/plugin-sdk/src/ui/daybreak/daybreak.css"),
   "packages/plugin-sdk/src/ui/start/start.css": () => file("packages/plugin-sdk/src/ui/start/start.css"),

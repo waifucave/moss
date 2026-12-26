@@ -1,4 +1,4 @@
-// The library: one page with what every coding session made and the person's own files, newest first; the coloured tiles make new ones. A
+// The library: one page with every file of the person's bots, sessions and agents and their own, newest first, in MOSS Code and in MOSS; the coloured tiles make new ones. A
 // file picked shows beside the list, with the ways to open it and to its session. It draws what it is given (`entry.tsx` reads it from the engine).
 import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
 import { MakeMark, MakeTiles, Page, PageKinds, PageLooks, PageMenu, PageRow, PageSearch } from "@waifucave/moss-plugin-sdk/page";
@@ -8,7 +8,7 @@ import { L, sizeOf, when } from "./strings";
 import type { LibraryFilter, LibraryFrom, LibraryItem, LibraryKind, LibraryPreview, LibraryProps, LibraryShown, LibrarySort } from "./types";
 
 export const FILTERS: readonly LibraryFilter[] = ["all", "page", "document", "sheet", "slides", "picture", "video", "other"];
-const FROM: readonly LibraryFrom[] = ["all", "sessions", "own"];
+const WHOSE: readonly LibraryFrom[] = ["all", "sessions", "own"];
 const SORTS: readonly LibrarySort[] = ["newest", "oldest", "name"];
 const FIND = typeof navigator !== "undefined" && /mac/i.test(navigator.platform) ? ["\u2318", "F"] : ["Ctrl", "F"];
 const ICONS: Record<LibraryKind, "browser" | "file-text" | "sheet" | "presenter-view" | "image" | "file-video" | "file-audio" | "file"> = {
@@ -137,6 +137,7 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
       {leaving === undefined && props.deleting !== undefined && <Deleting item={item} deleting={props.deleting} />}
       {!fresh && <div className="cl-library__acts">
         {item.session !== undefined && !props.made && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{item.chat === true ? L.chat : L.session}</button>}
+        {item.session === undefined && item.bot !== undefined && props.onBot !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onBot!(item.bot!.id)}>{L.chat}</button>}
         {item.own?.path !== undefined && props.onStart !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onStart!(item)}>{L.start}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("open")}>{item.kind === "page" ? L.openPage : L.open}</button>}
         {item.off !== true && !item.id.startsWith("k.") && <button type="button" className="cl-library__act" onClick={() => props.onOpen("reveal")}>{L.reveal}</button>}
@@ -191,7 +192,8 @@ export function Library(props: LibraryProps) {
   return (
     <div className="cl-library" data-made={props.made || undefined} data-beside={selected !== undefined || undefined} onKeyDown={onKey}>
       <Page className="cl-library__page" {...(props.made ? {} : { title: L.title, actions: <PageSearch inputRef={field} label={L.search} value={props.query} onChange={props.onQuery} keys={FIND} /> })}>
-        <PageRow start={props.made ? undefined : <PageKinds label={L.whose} kinds={FROM.map((id) => ({ id, title: L.from[id] }))} on={props.from} onPick={props.onFrom} />}>
+        <PageRow start={props.made ? undefined : <PageKinds label={L.whose} kinds={(props.whose ?? WHOSE).map((id) => ({ id, title: L.from[id] }))} on={props.from} onPick={props.onFrom} />}>
+          {props.bots !== undefined && props.bots.all.length > 1 && <PageMenu label={L.bots} sections={[{ items: [undefined, ...props.bots.all].map((b) => ({ id: b?.id ?? "", label: b?.name ?? L.bots, checked: b?.id === props.bots!.on, onPick: () => props.bots!.onPick(b?.id) })) }]}>{props.bots.all.find((b) => b.id === props.bots!.on)?.name ?? L.bots}</PageMenu>}
           <PageMenu label={L.filters} startOpen={props.menuOpen === "type"} sections={[{ items: FILTERS.map((f) => ({ id: f, label: L.filter[f], checked: f === props.filter, onPick: () => props.onFilter(f) })) }]}>{props.filter === "all" ? L.filters : L.filter[props.filter]}</PageMenu>
           <PageLooks label={L.look} looks={[{ id: "grid", label: L.grid, icon: <Icon name="grid" /> }, { id: "list", label: L.list, icon: <Icon name="list" /> }]} on={props.look} onPick={props.onLook} />
           <PageMenu label={L.sort} icon={<Icon name="filter-lines" />} startOpen={props.menuOpen === "sort"} sections={[{ items: SORTS.map((x) => ({ id: x, label: L.sorts[x], checked: x === props.sort, onPick: () => props.onSort(x) })) }]} />
@@ -204,7 +206,7 @@ export function Library(props: LibraryProps) {
           <MakeTiles title={L.makeNew} makes={news} onMake={(id) => props.onNew?.(id)} {...(props.onPlugins === undefined ? {} : { end: { label: L.plugins, icon: <Icon name="plus" />, onPick: props.onPlugins } })} />
         )}
         {items.length === 0 ? (
-          <p className="cl-library__empty" role="status">{props.loading ? L.loading : props.query.trim() !== "" || props.filter !== "all" || props.from !== "all" ? L.noMatch : props.made ? L.noneMade : L.none}</p>
+          <p className="cl-library__empty" role="status">{props.loading ? L.loading : props.query.trim() !== "" || props.filter !== "all" || props.from !== "all" || props.bots?.on !== undefined ? L.noMatch : props.made ? L.noneMade : props.none ?? L.none}</p>
         ) : (
           <ul ref={files} className="cl-library__files" data-look={props.look} aria-label={L.files}>
             {items.map((i) => <File key={i.id} item={i} look={props.look} on={selected?.id === i.id} props={props} />)}

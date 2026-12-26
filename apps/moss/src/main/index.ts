@@ -1131,13 +1131,10 @@ function wireBridge(): void {
     handTo(bot, item === undefined ? [] : [item], item === undefined ? `“${f.name}” can’t be attached now. ${at.why ?? ""}`.trim() : undefined);
   });
   handle("moss:open-shown", (w, a) => {
-    const action = a.action === "open" || a.action === "reveal" ? a.action : undefined, folder = a.file as { bot?: unknown; path?: unknown } | undefined;
-    // (A bot's own folder is shown, too.)
-    const f = fileNameOf(a.file) ?? (action === "reveal" && folder?.path === "" && typeof folder.bot === "string" ? { bot: folder.bot.slice(0, 200), file: { path: "" } } : undefined);
+    const action = a.action === "open" || a.action === "reveal" ? a.action : undefined, f = fileNameOf(a.file);
     if (f === undefined || action === undefined || headless || !personPressed(w)) return { ok: false };
     return engine.openShown(f.bot, f.file, action);
   });
-  handle("moss:library", (_w, a) => engine.library(typeof a.query === "string" ? a.query.trim().slice(0, 200) : "", str(a.cursor, 800)));
   handle("moss:library-preview", (_w, a) => { const id = str(a.id, 700); return id === undefined ? {} : engine.libraryPreview(id); });
   handle("moss:file-look", async (_w, a) => {
     const f = fileNameOf(a.file);
@@ -1229,12 +1226,6 @@ function wireBridge(): void {
     if (bot === undefined || id === undefined) return { ok: false, why: "No routine." };
     if (!personPressed(w)) return { ok: false, why: "A routine is removed only right after your own click." };
     return engine.removeRoutine(bot, id);
-  });
-  handle("moss:bot-home", (_w, a) => {
-    const bot = str(a.bot, 64);
-    const path = a.path === "" ? "" : str(a.path, 1024);
-    if (!bot || path === undefined) return { why: "No file." };
-    return engine.botHome(bot, path);
   });
   handle("moss:memory", (_w, a) => engine.memory(str(a.bot, 64) ?? ""));
   handle("moss:bot-looks", (_w, a) => engine.botLooks(str(a.bot, 64) ?? ""));

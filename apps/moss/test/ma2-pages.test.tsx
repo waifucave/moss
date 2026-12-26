@@ -27,7 +27,8 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const { act, cleanup, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
-const { SidePanel, inertFrame, scheduleWords } = await import("../src/window/panel/SidePanel");
+const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
+const { scheduleWords } = await import("../src/window/panel/when");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { BotPanel } = await import("../src/window/bots/BotPanel");
@@ -86,7 +87,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
     send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material, effort, instructions) => engine.createBot(n, m, material, effort, instructions), markRead: () => {}, placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: (b) => engine.routines(b), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
-    editRoutine: (b, id, p) => engine.editRoutine(b, id, p), removeRoutine: (b, id) => engine.removeRoutine(b, id), botHome: (b, p) => engine.botHome(b, p), memory: (b) => engine.memory(b), botLooks: (b) => engine.botLooks(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
+    createRoutine: (b, r) => engine.createRoutine(b, r), editRoutine: (b, id, p) => engine.editRoutine(b, id, p), removeRoutine: (b, id) => engine.removeRoutine(b, id), memory: (b) => engine.memory(b), botLooks: (b) => engine.botLooks(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {},
     plugins: () => engine.plugins(), setAvailability: (s, t, a) => engine.setAvailability(s, t, a),
@@ -118,22 +119,14 @@ const callsOf = (e: FakeEngine, method: string) => e.calls().filter((c) => c.met
 const lookAt = (engine: Awaited<ReturnType<typeof setup>>["engine"], id = "juniper", onClose = () => {}) => render(h(BotLook, { bot: engine.view().bots.find((b) => b.id === id)!, rev: 0, onClose }));
 
 describe("the side panel", () => {
-  test("Files browses the selected bot's home and displays file contents as plain text", async () => {
+  test("Files has what the bot sent, and no way into the bot's own folder", async () => {
     const { engine, e } = await setup();
     const bot = engine.view().bots.find(b => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
     await click(r.container.querySelector(".cl-panel-tabs__new"));
     await click(r.container.querySelector("[data-panel-option=bot-files]"));
-    await until(() => !!r.container.querySelector("[data-home-entry=memory]"));
-    await click(r.container.querySelector("[data-home-entry=memory]"));
-    await until(() => !!r.container.querySelector('[data-home-entry="MEMORY.md"]'));
-    await click(r.container.querySelector('[data-home-entry="MEMORY.md"]'));
-    await until(() => !!r.container.querySelector("[data-bot-home] pre"));
-    expect(r.container.querySelector("[data-bot-home] pre")?.textContent).toContain("<b>not markup</b>");
-    expect(r.container.querySelector("[data-bot-home] b")).toBeNull();
-    expect(callsOf(e, "bot.home")).toEqual(["", "memory", "memory/MEMORY.md"].map(path => ({ bot: "juniper", path })));
-    await click(r.container.querySelector("[data-bot-home] header button"));
-    await until(() => !!r.container.querySelector('[data-home-entry="trips.md"]'));
+    await until(() => r.container.querySelector(".panel-files") !== null);
+    expect([r.container.querySelector("[data-bot-home], [data-home-entry]"), callsOf(e, "bot.home")]).toEqual([null, []]);
     const before = callsOf(e, "routine.list").length;
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
     await until(() => callsOf(e, "routine.list").length > before);

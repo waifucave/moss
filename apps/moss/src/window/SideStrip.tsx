@@ -30,15 +30,15 @@ const AWAY_MS = 320;
 
 export function SideStrip(now: {
   open: boolean; at?: SideEntry; bot: BotRow; /** Every bot: the agents are of all of them. */ bots: readonly BotRow[]; environment: EnvironmentTab;
-  /** The file that is looked at, and the bot that sent it where that is not the open one. */
+  /** The file that is looked at, and the bot that sent it where that is not the open one. Without one the Library stands there, as wide as the window. */
   file?: Attachment; owner?: string; wide: boolean; cardsKey?: string;
   onAt: (to: SideEntry | undefined) => void; onFile: (file: Attachment | undefined, owner?: string) => void; onWide: (wide: boolean) => void; onSettings: () => void;
   /** Opens one plugin in Settings. */
   onPlugin: (id: string) => void;
   /** Moves when the routines may have changed. */
   readAgain?: number;
-  /** Opens a file of the bot's own folder elsewhere than in the strip. */
-  onHomeFile?: (path: string) => void;
+  /** Goes to a bot's conversation. */
+  onBot: (id: string) => void;
 }) {
   // While it slides away it stays as it was: its rows, or the page it showed.
   const was = useRef(now);
@@ -58,16 +58,17 @@ export function SideStrip(now: {
   return (
     <aside className="side" aria-label={`More of ${bot.name}`} data-form={shown === undefined ? "thin" : "wide"} inert={!now.open}>
       {shown !== undefined ? (
-        <section className="side__page">
-          <header className="side__head">
+        <section className="side__page" data-page={shown.id === "files" && file === undefined ? "library" : undefined}>
+          {/* The Library is a page of its own, with its own title: here only the way back to the chat. */}
+          {shown.id === "files" && file === undefined ? <header className="side__head side__head--over"><button type="button" className="rail-button" aria-label="Close the library" title="Back to the chat" onClick={() => props.onAt(undefined)}><MossIcon name="close" size={22} /></button></header> : <header className="side__head">
             {file !== undefined ? <button type="button" className="rail-button" aria-label="All files" title="All files" onClick={() => props.onFile(undefined)}><MossIcon name="chevron-left" size={22} /></button> : null}
             <h2 title={file?.name}>{file?.name ?? shown.name}</h2>
             <button type="button" className="rail-button" aria-label={props.wide ? "Back beside the chat" : "Fill the window"} title={props.wide ? "Back beside the chat" : "Fill the window"} aria-pressed={props.wide} onClick={() => props.onWide(!props.wide)}>
               <MossIcon name={props.wide ? "collapse" : "expand"} size={22} />
             </button>
-          </header>
+          </header>}
           {file !== undefined ? <FileView key={`${file.seq}-${file.n}`} bot={props.owner ?? bot.id} file={file} />
-            : shown.id === "files" ? <Library bots={props.bots} bot={bot} onFile={(owner, f) => props.onFile(f, owner)} {...(props.onHomeFile !== undefined ? { onHomeFile: props.onHomeFile } : {})} />
+            : shown.id === "files" ? <Library bots={props.bots} onBot={props.onBot} />
             : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} />
             : shown.id === "agents" ? <Agents bots={props.bots} />
             : shown.id === "routines" ? <EveryRoutine bots={props.bots} {...(now.cardsKey !== undefined ? { cardsKey: now.cardsKey } : {})} {...(now.readAgain !== undefined ? { readAgain: now.readAgain } : {})} />
