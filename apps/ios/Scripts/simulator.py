@@ -29,23 +29,8 @@ def error(message):
 def boot(sim, ui):
     # bootstatus can finish minutes before a command inside the device answers.
     defaults = ["write", "-g", "MossAttachedKeyboard", "none"] if ui else ["domains"]
-    # Only for the comparison runs. Use simctl boot's own per-boot option and
-    # the job names listed by the simulator in run 51959218627.
-    omit = {
-        "wallpaper": ["com.apple.PosterBoard"],
-        "search": ["com.apple.fileindexerd", "com.apple.spotlightknowledged",
-                   "com.apple.spotlightknowledged.updater", "com.apple.suggestd"],
-    }.get(os.getenv("SIM_COMPARISON"), [])
-    deadline = time.monotonic() + BOOT
-    if omit:
-        print("Simulator startup without:", *omit, flush=True)
-        try:
-            subprocess.run(["xcrun", "simctl", "boot", sim, *["--disabledJob=" + name for name in omit]],
-                           check=True, timeout=BOOT)
-        except subprocess.TimeoutExpired:
-            return error("the simulator hung, no test ran (boot did not answer)")
     for phase, args, limit in [
-        ("boot", ["bootstatus", sim] if omit else ["bootstatus", sim, "-b"], max(.1, deadline - time.monotonic())),
+        ("boot", ["bootstatus", sim, "-b"], BOOT),
         ("defaults", ["spawn", sim, "defaults", *defaults], DEFAULTS),
     ]:
         start = time.monotonic()
@@ -151,13 +136,21 @@ def watch(command):
 
 
 def main(args):
+    if args == ["devices"]:
+        # This line of the load report took 34 minutes in 51976879137.
+        # It is informational. Boot and XCTest have their own checks.
+        try:
+            subprocess.run(["xcrun", "simctl", "list", "devices", "booted"], timeout=30, check=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"::notice::Could not list booted simulators: {exc}", file=sys.stderr)
+        return 0
     sim = os.environ["SIM"]
     if args in (["boot"], ["boot", "ui"]):
         return boot(sim, "ui" in args)
     if args[:1] == ["test"]:
         return watch(["xcodebuild", "test-without-building", "-destination", f"id={sim}",
                       "-parallel-testing-enabled", "NO", *args[1:]])
-    sys.exit("simulator.py boot [ui] | test <xcodebuild arguments>")
+    sys.exit("simulator.py devices | boot [ui] | test <xcodebuild arguments>")
 
 
 if __name__ == "__main__":

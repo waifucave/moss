@@ -30,6 +30,27 @@ Load and free memory were recorded just before UI testing, but **before compilat
 
 The ten green runs were 51935034567, 51921410616, 51916188698, 51891709641, 51880978432, 51875611588, 51836315418, 51792087630, 51779639809 (integration) and 51898040640 (another full run). Across their 120 UI jobs, 28 cases in eight runs passed only on retry.
 
+## First boot comparisons on December 26
+
+These runs used the same iPhone 17, 28 MOSS cases, 25 MOSS Code cases and 696 package cases. Each run finished before the next started. Each group of three numbers is **MOSS 4 / MOSS Code 6 / package**. Load is the one-minute average when the first case was reported. Minutes cover the job from runner start to completion, including setup. The earlier table uses the pre-test load snapshot. A retry counts an actual second iteration, including one that passed.
+
+| Run | Load at first case | Job minutes | Retries | Watchdog stops |
+| --- | ---: | ---: | ---: | ---: |
+| [iOS 27.2 baseline](https://github.com/waifucave/moss/actions/runs/51954253586) | 587 / 707 / 585 | 22.45 / 33.32 / 15.92 | 0 / 1 / 0 | 0 |
+| [Wait up to four minutes](https://github.com/waifucave/moss/actions/runs/51959218627) | 307 / 274 / 397 | 34.75 / 34.90 / 20.27 | 1 / 1 / 0 | 0 |
+| [Wallpaper, incomplete](https://github.com/waifucave/moss/actions/runs/51963970759) | 475 / — / — | 21.83 / 4.92 / 9.48 | 0 / — / — | 0 |
+| [Wallpaper boot option](https://github.com/waifucave/moss/actions/runs/51967327257) | 580 / 520 / 567 | 25.12 / 30.63 / 14.32 | 0 / 1 / 0 | 0 |
+| [Indexing and suggestions boot option](https://github.com/waifucave/moss/actions/runs/51972380395) | 477 / 618 / 547 | 29.55 / 29.97 / 18.00 | 1 / 1 / 0 | 0 |
+| [Same iPhone on iOS 27.0](https://github.com/waifucave/moss/actions/runs/51976879137) | 668 / 522 / — | 16.02 / 51.58 / 35.00 | 1 / 0 / — | 2 confirmed |
+
+* The wait looked for two consecutive samples with load at most 120 and startup processes using less than half of one CPU combined. All three reached the four-minute cap. Load fell, but the three jobs together cost 18 more minutes. Both UI jobs still hit query timeouts during wallpaper work.
+* The runner's `simctl help ui` had no wallpaper or indexing switch. We tried `simctl boot --disabledJob` with the wallpaper job, then separately with the file indexer, Spotlight knowledge jobs and suggestions. A measurement-only job listing timed out after 30 seconds before testing on two runners in the incomplete run. Moving that listing after testing kept it out of startup. Both UI jobs still recorded wallpaper prewarming. All four search jobs were still listed after testing, so there is no evidence they stayed off.
+* The baseline and wallpaper runs both retried the long press on the MOSS Code icon. The wait retried the light keyboard menu and the screen picture. The indexing run retried the bot header during a scroll and the device rename.
+* On iOS 27.0 the first MOSS contrast test stalled on its second attempt and MOSS Code stalled on the branch test. The watchdog stopped each after 480 seconds without case progress. The package test step failed and the job reached its 30-minute limit during cleanup. GitHub recorded 35 minutes through cancellation and kept no package log. Its load and failure cause are unknown.
+* Before MOSS Code started, the load report alone spent 2,057 seconds listing booted devices. That diagnostic now has a 30-second limit. A missed listing is reported and the tests still run.
+
+None of the four variants showed a clear improvement in these single comparisons. The workflow keeps the newest available runtime, with no added wait or background job changes. It logs the load at the first case so future runs can be compared on the same basis.
+
 ## Frequency on the integration branch
 
 For the seven days ending December 26 at 12:26 UTC, 36 of 39 runs of `ios.yml` on `lane-int/moss` finished without cancellation. Counting each run once, 13 had a failed job with at least one of the reported symptoms (missing process ID, termination failure, screenshot or query timeout, or runner hung before connection). Five had either multiple kinds of UI symptom in one failed job or the explicit pre-connection hang. Eight had a case marked as begun without a result. The groups overlap. These are counts of symptoms. Neither the host image nor wallpaper work alone explains all of them.

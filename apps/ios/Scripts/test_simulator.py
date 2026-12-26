@@ -23,6 +23,13 @@ class Simulator(unittest.TestCase):
         self.addCleanup(stderr.__exit__, None, None, None)
 
     @patch.object(subprocess, "run")
+    def test_a_slow_device_listing_cannot_hold_up_the_tests(self, run):
+        run.side_effect = subprocess.TimeoutExpired("list", 30)
+        self.assertEqual(sim.main(["devices"]), 0)
+        run.assert_called_once_with(["xcrun", "simctl", "list", "devices", "booted"], timeout=30, check=True)
+        self.assertIn("Could not list booted simulators", self.err.getvalue())
+
+    @patch.object(subprocess, "run")
     def test_ui_boot_waits_for_the_keyboard_setting_on_the_chosen_phone(self, run):
         run.return_value = subprocess.CompletedProcess([], 0, stdout=b"Finished")
         with contextlib.redirect_stdout(io.StringIO()):

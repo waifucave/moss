@@ -8,5 +8,5 @@ df -h "${RUNNER_TEMP:-.}" || true
 ps -A -o ucomm= | awk '$1 == "xcodebuild" { n++ } END { print "xcodebuild processes:", n+0 }' || true
 vm_stat | head -12 || true
 memory_pressure -Q || true
-xcrun simctl list devices booted || true
+python3 -I "$(dirname "$0")/simulator.py" devices || true
 exit 0
