@@ -101,12 +101,13 @@
 .dp-table { overflow: auto; flex: 1 0 150px; border-block: 1px solid var(--moss-color-hairline); }
 .dp-table table { width: 100%; border-spacing: 0; text-align: left; }
 .dp-table th { position: sticky; top: 0; background: var(--moss-color-surface); font-weight: 600; padding: 3px 0; overflow-wrap: anywhere; }
-.dp-table th button { width: 100%; height: auto; min-height: 32px; padding-block: 6px; justify-content: flex-start; text-align: left; }
-.dp-table th span { min-width: 0; overflow-wrap: anywhere; }
+.dp-table th button { min-width: min-content; width: 100%; height: auto; min-height: 32px; padding-block: 6px; justify-content: flex-start; text-align: left; }
+.dp-table th span { min-width: min-content; max-width: 32ch; overflow-wrap: normal; text-wrap: balance; }
+.dp-table th:not([data-number]) { min-width: 12ch; }
 .dp-table th[data-number] button { flex-direction: row-reverse; text-align: right; }
 .dp-table th[data-number] { text-align: right; }
 .dp-table th, .dp-table td { border-bottom: 1px solid var(--moss-color-hairline); }
-.dp-table td { padding: 9px; max-width: 36ch; overflow-wrap: anywhere; white-space: pre-wrap; vertical-align: top; }
+.dp-table td { padding: 9px; max-width: 36ch; overflow-wrap: break-word; white-space: pre-wrap; vertical-align: top; }
 .dp-table td[data-number] { text-align: right; }
 .dp-table tr:hover { background: var(--moss-color-raised); }
 .dp-table th[aria-sort=none] svg { opacity: .45; }

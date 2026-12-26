@@ -90,13 +90,14 @@ export async function dataPageScene({ cdp, press, shoot, doc, turns, ask, shop, 
   await open("datapage");
   id = await until("[data-datapage] .dp-empty");
   const report = async () => {
-    const size = await read<{ w: number; header: number; table: number; figures: number[]; rows: number }>(`(() => {
+    const size = await read<{ w: number; header: number; table: number; figures: number[]; rows: number; split: string[] }>(`(() => {
       const page = document.querySelector('.dp'), t = page.querySelector('.dp-table'), b = page.querySelector('.dp-header');
       return { w: page.clientWidth, header: b ? b.scrollWidth - b.clientWidth : 0, table: t ? t.scrollWidth - t.clientWidth : 0,
-        figures: [...page.querySelectorAll('dd')].map(e => e.getBoundingClientRect().top), rows: page.querySelectorAll('tbody tr').length };
+        figures: [...page.querySelectorAll('dd')].map(e => e.getBoundingClientRect().top), rows: page.querySelectorAll('tbody tr').length,
+        split: [...page.querySelectorAll('th span')].filter(e => !e.textContent.includes(" ") && e.clientHeight > 22).map(e => e.textContent) };
     })()`);
     console.log("data page", JSON.stringify(size));
-    if (size.header > 1 || size.table > 1 || new Set(size.figures).size > 1 || (size.rows && size.rows !== 50)) throw new Error("Data page is clipped or misaligned");
+    if (size.header > 1 || size.table > 1 || size.split.length || new Set(size.figures).size > 1 || (size.rows && size.rows !== 50)) throw new Error("Data page is clipped or misaligned");
   };
   await shoot("data-empty-narrow", report);
   await press("Fill", "[data-panel-expand]");
@@ -116,7 +117,8 @@ export async function dataPageScene({ cdp, press, shoot, doc, turns, ask, shop, 
   await shoot("data-bars-wide", report);
   await choose("Chart", "line");
   await until(".dp-chart polyline");
-  await button("Filter");
+  await press("Filter", ".dp-line button", "=Filter");
+  await until('.dp-line select[aria-label="Column"]');
   await choose("Column", title);
   await click('input[aria-label="Value"]');
   await cdp.send("Input.insertText", { text: "West" }, id);

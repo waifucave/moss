@@ -24,18 +24,18 @@ const view = object({
   filter: { anyOf: [object({ column: string, op: { type: "string", enum: comparisons }, value: string }, ["column", "op", "value"]), { type: "null" }] },
 });
 const dataPath = { ...string, description: "A .datapage file. Omit to use this session’s open data page." };
-export const TOOLS: ToolDef[] = [
-  { name: "DataPageRead", description: "Inspect a data page or a CSV, JSON or read-only SQLite file. Returns columns, rows, available tables, filtered figures and chart. Try view settings without saving.", annotations: { readOnlyHint: true },
+export const TOOLS: (ToolDef & { title: string })[] = [
+  { name: "DataPageRead", title: "Read table", description: "Inspect a data page or a CSV, JSON or read-only SQLite file. Returns columns, rows, available tables, filtered figures and chart. Try view settings without saving.", annotations: { readOnlyHint: true },
     inputSchema: object({ path: string, table: string, view, offset: { type: "integer", minimum: 0 }, limit: { type: "integer", minimum: 1 } }) },
-  { name: "DataPageEdit", description: "Create or change a data page to answer a question. Give a source file or inline data and choose the question, group label, numeric measure, chart, sort and filters in view. Refresh rereads the source.",
+  { name: "DataPageEdit", title: "Edit data page", description: "Create or change a data page to answer a question. Give a source file or inline data and choose the question, group label, numeric measure, chart, sort and filters in view. Refresh rereads the source.",
     inputSchema: object({ path: dataPath, source: string, table: string, data: object({ columns: array(string), rows: array(array({ type: ["number", "string", "boolean", "null"] })) }, ["columns", "rows"]), view, refresh: { type: "boolean" } }) },
-  { name: "WhiteboardRead", description: "Read a board as objects and connections. Set picture to also see a PNG.", annotations: { readOnlyHint: true }, inputSchema: object({ path, picture: { type: "boolean" } }) },
-  { name: "WhiteboardEdit", description: "Create or edit a board. Draw a diagram from paths like ['Start -> Review -> Done', 'Review -> Revise']. Leave x and y out for a free spot. An edit without a path goes into the open panel’s undo history.", inputSchema: object({
+  { name: "WhiteboardRead", title: "Read whiteboard", description: "Read a board as objects and connections. Set picture to also see a PNG.", annotations: { readOnlyHint: true }, inputSchema: object({ path, picture: { type: "boolean" } }) },
+  { name: "WhiteboardEdit", title: "Edit whiteboard", description: "Create or edit a board. Draw a diagram from paths like ['Start -> Review -> Done', 'Review -> Revise']. Leave x and y out for a free spot. An edit without a path goes into the open panel’s undo history.", inputSchema: object({
     path, diagram: array(string), add: array(object({ ...item, imagePath: string }, ["kind"])), update: array(object(item, ["id"])),
     connect: array(object({ id: string, from: string, to: string, text: string }, ["from", "to"])), remove: array(string),
     arrange: object({ ids: array(string), how: { type: "string", enum: alignments } }, ["ids", "how"]),
   }) },
-  { name: "WhiteboardExport", description: "Export the entire board to a separate PNG or SVG file.", inputSchema: object({ path, output: string, replace: { type: "boolean" } }, ["output"]) },
+  { name: "WhiteboardExport", title: "Export whiteboard", description: "Export the entire board to a separate PNG or SVG file.", inputSchema: object({ path, output: string, replace: { type: "boolean" } }, ["output"]) },
 ];
 
 export async function render(b: Board, format: string, limit = 4096): Promise<Uint8Array> {
