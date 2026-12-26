@@ -412,6 +412,16 @@ struct ComposerView: View {
                             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
                     }
                     Spacer(minLength: 4)
+                    if let board, let fraction = model.box?.used, fraction.isFinite, (0...1).contains(fraction) {
+                        Button { letGoOfKeyboard(); board.showing = .controls } label: {
+                            ZStack {
+                                Circle().stroke(Color.primary.opacity(0.15), lineWidth: 3)
+                                Circle().trim(from: 0, to: CGFloat(fraction)).stroke(.primary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                            }.frame(width: 19, height: 19).frame(width: 44, height: 44).contentShape(.rect)
+                        }.buttonStyle(.plain).accessibilityLabel("Context used")
+                            .accessibilityValue(Text(fraction, format: .percent.precision(.fractionLength(0))))
+                    }
                     if !model.isSideChat { PermissionButton(level: permission, computerName: model.computerName, chat: model.isChat) { letGoOfKeyboard(); showPermissionSheet = true } }
                     codingTrailing
                 }

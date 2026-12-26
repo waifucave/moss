@@ -167,6 +167,7 @@ struct SessionsSidebar: View {
                                 }
                                 if !available.isEmpty {
                                     Button("Usage", menu: .chart) { place = .usage }
+                                    Button("Settings as JSON", menu: .list) { place = .configuration }
                                 }
                                 Button(archived ? "Sessions" : "Archived", menu: .archive) {
                                     archived.toggle()

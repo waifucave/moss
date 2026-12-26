@@ -409,10 +409,24 @@ struct EffortOverlay: View {
 /// the session's models (one row a model, its faster modes under Speed); Speed is there only for a model that has a faster mode.
 struct ModelEffortSheet: View {
     @Bindable var model: ConversationModel
+    @State private var query = ""
 
     private var offers: ComposerOffers { model.offers ?? ComposerOffers() }
     private var groups: [ModelGroup] { ModelGroup.groups(offers.models) }
     private var group: ModelGroup? { ModelGroup.group(of: offers.model, in: groups) }
+    private var filtered: [ModelGroup] {
+        groups.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) }
+    }
+
+    static func explanation(_ effort: String?) -> String? {
+        switch effort?.lowercased() {
+        case "minimal", "low": "Uses less reasoning for quick, straightforward tasks."
+        case "medium", "normal": "Balances reasoning time and speed."
+        case "high": "Spends more time checking complex work."
+        case "xhigh", "extra-high", "max": "Uses the most reasoning for difficult tasks. This can take longer and cost more."
+        default: nil
+        }
+    }
 
     private func modelRows(_ rows: [ModelGroup]) -> some View {
         ForEach(rows) { g in
@@ -435,6 +449,15 @@ struct ModelEffortSheet: View {
                 .padding(.top, 30).padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
             List {
+                if groups.count > 6, model.kind == .codingSession {
+                    Section {
+                        TextField("Find a model", text: $query).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        if !query.isEmpty {
+                            modelRows(filtered)
+                            if filtered.isEmpty { Text("No matching models").foregroundStyle(Theme.subtle) }
+                        }
+                    }.listRowBackground(Color.primary.opacity(0.06))
+                }
                 Section {
                     if !groups.isEmpty {
                         let usual = groups.filter { $0.base.usual == true }
@@ -469,6 +492,9 @@ struct ModelEffortSheet: View {
                         }
                         .modifier(SheetRow())
                         .accessibilityIdentifier("composer-sheet-effort")
+                        if model.kind == .codingSession, let explanation = Self.explanation(offers.effort) {
+                            Text(explanation).font(.footnote).foregroundStyle(Theme.subtle)
+                        }
                     }
                 }
                 .listRowBackground(Color.primary.opacity(0.06))

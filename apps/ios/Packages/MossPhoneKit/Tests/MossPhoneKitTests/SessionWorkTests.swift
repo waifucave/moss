@@ -3,6 +3,22 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testCodeSettingsSnapshotExcludesSecretsUnknownControlsAndBotSettings() throws {
+        let document = try CodeConfiguration(entries: [
+            .init(id: "showLabels", section: "coding", title: "Labels", kind: "toggle", value: .bool(true)),
+            .init(id: "hidden", section: "keys", title: "Hidden", kind: "secret", set: true),
+            .init(id: "unhandled", section: "other", title: "Unknown", kind: "custom", value: .text("ignored")),
+            .init(id: "botsOnly", section: "look", title: "Bots only", apps: ["moss"], kind: "text", value: .text("ignored"))
+        ])
+        let values = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(document.text.utf8)) as? [String: Bool])
+        XCTAssertEqual(values, ["showLabels": true])
+    }
+
+    func testEffortHelpOnlyExplainsRecognisedChoices() {
+        XCTAssertNotNil(ModelEffortSheet.explanation("high"))
+        XCTAssertNil(ModelEffortSheet.explanation("provider-specific"))
+    }
+
     func testOnlyFinishedSuccessfulCommandsFoldTogether() {
         func step(_ n: Int, result: Bool? = nil) -> ChatMessage {
             var message = ChatMessage(id: "c3#\(n)", role: .note, text: "", at: Int64(n))

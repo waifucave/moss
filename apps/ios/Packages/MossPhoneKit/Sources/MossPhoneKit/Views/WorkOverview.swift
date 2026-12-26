@@ -130,7 +130,21 @@ struct WorkOverview: View {
         switch key {
         case "environment":
             Text(controls.row.computer)
-            if let root = controls.row.root { Text(verbatim: root).font(.footnote).foregroundStyle(Theme.subtle) }
+            if let root = controls.row.root {
+                Menu {
+                    Button("Copy folder path", menu: .copy) { UIPasteboard.general.string = root }
+                    if board.features.contains("terminals") {
+                        Button("Terminal", menu: .terminal) { board.showing = .terminal }
+                    }
+                    Button("Changes", menu: .fileDiff) { board.showing = nil; sessions.openingChanges = board.id }
+                } label: {
+                    HStack {
+                        Text(verbatim: Sealed.visible(root)).font(.footnote).foregroundStyle(Theme.subtle)
+                        Spacer()
+                        MossGlyph(.more, size: 18)
+                    }.frame(minHeight: 44)
+                }.accessibilityLabel("Folder, " + Sealed.visible(root))
+            }
             if let branch = controls.row.branch { Text(verbatim: branch).font(.footnote).foregroundStyle(Theme.subtle) }
             ForEach(repositories, id: \.self) { name in
                 Label(Sealed.visible(name), moss: .branch).labelStyle(.titleAndIcon).textSelection(.enabled)
