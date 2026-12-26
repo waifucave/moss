@@ -3,7 +3,7 @@
 // act again: until then the call waits, so its turn goes no further.
 import { ContractError } from "../../contracts/common";
 
-/** Whether the session may act now, and word of every change of that. */
+/** Whether the pause lets the session act now, and word of every change of that. */
 export interface ActGate { mayAct(): boolean; watch(fn: () => void): () => void }
 
 /** The two plugins that work the person's screen (OpenSky, on a Mac and on Linux and Windows). */

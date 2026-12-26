@@ -1332,9 +1332,9 @@ export class BotSessionDriver implements SessionDriver {
 
   /** The pause, for a computer use call that runs (`held-acts.ts`): it ends there, and is answered once the session may act again. */
   #pauseEnds(): Pick<Parameters<typeof routedMcpServer>[0], "pause"> {
-    const ctx = this.#ctx;
-    if (ctx.watchMayAct === undefined) return {};
-    return { pause: { gate: { mayAct: () => ctx.mayAct(), watch: (fn) => ctx.watchMayAct!(fn) }, lifted: (signal) => this.#gate(signal ?? new AbortController().signal) } };
+    const gate = this.#ctx.pause;
+    if (gate === undefined) return {};
+    return { pause: { gate, lifted: (signal) => this.#gate(signal ?? new AbortController().signal) } };
   }
 
   /** Where an attached session's plugin call runs (`routedMcpServer`'s `place`): a home plugin at home; a built-in that acts
