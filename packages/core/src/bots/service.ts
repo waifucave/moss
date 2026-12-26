@@ -150,6 +150,8 @@ export interface BotSessionContext {
   /** Resolves once `mayAct` says yes: a turn the pause switch holds waits here at its next tool call, and goes on
    *  when the user resumes (the owner's decision of November 6). Rejects when `signal` aborts. */
   whenMayAct(signal?: AbortSignal): Promise<void>;
+  /** The pause switch alone: a running computer use call ends with it (`turn-loop/held-acts.ts`). */
+  readonly pause?: { mayAct(): boolean; watch(fn: () => void): () => void };
   /** Whether a turn may start now (the durable host's `mayStart`): no while paused, and for a bot's conversation while
    *  this computer isn't the runner or is handing its bots back. A driver asks it of a turn its runtime starts on its
    *  own (a background task's notification), which no host turn covers; without it, `mayAct` stands in. */
@@ -1888,6 +1890,7 @@ export class BotService {
       memoryBlock: (o) => memoryBlock({ paths, computer: runsOn(), ...(o?.shell === undefined ? {} : { shell: o.shell }), ...(this.#o.canMount?.() && o?.shell !== "attached" ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
       mayAct: () => gate.mayAct({ kind }),
       whenMayAct: (signal) => gate.whenMayAct({ kind }, signal),
+      pause: { mayAct: () => !gate.paused, watch: (fn) => gate.watch(fn) },
       mayStart: () => gate.mayStart({ kind }),
       whenMayStart: (signal) => gate.whenMayStart({ kind }, signal),
       cacheCold: () => this.#o.cacheCold?.(sessionId) ?? true,

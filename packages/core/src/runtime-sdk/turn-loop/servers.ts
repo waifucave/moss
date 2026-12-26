@@ -17,6 +17,7 @@ import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@w
 import { isContractError } from "../../contracts/common";
 import type { ToolUi } from "../../computers/mcp";
 import type { HereJudge } from "../../tree/here-judge";
+import { actsOnScreen, endedByPause, type ActGate } from "./held-acts";
 
 /** A core tool in lane K's neutral shape (`agents/tools.ts`, `bots/tools.ts`). */
 export interface CoreToolDef {
@@ -199,6 +200,8 @@ export function routedMcpServer(o: {
   /** MCP Apps: a call that succeeded, by call id, with the tool and its input, so a tool that names a page can be bound to
    *  its page (`mcp-apps/`); a call that failed or was cancelled is dropped. */
   apps?: { put(callId: string, call: { tool: string; input: Record<string, unknown>; result: PageResult }): void; drop(callId: string): void };
+  /** The pause, which ends a running computer use call (held-acts.ts); `lifted` as there. */
+  pause?: { gate: ActGate; lifted(signal: AbortSignal | undefined): Promise<boolean> };
 }): McpSdkServerConfigWithInstance {
   const { server } = o;
   const names = new Set(server.tools.map((t) => t.name));
@@ -219,14 +222,21 @@ export function routedMcpServer(o: {
       if (place !== undefined && "line" in place) return text(place.line, true);
       try {
         const here = o.here?.(`mcp__${server.server}__${name}`, extra?.signal);
-        const { result, computer } = await o.runner.run(server.server, name, args, {
-          session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
+        const run = (signal: AbortSignal | undefined) => o.runner.run(server.server, name, args, {
+          session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(signal === undefined ? {} : { signal }),
           ...(here === undefined ? {} : { here }),
           ...(sessionLevel === undefined ? {} : { sessionLevel }),
           ...(place === undefined ? {} : { at: place.at }),
           // A picture in the result reaches the model as the picture (a screenshot), here or from another environment.
           inlineImages: true,
         });
+        const ended = o.pause === undefined || !actsOnScreen(server) ? { result: await run(extra?.signal) } : await endedByPause(o.pause.gate, extra?.signal, run, () => o.pause!.lifted(extra?.signal));
+        if ("paused" in ended) {
+          o.displays?.drop(callId);
+          o.apps?.drop(callId);
+          return text(ended.paused, true);
+        }
+        const { result, computer } = ended.result;
         o.onRan?.({ server: server.server, tool: name, computer });
         // A call cancelled while it ran shows nothing: its result never reaches the conversation as a success.
         if (extra?.signal?.aborted === true) { o.displays?.drop(callId); o.apps?.drop(callId); }
