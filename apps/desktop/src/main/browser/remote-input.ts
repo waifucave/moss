@@ -45,6 +45,11 @@ export const PRESS_SPAN_MS = 30_000;
 
 type RealKind = "down" | "up" | "wheel" | "key";
 
+function kindOf(ev: TabInputEvent): RealKind | undefined {
+  if (ev.kind === "mouse") return ev.type === "down" || ev.type === "up" ? ev.type : undefined;
+  return ev.kind === "wheel" ? "wheel" : ev.kind === "key" && ev.type !== "char" ? "key" : undefined;
+}
+
 /** The real events the main process saw come into the viewport's own frame, each spent by the one page event it stands for. */
 export class RealInput {
   private readonly seen: { kind: RealKind; at: number }[] = [];
@@ -68,11 +73,18 @@ export class RealInput {
     return true;
   }
 
+  /** For the log line of a refused event: how long before it the last real one of its kind came that nothing has spent, or undefined where there is none.
+   *  A page that is slow to report a press reads as this, one that makes a press up doesn't. */
+  lateBy(ev: TabInputEvent): number | undefined {
+    const kind = kindOf(ev), last = kind === undefined ? undefined : this.seen.findLast((s) => s.kind === kind);
+    return last === undefined ? undefined : this.now() - last.at;
+  }
+
   /** Whether a page event counts: a down, a key or a wheel spends a real one of its kind; anything else needs a press
    *  going on, or the viewport's keyboard focus (`focused`). */
   takes(ev: TabInputEvent, focused: boolean): boolean {
     const t = this.now();
-    const kind: RealKind | undefined = ev.kind === "mouse" ? (ev.type === "down" ? "down" : ev.type === "up" ? "up" : undefined) : ev.kind === "wheel" ? "wheel" : ev.kind === "key" && ev.type !== "char" ? "key" : undefined;
+    const kind = kindOf(ev);
     if (kind === "down" || kind === "wheel" || kind === "key") {
       const i = this.seen.findIndex((s) => s.kind === kind && t - s.at <= REAL_INPUT_WINDOW_MS);
       if (i < 0) return false;

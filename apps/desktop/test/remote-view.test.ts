@@ -13,10 +13,11 @@ function tab(id: string, owner: TabView["owner"], view?: string): TabView {
 
 function harness(clipboard = "", took?: (events: unknown[]) => Promise<void>) {
   let now = 1_000;
-  const calls: { method: string; params: unknown }[] = [];
+  const calls: { method: string; params: unknown }[] = [], logs: string[] = [];
   const vps: (RemoteViewport & { drawn: number; destroyed: boolean; loading: boolean[]; send(ev: ViewportInput, focused?: boolean): void })[] = [];
   const views = new RemoteViews({
     settleMs: 0,
+    log: (l) => { logs.push(l); },
     clipboardText: async () => clipboard,
     request: async (method, params) => { calls.push({ method, params }); if (method === "browser.view.input") await took?.((params as { events: unknown[] }).events); return method === "browser.view.open" ? { stream: `s${calls.length}` } : { ok: true }; },
     makeViewport: () => {
@@ -26,7 +27,7 @@ function harness(clipboard = "", took?: (events: unknown[]) => Promise<void>) {
       return vp as never;
     },
   });
-  return { views, calls, vps, advance: (ms: number) => { now += ms; } };
+  return { views, calls, logs, vps, advance: (ms: number) => { now += ms; } };
 }
 const target = { windowId: 1, bounds: { x: 10, y: 20, width: 640, height: 480 } };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -99,6 +100,24 @@ test("the person's input goes out only after a real press in the panel's own fra
   h.advance(REAL_INPUT_WINDOW_MS + 1);
   vp.send({ type: "keyDown", keyCode: "A" }, true);
   expect(h.calls.filter((c) => c.method === "browser.view.input").length).toBe(2);
+});
+
+test("the log says of a refused press whether there was none, or how late the page reported it", async () => {
+  const h = harness();
+  h.views.enable(true);
+  h.views.setTarget("browser", target);
+  h.views.tabChanged(tab("t1", { kind: "user" }, "browser"));
+  await settle();
+  const vp = h.vps[0]!, down: ViewportInput = { type: "mouseDown", x: 5, y: 6, button: "left", clickCount: 1 };
+  vp.send(down);
+  vp.real.saw("down");
+  h.advance(REAL_INPUT_WINDOW_MS + 340);
+  vp.send(down);
+  expect(h.logs.filter((l) => l.includes("refused"))).toEqual([
+    "browser: input to the host's tab t1 refused (mouse: no real press in the panel)",
+    "browser: input to the host's tab t1 refused (mouse: reported 1340 ms after the real one)",
+  ]);
+  expect(h.calls.filter((c) => c.method === "browser.view.input")).toEqual([]);
 });
 
 test("the viewport's events as the protocol's: mouse, wheel, keys and text; the edit commands stay local", () => {
