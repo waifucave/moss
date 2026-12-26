@@ -74,9 +74,11 @@ import { BUILDER_EXAMPLES_STEP } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP } from "./workshop-points-step";
 import { APP_ACCESS_STEP } from "./app-access-step";
 import { SMALL_WINDOW_STEP } from "./small-window-step";
+import { STOP_CLICK_STEP } from "./stop-click-step";
 import { BROWSER_STEP, DEVICE_STEP } from "./browser-step";
 import { CODE_ADAPTER_STEP, OAUTH_SIGN_IN_STEP, THIRD_PARTY_MODEL_STEP } from "./code-adapter-step";
 import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
+import { UPDATE_ROW_STEP } from "./update-row-step";
 import { RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP } from "./release-step";
 import { MOSS_STEPS } from "./moss-step";
 import { OFFICE_STEPS } from "./office-step";
@@ -149,7 +151,7 @@ const OTHERS: readonly Unit[] = [
   { id: "bundled-tools", rows: [BUNDLED_TOOLS_STEP, TOOL_SETTING_STEP, CODE_TOOLS_STEP, FAILED_TURN_STEP], phase: "parallel", estimate: 130 },
   { id: "cards", rows: [CARDS_STEP, ROUTER_STEP], phase: "parallel", estimate: 70 },
   { id: "workshop", rows: [WORKSHOP_STEP], phase: "parallel", estimate: 60 },
-  { id: "reopen", rows: REOPEN_STEPS.map((s) => s.name), phase: "parallel", estimate: 110 },
+  { id: "reopen", rows: [...REOPEN_STEPS.map((s) => s.name), UPDATE_ROW_STEP], phase: "parallel", estimate: 170 },
   { id: "arrivals", rows: [ARRIVALS_STEP], phase: "parallel", estimate: 45 },
   { id: "addons", rows: [ADDONS_STEP], phase: "parallel", estimate: 60 },
   { id: "archive", rows: [ARCHIVE_STEP], phase: "parallel", estimate: 30 },
@@ -158,7 +160,7 @@ const OTHERS: readonly Unit[] = [
   { id: "workshop-points", rows: [WORKSHOP_POINTS_STEP], phase: "parallel", estimate: 60 },
   { id: "release", rows: [RELEASE_INSTALL_STEP, RELEASE_BEHIND_STEP, RELEASE_AHEAD_STEP], phase: "parallel", estimate: 150 },
   { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP, MOCHI_MAKER_STEP, MOCHI_FOLDER_STEP, OUTSIDE_SERVERS_STEP, OUTSIDE_SPAWNS_STEP, CODE_VOICE_STEP, SESSION_LEVEL_STEP, SESSION_FILES_STEP, CARD_ANSWERS_STEP, CODE_SETTINGS_STEP, CONTEXT_CARD_STEP, CHAT_STEP, TALK_STEP, AGENT_TERMINAL_STEP, CARD_WHILE_HELD_STEP, RUN_LINE_STEP, QUESTION_KEPT_STEP], phase: "parallel", estimate: 1020 },
-  { id: "browser", rows: [BROWSER_STEP, APP_ACCESS_STEP, SMALL_WINDOW_STEP, DEVICE_STEP], phase: "parallel", estimate: 190 },
+  { id: "browser", rows: [BROWSER_STEP, APP_ACCESS_STEP, SMALL_WINDOW_STEP, STOP_CLICK_STEP, DEVICE_STEP], phase: "parallel", estimate: 240 },
   { id: "models", rows: [CODE_ADAPTER_STEP, THIRD_PARTY_MODEL_STEP, OAUTH_SIGN_IN_STEP, SCHEDULED_ROUTINE_STEP], phase: "parallel", estimate: 90 },
   // MOSS, the bots app (moss-step.ts): its own app from source over the shard's engine, the bots as engine data.
   { id: "moss", rows: MOSS_STEPS, phase: "parallel", estimate: 240, ownHome: true },

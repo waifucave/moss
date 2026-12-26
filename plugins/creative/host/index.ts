@@ -49,8 +49,12 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
     const m = msg as ToHost;
     if (m?.op === "read-stop") return void (reads && reader.stop(m.id));
     if (reply === undefined) return;
-    if (typeof m?.op === "string" && (m.op.startsWith("backup-") || m.op === "notice")) {
+    if (typeof m?.op === "string" && (m.op.startsWith("backup-") || m.op.startsWith("made-") || m.op === "notice")) {
       try {
+        if (m.op === "made-waiting" || m.op === "made-lost") {
+          const at = library(), id = m.id;
+          if (at.here(id, channel)) channel.onClose(() => at.left(id, channel));
+        }
         const r = await serveLibrary(library(), m as never, bytes);
         if (r !== undefined) await reply(r.msg, r.bytes);
       } catch (e) {

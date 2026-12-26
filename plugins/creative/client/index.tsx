@@ -260,6 +260,11 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
             <button type="button" className="creative__ask-main" disabled={view.busy !== undefined} onClick={() => void ctl.saveMade()}>{view.made.many ? "Save them…" : "Save it…"}</button>
             <button type="button" disabled={view.busy !== undefined} onClick={() => ctl.dropMade()}>Don't save</button>
           </div>
+        ) : view.lost !== undefined ? (
+          <div className="creative__ask" role="dialog" aria-label={view.lost} data-library-lost="">
+            <p role="status">{view.lost}</p>
+            <button type="button" className="creative__ask-main" onClick={() => ctl.lostRead()}>OK</button>
+          </div>
         ) : null}
         <div ref={stage} className="creative__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
           {view.editor === "ready" && !view.shown ? <div className="creative__cover" data-library-restoring="">{view.busy ?? "Opening your library…"}</div> : null}

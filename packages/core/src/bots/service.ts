@@ -149,6 +149,8 @@ export interface BotSessionContext {
   /** Resolves once `mayAct` says yes: a turn the pause switch holds waits here at its next tool call, and goes on
    *  when the user resumes (the owner's decision of November 6). Rejects when `signal` aborts. */
   whenMayAct(signal?: AbortSignal): Promise<void>;
+  /** The pause switch alone: a running computer use call ends with it (`turn-loop/held-acts.ts`). */
+  readonly pause?: { mayAct(): boolean; watch(fn: () => void): () => void };
   /** Whether a turn may start now (the durable host's `mayStart`): no while paused, and for a bot's conversation while
    *  this computer isn't the runner or is handing its bots back. A driver asks it of a turn its runtime starts on its
    *  own (a background task's notification), which no host turn covers; without it, `mayAct` stands in. */
@@ -175,10 +177,10 @@ export interface BotSessionContext {
 export interface BotRelay {
   /** `peer.session.send`: the message as its device sent it (its signature too, which the runner checks), the device,
    *  and this computer's stamp. */
-  sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number; spoken?: SpokenWords }): Promise<{ seq: number }>;
+  sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number; spoken?: SpokenWords; person?: true }): Promise<{ seq: number }>;
   /** The person's message to a session other than a bot's conversation (an agent, a coding session) that runs on `computer`:
    *  tried through the outbox's window, then refused "Not delivered: <computer> is off"; never held, never kept as a draft. */
-  sendUserToSession?(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number; spoken?: SpokenWords }): Promise<{ seq: number }>;
+  sendUserToSession?(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number; spoken?: SpokenWords; person?: true }): Promise<{ seq: number }>;
   /** Another session's message. `waitingFor` (`seq` is then 0: recorded nowhere yet): an agent's report or a routine's
    *  result held in the outbox for that computer, which arrives once when it is back, or a message that computer answers
    *  but hasn't taken yet. A message for a computer that stays off through the outbox's window is refused, "Not
@@ -193,8 +195,9 @@ export interface BotRelay {
   flush?(): void;
 }
 
-/** The person's message as it goes to the environment that runs the session: as its device sent it, with what a talk says beside it. */
-const relayed = (input: PersonsInput, message: UserMessageInput) => ({ message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt, ...(input.spoken !== undefined ? { spoken: input.spoken } : {}) });
+/** The person's message as it goes to the environment that runs the session: as its device sent it, with what a talk says beside it. `person`: they
+ *  wrote it here themselves (`KeptAct.person`). */
+const relayed = (input: PersonsInput, message: UserMessageInput, person?: true) => ({ message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt, ...(input.spoken !== undefined ? { spoken: input.spoken } : {}), ...(person === undefined ? {} : { person }) });
 
 export type DriverFactory = (ctx: BotSessionContext) => SessionDriver;
 
@@ -698,8 +701,8 @@ export class BotService {
   }
 
   /** The user's message to a bot's conversation, wherever it runs (§6.4): here, or relayed to the runner with the
-   *  message as its device sent it (`message`, signature and all). */
-  async sendUserTo(id: string, input: PersonsInput, message: UserMessageInput): Promise<{ seq: number }> {
+   *  message as its device sent it (`message`, signature and all). `person`: they wrote it here themselves (`KeptAct.person`). */
+  async sendUserTo(id: string, input: PersonsInput, message: UserMessageInput, person?: true): Promise<{ seq: number }> {
     const live = this.#must(id);
     const runner = this.#remoteRunner();
     // No computer runs the bots at this moment (this one is the main but has not started them yet, or the main is not known): said in words
@@ -721,14 +724,14 @@ export class BotService {
     }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the environment running ${id}; the draft is kept`);
-    return this.#o.relay.sendUser(runner, live.mainSession, relayed(input, message));
+    return this.#o.relay.sendUser(runner, live.mainSession, relayed(input, message, person));
   }
 
   /** The person's message to a session that isn't a bot's conversation and runs on `computer`, another computer (an agent, a
    *  coding session): relayed there as it was sent (§6.4). Refused plainly where this computer has no way to it. */
-  async sendUserToSession(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
+  async sendUserToSession(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput, person?: true): Promise<{ seq: number }> {
     if (!this.#o.relay?.sendUserToSession) throw new ContractError("refused", `Not delivered: ${this.#o.host.get(id)?.title ?? id} runs on ${computer}, and this environment has no way to send it there`);
-    return this.#o.relay.sendUserToSession(computer, id, relayed(input, message));
+    return this.#o.relay.sendUserToSession(computer, id, relayed(input, message, person));
   }
 
   /** Another session's message to a bot's conversation, wherever it runs: the host forwards it to the runner when that
@@ -1879,6 +1882,7 @@ export class BotService {
       memoryBlock: (o) => memoryBlock({ paths, computer: runsOn(), ...(o?.shell === undefined ? {} : { shell: o.shell }), ...(this.#o.canMount?.() && o?.shell !== "attached" ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
       mayAct: () => gate.mayAct({ kind }),
       whenMayAct: (signal) => gate.whenMayAct({ kind }, signal),
+      pause: { mayAct: () => !gate.paused, watch: (fn) => gate.watch(fn) },
       mayStart: () => gate.mayStart({ kind }),
       whenMayStart: (signal) => gate.whenMayStart({ kind }, signal),
       cacheCold: () => this.#o.cacheCold?.(sessionId) ?? true,

@@ -20,6 +20,10 @@
 // `pair.exiting{update}`, stops the pair, waits for the daemon to go and installs, starting the new app after. The
 // user's own Quit (whose question already says what would stop) installs too once the pair has stopped, without
 // starting the app again. Nothing here ever installs over a running turn.
+//
+// An app that says whether somebody uses the computer (`away`: MOSS Code) restarts by itself only while nobody does. Until then
+// the person decides: `press` (its window's "Relaunch to update") installs at the first idle moment and says meanwhile what it
+// waits for (`stand`, told through `changed`), and a Quit installs as ever.
 import type { RequestOptions } from "node:http";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -219,8 +223,19 @@ export function writeInstallMarker(home: string, kind: "app" | "package", log: (
 export const UPDATE_CHECK_MS = 4 * 60 * 60 * 1000;
 /** While an update is ready, how often the app asks the daemon whether it is idle. */
 export const IDLE_POLL_MS = 60_000;
+/** While the person has pressed and the update waits for running work, how often the app asks: they are looking at the row. */
+export const PRESSED_POLL_MS = 2_000;
+/** How long nobody has used this computer before an update restarts the app by itself. Long enough that a person who reads, thinks or takes
+ *  a call never finds the app gone; short enough that a computer which only runs bots is current the same day. */
+export const AWAY_INSTALL_MS = 30 * 60_000;
 /** An install that started quits the app within this (macOS's Squirrel first fetches it from electron-updater). */
 export const INSTALL_QUIT_MS = 120_000;
+
+/** Where a downloaded update stands. `waiting`: the person pressed, and `busy` still runs (as `update.status` names it; empty when the engine
+ *  can't be asked). */
+export type UpdateStand = { kind: "none" } | { kind: "ready" } | { kind: "waiting"; busy: readonly string[] } | { kind: "installing" };
+
+const unsavedOnly = (busy: readonly string[]): boolean => busy.length > 0 && busy.every((b) => b.startsWith("unsaved:"));
 
 export interface InstallGateDeps {
   /** `update.status`'s idle verdict; undefined when the daemon can't be asked (then nothing installs). */
@@ -244,16 +259,41 @@ export interface InstallGateDeps {
   /** Runs `fn` every `ms`; returns a stop. */
   every(ms: number, fn: () => void): () => void;
   log(line: string): void;
+  /** Whether nobody uses this computer now (`AWAY_INSTALL_MS`). An app that says so installs by itself only then; one that doesn't
+   *  installs at the first idle moment. */
+  away?(): boolean;
+  /** The one question before a pressed update ends work that isn't saved. True: go on, and `status` no longer counts it. */
+  unsavedMayGo?(): Promise<boolean>;
+  /** That yes wasn't used (other work started meanwhile): what isn't saved is held again. */
+  unsavedHeldAgain?(): void;
+  /** `stand` changed. */
+  changed?(stand: UpdateStand): void;
 }
 
-/** When a downloaded update installs: at the daemon's first idle moment, or at the user's Quit. */
+/** When a downloaded update installs: at the person's press or their Quit, and by itself at the daemon's first idle moment (`away`). */
 export class InstallGate {
   #ready: string | undefined;
   #stopPolling: (() => void) | undefined;
   #checking = false;
   #installing = false;
+  /** The person pressed: it installs as soon as nothing runs, whoever is there. */
+  #pressed = false;
+  #stopQuick: (() => void) | undefined;
+  #stand: UpdateStand = { kind: "none" };
+  /** Said once, not every minute. */
+  #saidUsed = false;
 
   constructor(private readonly d: InstallGateDeps, private readonly pollMs = IDLE_POLL_MS) {}
+
+  get stand(): UpdateStand {
+    return this.#stand;
+  }
+
+  #stands(next: UpdateStand): void {
+    if (JSON.stringify(next) === JSON.stringify(this.#stand)) return;
+    this.#stand = next;
+    this.d.changed?.(next);
+  }
 
   /** The version downloaded and waiting, if any. */
   get ready(): string | undefined {
@@ -267,16 +307,58 @@ export class InstallGate {
   /** An update finished downloading: ask now, then every `pollMs`, until an idle moment installs it. */
   downloaded(version: string): Promise<void> {
     this.#ready = version;
+    if (!this.#pressed && !this.#installing) this.#stands({ kind: "ready" });
     this.#stopPolling ??= this.d.every(this.pollMs, () => void this.check());
     return this.check();
+  }
+
+  /** The person's press: installs and starts the app again, now or as soon as nothing runs. */
+  press(): Promise<void> {
+    if (this.#ready === undefined || this.#installing || this.#pressed) return Promise.resolve();
+    this.#pressed = true;
+    this.d.log(`updater: the person pressed to install ${this.#ready}`);
+    this.#stopQuick ??= this.d.every(PRESSED_POLL_MS, () => void this.check());
+    return this.check();
+  }
+
+  /** Nothing is offered any more (the release was taken back, or the person changed the channel): there is nothing to install. */
+  gone(): void {
+    if (this.#ready === undefined || this.#installing) return;
+    this.#ready = undefined;
+    this.#unpress();
+    this.stop();
+    this.#stands({ kind: "none" });
+  }
+
+  #unpress(): void {
+    this.#pressed = false;
+    this.#stopQuick?.();
+    this.#stopQuick = undefined;
   }
 
   /** One poll: installs if the daemon is idle and agrees. */
   async check(): Promise<void> {
     if (this.#ready === undefined || this.#installing || this.#checking) return;
+    if (!this.#pressed && this.d.away?.() === false) {
+      if (!this.#saidUsed) this.d.log(`updater: ${this.#ready} waits for the person: this computer is in use`);
+      this.#saidUsed = true;
+      return;
+    }
     this.#checking = true;
+    let asked = false;
     try {
-      const status = await this.d.status().catch(() => undefined);
+      const ask = () => this.d.status().catch(() => undefined);
+      let status = await ask();
+      if (this.#pressed && status?.idle === false && unsavedOnly(status.busy) && this.d.unsavedMayGo !== undefined) {
+        asked = await this.d.unsavedMayGo();
+        if (!asked) {
+          this.#unpress();
+          this.#stands({ kind: "ready" });
+          return this.d.log("updater: the person kept the app open; the update waits");
+        }
+        status = await ask();
+      }
+      if (this.#pressed && status?.idle !== true) this.#stands({ kind: "waiting", busy: status?.busy ?? [] });
       if (status === undefined) return this.d.log("updater: the daemon can't be asked whether it is idle; the update waits");
       if (!status.idle) return this.d.log(`updater: ${this.#ready} waits for an idle moment (${status.busy.join(", ") || "busy"})`);
       const at = await this.d.apply().catch(() => undefined);
@@ -284,6 +366,7 @@ export class InstallGate {
       await this.#install(true);
     } finally {
       this.#checking = false;
+      if (asked && !this.#installing) this.d.unsavedHeldAgain?.();
     }
   }
 
@@ -304,8 +387,8 @@ export class InstallGate {
       this.d.log(`updater: the daemon refused the update's exit; ${this.#ready} waits for the next idle moment`);
       return;
     }
-    this.#stopPolling?.();
-    this.#stopPolling = undefined;
+    this.stop();
+    this.#stands({ kind: "installing" });
     this.d.log(`updater: installing ${this.#ready}${relaunch ? " now the daemon is idle" : ""}`);
     this.d.stopApp();
     await this.d.daemonGone();
@@ -324,11 +407,14 @@ export class InstallGate {
   stop(): void {
     this.#stopPolling?.();
     this.#stopPolling = undefined;
+    this.#stopQuick?.();
+    this.#stopQuick = undefined;
   }
 }
 
-/** The test-build define (scripts/test-build.ts): a string in a test-marked build, folded to false in a real one. */
+/** The test-build and acceptance-build defines (scripts/test-build.ts): a string in such a build, folded to false in a real one. */
 declare const __MOSS_TEST_BUILD__: string | false | undefined;
+declare const __MOSS_ACCEPTANCE_BUILD__: string | false | undefined;
 
 export interface UpdaterDeps {
   packaged: boolean;
@@ -339,10 +425,15 @@ export interface UpdaterDeps {
   resourcesPath: string;
   /** The update is downloaded and checked, and installs at an idle moment (`InstallGate`). */
   onReady(version: string): void;
+  /** A check found that no newer release is offered (any more). */
+  onNone?(): void;
   log(line: string): void;
   /** A test-marked build's feed seam (test-feed.ts), which the caller passes only behind the compile-time test-build define:
    *  the try's own feed on 127.0.0.1 and its own key in place of the release's, and an install that never reopens the app. */
-  testFeed?: { url: string; provider: new (...args: never[]) => unknown; line: string };
+  testFeed?: { url: string; provider: new (...args: never[]) => unknown; line: string;
+    /** The acceptance's: the feed is read, the update downloaded and checked, and in place of an install the app only ends (`ends`). It runs from
+     *  source too; `config` is the file electron-updater reads its cache folder's name from there. */
+    installsNothing?: { config: string; ends(): void } };
 }
 
 /** The part of electron-updater's `autoUpdater` a forced check uses (a fake stands in for it in the tests). */
@@ -383,7 +474,8 @@ const NO_UPDATER: Updater = { checkNow: async () => ({ kind: "unavailable" }), s
 
 /** Starts the checks (now, then every UPDATE_CHECK_MS). A no-op where the app doesn't update itself. */
 export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
-  if (!updatesItself(deps.packaged, process.platform, process.env)) return NO_UPDATER;
+  const nothing = typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string" ? deps.testFeed?.installsNothing : undefined;
+  if (nothing === undefined && !updatesItself(deps.packaged, process.platform, process.env)) return NO_UPDATER;
   let config: ReturnType<typeof parseUpdateConfig>;
   try {
     config = parseUpdateConfig(readFileSync(join(deps.resourcesPath, "app-update.yml"), "utf8"));
@@ -391,14 +483,20 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
     config = undefined;
   }
   // The test twin's feed seam is read behind the compile-time define at each use, so a real build folds it out whole.
-  if (config === undefined && !(typeof __MOSS_TEST_BUILD__ === "string" && deps.testFeed !== undefined)) {
+  if (config === undefined && !((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && deps.testFeed !== undefined)) {
     deps.log("updater: no GitHub publish settings in app-update.yml; this build doesn't update itself");
     return NO_UPDATER;
   }
   const { autoUpdater } = (await import("electron-updater")).default;
   autoUpdater.logger = { info: (m: unknown) => deps.log(`updater: ${String(m)}`), warn: (m: unknown) => deps.log(`updater: ${String(m)}`), error: (m: unknown) => deps.log(`updater: ${String(m)}`), debug: () => {} };
-  if (typeof __MOSS_TEST_BUILD__ === "string" && deps.testFeed !== undefined) {
+  if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && deps.testFeed !== undefined) {
     deps.log(deps.testFeed.line);
+    if (nothing !== undefined) {
+      autoUpdater.forceDevUpdateConfig = true;
+      autoUpdater.updateConfigPath = nothing.config;
+      // Linux's updater asks for the installed program before it downloads: any file does, nothing is written over it.
+      if (process.platform === "linux") process.env.APPIMAGE ??= nothing.config;
+    }
     autoUpdater.setFeedURL({ provider: "custom", updateProvider: deps.testFeed.provider, url: deps.testFeed.url } as never);
   } else {
     const updateProvider = deps.feedPrefix === MOSS_APP_FEED_PREFIX ? VerifiedMossGitHubProvider : VerifiedGitHubProvider;
@@ -411,6 +509,7 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
   // Never at an arbitrary quit (a crash's restart, a restart into safe mode): only through InstallGate.
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("update-downloaded", (info: { version: string }) => deps.onReady(info.version));
+  if (deps.onNone !== undefined) autoUpdater.on("update-not-available", () => deps.onNone!());
   autoUpdater.on("error", (err: Error) => deps.log(`updater: ${err.message}`));
   const check = (): void => {
     applyChannel();
@@ -426,6 +525,10 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
     },
     stop: () => clearInterval(timer),
     install: (asked) => {
+      if (nothing !== undefined) {
+        nothing.ends();
+        return true;
+      }
       // The feed seam never reopens the app: Squirrel's reopen goes through Launch Services without the try's environment
       // (its temp home, its test switches), so the install happens as the app quits and the try starts the new app itself.
       const relaunch = typeof __MOSS_TEST_BUILD__ === "string" && deps.testFeed !== undefined ? false : asked;

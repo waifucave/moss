@@ -1601,7 +1601,7 @@
       }
     },
     "bot.conversation": {
-      "doc": "A page of one bot's single conversation, newest last (its main session's history); sealed card fields never reach a plugin.",
+      "doc": "A page of one bot's single conversation, newest last (its main session's history); sealed card fields never reach a plugin. A phone's page that holds few messages, because a turn worked long, goes on back to the messages before that work and leaves the work itself out: it can hold more than `limit` events.",
       "owner": "BT",
       "direction": "to-daemon",
       "roles": [

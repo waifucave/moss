@@ -92,12 +92,16 @@ const KEPT: string[] = [
   "release: the engine has no login item; registered it so the new engine starts under supervise (ok)",
   "updater: installing 0.125.0 now the daemon is idle",
   "updater: installing 0.125.0 at the user's Quit",
+  "updater: 0.125.0 waits for the person: this computer is in use",
+  "updater: the person pressed to install 0.125.0",
+  "updater: the person kept the app open; the update waits",
   "updater: the daemon can't be asked whether it is idle; the update waits",
   "updater: the daemon refused the update's exit; 0.125.0 waits for the next idle moment",
   "updater: no GitHub publish settings in app-update.yml; this build doesn't update itself",
   // The test twin's feed seam (a test-marked build's only): its marker, the try's loopback feed, a version, a fixed reason.
   "updater: moss-test-feed-seam: the try's feed http://127.0.0.1:43123/, checked with the try's key",
   "updater: moss-test-feed-seam: 1.2.4 downloaded and checked",
+  "updater: moss-test-feed-seam: nothing is installed; the app ends here",
   "updater: moss-test-feed-seam: not taken (the feed address isn't http://127.0.0.1:<port>/)",
   "updater: moss-test-feed-seam: not taken (the key isn't an Ed25519 public key in base64)",
   "window: the test's size 800x600",
@@ -519,7 +523,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "leaving.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
+    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "leaving.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 17 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

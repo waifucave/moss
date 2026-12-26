@@ -545,12 +545,25 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
     },
   });
+  // A removal's last step at the group's record, looked at again by itself (and at every refresh, the next start's too).
+  const stepTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const revokeOptions = (): RevokeOptions => ({
     registry: doorRegistry, store: o.store, ...(o.handshake ? { handshake: o.handshake } : {}), ...(o.account ? { account: o.account } : {}),
     ...(o.services ? { services: o.services } : {}),
     ...(groups ? { removeGroupMember: (group: string, member: string, device?: string) => groups.removeMember(group, member, device) } : {}),
     ...(one ? { group: one } : {}),
+    now: () => o.clock.now(),
+    later: (id, ms) => {
+      clearTimeout(stepTimers.get(id));
+      const timer = setTimeout(() => {
+        stepTimers.delete(id);
+        void retryRevokes(revokeOptions(), id).catch(() => undefined);
+      }, ms);
+      (timer as { unref?: () => void }).unref?.();
+      stepTimers.set(id, timer);
+    },
   });
+  offs.push(() => { for (const t of stepTimers.values()) clearTimeout(t); });
   // The person's devices as one group: who belongs is what they signed among themselves, passed on over the links.
   if (o.oneGroup !== false) {
     one = new OneGroup({

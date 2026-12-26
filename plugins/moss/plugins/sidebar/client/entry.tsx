@@ -21,7 +21,7 @@ import { CHAT_LEVEL_WORDS, LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice
 import { fullest } from "./AccountMenu";
 import { inWorktree, projectOf } from "./worktrees";
 import { canNest, nested, parentsIn, placesFor, topOf } from "./nest";
-import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type PlanUse, type SidebarProps, type SidebarSession, type OutsideRow, type SidebarRoute } from "./types";
+import { needsYouCount, type AgentStatus, type AppUpdate, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type PlanUse, type SidebarProps, type SidebarSession, type OutsideRow, type SidebarRoute } from "./types";
 
 /** `main`'s route, as the shell holds it. */
 export interface ShellRoute {
@@ -133,6 +133,9 @@ export function leftTheList(s: SessionView): boolean {
 const folderName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 
 /** The shell's own glyphs for the apps we ship, by what they open. */
+/** The app's own calls, which aren't in the engine's list. */
+const ownCall = (core: NonNullable<ReturnType<typeof useCore>>) => core.call as (method: string, params: unknown) => Promise<unknown>;
+
 const GLYPHS: Record<string, AppGlyph> = { archive: "archive", usage: "chart", browser: "globe", plugins: "grid" };
 
 /** How the sessions listing is asked again when it fails: its tries in all and the wait before each; and how long after it was
@@ -177,6 +180,19 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     read();
     const again = setInterval(read, PLAN_MS);
     return () => { live = false; clearInterval(again); };
+  }, [core]);
+  // A downloaded update of the app: read as the window opens (a reload too), and again whenever the app says it changed.
+  const [update, setUpdate] = useState<AppUpdate | undefined>(undefined);
+  useEffect(() => {
+    if (!core) return;
+    let live = true, asked = 0;
+    const read = () => {
+      const mine = ++asked;
+      void ownCall(core)("app.update", {}).then((r) => { if (live && mine === asked) setUpdate((r as { state?: unknown } | undefined)?.state === "none" ? undefined : (r as AppUpdate | undefined)); }, () => undefined);
+    };
+    const off = core.on("moss.update.changed", read);
+    read();
+    return () => { live = false; off(); };
   }, [core]);
   // The session they talk with aloud: its row says so and ends it, whatever the voice plugin does.
   const [talk, setTalk] = useState<{ id: string; session: string } | undefined>(undefined);
@@ -559,6 +575,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       onOpenUsage={() => settingsAt("moss/usage#settings")}
       accountLinks={{ onLanguage: () => settingsAt("languages"), onDevices: () => settingsAt("devices"), onKeys: () => settingsAt("keys"), onHelp: () => void openLink(HELP).catch(() => false), onFeedback: () => void openLink(FEEDBACK).catch(() => false), onApps: () => void openLink(APPS).catch(() => false) }}
       {...(plan !== undefined ? { plan } : {})}
+      {...(update !== undefined ? { update, onUpdate: () => void ownCall(core!)("app.installUpdate", {}).catch(() => undefined) } : {})}
       onOutputs={() => props.navigate({ route: "library", params: { title: S.outputs } })}
       onPlugins={() => go({ kind: "plugins" })}
       onToggleCollapsed={() => setCollapsed((c) => !c)}

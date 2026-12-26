@@ -76,7 +76,8 @@ import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { SystemKey, systemKey } from "./system-key";
 import { UpdateNews } from "./news";
-import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
+import { AWAY_INSTALL_MS, InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
+import { UPDATE_CHANGED, UpdateRow } from "./update-row";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
 import { devAppIcon } from "./icons";
@@ -379,19 +380,36 @@ const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
 });
 /** What the last update changed, for the new session page (`news.ts`). */
 const updateNews = new UpdateNews(home, app.getVersion());
-/** When a downloaded update installs (updater.ts): at the daemon's first idle moment, or at the user's Quit. */
+/** Whether nobody has used this computer for AWAY_INSTALL_MS: the system's own idle time. Where the system can't tell (some Linux desktops), it
+ *  says 0 and an update waits for the person's press or Quit. A headless run has nobody at it; its test names the idle seconds otherwise. */
+function personAway(): boolean {
+  if (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") {
+    const named = process.env.MOSS_TEST_IDLE_SECONDS;
+    if (named !== undefined) return Number(named) * 1000 >= AWAY_INSTALL_MS;
+  }
+  return headless || powerMonitor.getSystemIdleTime() * 1000 >= AWAY_INSTALL_MS;
+}
+/** When a downloaded update installs (updater.ts): at the person's "Relaunch to update" or Quit; by itself only while nobody is there. */
 const installs = new InstallGate({
   status: async () => {
     const r = await pair?.client?.request<{ idle?: unknown; busy?: unknown }>("update.status", {}, 5_000);
     if (typeof r?.idle !== "boolean") return undefined;
-    // The idle install never asks: a panel holding unsaved work is busy (`withLocalUnsaved`).
-    return withLocalUnsaved({ idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] }, unsavedPanels().length);
+    // The idle install never asks: a panel holding unsaved work is busy (`withLocalUnsaved`), until the person pressed and said yes to it.
+    return withLocalUnsaved({ idle: r.idle, busy: Array.isArray(r.busy) ? r.busy.map(String) : [] }, updateConsent.given ? 0 : unsavedPanels().length);
   },
   apply: async () => {
     const r = await pair?.client?.request<{ at?: unknown }>("update.apply", {}, 15_000);
     return r?.at === "now" || r?.at === "when-idle" ? r.at : undefined;
   },
-  exiting: () => pair.exiting("update"),
+  exiting: async () => {
+    // Only after the person's yes (an idle install never starts over one): as `restart` ends them.
+    if (privateChats.size > 0) await privateChats.end(pair.client);
+    return pair.exiting("update");
+  },
+  away: personAway,
+  unsavedMayGo: () => { updateConsent.fresh(); return updateConsent.mayGo(); },
+  unsavedHeldAgain: () => { updateConsent.reset(); unsavedReport.resume(); },
+  changed: () => updateRow.changed(),
   stopApp: () => leaveApp(),
   daemonGone: () => daemonGone(15_000),
   install: (relaunch) => updater?.install(relaunch) ?? false,
@@ -407,6 +425,12 @@ const installs = new InstallGate({
     return () => clearInterval(t);
   },
   log: (line) => log(line),
+});
+/** The sidebar's "Relaunch to update" (`update-row.ts`). */
+const updateRow = new UpdateRow({
+  stand: () => installs.stand,
+  press: () => installs.press(),
+  tell: (pluginId) => runtime?.pluginMessage(pluginId, { type: "api-event", pluginId, method: CORE_EVENT_NOTIFICATION, params: { type: UPDATE_CHANGED } }),
 });
 
 if (!app.requestSingleInstanceLock()) {
@@ -852,6 +876,7 @@ async function ready(): Promise<void> {
     openGuide: async () => { await openPage("welcome"); },
     showSession: (session) => openFromAnywhere({ session }),
     news: updateNews,
+    appUpdate: updateRow,
     // Settings raising an environment's level to Fully automatic (`settings.set`, the settings list), or the composer its session's
     // (`session.setLevel`): main's own question, a
     // native dialog over the window that the page can't draw or answer; only a yes sends the engine `confirmed`. A headless
@@ -1443,10 +1468,12 @@ async function ready(): Promise<void> {
       log,
       onReady: (version) => {
         const t = (key: string) => translate(runtime.coreStrings(), `moss.core.update.ready.${key}`, { version });
-        new Notification({ title: t("title"), body: t("body") }).show();
+        // Once for a version: each check says a downloaded one again, and it may wait for days.
+        if (installs.ready !== version) new Notification({ title: t("title"), body: t("body") }).show();
         updateNews.downloaded(version);
         void installs.downloaded(version);
       },
+      onNone: () => installs.gone(),
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
     tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted), stopWork }, log));
     trayState = { safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
@@ -1457,8 +1484,13 @@ async function ready(): Promise<void> {
   // with both of the try's variables set, the real updater reads the try's own feed on 127.0.0.1 under the try's own key, headless
   // too, with no notification and no tray; the update installs at the daemon's first idle moment as the app quits, and the app is
   // never reopened by the updater (updater.ts): the try starts the new app by its path.
-  if (program === "code" && typeof __MOSS_TEST_BUILD__ === "string") {
-    const testFeed = testFeedFromEnv(process.env, log);
+  // The acceptance's row runs it from source and installs nothing: where the install would be, the app ends.
+  if (program === "code" && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")) {
+    const feed = testFeedFromEnv(process.env, log);
+    const config = join(home, "run", "test-update.yml");
+    const installsNothing = process.env.MOSS_TEST_UPDATE_INSTALLS_NOTHING === "1" ? { config, ends: () => { log(`updater: ${FEED_SEAM_MARKER}: nothing is installed; the app ends here`); ways.exit(0); } } : undefined;
+    if (installsNothing !== undefined) writeFileSync(config, "provider: generic\nurl: http://127.0.0.1/\nupdaterCacheDirName: moss-acceptance-update\n");
+    const testFeed = feed === undefined || (installsNothing === undefined && !app.isPackaged) ? undefined : { ...feed, ...(installsNothing !== undefined ? { installsNothing } : {}) };
     if (testFeed !== undefined) {
       void startUpdater({
         packaged: app.isPackaged, home, resourcesPath: process.resourcesPath, log, testFeed,
@@ -1466,6 +1498,7 @@ async function ready(): Promise<void> {
           log(`updater: ${FEED_SEAM_MARKER}: ${version} downloaded and checked`);
           void installs.downloaded(version);
         },
+        onNone: () => installs.gone(),
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
     }
   }

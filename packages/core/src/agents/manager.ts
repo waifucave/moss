@@ -3866,6 +3866,7 @@ export class AgentManager {
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),
           session: this.#facts(e),
           ...(e.inWindow === true ? { inWindow: true } : {}),
+          ...(e.bot === undefined || this.#gateFor(e)?.watch === undefined ? {} : { pause: { gate: { mayAct: () => this.#gateFor(e)!.mayAct(), watch: (fn: () => void) => this.#gateFor(e)!.watch!(fn) }, lifted: async () => { await this.#holdForBridge(id); return undefined; } } }),
         });
         // What its result shows stays in MOSS, for the conversation; the agent gets the content.
         if (r.display !== undefined && !r.isError) e.shows.put(c.tool, c.input, r.display);

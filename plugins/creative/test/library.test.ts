@@ -8,7 +8,7 @@ import { StandIns } from "../client/light";
 import { flagOf, GUARD_KEY } from "../client/library";
 import { BackupStore } from "../host/library";
 import { TOOLS } from "../host/tools";
-import { BACKUP_FILE, BACKUP_META, BACKUP_PIECE, exportExists, exportFormat, isAddable, LIBRARY, LIBRARY_NOTICE, looksLikeExport, magicOf } from "../shared/library";
+import { BACKUP_FILE, BACKUP_META, BACKUP_PIECE, exportExists, exportFormat, isAddable, LIBRARY, LIBRARY_NOTICE, looksLikeExport, lostText, magicOf, WAITING_FILE } from "../shared/library";
 import { cleanTmp, FakeLight, fakeZip, libraryWorld, live, padZip, sleep, tmpDir } from "./library-world";
 
 afterEach(() => {
@@ -631,6 +631,47 @@ describe("holds, late reloads, a no, and two writers", () => {
     w.ctl.dropMade();
     expect(w.ctl.view.made).toBeUndefined();
     expect([...w.fs.store.keys()]).toEqual(["grant-dir/One.jpg"]);
+  });
+
+  test("MOSS ended while exported files waited: the library says which weren't saved when it opens again, until the person has read it", async () => {
+    const dir = tmpDir(), kept = join(dir, WAITING_FILE);
+    const light = new FakeLight({ created: false });
+    const w = await libraryWorld({ dir, light });
+    for (const name of ["One.jpg", "Two.jpg"]) light.handOut(name, new Uint8Array([5]));
+    await gathered();
+    expect(Object.values(JSON.parse(readFileSync(kept, "utf8")))).toEqual([["One.jpg", "Two.jpg"]]);
+    // Not lost while the panel they wait in is there, whoever asks.
+    expect([await w.store.lost(), w.ctl.view.lost]).toEqual([[], undefined]);
+    // The app and its engine end, and nobody was asked.
+    const said = "2 photos you exported weren't saved last time. Export them again if you want them.";
+    for (const read of [false, true]) {
+      const again = await libraryWorld({ dir, light: new FakeLight({ created: false }) });
+      await gathered();
+      expect(again.ctl.view.lost).toBe(said);
+      if (read) again.ctl.lostRead();
+    }
+    await gathered();
+    expect(existsSync(kept)).toBe(false);
+    const after = await libraryWorld({ dir, light: new FakeLight({ created: false }) });
+    await gathered();
+    expect(after.ctl.view.lost).toBeUndefined();
+  });
+
+  test("files that were saved, or that the person said no to, are not said to be lost", async () => {
+    const dir = tmpDir(), kept = join(dir, WAITING_FILE);
+    const light = new FakeLight({ created: false });
+    const w = await libraryWorld({ dir, light });
+    w.picks.save = { grants: [{ token: "grant-one", name: "Sheet.pdf", kind: "file", access: "write" }] };
+    for (const end of [() => w.ctl.saveMade(), () => w.ctl.dropMade()]) {
+      light.handOut("Sheet.pdf", new Uint8Array([1]));
+      await gathered();
+      expect(existsSync(kept)).toBe(true);
+      await end();
+      await gathered();
+      expect(existsSync(kept)).toBe(false);
+    }
+    expect(lostText(["Sheet.pdf"])).toBe("Sheet.pdf wasn't saved last time. Export it again if you want it.");
+    expect(lostText(["Sheet.pdf", "One.jpg"])).toBe("2 files you exported weren't saved last time. Export them again if you want them.");
   });
 
   test("a second panel writing the backup is told one is being written, which is no failure", async () => {

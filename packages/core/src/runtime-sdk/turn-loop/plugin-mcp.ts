@@ -55,6 +55,7 @@ import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
 import { isConnectorServer } from "../../approvals/connector-tools";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
+import { actsOnScreen } from "./held-acts";
 import { LEVEL_META, SESSION_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
 import { blocking, during, point } from "../../loop-watch";
 import type { ConnectorTasks } from "./connector-tasks";
@@ -70,6 +71,8 @@ const LIST_TIMEOUT_MS = 30_000;
 export const LIST_RETRY_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
 /** How long a tool call may take at most (the plugin host's own longest call). */
 const CALL_TIMEOUT_MS = 10 * 60_000;
+/** OpenSky's name for "this session is done with the screen". */
+export const SCREEN_ENDED = "notifications/opensky/screen-ended";
 /** How often a waiting request looks whether its channel closed (the channel says nothing when it does). */
 const CLOSED_POLL_MS = 1_000;
 /** How long a question about work that runs already may take. */
@@ -405,6 +408,8 @@ class ChannelClient {
       (watch as { unref?: () => void }).unref?.();
       timers.push(setTimeout(() => {
         done();
+        // Given up here, it goes no further there either.
+        if (method === "tools/call" && !channel.closed) channel.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "timeout" } });
         reject(new ContractError("timeout", `the plugin's MCP server didn't answer ${method} in ${Math.round(timeoutMs / 1000)} s`));
       }, timeoutMs));
       this.#pending.set(id, { resolve: (v) => { done(); resolve(v); }, reject: (e) => { done(); reject(e); } });
@@ -439,6 +444,15 @@ class ChannelClient {
     this.#plain = undefined;
   }
 
+  /** Tells the server something it doesn't answer; nothing where it doesn't run. */
+  tell(method: string, params: Record<string, unknown>): void {
+    const channel = this.#channel;
+    this.#plain?.tell(method, params);
+    if (channel === undefined || channel.closed) return;
+    // It may be closing: nothing depends on this.
+    try { channel.send({ jsonrpc: "2.0", method, params }); } catch { /* gone */ }
+  }
+
   close(): void {
     this.#closed = true;
     this.restPlain();
@@ -462,6 +476,8 @@ export interface PluginMcpOptions {
   log?(line: string): void;
   /** How long one server's listing may take, its `open()` included (default 30 s). */
   listTimeoutMs?: number;
+  /** How long a server may take to answer a tool's call (default 10 min); a test's seam. */
+  callTimeoutMs?: number;
   /** The waits after each failed listing before it is tried again by itself (default `LIST_RETRY_MS`); empty turns it off. */
   listRetryMs?: readonly number[];
   /** The computers that run a `perComputer` server (lane J's node: each computer ticks its own, `mcpComputers`), none
@@ -2031,6 +2047,20 @@ export class PluginMcp {
     };
   }
 
+  /** The sessions that used the screen here since they were last done with it, and through which servers. */
+  readonly #onScreen = new Map<string, Set<string>>();
+
+  screenSessions(): readonly string[] { return [...this.#onScreen.keys()]; }
+
+  /** A session is done with the screen (its turn ended, the person's stop, the pause, its end, the permission taken back): OpenSky lets go of what it kept
+   *  for it, such as the area its pictures were held to. An older OpenSky doesn't know the word. Said once. */
+  screenEnded(session: string): void {
+    const servers = this.#onScreen.get(session);
+    if (servers === undefined) return;
+    this.#onScreen.delete(session);
+    for (const server of servers) this.#clients.get(server)?.client.tell(SCREEN_ENDED, { _meta: { [SESSION_META]: session } });
+  }
+
   /** Runs one tool call on this computer (lane J's `McpCaller`), as the session's caller. */
   readonly call: McpCaller = async ({ server: named, tool, input, as, signal, session, sessionLevel, pages }) => {
     const server = this.#resolve(named, tool);
@@ -2060,6 +2090,7 @@ export class PluginMcp {
     }
     if (l.stopped !== undefined) throw new ContractError("plugin_stopped", l.stopped);
     const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}) };
+    if (session && actsOnScreen(l)) this.#onScreen.set(session, (this.#onScreen.get(session) ?? new Set<string>()).add(server));
     const running = session ? this.#calls(server, session, as) : undefined;
     // Only a session of this environment's own can be told later: for any other caller the server isn't offered that.
     const tasks = session !== undefined && as.kind === "session" && l.entry.type !== "host" && !l.bundled ? this.#o.tasks?.() : undefined;
@@ -2070,7 +2101,7 @@ export class PluginMcp {
     const def = (shown ? l.tools : l.plain ?? l.tools).find((t) => t.name === tool);
     let r: unknown;
     try {
-      r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
+      r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(signal === undefined ? {} : { signal }), timeoutMs: this.#o.callTimeoutMs ?? CALL_TIMEOUT_MS });
     } catch (err) {
       // The server asked for a sign-in at this call (the first one, or the person's has ended).
       const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
