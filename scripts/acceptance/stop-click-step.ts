@@ -7,7 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PAUSED_MID_ACT } from "../../packages/core/src/runtime-sdk/turn-loop/held-acts";
-import { callTurn, clickTree, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, clickTree, fail, pressSmallStop, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 
 export const STOP_CLICK_STEP = "Stop pressed in the conversation while a script clicks in a loop: the window's count of its clicks stands still from then on, and the next call works; pausing the bots ends a bot's clicking the same way, and it reads that it was paused once they are let go again; an area of the screen a session keeps is let go with its turn (Linux; a Mac with MOSS Screen, there also a held key)";
@@ -62,21 +62,7 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     if (opened.result.isError || !opened.result.text.includes("OPENED")) fail(`the counting window can't be used: ${opened.result.text.slice(0, 500)}`);
 
     const pressStop = () => clickTree(ctx.cdp, "Stop", ".cl-composer__stop");
-    /** The small window's own Stop, while the call uses the whole screen: once the window is small and its button stands still. Pressed while the window
-     *  still shrank, the press landed where the large window's Stop had been (run 51888733207: the key held on, and the engine heard no Stop). */
-    const pressSmallStop = async (): Promise<void> => {
-      const at = async () => {
-        for (const d of await treeDocs(ctx.cdp)) {
-          const seen = await ctx.cdp.evaluate(d.session, "(() => { if (document.querySelector('.cl-window')?.hasAttribute('data-small') !== true) return null; const b = document.querySelector('.cl-small__stop')?.getBoundingClientRect(); return b === undefined ? null : [innerWidth, innerHeight, b.x, b.y].join(' '); })()").catch(() => null);
-          if (typeof seen === "string") return seen;
-        }
-        return undefined;
-      };
-      let last: string | undefined;
-      const place = await until("the small window's Stop to stand still", scaled(6_000), async () => { const now = await at(); const same = now !== undefined && now === last; last = now; return same ? now : undefined; });
-      await clickTree(ctx.cdp, "the small window's Stop", ".cl-small__stop");
-      lines.push(`pressed in the small window (${place.split(" ").slice(0, 2).join("x")})`);
-    };
+    const pressSmall = async (): Promise<void> => { lines.push(`pressed in the small window (${await pressSmallStop(ctx.cdp)})`); };
     /** A call that runs in the coding session until Stop is pressed in its window; then what the model reads of it, and the next call. */
     const stopped = async (what: string, mark: string, code: string, count: () => number, atLeast: number, rest?: number, press: () => Promise<void> = pressStop): Promise<string> => {
       await toSessionTab(ctx, session);
@@ -104,7 +90,7 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
       await sleep(1_500);
       // The most a key can be held is ten seconds; it has to be up long before.
       const held = () => (seen().held === true ? 1 : 0);
-      lines.push(await stopped("a held key", "HELD", 'await cua.screen.pressKey("x", { durationMs: 10000 }); nodeRepl.write("HELD RAN TO ITS END");', held, 1, 0, pressSmallStop));
+      lines.push(await stopped("a held key", "HELD", 'await cua.screen.pressKey("x", { durationMs: 10000 }); nodeRepl.write("HELD RAN TO ITS END");', held, 1, 0, pressSmall));
       const signAt = (how: "look" | "press") => spawnSync(sign, [how], { encoding: "utf8", timeout: 20_000 }).stdout.trim();
       const photo = (name: string) => { spawnSync("screencapture", ["-x", "-t", "png", join(process.env.MOSS_ACCEPT_RENDERS ?? dir, `${name}.png`)], { timeout: 20_000 }); };
       let pressedAt = "";

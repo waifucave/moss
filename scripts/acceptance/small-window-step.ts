@@ -1,7 +1,7 @@
 // The window that goes small while an agent works with the screen the person sits at (packages/app-release/src/small-window.ts), on the real path: a coding
 // session's js takes a picture of the whole screen through OpenSky, the engine says who has the screen, and MOSS Code's window, which shows that session, is
 // measured before, meanwhile and after. On a runner of Linux or Windows: on a Mac a picture of the screen needs the person's own permission, which none has.
-import { callTurn, clickTree, fail, pluginsListing, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, clickTree, fail, pluginsListing, pressSmallStop, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 import { ensureCodingSession, toCodingSession } from "./ui-steps";
 
@@ -55,7 +55,7 @@ export async function smallWindowStep(ctx: ExampleCtx, first: string): Promise<s
     const stopped = ctx.answerTurn!(session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: lookFor(60_000), timeout_ms: 90_000 })}`, 120_000, () => "refuse").then(() => undefined, (e: unknown) => e as Error);
     const pressed = await small().then(async (now) => {
       if (!now.stop) fail("the small window has no Stop while the turn runs");
-      await clickTree(ctx.cdp, "the small window's Stop", ".cl-small__stop");
+      await pressSmallStop(ctx.cdp);
       return Date.now();
     }).catch((e: unknown) => e as Error);
     const ended = await stopped;
