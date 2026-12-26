@@ -22,6 +22,7 @@ export const sessionIconsPath = (home: string): string => join(home, ...SESSION_
 export class SessionIcons {
   readonly #path: string;
   #map: Map<string, string> | undefined;
+  readonly #apart = new Map<string, unknown>();
   readonly #watchers = new Listeners<string>();
 
   constructor(path: string) {
@@ -36,7 +37,10 @@ export class SessionIcons {
     if (existsSync(this.#path)) {
       const v: unknown = JSON.parse(readFileSync(this.#path, "utf8"));
       if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("session icons: not an object");
-      for (const [id, icon] of Object.entries(v)) if (SessionId.safeParse(id).success && SessionIcon.safeParse(icon).success) map.set(id, icon as string);
+      for (const [id, icon] of Object.entries(v)) {
+        if (SessionId.safeParse(id).success && SessionIcon.safeParse(icon).success) map.set(id, icon as string);
+        else this.#apart.set(id, icon);
+      }
     }
     this.#map = map;
     return map;
@@ -53,7 +57,9 @@ export class SessionIcons {
 
   /** A session's icon for the icons' sync stream: unlike `get`, a store that was never readable THROWS (never "none"). */
   read(id: string): string | undefined {
-    return this.#read().get(id);
+    const icon = this.#read().get(id);
+    if (this.#apart.has(id)) throw new Error("this icon needs a newer MOSS");
+    return icon;
   }
 
   /** Every session id that has an icon. Throws while the file has never been readable. */
@@ -65,11 +71,12 @@ export class SessionIcons {
    *  written. A file that has never been readable refuses the write rather than replace what it held. */
   set(id: string, icon: string | undefined): boolean {
     const map = this.#read();
-    if (map.get(id) === icon) return false;
+    if (map.get(id) === icon && !this.#apart.has(id)) return false;
     const next = new Map(map);
     if (icon === undefined) next.delete(id);
     else next.set(id, icon);
-    writeJsonAtomic(this.#path, Object.fromEntries([...next].sort(([a], [b]) => (a < b ? -1 : 1))), { mode: 0o600 });
+    writeJsonAtomic(this.#path, Object.fromEntries([...this.#apart].filter(([key]) => key !== id).concat([...next]).sort(([a], [b]) => (a < b ? -1 : 1))), { mode: 0o600 });
+    this.#apart.delete(id);
     this.#map = next;
     this.#watchers.emit(id);
     return true;

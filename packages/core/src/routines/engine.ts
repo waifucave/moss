@@ -321,7 +321,7 @@ export class RoutineEngine {
     this.#o = opts;
     const saved = readJson(this.#stateFile()) as Partial<EngineState> | undefined;
     const deliveries = saved?.deliveries !== null && typeof saved?.deliveries === "object" && !Array.isArray(saved.deliveries) ? saved.deliveries : {};
-    this.#state = { fires: { ...(saved?.fires ?? {}) }, lastRunAt: { ...(saved?.lastRunAt ?? {}) }, deliveries: { ...deliveries }, keysShown: { ...(saved?.keysShown ?? {}) }, pausedWhy: { ...(saved?.pausedWhy ?? {}) }, waiting: { ...(saved?.waiting ?? {}) }, calls: { ...(saved?.calls ?? {}) }, done: { ...(saved?.done ?? {}) } };
+    this.#state = { ...saved, fires: { ...(saved?.fires ?? {}) }, lastRunAt: { ...(saved?.lastRunAt ?? {}) }, deliveries: { ...deliveries }, keysShown: { ...(saved?.keysShown ?? {}) }, pausedWhy: { ...(saved?.pausedWhy ?? {}) }, waiting: { ...(saved?.waiting ?? {}) }, calls: { ...(saved?.calls ?? {}) }, done: { ...(saved?.done ?? {}) } };
   }
 
   async start(): Promise<void> {
