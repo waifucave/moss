@@ -495,6 +495,23 @@ describe("ios.yml", () => {
     expect(wf.on.workflow_dispatch.inputs.only_tests).toMatchObject({ type: "string", default: "" });
   });
 
+  test("the package is built before boot and no simulator test is retried on failure", () => {
+    const { jobs } = readIos();
+    for (const id of ["package", "ui", "quick-ui", "tall-card"]) {
+      const commands = jobs[id]!.steps.map((step) => step.run ?? "").join("\n");
+      const boot = commands.indexOf("Scripts/simulator.py boot");
+      expect(boot, id).toBeGreaterThan(-1);
+      expect(commands.indexOf("Scripts/simulator.py test -xctestrun"), id).toBeGreaterThan(boot);
+      expect(commands, id).not.toContain("-retry-tests-on-failure");
+      if (id === "package") {
+        const build = commands.indexOf("xcodebuild build-for-testing -scheme MossPhoneKit");
+        expect(build).toBeGreaterThan(-1);
+        expect(build).toBeLessThan(boot);
+        expect(commands).not.toContain("xcodebuild test -scheme");
+      }
+    }
+  });
+
   test("a full run gives every UI test of both apps to one of the parts, checks that each has a result, and the verdict waits for every job", () => {
     const { jobs } = readIos();
     const ui = jobs.ui!;
