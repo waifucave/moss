@@ -35,6 +35,8 @@ final class MessageBoxUITests: XCTestCase {
         let field = launch("messageBox", "c1", draft: "Use the short name")
         let send = app.buttons["send-while-working"]
         XCTAssertTrue(send.waitForExistence(timeout: 15))
+        // The keyboard comes up with the page and takes the box along: pressed on its way, the finger holds what was there before.
+        AuditRunner.settle(app, name: "message box", size: nil)
         send.press(forDuration: 1)
         let queue = app.buttons["Queue"].firstMatch
         XCTAssertTrue(queue.waitForExistence(timeout: 10))

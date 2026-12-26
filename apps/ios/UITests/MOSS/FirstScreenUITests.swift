@@ -123,7 +123,8 @@ final class FirstScreenUITests: XCTestCase {
         let closed = chat.frame.minX
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 45, dy: 0)), withVelocity: .default, thenHoldForDuration: 1)
         XCTAssertTrue(rail.waitForExistence(timeout: 10))
-        XCTAssertEqual(chat.frame.minX - closed, 76, accuracy: 2)
+        let open = NSPredicate { _, _ in abs(chat.frame.minX - closed - 76) <= 2 }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: open, object: nil)], timeout: 10), .completed, "from \(closed) to \(chat.frame.minX)")
     }
 
     /// A finger that swipes presses nothing: the side panel opens over the card it began on, and the card's session stays closed. A press still opens it.
