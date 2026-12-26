@@ -665,7 +665,13 @@ jobs:
       - name: the lock file is committed
         if: ${{ !cancelled() }}
         run: git ls-files --error-unmatch "$WIN_HELPER/Cargo.lock"
+      - name: the helper against the harness
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: |
+          "$WIN_HELPER/target/release/screen-harness.exe"
       - name: the display kept on for an agent (--awake)
+        # After the harness, which counts the pictures of a screen that stands still.
         if: ${{ !cancelled() }}
         timeout-minutes: 3
         run: |
@@ -679,8 +685,3 @@ jobs:
           said=$( (sleep 2; echo look; sleep 1; powercfg //requests | tr -d '\r' | grep -i "moss-screen" | sed "s/^/[screen] $SCREEN_RUNNER awake_held_as=/" >&2 || true) | timeout 30 "$WIN_HELPER/target/release/moss-screen.exe" --awake | tr -d '\r' | tr '\n' ' ')
           echo "[screen] $SCREEN_RUNNER awake_says=$said"
           [ "$said" = '{"ev":"screen","awake":true,"locked":false} {"ev":"screen","awake":true,"locked":false} ' ]
-      - name: the helper against the harness
-        if: ${{ !cancelled() }}
-        timeout-minutes: 12
-        run: |
-          "$WIN_HELPER/target/release/screen-harness.exe"
