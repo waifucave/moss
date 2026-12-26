@@ -7,7 +7,8 @@ import { createReplSession } from "../../../../plugins/moss/plugins/opensky-brow
 const runtime = await createReplSession(new Sky({ platform: "linux" }), { host: "moss", browserOnly: true, extension: false });
 const meta = { "moss/session": process.argv[2] };
 async function js(code, picture = false) {
-  const r = await runtime.eval(code, { meta });
+  // The kernel carries declarations at column zero into the next js call.
+  const r = await runtime.eval(code.replace(/^        /gm, ""), { meta });
   if (r.isError) throw new Error(r.text.split("\n")[0].replace(/https?:\S+/g, "page").slice(0, 180));
   if (picture) {
     const bytes = Buffer.from(r.images[0]?.bytes ?? []);
