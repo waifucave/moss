@@ -50,9 +50,13 @@ describe.if(process.platform === "darwin" && process.env.CI === "true")("the run
     const noDisks = new SocketDisks({ home: temp(), ops: { guiSession: async () => false, create: async () => undefined, attach: async () => undefined, detach: async () => undefined, attached: async () => [] } });
     const conv = () => ({ enabled: true, allowUnsandboxedCommands: true, filesystem: { allowWrite: [cwd] } }) as never;
     const hook = socketDiskCommandSandbox({ disks: noDisks, home: temp() })({ id: "s", scratch: cwd, bot: "luna" }, conv)!;
-    const r = await bashThroughRuntime({ cwd, sandbox: conv(), sandboxFor: hook.sandboxFor as never, sandboxForEnded: hook.ended as never, command: "echo ran-in-the-conversation" });
+    // Check what the sandbox does even on runtimes that omit the routine sandbox label.
+    const outside = temp();
+    const r = await bashThroughRuntime({ cwd, sandbox: conv(), sandboxFor: hook.sandboxFor as never, sandboxForEnded: hook.ended as never,
+      command: `touch "${cwd}/in" && echo ran-in-the-conversation; touch "${outside}/out" 2>/dev/null && echo outside-ok || echo outside-refused` });
     expect(r.isError, r.result).toBe(false);
     expect(r.result).toContain("ran-in-the-conversation");
-    expect(r.result).toContain("[sandbox: sandboxed");
+    expect(r.result).toContain("outside-refused");
+    expect(r.result).not.toContain("outside-ok");
   }, 90_000);
 });
