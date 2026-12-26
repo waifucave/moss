@@ -69,17 +69,17 @@ describe("the command's stdin, held open for input", () => {
 function stdinExecutor(seen: { stdin: boolean[]; background: boolean[]; aborted: string[] }): ToolExecutor {
   return {
     async run(_tool, input, ctx) {
-      const { command } = input as { command: string };
+      const { command, timeoutMs } = input as { command: string; timeoutMs?: number };
       seen.stdin.push(ctx.stdin !== undefined);
       seen.background.push(ctx.background === true);
       const r = await RUN_AS_USER.run({
-        command, cwd: ctx.cwd, env: { PATH: process.env.PATH ?? "" }, timeoutMs: 60_000, signal: ctx.signal, who: { caller: ctx.as },
+        command, cwd: ctx.cwd, env: { PATH: process.env.PATH ?? "" }, timeoutMs: timeoutMs ?? (ctx.background ? 0 : 60_000), signal: ctx.signal, who: { caller: ctx.as },
         ...(ctx.stdin === undefined ? {} : { stdinPort: ctx.stdin }),
         onOutput: (t, s) => ctx.output(t, s),
       });
       if (ctx.signal.aborted) seen.aborted.push(ctx.callId);
       if (r.kind === "refused") return { output: { error: r.reason }, isError: true };
-      return { output: { stdout: r.stdout, stderr: r.stderr, code: r.kind === "exited" ? r.code : null, aborted: ctx.signal.aborted }, isError: false };
+      return { output: { stdout: r.stdout, stderr: r.stderr, code: r.kind === "exited" ? r.code : null, aborted: ctx.signal.aborted, timedOut: r.kind === "timeout" }, isError: false };
     },
   };
 }
@@ -182,6 +182,13 @@ describe("input across the link", () => {
     expect(e?.message).toBe("Laptop1's MOSS needs an update for input to a running command");
     await cluster.net.endpoint(studio.device).connect(laptop.device).then((l) => l.request("tool.cancel", { callId: "c7", session: "s_alpha" }));
     await run;
+  });
+
+  test_("a background command's explicit deadline crosses the link without an older-holder warning", async () => {
+    const { studio } = await two();
+    const r = await studio.node.tools.run("Bash", { command: "cd home/Laptop1 && sleep 3", timeout: 50 }, ctxOf("timed", { background: true }));
+    expect(r.output).toMatchObject({ timedOut: true, aborted: false });
+    expect(r.output).not.toHaveProperty("note");
   });
 
   test_("a background run reaches the executor flagged, and its output streams to the sink", async () => {

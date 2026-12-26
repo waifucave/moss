@@ -240,8 +240,17 @@ describe("a command that keeps its input open or runs in the background", () => 
     const r = await fencedExecutor({ spawner: s, home: "/Users/me", temp: temp("lane-j-exec-bg-"), os: "macos", peerSpawner: () => s }).run("Bash", { command: "cat", stdin: true, background: true }, c);
     expect(r.isError).toBe(false);
     expect(s.runs[0]!.stdinPort).toBe(port);
-    expect(s.runs[0]!.timeoutMs).toBeGreaterThan(BASH_MAX_TIMEOUT_MS * 100);
+    expect(s.runs[0]!.timeoutMs).toBe(0);
     expect(c.seen).toEqual(["stdout:a"]);
+  });
+
+  test("a peer's explicit background timeout is kept up to two hours", async () => {
+    const s = fake(done);
+    const executor = fencedExecutor({ spawner: s, home: "/Users/me", temp: temp("lane-j-exec-limit-"), os: "macos", peerSpawner: () => s });
+    for (const timeoutMs of [40, 900_000, 9_000_000]) {
+      await executor.run("Bash", { command: "echo a", background: true, timeoutMs }, ctx({ as: PEER, background: true }));
+    }
+    expect(s.runs.map(r => r.timeoutMs)).toEqual([40, 900_000, 7_200_000]);
   });
 
   test("without them nothing changes: no port, no live output hook, the default timeout, the output once at the end", async () => {

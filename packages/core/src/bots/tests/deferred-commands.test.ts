@@ -406,9 +406,10 @@ describe("the checks at the person's yes", () => {
 describe("how a running command ends", () => {
   test("TaskStop with its id stops it, and says so; another session's or an unknown id stops nothing", async () => {
     const w = await world();
-    const taskId = taskIdOf((await w.call("Bash", cmd("npm run serve"))).message)!;
+    const taskId = taskIdOf((await w.call("Bash", cmd("npm run serve", { run_in_background: true }))).message)!;
     await w.answer(w.cards()[0]!, "approve");
     await flush();
+    expect(w.jobs[0]!.job.timeoutMs).toBe(0);
     expect(await w.deferred.stopTask("b_other", taskId)).toBeNull();
     expect(await w.deferred.stopTask("b_alpha", "apr_000000000000")).toBeNull();
     expect(w.jobs[0]!.job.signal.aborted).toBe(false);
@@ -445,7 +446,19 @@ describe("how a running command ends", () => {
     await w.shutdown();
   });
 
-  test("it runs under the time limit it was given; past it, the bot is told it was ended", async () => {
+  test("a background command keeps its explicit limit through approval, capped at two hours", async () => {
+    const w = await world();
+    await w.call("PowerShell", cmd("npm run serve", { run_in_background: true, timeout: 9_000_000 }));
+    await w.answer(w.cards()[0]!, "approve");
+    await flush();
+    expect(w.jobs[0]!.job.timeoutMs).toBe(7_200_000);
+    w.jobs[0]!.done({ kind: "timeout", output: "" });
+    await flush();
+    expect(w.results()[0]!.text).toContain("time limit (2 h 0 min)");
+    await w.shutdown();
+  });
+
+  test("a foreground command keeps the approval runner's limit and reports it", async () => {
     const w = await world();
     await w.call("Bash", cmd("sleep 100000"));
     await w.answer(w.cards()[0]!, "approve");
@@ -874,7 +887,7 @@ describe("withdrawn only when the bot or its conversation goes", () => {
 
   test("the conversation deleted: its card is withdrawn and a running command of it is ended, told to no one", async () => {
     const w = await world();
-    await w.call("Bash", cmd("npm run serve"));
+    await w.call("Bash", cmd("npm run serve", { run_in_background: true }));
     await w.answer(w.cards()[0]!, "approve");
     await flush();
     await w.call("Bash", cmd("make deploy"));

@@ -44,6 +44,7 @@ const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | 
     type: "object",
     properties: {
       cmd: { type: "string", description: "The shell command to run." },
+      timeout: { type: "number", description: "Command time limit in milliseconds, up to 2 hours. Omit for no limit." },
       environment_id: ENVIRONMENT_ARG,
       workdir: { type: "string", description: "The folder to run it in (a folder of the environment it runs in); the working folder when left out." },
       shell: { type: "string", enum: ["bash", "powershell"], description: "The shell. On Windows Windows PowerShell unless bash is named (Git Bash, where Git for Windows is installed); on macOS and Linux bash, and powershell is refused." },

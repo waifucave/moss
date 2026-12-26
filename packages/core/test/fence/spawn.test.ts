@@ -2,13 +2,30 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FENCED_SPAWN_NOT_YET, hookSpawner, RUN_AS_USER, windowsHookShell, type FencedRun } from "../../src/fence/spawn";
+import { FENCED_SPAWN_NOT_YET, hookSpawner, runCommand, RUN_AS_USER, windowsHookShell, type FencedRun } from "../../src/fence/spawn";
 
 const win = process.platform === "win32";
 const base = (command: string, extra: Partial<FencedRun> = {}): FencedRun => ({
   command, cwd: realpathSync(mkdtempSync(join(tmpdir(), "moss-spawn-"))), timeoutMs: 10_000,
   env: win ? { SystemRoot: process.env.SystemRoot ?? "C:\\Windows", PATH: process.env.PATH ?? "" } : { PATH: "/usr/bin:/bin" },
   who: { caller: { kind: "plugin", pluginId: "p" }, hook: "h" }, ...extra,
+});
+
+describe("a fenced command's lifetime", () => {
+  const delayed = { shell: "none" as const, argv: [process.execPath, "-e", "await Bun.sleep(200); console.log('done')"] };
+  test("zero arms no deadline, a positive deadline still ends the same command", async () => {
+    expect(await runCommand(base("delayed", { timeoutMs: 0 }), delayed)).toMatchObject({ kind: "exited", code: 0, stdout: "done\n" });
+    expect((await runCommand(base("delayed", { timeoutMs: 40 }), delayed)).kind).toBe("timeout");
+  });
+
+  test("a stop still ends a command with no deadline", async () => {
+    const stop = new AbortController();
+    const result = await runCommand(base("waiting", {
+      timeoutMs: 0, signal: stop.signal, onOutput: () => stop.abort(),
+    }), { shell: "none", argv: [process.execPath, "-e", "console.log('ready'); await Bun.sleep(30000)"] });
+    expect(stop.signal.aborted).toBe(true);
+    expect(result).toMatchObject({ kind: "timeout", stdout: "ready\n" });
+  });
 });
 
 describe("the hook door per OS (the controller's ruling: as the plugin host)", () => {

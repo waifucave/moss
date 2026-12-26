@@ -23,6 +23,7 @@ import { pathWithin } from "./fold";
 import type { PeerWriteFolder } from "./peer-floor";
 import type { FencedRun, FencedRunResult, FencedSpawner } from "./spawn";
 import { CORE_BRAND } from "../runtime-sdk/brand";
+import { runtimeCommandTimeoutMs } from "../runtime-sdk/command-timeout";
 
 type SandboxEntry = typeof import("@waifucave/clover-agent-runtime/sandbox");
 
@@ -104,7 +105,7 @@ export function peerFolderSpawnerLinux(o: PeerFolderSpawnerOptions): FencedSpawn
       let stdout = "", stderr = "";
       try {
         const res = await e.runCommand({
-          ...inputs, command: r.command, timeoutMs: r.timeoutMs, ...(r.signal ? { signal: r.signal } : {}),
+          ...inputs, command: r.command, timeoutMs: runtimeCommandTimeoutMs(r.timeoutMs), ...(r.signal ? { signal: r.signal } : {}),
           // A command another computer keeps open for `tool.input`: the runtime's own input pipe (0.0.117), handed to the port as it starts.
           ...(r.stdinPort === undefined ? {} : { stdin: true, onSpawned: attachInput(r.stdinPort, r.stdin) }),
           // The new-match sweep, for exactly this call's roots: its temp folder and the one folder it was handed.

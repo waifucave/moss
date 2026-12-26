@@ -199,6 +199,15 @@ test("on Windows a command and an agent's terminal run as the person where the s
 });
 
 describe.skipIf(process.platform === "win32")("a session with no sandbox at its level", () => {
+  test("exec_command's explicit timeout ends the command independently of the wait for output", async () => {
+    const folder = dir(), home = dir();
+    const t = mossExecToolsFor({ mossHome: home, userHome: home, sandboxOf: () => openSandbox(), rootsOf: () => [folder] });
+    try {
+      const r = await t.exec_command(here(folder), { cmd: "sleep 3", timeout: 50, yield_time_ms: 2000 }, signal());
+      expect(r.text).toContain("ran past its time limit");
+    } finally { await t.close("s1"); }
+  });
+
   test("its command runs in any folder and takes input, and its patch lands there too", async () => {
     const folder = dir(), elsewhere = dir(), home = dir();
     const t = mossExecToolsFor({ mossHome: home, userHome: home, sandboxOf: () => openSandbox(), rootsOf: () => [folder] });
@@ -333,12 +342,12 @@ describe("on another environment, through the door", () => {
     const run = new FakeRun();
     const t = tools();
     const s: ExecSession = { id: "s1", folder: dir(), attached: door("Beta", "home/Beta/proj", run) };
-    const pending = t.exec_command(s, { cmd: "make test", workdir: "sub", yield_time_ms: 300 }, signal());
+    const pending = t.exec_command(s, { cmd: "make test", workdir: "sub", yield_time_ms: 300, timeout: 9_000_000 }, signal());
     await Bun.sleep(30);
     run.emit?.("building\n");
     const first = await pending;
     expect(run.calls).toHaveLength(1);
-    expect(run.calls[0]).toMatchObject({ name: "Bash", input: { command: "make test", workdir: "sub" } });
+    expect(run.calls[0]).toMatchObject({ name: "Bash", input: { command: "make test", workdir: "sub", timeout: 7_200_000 } });
     expect(run.calls[0]!.callId).toMatch(/^exec-s1-e1-\d+$/);
     expect(first.text).toContain("Process running with session ID");
     expect(first.text).toContain("building");
