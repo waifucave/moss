@@ -345,26 +345,45 @@ class SessionsListModel(internal val client: EngineClient) {
     suspend fun changes(id: String) = client.sessionChanges(id)
     suspend fun options(id: String) = client.sessionOptions(id)
     suspend fun setOption(id: String, change: SessionOption) = client.setSessionOption(id, change)
-    private var trail by mutableStateOf(emptyList<String>())
+    private var trail by mutableStateOf(emptyList<CodeVisit>())
     private var position by androidx.compose.runtime.mutableIntStateOf(-1)
-    fun visited(id: String) {
-        if (trail.getOrNull(position) == id) return
-        trail = (trail.take(position + 1) + id).takeLast(50)
+
+    fun visited(place: CodeVisit) {
+        val current = trail.getOrNull(position)
+        if (current == place) return
+        // Android Back can pop an overlay or the session itself without going through the drawer.
+        // Keep the place that was popped ahead of the return point, including on a deep-link launch.
+        if (current != null && place.tab == current.tab && place.panel == null &&
+            (current.panel != null && current.session == place.session || current.session != null && place.session == null)) {
+            if (trail.getOrNull(position - 1) == place) position--
+            else {
+                val inserted = trail.take(position) + place + trail.drop(position)
+                trail = inserted.takeLast(50)
+                if (inserted.size > 50) position--
+            }
+            return
+        }
+        trail = (trail.take(position + 1) + place).takeLast(50)
         position = trail.lastIndex
     }
-    fun neighbour(delta: Int): SessionRow? {
+
+    private fun nextPlace(delta: Int): Int? {
+        require(delta == 1 || delta == -1)
         var i = position + delta
         while (i in trail.indices) {
-            rows.firstOrNull { it.id == trail[i] && it.archived != true }?.let { return it }
+            val id = trail[i].session
+            if (id == null || rows.any { it.id == id && it.archived != true }) return i
             i += delta
         }
         return null
     }
-    fun travel(delta: Int): SessionRow? {
-        val next = neighbour(delta) ?: return null
-        do { position += delta } while (trail[position] != next.id)
-        return next
+    fun neighbour(delta: Int): CodeVisit? = nextPlace(delta)?.let { trail[it] }
+    fun travel(delta: Int): CodeVisit? {
+        position = nextPlace(delta) ?: return null
+        return trail[position]
     }
+    private val changesBySession = mutableMapOf<String, WorkChanges>()
+    internal fun taskChanges(id: String) = changesBySession.getOrPut(id) { WorkChanges() }
     private val recentFiles = mutableMapOf<String, List<String>>()
     fun recentFiles(id: String) = recentFiles[id].orEmpty()
     fun viewed(id: String, path: String) { recentFiles[id] = (listOf(path) + recentFiles(id)).distinct().take(12) }

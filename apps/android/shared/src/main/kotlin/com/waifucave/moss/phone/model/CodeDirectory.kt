@@ -1,5 +1,8 @@
 package com.waifucave.moss.phone.model
 
+/** A navigable place in the Code app. Sessions are looked up again when a person returns. */
+data class CodeVisit(val tab: String, val session: String? = null, val panel: String? = null)
+
 data class CodeEnvironment(val name: String, val state: String?)
 data class SessionDetail(val starter: String?, val parent: String?, val effort: String?, val agents: List<AgentRow>, val turn: TurnInfo = TurnInfo(), val prs: List<PullRequest> = emptyList())
 data class AgentRow(val id: String, val name: String, val state: String, val model: String? = null)

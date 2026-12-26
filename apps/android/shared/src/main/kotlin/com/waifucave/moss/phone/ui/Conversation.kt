@@ -633,7 +633,7 @@ fun ConversationScreen(
                                     if (work != null && "toolPreview" in offered && action.failed == false && (run == null || item.m.id in unfolded)) {
                                         ToolPictures(work, item.m, action)
                                     }
-                                    if (job != null && work != null) TextButton(onClick = { work.open(job) }) { Text("View live output") }
+                                    if (job != null && work != null && !model.reconnecting) RunningCommand(work, job)
                                     if (started != null) TextButton(onClick = { onOpenSession(started) }) { Text(started.title ?: started.untitled) }
                                 }
                             } else if (item.m.proposal != null && work != null && sessions != null) {

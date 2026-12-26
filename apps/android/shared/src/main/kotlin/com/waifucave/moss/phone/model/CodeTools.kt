@@ -40,13 +40,17 @@ enum class CodePage(val title: String) {
 
 data class TurnInfo(val mode: String = "standard", val tokens: Long? = null, val running: Long? = null, val finished: Long? = null,
     val agentTokens: Long? = null, val label: String? = null, val unread: Boolean = false,
-    val tabs: List<TerminalTab> = emptyList(), val request: PanelRequest? = null)
+    val tabs: List<TerminalTab> = emptyList(), val request: PanelRequest? = null, val repository: String? = null)
 
-data class PullRequest(val number: Long, val title: String, val url: String, val status: String, val linked: Boolean)
+data class PullRequest(val number: Long, val title: String, val url: String, val status: String, val linked: Boolean, val repo: String? = null)
 data class ChangeOverview(val repo: String?, val base: String?, val branch: String, val added: Long, val removed: Long,
     val uncommitted: Long, val canCreate: Boolean, val prs: List<PullRequest>)
 
 data class PhoneControls(val features: Set<String> = emptySet(), val privateChats: Set<String> = emptySet())
+
+internal fun repositoriesForSession(info: TurnInfo?, changes: ChangeOverview?): List<String> =
+    (listOfNotNull(info?.repository, changes?.repo) + changes?.prs.orEmpty().mapNotNull { it.repo })
+        .filter { it.isNotBlank() }.distinct()
 
 data class ProjectInfo(val id: String, val name: String, val computer: String, val root: String, val pinned: Boolean = false,
     val finished: Boolean = false, val offline: Boolean = false, val goal: String = "", val instructions: String = "",

@@ -179,7 +179,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             o["terminals"].arr().mapNotNull { t ->
                 TerminalTab(t["id"].str() ?: return@mapNotNull null, clean(t["title"].str().orEmpty()), t["running"].bool() == true, t["away"].bool() == true)
             }, o["shows"]?.let { s -> PanelRequest(s["n"].long() ?: return@let null, s["what"].str() ?: return@let null,
-                s["tab"].str(), s["path"].str(), s["url"].str()) })
+                s["tab"].str(), s["path"].str(), s["url"].str()) }, o["repository"].str()?.let(clean))
     }
     override suspend fun turnInfo(id: String) = info(call("session.get", p("id" to id))["session"])
     override suspend fun dismissQuestion(id: String, seq: Long) {
@@ -191,7 +191,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val line = listOfNotNull(o["state"].str(), o["checks"].str(), counts?.let {
             "${it["done"].long()}/${it["total"].long()} checks · ${it["failed"].long()} failed"
         }).joinToString(" · ")
-        return PullRequest(n, clean(o["title"].str().orEmpty()), o["url"].str() ?: return null, clean(line), o["linked"].bool() == true)
+        return PullRequest(n, clean(o["title"].str().orEmpty()), o["url"].str() ?: return null, clean(line), o["linked"].bool() == true, o["repo"].str()?.let(clean))
     }
     override suspend fun overview(id: String): ChangeOverview {
         val o = call("session.changes", p("id" to id))

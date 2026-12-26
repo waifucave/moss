@@ -25,7 +25,8 @@ internal suspend fun <T> workReply(read: suspend () -> T): T? =
     catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
 /** Shared only by the open session's conversation and its sheet. Output never goes in the index. */
-internal class WorkBoard(val id: String, val client: EngineClient, private val scope: CoroutineScope) {
+internal class WorkBoard(val id: String, val client: EngineClient, private val scope: CoroutineScope,
+                         val changes: WorkChanges = WorkChanges()) {
     var list by mutableStateOf<SessionWork?>(null)
     var jump by mutableStateOf<Long?>(null)
     var finished by mutableStateOf(emptyList<WorkRow>())
@@ -39,10 +40,11 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
         val n = ++reading
         val got = workReply { client.work(id) }
         if (reading == n) {
-            val wasRunning = list?.tasks?.filter { it.running }?.map { it.id }.orEmpty()
             if (got != null) {
-                val completed = got.tasks.filter { it.id in wasRunning && !it.running }
-                finished = (completed + finished).distinctBy { it.id }.filter { ended -> got.tasks.any { it.id == ended.id && !it.running } }.take(8)
+                val completed = changes.update(got)
+                val present = got.tasks.filter { it.state == "done" || it.state == "failed" }.associateBy { it.id }
+                finished = (finished + completed).distinctBy { it.id to it.startedAt }
+                    .mapNotNull { old -> present[old.id]?.takeIf { old.startedAt == it.startedAt } }
             }
             list = got
         }
@@ -75,10 +77,13 @@ internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions
                          openSession: (SessionRow) -> Unit): WorkBoard? {
     if (row == null || sessions == null || row.chat || row.sideOf != null) return null
     val scope = rememberCoroutineScope()
-    val board = remember(row.id, sessions) { WorkBoard(row.id, sessions.client, scope) }
+    val board = remember(row.id, sessions) { WorkBoard(row.id, sessions.client, scope, sessions.taskChanges(row.id)) }
     val front = inFront() && !reconnecting
+    DisposableEffect(board, front) {
+        onDispose { if (front) board.changes.leave(System.currentTimeMillis()) }
+    }
     val last = if (row.waiting == null) null else actions.lastOrNull { it.action != null }?.id
-    LaunchedEffect(board, front, row.waiting, row.status, last) {
+    LaunchedEffect(board, front, sessions.connection, row.waiting, row.status, last) {
         if (front) {
             if (board.list != null) delay(250)
             board.refresh()
@@ -214,6 +219,25 @@ private fun TaskStatus(row: WorkRow) {
     }
     val duration = ThinkingBlock.duration(((row.endedAt ?: fixed ?: now) - row.startedAt.coerceAtLeast(0)).coerceAtLeast(0))
     Text(if (row.running || row.endedAt != null) row.detail + " · " + duration else row.detail, color = MossTheme.colors.secondary)
+}
+
+@Composable
+internal fun RunningCommand(board: WorkBoard, job: WorkRow) {
+    var visible by remember(job.id) { mutableStateOf(false) }
+    var command by remember(board.id, job.id, job.startedAt) { mutableStateOf<String?>(null) }
+    val read = visible && inFront() && board.pages.isEmpty()
+    LaunchedEffect(read, job.id, job.startedAt) {
+        if (read && command == null) {
+            command = workReply { board.client.taskPrint(board.id, job.id).command }?.takeIf { it.isNotBlank() }
+        }
+    }
+    Column(Modifier.fillMaxWidth().trackVisibility { visible = it }) {
+        SelectionContainer {
+            Text(command ?: job.title, style = MossType.line.copy(fontFamily = FontFamily.Monospace),
+                modifier = Modifier.testTag("running-command"))
+        }
+        TextButton(onClick = { board.open(job) }) { Text("View live output") }
+    }
 }
 
 @Composable

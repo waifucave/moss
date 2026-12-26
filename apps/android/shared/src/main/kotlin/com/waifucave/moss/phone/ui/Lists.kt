@@ -661,6 +661,7 @@ fun SessionsScreen(
     bar: TabBarModel? = null,
     startOpen: Boolean = false,
     selectedSession: String? = null,
+    returnTo: ((com.waifucave.moss.phone.model.CodeVisit) -> Unit)? = null,
     client: EngineClient? = null, onProject: (SessionRow) -> Unit = {},
     onNewProject: (() -> Unit)? = null,
     shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
@@ -767,12 +768,11 @@ fun SessionsScreen(
                                     if (onNewProject != null) DropdownMenuItem({ Text("New project") }, { more = false; onNewProject() })
                                     DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
                                     HorizontalDivider()
-                                    listOf(-1 to "Previous session", 1 to "Next session").forEach { (delta, title) ->
-                                        val next = model.neighbour(delta)
-                                        if (next != null) DropdownMenuItem({ Text(title) }, {
+                                    if (returnTo != null) listOf(-1 to "Go back", 1 to "Go forward").forEach { (delta, title) ->
+                                        if (model.neighbour(delta) != null) DropdownMenuItem({ Text(title) }, {
                                             more = false
-                                            model.travel(delta)?.let { scope.launch { drawer.close() }; onOpen(it) }
-                                        })
+                                            model.travel(delta)?.let { scope.launch { drawer.close() }; returnTo(it) }
+                                        }, modifier = Modifier.testTag(if (delta == -1) "go-back" else "go-forward"))
                                     }
                                     val features = model.client.code.controls.collectAsState().value.features
                                     listOfNotNull(CodePage.Projects, CodePage.Routines, CodePage.Memory, CodePage.Usage,

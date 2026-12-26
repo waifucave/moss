@@ -65,10 +65,25 @@ class CodeFoldersTest {
         val sessions = com.waifucave.moss.phone.vm.SessionsListModel(FakeEngineClient())
         sessions.load()
         val rows = sessions.rows.filter { it.archived != true }
-        rows.take(3).forEach { sessions.visited(it.id) }
-        assertEquals(rows[1], sessions.travel(-1))
-        assertEquals(rows[2], sessions.neighbour(1))
-        sessions.visited(rows[0].id)
+        val visits = rows.take(3).map { CodeVisit("Home", it.id) }
+        visits.forEach(sessions::visited)
+        assertEquals(visits[1], sessions.travel(-1))
+        assertEquals(visits[2], sessions.neighbour(1))
+        sessions.visited(visits[0])
+        assertNull(sessions.neighbour(1))
+    }
+
+    @Test fun systemBackAndForwardRememberPagesAsWellAsSessions() = runBlocking {
+        val sessions = com.waifucave.moss.phone.vm.SessionsListModel(FakeEngineClient())
+        sessions.load()
+        val canvas = CodeVisit("Canvas")
+        val chat = CodeVisit("Canvas", sessions.rows.first { it.archived != true }.id)
+        val settings = chat.copy(panel = "settings")
+        listOf(canvas, chat, settings, chat, canvas).forEach(sessions::visited)
+        assertEquals(chat, sessions.travel(1))
+        assertEquals(settings, sessions.travel(1))
+        assertEquals(chat, sessions.travel(-1))
+        sessions.visited(CodeVisit("Environments"))
         assertNull(sessions.neighbour(1))
     }
 

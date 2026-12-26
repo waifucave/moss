@@ -54,6 +54,12 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
     var editing by remember { mutableStateOf(false) }
     var folded by remember { mutableStateOf(emptySet<String>()) }
     var options by remember { mutableStateOf<SessionOptions?>(null) }
+    var repositories by remember(board) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(board, row.branch, row.changes, row.updatedAt, sessions.connection) {
+        val info = workReply { board.client.code.turnInfo(row.id) }
+        val changes = workReply { board.client.code.overview(row.id) }
+        repositories = repositoriesForSession(info, changes)
+    }
     var outputs by remember { mutableStateOf<SessionOutputs?>(null) }
     var panel by remember { mutableStateOf<CodeAction?>(null) }
     val agents = sessions.rows.filter { (it.parent == board.id || it.startedBy == board.id) && it.archived != true && it.sideOf == null }
@@ -117,8 +123,14 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
             }
             if (key in folded) continue
             when (key) {
-                "environment" -> item { ListItem(headlineContent = { Text(row.computer) },
-                    supportingContent = { Text(listOfNotNull(row.root, row.branch).joinToString(" · ")) }) }
+                "environment" -> {
+                    item { ListItem(headlineContent = { Text(row.computer) },
+                        supportingContent = { Text(listOfNotNull(row.root, row.branch).joinToString(" · ")) }) }
+                    if (repositories.isNotEmpty()) item { WorkHeading("Repositories") }
+                    items(repositories) { repo ->
+                        SelectionContainer { Text(repo, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
+                    }
+                }
                 "agents" -> items(agents) { agent -> ListItem(headlineContent = { Text(agent.title ?: agent.untitled) },
                     supportingContent = { Text(agent.word.orEmpty()) }, modifier = Modifier.clickable { open(agent) }) }
                 "connectors" -> {
