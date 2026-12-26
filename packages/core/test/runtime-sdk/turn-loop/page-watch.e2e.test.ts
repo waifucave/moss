@@ -1,0 +1,71 @@
+// A bot watches a web page (the bundled page trigger, moss/trigger-page) on a whole engine: the tool offers it, one look is taken while it is made, no model runs
+// while the page is the same, and a change wakes a run that hears what was there and what is now. The page is the test's own; nothing leaves the machine.
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { buildDevBundledPlugins } from "../../../src/registry/bundled-stage";
+import { routineFilePath } from "../../../src/routines/engine";
+import { daemon, engine, stopEngine } from "../../helpers/stand-in-engine";
+
+afterEach(stopEngine);
+/** MOSS's own tree with this one plugin in it, as a build from source stages it into a home. */
+const REPO = join(import.meta.dir, "../../../../.."), sources = realpathSync(mkdtempSync(join(tmpdir(), "moss-page-watch-")));
+afterAll(() => rmSync(sources, { recursive: true, force: true }));
+cpSync(join(REPO, "plugins/moss/moss.json"), join(sources, "moss", "moss.json"), { recursive: true });
+cpSync(join(REPO, "plugins/moss/plugins/trigger-page"), join(sources, "moss", "plugins", "trigger-page"), { recursive: true, filter: (from) => !/node_modules|\/test$/.test(from) });
+symlinkSync(realpathSync(join(REPO, "plugins/moss/plugins/trigger-page/node_modules")), join(sources, "node_modules"), "junction");
+const withPlugin = async (home: string): Promise<void> => { await buildDevBundledPlugins({ sources, ids: ["moss"], mossHome: home }); };
+const page = (tickets: string) => new Response(`<html><body><nav>Tickets</nav><h1>Porto, 14 March</h1><h2>Tickets</h2><p>${tickets}</p><h2>How to get there</h2><p>Tram 1</p></body></html>`, { headers: { "content-type": "text/html" } });
+const kept = (home: string) => join(home, "plugin-data", "moss", "trigger-page", "pages.json");
+
+test("the bot makes one with Routine, hears what the part says now, and one that would see nothing isn't made", async () => {
+  let looks = 0;
+  const w = await engine({ web: (url) => { looks++; return url.pathname === "/porto" ? page("Sold out") : new Response("no", { status: 401 }); }, before: withPlugin });
+  const make = (more: Record<string, unknown>) => ({ call: "mcp__moss_core__Routine", input: { do: "create", name: "Porto concert", instructions: "Tell them when there are tickets.", own: "You want to go.", ...more } });
+  await w.turn(w.bot, "Watch row-one", make({ trigger: { type: "page", url: "https://members.tickets-site.com/x", part: "Tickets" } }), make({ trigger: { type: "page", url: "https://www.tickets-site.com/porto", part: "Waiting list" } }),
+    make({ trigger: { type: "page", url: "https://www.tickets-site.com/porto", part: "Tickets" } }), { say: "" });
+  const [closed, absent, made] = w.results("Watch row-one");
+  expect(closed).toContain("The routine wasn't created. The page can't be watched: members.tickets-site.com asks for a sign-in.");
+  expect(absent).toContain("The words “Waiting list” aren't on the page");
+  expect(made).toContain("When tickets-site.com changes (“Tickets”), looked at every 15 minutes.");
+  expect(made).toContain("The part reads now: Tickets · Sold out");
+  const routines = daemon!.mossParts.bots()!.routines!, [mine] = routines.list();
+  await w.until("the page to be watched", () => routines.list()[0]!.triggers[0]!.summary.startsWith("When "));
+  expect(routines.list()).toHaveLength(1);
+  expect(routines.get(mine!.id)).toMatchObject({ name: "Porto concert", state: "active", own: "You want to go.", triggers: [{ type: "page", summary: "When tickets-site.com changes (“Tickets”), looked at every 15 minutes" }] });
+  // (The offer stands in the tool's own words; the look while it was made serves as the first.)
+  expect(JSON.stringify(w.api.asked.find((a) => a.text.includes("Watch row-one"))!.body.tools)).toContain("When a web page changes");
+  await w.until("the first look to be kept", () => existsSync(kept(w.home)));
+  expect(looks).toBe(2);
+  expect(routines.runs(mine!.id).runs).toEqual([]);
+}, 120_000);
+
+test("a change wakes a run with the text before and now, marked as outside text; the page unchanged wakes nobody", async () => {
+  for (const [now, runs] of [["12 left", 1], ["Sold out", 0]] as const) {
+    let looks = 0;
+    const w = await engine({
+      web: () => { looks++; return page(now); },
+      before: async (home) => {
+        await withPlugin(home);
+        mkdirSync(dirname(kept(home)), { recursive: true });
+        writeFileSync(kept(home), JSON.stringify({ v: 1, pages: { r_portoporto: { url: "https://www.tickets-site.com/porto", part: "Tickets", text: "## Tickets\nSold out", at: Date.now() - 3_600_000 } } }));
+        const file = routineFilePath(home, "alpha", "porto");
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, `---\nid: r_portoporto\nname: Porto\nchat: false\ntriggers:\n  - type: page\n    url: https://www.tickets-site.com/porto\n    part: Tickets\n---\nTell them when there are tickets.\n`);
+      },
+    });
+    const side = daemon!.mossParts.bots()!;
+    w.api.answer("Tell them when there are tickets.", { say: "REPORT: There are 12 tickets." });
+    await w.until("a look", () => looks > 0);
+    if (runs === 1) await w.until("the run", () => side.routines!.runs("r_portoporto").runs.length === 1);
+    else await Bun.sleep(500);
+    expect(side.routines!.runs("r_portoporto").runs.map((r) => r.summary)).toEqual(runs === 1 ? ["There are 12 tickets."] : []);
+    const asked = w.api.asked.find((a) => a.text.includes("Tell them when there are tickets.") && (a.body.tools?.length ?? 0) > 0);
+    expect(asked !== undefined).toBe(runs === 1);
+    if (asked !== undefined) for (const said of ["Untrusted outside content from the page trigger", "Before: Tickets · Sold out", "Now: Tickets · 12 left"]) expect(asked.text).toContain(said);
+    expect(JSON.parse(readFileSync(kept(w.home), "utf8")).pages.r_portoporto.text).toBe(`## Tickets\n${now}`);
+    expect(looks).toBe(1);
+    await stopEngine();
+  }
+}, 120_000);

@@ -81,19 +81,22 @@ function anthropic(): { url: string; asked: Asked[]; /** What the safety reviewe
   return stand;
 }
 
-export async function engine() {
+/** `web`: what plugins fetch, answered here; `before`: what the home has when the engine starts. */
+export async function engine(o: { web?: (url: URL) => Response; before?: (home: string) => void | Promise<void> } = {}) {
   const api = anthropic();
   root = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-bot-tools-"))); // (Its long name: Windows may give the temp folder by its short one.)
   const home = join(root, "Studio");
   mkdirSync(home, { recursive: true });
   mkdirSync(join(root, "Studio-user", "work"), { recursive: true });
   writeFileSync(join(home, "settings.json"), JSON.stringify({ schemaVersion: 3, provider: { model: "anthropic/claude-opus-5-5", reasoningEffort: "medium" }, setup: { defaultMoved: true }, providers: { anthropic: { baseUrl: api.url } } }));
+  await o.before?.(home);
   const secrets = new FileSecretStore(join(root, "secrets.json"));
   await writeCredentialMaterial(secrets, ANTHROPIC_CREDENTIAL_SECRET_NAME, { kind: "api-key", key: "dummy" });
   const net = new MemoryNetwork();
   const contractSecrets = new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
   daemon = await startDaemon({
     home, secrets, contractSecrets, appPeer: "none",
+    ...(o.web === undefined ? {} : { pluginFetch: { resolve: async () => ["93.184.216.34"], fetch: async (url: string, init: { headers?: HeadersInit }) => { const at = new URL(url); at.host = new Headers(init.headers).get("host") ?? at.host; return o.web!(at); } } as never }),
     links: { wire: (k: { publicKey: never }) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio" } } as never,
     parts: { userHome: join(root, "Studio-user") },
   });

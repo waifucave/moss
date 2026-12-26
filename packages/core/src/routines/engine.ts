@@ -189,6 +189,10 @@ export interface RoutineEngineOptions {
     /** A schedule or a webhook, which this engine keeps itself: an enabled routine here uses that type, or no longer does. The plugin that adds the
      *  type runs only while one does; no fire waits for it. */
     uses?(type: string, routine: string, on: boolean): void;
+    /** The types a bot may name in `Routine`, with their fields as the plugin describes them; whether one can work; and what one says of itself, armed. */
+    offered?(): { type: string; title: string; fields?: Record<string, unknown> }[];
+    check?(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }>;
+    onSaid?(fn: (routine: string, said: { summary?: string; why?: string }) => void): () => void;
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */
   watchFiles?: boolean;
@@ -294,6 +298,9 @@ export class RoutineEngine {
   readonly #skippedWhileRunning = new Map<string, { count: number; why: string }>();
   /** When a plugin's trigger started each routine's runs in the last hour. */
   readonly #pluginFires = new Map<string, number[]>();
+  /** What a plugin's trigger says of itself for a routine here: in words, or why it doesn't work. */
+  readonly #triggerSaid = new Map<string, { summary?: string; why?: string }>();
+  #offSaid: (() => void) | undefined;
   readonly #asking = new Set<string>();
   readonly #changes = new Listeners<{ bot?: string }>();
   #state: EngineState;
@@ -315,6 +322,11 @@ export class RoutineEngine {
     if (this.#started) return;
     this.#started = true;
     mkdirSync(this.#files(), { recursive: true });
+    this.#offSaid = this.#o.pluginTriggers?.onSaid?.((routine, said) => {
+      this.#triggerSaid.set(routine, said);
+      const l = this.#loaded.get(routine);
+      if (l !== undefined) this.#changes.emit({ bot: l.bot });
+    });
     await this.rescan({ catchUp: true });
     // What waited for the internet when the engine stopped: run now, or when the connection is back.
     for (const [id, owed] of Object.entries(this.#state.waiting ?? {})) {
@@ -348,6 +360,7 @@ export class RoutineEngine {
     if (this.#rescan) this.#o.clock.clearTimeout(this.#rescan);
     if (this.#debounce) this.#o.clock.clearTimeout(this.#debounce);
     this.#offBots?.();
+    this.#offSaid?.();
     this.#offSleep?.();
     this.#offSleep = undefined;
     for (const l of this.#loaded.values()) this.#disarm(l);
@@ -689,6 +702,10 @@ export class RoutineEngine {
     await this.#o.bots.note?.(bot, "Routine paused", `Paused the routine "${name}": ${why}`);
     return this.get(id)!;
   }
+
+  /** The triggers plugins add that a bot may give a routine, and whether one can work, asked before its file is written. */
+  triggersOffered(): { type: string; title: string; fields?: Record<string, unknown> }[] { return this.#o.pluginTriggers?.offered?.() ?? []; }
+  async checkTrigger(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }> { return await this.#o.pluginTriggers?.check?.(type, fields) ?? {}; }
 
   /** Reads every file again. With `catchUp`, missed fires follow the missed-run rule. */
   async rescan(opts: { catchUp?: boolean; wake?: boolean } = {}): Promise<void> {
@@ -1212,9 +1229,10 @@ export class RoutineEngine {
     return {
       id: l.routine.id, name: l.routine.name.slice(0, 200), bot: l.bot, computer: this.#o.computer,
       file: `home/${this.#o.computer}/.moss/routines/${botSegment(l.bot)}/${basename(l.path)}`,
-      triggers: l.routine.triggers.map((t) => (t.type === "webhook" && !this.webhooksAvailable() ? { type: "webhook", summary: WEBHOOK_NOT_AVAILABLE_NOTE } : triggerSummary(t))),
+      triggers: l.routine.triggers.map((t) => (t.type === "webhook" && !this.webhooksAvailable() ? { type: "webhook", summary: WEBHOOK_NOT_AVAILABLE_NOTE }
+        : t.type !== "schedule" && t.type !== "webhook" && this.#triggerSaid.get(l.routine.id)?.summary !== undefined ? { type: t.type, summary: this.#triggerSaid.get(l.routine.id)!.summary! } : triggerSummary(t))),
       level: l.level, state: off === undefined ? l.state : "paused",
-      ...(off === undefined ? {} : { pausedWhy: off.slice(0, 300) }),
+      ...(off === undefined ? l.state === "active" && this.#triggerSaid.get(l.routine.id)?.why !== undefined ? { pausedWhy: `Nothing starts it now: ${this.#triggerSaid.get(l.routine.id)!.why!}`.slice(0, 300) } : {} : { pausedWhy: off.slice(0, 300) }),
       ...(onceOf(l.routine) === undefined ? {} : { once: true as const }), ...(l.routine.chat === true ? { chat: true as const } : {}),
       ...(l.routine.own === undefined ? {} : { own: l.routine.own }), ...(how === undefined || how.runs === 0 ? {} : { lately: { runs: how.runs, brought: how.brought } }),
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),
