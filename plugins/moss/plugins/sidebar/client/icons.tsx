@@ -18,6 +18,7 @@ export const IconTalks = iconComponent("waveform", 16, "cl-sidebar-icon");
 export const IconWaits = iconComponent("clock", 14, "cl-sidebar-icon");
 export const IconOffline = iconComponent("cloud-off", 16, "cl-sidebar-icon");
 export const IconChevronDown = iconComponent("chevron-down", 12, "cl-sidebar-icon");
+export const IconAccountChevron = iconComponent("chevron-down", 10.5, "cl-sidebar-icon");
 export const IconChevronRight = iconComponent("chevron-right", 12, "cl-sidebar-icon");
 export const IconPullRequest = iconComponent("pull-request", 14, "cl-sidebar-icon");
 export const IconBranch = iconComponent("branch", 14, "cl-sidebar-icon");

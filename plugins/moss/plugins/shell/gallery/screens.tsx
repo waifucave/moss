@@ -456,6 +456,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-long-names": ".cl-session",
   "polish-long-names-files": ".cl-files",
   "polish-sidebar-kept": ".cl-sidebar",
+  "look-update": ".cl-sidebar__update", "look-update-waiting": ".cl-sidebar__update", "look-account-least": ".cl-sidebar__account-plan",
   "polish-sidebar-least": ".cl-sidebar",
   "polish-frames": ".cl-window__panel",
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", "session-environment": ".cl-composer", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
@@ -716,9 +717,13 @@ const noted = (id: string, text: string, asks: boolean): ScreenConfig => {
     },
   };
 };
+const LONG_PERSON = "Alexandra Montgomery-Fairweather";
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: { ...code(["session"], LONG_ITEMS), bell: [{ id: "agent-lint", title: "Lint warnings", minutes: 6 }] } },
   { id: "owner-files", title: "Like the annotated shot: the files panel open", notes: "1512 × 950. The conversation beside the files panel, no file open; the sidebar's material and the title bar's blur are what the annotations point at.", config: code(["files"], LONG_ITEMS) },
+  ...([["update", "An update to install, over the account and its plan", { state: "ready" }], ["update-waiting", "The update waits for an agent", { state: "waiting", agents: 1, bots: 0 }]] as const).map(([id, title, update]) => (
+    { id: `look-${id}`, title, notes: "1512 × 950. At the foot of the sidebar: the update's row, the line, the person's name with the plan's word, and the ring of what is used of it.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, answers: { "app.update": () => update } } } })),
+  { id: "look-account-least", title: "A long name and a plan in the narrowest sidebar", notes: "1512 × 950. The name fades out; the plan's word and the ring stay whole.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, accountName: LONG_PERSON, settings: { sidebarWidth: 200 } } } },
   { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: LOOK_TABS },
   { id: "look-tab-cross", title: "The pointer on another session's tab", notes: "1512 × 950. The tab under the pointer shows its cross too, at the place the open one has it; no tab and no name moves.", config: withAct(LOOK_TABS, { kind: "hover", target: '.cl-tab[data-tab="session-docs"] .cl-tab__close' }) },
   { id: "look-tab-cross-panel", title: "The pointer on another tab of the panel", notes: "1512 × 950. The same in the panel's row.", config: withAct(LOOK_TABS, { kind: "hover", target: '.cl-panel-tabs .cl-tab:not([data-active]) .cl-tab__close' }) },
@@ -1039,7 +1044,6 @@ const LONG_ROOM: SessionView = {
 };
 /** The run's computer is the long one too ("on <computer>" in a tool line). */
 const LONG_ITEMS_ROOM: readonly ConversationItem[] = JSON.parse(JSON.stringify(CODE_ITEMS).replaceAll('"Studio"', JSON.stringify(LONG_RUNS_ON)));
-const LONG_PERSON = "Alexandra Montgomery-Fairweather";
 const longRoom = (panels: string[]): ScreenConfig => ({
   start: { route: { route: "agent", params: { session: LONG_ROOM.id } }, panels, tabs: [LONG_ROOM.id] },
   world: {
