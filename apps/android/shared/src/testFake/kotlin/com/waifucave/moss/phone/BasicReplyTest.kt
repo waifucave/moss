@@ -24,6 +24,7 @@ import com.waifucave.moss.phone.ui.MarkdownParser
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.ReplyPiece
 import com.waifucave.moss.phone.ui.replyPieces
+import com.waifucave.moss.phone.ui.said
 import com.waifucave.moss.phone.ui.basicPart
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlin.math.abs

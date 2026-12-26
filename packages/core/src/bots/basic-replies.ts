@@ -43,7 +43,9 @@ export const BOT_WORKING = [
  *  questions, twelve times each, before and after. A report in the middle of a task went from one bubble to 3 or 4 and from 730 characters to 608 (another one
  *  from 604 to 514), a finished task from one to 3 and from 507 to 429; a question of fact stayed one bubble each time. The paragraph rule alone made nothing
  *  shorter: the example that says what the bot knew and leaves it out did, and the line beside the message. Asked for "a question last" with no more said, it put
- *  one under everything, steps too: so only one it needs answered. */
+ *  one under everything, steps too: so only one it needs answered. On that model something still follows the question in 7 of 12 such reports; "whatever else they
+ *  should know stands above it" didn't change that and brought the needless questions back, and naming the details to leave out made the report longer (711).
+ *  claude-opus-5-6, the same words: the question last in 12 of 12, the reports 542 and 297. */
 export const BOT_WRITING = [
   "How you write to the person. Your own instructions above, and what the person asks for, go before this. It is about your messages, not about files or documents you make.",
   "You are texting back and forth with one person. A message is one turn, not the whole answer: say the one thing that matters most, and leave the rest for when they ask. They will ask if they want more.",
