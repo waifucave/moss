@@ -9,7 +9,7 @@ import { PAUSED_MID_ACT } from "../../packages/core/src/runtime-sdk/turn-loop/he
 import { callTurn, clickTree, fail, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 
-export const STOP_CLICK_STEP = "Stop pressed in the conversation while a script clicks in a loop: the window's count of its clicks stands still from then on, and the next call works; pausing the bots ends a bot's clicking the same way, and it reads that it was paused once they are let go again (Linux; a Mac with MOSS Screen, there also a held key)";
+export const STOP_CLICK_STEP = "Stop pressed in the conversation while a script clicks in a loop: the window's count of its clicks stands still from then on, and the next call works; pausing the bots ends a bot's clicking the same way, and it reads that it was paused once they are let go again; an area of the screen a session keeps is let go with its turn (Linux; a Mac with MOSS Screen, there also a held key)";
 
 const FIXTURES = resolve(import.meta.dir, "fixtures", "click-counter");
 const FIND = "const lineOf = (list, words) => { const line = list.split('\\n').find((text) => words.test(text)); const number = line && /^\\s*[~+]?\\s*(\\d+)\\s/.exec(line); if (!number) throw new Error('not in the list: ' + words + '\\n' + list.slice(0, 600)); return Number(number[1]); };";
@@ -46,6 +46,8 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
   // Five a second at most: two minutes of them, had nothing ended the call.
   const loop = (mark: string) => `${FIND} const app = await cua.getApp(${JSON.stringify(program)}); const at = lineOf(await app.getAXState({ emit: false, disableDiffing: true }), /button[^\\n]*Count me/i); for (let i = 0; i < 600; i++) { await app.click(at); await new Promise((r) => setTimeout(r, 200)); } nodeRepl.write("${mark} RAN TO ITS END");`;
   const call = (text: string, input: Record<string, unknown>) => `${text} ${JSON.stringify(input)}`;
+  /** A card is answered for this session, where it can be. */
+  const forSession = (card: unknown): string => ((card as { options: { id: string }[] }).options.some((o) => o.id === "session") ? "session" : "refuse");
   const lines: string[] = [];
   let row = "";
   try {
@@ -59,7 +61,7 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     const stopped = async (what: string, mark: string, code: string, count: () => number, atLeast: number, rest?: number): Promise<string> => {
       await toSessionTab(ctx);
       const before = count();
-      const turn = ctx.answerTurn!(session, call("ACCEPTANCE-CALL js", { code, timeout_ms: 180_000 }), 150_000, (card) => ((card as unknown as { options: { id: string }[] }).options.some((o) => o.id === "session") ? "session" : "refuse")).then(() => undefined, (e: unknown) => e as Error);
+      const turn = ctx.answerTurn!(session, call("ACCEPTANCE-CALL js", { code, timeout_ms: 180_000 }), 150_000, forSession).then(() => undefined, (e: unknown) => e as Error);
       await until(`${what} to be under way`, scaled(30_000), () => (count() - before >= atLeast ? true : undefined), async () => `counted ${count() - before}; ${JSON.stringify(ctx.requests().at(-1)?.toolResult ?? "no result yet").slice(0, 400)}`);
       await clickTree(ctx.cdp, "Stop", ".cl-composer__stop");
       const pressed = Date.now(), then = count();
@@ -84,6 +86,14 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
       const held = () => (seen().held === true ? 1 : 0);
       lines.push(await stopped("a held key", "HELD", 'await cua.screen.pressKey("x", { durationMs: 10000 }); nodeRepl.write("HELD RAN TO ITS END");', held, 1, 0));
     }
+
+    // An area of the screen that a session keeps for its pictures is kept through a turn and let go with it: MOSS says when the session is done with the screen.
+    const look = async (code: string) => (await callTurn(ctx, session, "js", { code }, { answer: forSession })).result.text.replace(/\s+/g, " ");
+    const kept = await look("await cua.screen.getScreenshot({ area: [40, 40, 300, 200], lock: true }); await cua.screen.getScreenshot();");
+    if ((kept.match(/Area \[40,40,300,200\] locked on display/g) ?? []).length !== 2) fail(`an area kept for a turn: js said ${kept.slice(0, 500)}`);
+    const whole = await look("await cua.screen.getScreenshot();");
+    if (!/Area unlocked \(screen use ended\)\. Whole display/.test(whole)) fail(`the turn after it: js said ${whole.slice(0, 500)}`);
+    lines.push("an area of the screen kept for a session's pictures: kept for its whole turn, let go when the turn ended");
 
     // The bots paused while one clicks.
     const before = seen().clicks;
