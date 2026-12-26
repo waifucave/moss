@@ -1194,6 +1194,46 @@ public actor FakeEngineClient: EngineClient {
     private var pinnedAnswers = [AnswerPins.Pin]()
     private var sectionOrder = ""
     private var privateChats: [String] = []
+    private var sampleProject = ProjectInfo(id: "c3", name: "Shop", computer: "Studio", root: "home/Studio/shop", backend: "moss-code")
+    private var instructionEdits: [String: String] = [:]
+    public func codeProjects() async throws -> ProjectList {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return ProjectList(projects: [sampleProject])
+    }
+    public func codeProject(_ id: String) async throws -> ProjectPage {
+        guard scenario == .work, id == sampleProject.id else { throw SessionPanelUnavailable() }
+        let members = sessionList.filter { $0.id == id || $0.codingProject?.id == id }.map {
+            ProjectPage.Member(id: $0.id, computer: $0.computer, status: $0.status.rawValue, title: $0.title, archived: $0.archived)
+        }
+        return ProjectPage(project: sampleProject, sessions: members, suggestions: [.init(title: "Review", text: "Check the latest changes.")])
+    }
+    public func editProject(_ original: ProjectInfo, to updated: ProjectInfo) async throws {
+        guard sampleProject.id == original.id else { throw SessionPanelUnavailable() }
+        _ = try updated.patch(from: original)
+        sampleProject = updated
+    }
+    public func openMember(_ id: String, session: String) async throws {
+        guard try await codeProject(id).sessions.contains(where: { $0.id == session }) else { throw SessionPanelUnavailable() }
+    }
+    public func moveMember(_ session: String, to project: String?) async throws {
+        guard project == nil || project == sampleProject.id, session != sampleProject.id,
+              let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionPanelUnavailable() }
+        sessionList[i].codingProject = project.map { CodingProject(id: $0, name: sampleProject.name) }
+        emit(.sessionChanged(sessionList[i]))
+    }
+    public func tellMembers(_ id: String, words: String, message: String) async throws -> ProjectDelivery {
+        let members = try await codeProject(id).sessions.filter { $0.archived != true }
+        return ProjectDelivery(told: members.count, missed: [])
+    }
+    public func instructionFolders() async throws -> AgentInstructions {
+        AgentInstructions(projects: [.init(project: sampleProject.root, name: sampleProject.name, notes: ["MEMORY.md"])])
+    }
+    public func instructionText(project: String?, note: String?) async throws -> String {
+        instructionEdits[(project ?? "") + "/" + (note ?? "")] ?? ""
+    }
+    public func saveInstructions(project: String?, note: String?, text: String?) async throws {
+        instructionEdits[(project ?? "") + "/" + (note ?? "")] = text
+    }
     public func exportMessages(_ id: String) async throws -> [ChatMessage] { conversations[id] ?? [] }
     public func nextMessages(_ id: String) async throws -> [String] {
         guard scenario == .work, id == "c3" else { return [] }

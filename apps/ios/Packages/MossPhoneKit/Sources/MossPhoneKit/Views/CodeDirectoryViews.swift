@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum DirectoryPlace: String, Identifiable {
+    case projects = "Projects", instructions = "Instructions and memory"
     case archive = "Earlier conversations", outside = "From other agents", usage = "Usage"
     var id: String { rawValue }
 }
@@ -15,6 +16,8 @@ struct DirectorySheet: View {
         NavigationStack {
             Group {
                 switch place {
+                case .projects: CodeProjects(client: client, sessions: sessions) { row in dismiss(); pick(row) }
+                case .instructions: CodingInstructions(client: client)
                 case .archive: EarlierSessions(client: client)
                 case .outside: OutsideList(client: client, sessions: sessions) { row in dismiss(); pick(row) }
                 case .usage: UsageList(client: client, sessions: sessions)

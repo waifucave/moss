@@ -109,7 +109,7 @@ struct SlashCommand: Equatable, Identifiable, Sendable {
 enum SlashCommands {
     /// `agent`: the session's, once it is known and a new session could be shown from here.
     static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil, work: Bool = false,
-                    terminal: Bool = false, startOver: Bool = false, rewind: Bool = false) -> [SlashCommand] {
+                    terminal: Bool = false, startOver: Bool = false, rewind: Bool = false, memory: Bool = false) -> [SlashCommand] {
         var out: [SlashCommand] = []
         // In the desktop's order.
         if !offers.models.isEmpty { out.append(.init(name: "model", about: "Choose the model this session runs on", does: .model)) }
@@ -123,6 +123,7 @@ enum SlashCommands {
         if work, !sideChat {
             if rewind { out.append(.init(name: "rewind", about: "Review changes and restore earlier files", does: .changes)) }
             if startOver { out.append(.init(name: "clear", about: "Start a new session in this folder", does: .work("clear"))) }
+            if memory { out.append(.init(name: "memory", about: "Edit instructions and project notes", does: .work("memory"))) }
             out.append(.init(name: "help", about: "Find a command", does: .work("commands")))
             out.append(.init(name: "copy", about: "Copy the last answer", does: .work("copy")))
             out.append(.init(name: "export", about: "Save or share the session as Markdown", does: .work("export")))

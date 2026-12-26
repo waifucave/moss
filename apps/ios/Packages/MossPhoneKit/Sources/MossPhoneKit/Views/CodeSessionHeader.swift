@@ -13,6 +13,7 @@ struct CodeSessionHeader: View {
     private struct Side: Identifiable { let id = UUID(); let chat: String?; var about: String? }
     @State private var side: Side?
     @State private var moving = false
+    @State private var choosingProject = false
     @State private var foldering = false
     @State private var nesting = false
     @State private var opened = false
@@ -45,6 +46,9 @@ struct CodeSessionHeader: View {
             },
         ]
         if session.client != nil, MoveModel.can(row) { own.append(Entry(title: "Move", icon: .monitor) { moving = true }) }
+        if board?.features.isEmpty == false, row.kind == "coding", !row.isProjectLead, !row.chat, row.sideOf == nil, row.parent == nil {
+            own.append(Entry(title: "Move to project", icon: .folder) { choosingProject = true })
+        }
         if let branchOff, row.archived != true { own.append(Entry(title: Branches.menu, icon: .branch, act: branchOff)) }
         if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: "Move to top level", icon: .outdent) { change(.under(nil)) }) }
         if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: "Nest under", icon: .indent) { nesting = true }) }
@@ -142,6 +146,9 @@ struct CodeSessionHeader: View {
         }
         }
         .sheet(isPresented: $foldering) { if let client = session.client { FoldersSheet(row: row, client: client) } }
+        .sheet(isPresented: $choosingProject) {
+            if let client = session.client { MoveIntoProject(row: row, client: client, sessions: sessions) }
+        }
         .sheet(isPresented: $nesting) {
             NestSheet(places: SessionNest.places(for: row, in: sessions.rows), under: SessionNest.upper(of: row, in: sessions.rows)?.id) { change(.under($0)) }
         }

@@ -150,6 +150,10 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
+                                if !available.isEmpty {
+                                    Button("Projects", menu: .folder) { place = .projects }
+                                    Button("Instructions and memory", menu: .list) { place = .instructions }
+                                }
                                 if available.contains("archive") {
                                     Button(DirectoryPlace.archive.rawValue, menu: .archive) { place = .archive }
                                 }

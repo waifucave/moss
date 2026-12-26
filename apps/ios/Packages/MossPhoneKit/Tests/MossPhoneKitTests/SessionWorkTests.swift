@@ -3,6 +3,31 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testProjectEditsAreFieldSpecificAndOpeningAMemberIsSeparateFromMovingIt() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let projects = try await client.codeProjects()
+        let original = try XCTUnwrap(projects.projects.first)
+        var changed = original
+        changed.goal = "Prepare the next version"
+        let data = try changed.patch(from: original)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(sent["patch"] as? [String: String], ["goal": "Prepare the next version"])
+        try await client.editProject(original, to: changed)
+        let page = try await client.codeProject(original.id)
+        XCTAssertEqual(page.project.goal, changed.goal)
+        XCTAssertFalse(page.suggestions.isEmpty)
+        try await client.openMember(original.id, session: "c3")
+        try await client.moveMember("c1", to: original.id)
+        let group = try await client.codeProject(original.id)
+        XCTAssertTrue(group.sessions.contains { $0.id == "c1" })
+        try await client.moveMember("c1", to: nil)
+        let ungrouped = try await client.codeProject(original.id)
+        XCTAssertFalse(ungrouped.sessions.contains { $0.id == "c1" })
+        try await client.saveInstructions(project: original.root, note: nil, text: "Use the project conventions.")
+        let global = try await client.instructionText(project: nil, note: nil)
+        XCTAssertEqual(global, "")
+    }
+
     func testSessionMarkdownContainsMessagesAndStepTitlesOnly() throws {
         let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
         var call = ChatMessage(id: "c3#1", role: .note, text: "hidden arguments", at: 1)

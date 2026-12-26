@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class WorkBoard {
     enum Place: Identifiable {
-        case overview, tasks, controls, browser, terminal, commands, export, folders, detail(SessionWork.Row)
+        case overview, tasks, controls, browser, terminal, commands, export, folders, memory, detail(SessionWork.Row)
         var id: String {
             switch self {
             case .overview: "overview"
@@ -15,6 +15,7 @@ final class WorkBoard {
             case .commands: "commands"
             case .export: "export"
             case .folders: "folders"
+            case .memory: "memory"
             case .detail(let row): "job-" + row.id
             }
         }
@@ -108,6 +109,7 @@ struct ShowsWork: ViewModifier {
                     case "commands": here.showing = .commands
                     case "export": here.showing = .export
                     case "folders": here.showing = .folders
+                    case "memory": here.showing = .memory
                     case "clear": Task { await model.startOver(row) }
                     case "copy":
                         if let reply = model.messages.last(where: { ($0.role == .bot || $0.role == .agent) && !$0.coming && !$0.text.isEmpty && !$0.takenBack }) {
@@ -283,6 +285,7 @@ private struct WorkPanel: View {
                 case .overview: WorkOverview(board: board, controls: controls)
                 case .controls: WorkSettings(board: board, controls: controls)
                 case .commands: CodeCommands(board: board)
+                case .memory: CodingInstructions(client: board.client)
                 case .folders: EmptyView()
                 case .export: SessionExport(board: board, row: controls.row)
                 case .browser: SessionBrowser(board: board, row: controls.row)

@@ -844,7 +844,8 @@ public final class ConversationModel {
         guard let box else { return [] }
         return SlashCommands.all(box: box, offers: offers ?? ComposerOffers(), sideChat: isSideChat,
                                  agent: opensSessions && !gone ? agent : nil, work: offersWork && !isChat,
-                                 terminal: offersTerminal, startOver: offersStartOver, rewind: offersRewind)
+                                 terminal: offersTerminal, startOver: offersStartOver, rewind: offersRewind,
+                                 memory: offersRewind && { if case .session(let row) = source { return row.backend == "moss-code" }; return false }())
             .filter { !isChat || $0.name != "diff" }
     }
 

@@ -1746,6 +1746,47 @@ public actor CoreEngineClient: EngineClient {
         let reply = try await boxCall("plugin.settings.set", ["id": "moss/panel", "key": "sections", "value": order, "noSecret": true], link())
         guard try JSONDecoder().decode(Answer.self, from: reply).applied else { throw SessionPanelUnavailable() }
     }
+    public func codeProjects() async throws -> ProjectList {
+        try JSONDecoder().decode(ProjectList.self, from: try await boxCall("projects.list", [:], link()))
+    }
+    public func codeProject(_ id: String) async throws -> ProjectPage {
+        try JSONDecoder().decode(ProjectPage.self, from: try await boxCall("projects.get", ["id": id], link()))
+    }
+    public func editProject(_ original: ProjectInfo, to updated: ProjectInfo) async throws {
+        let c = try await link()
+        guard let params = try JSONSerialization.jsonObject(with: updated.patch(from: original)) as? [String: Any] else { throw SessionPanelUnavailable() }
+        _ = try await boxCall("projects.edit", params, c)
+    }
+    public func openMember(_ id: String, session: String) async throws {
+        _ = try await boxCall("projects.openSession", ["project": id, "session": session], link())
+    }
+    public func moveMember(_ session: String, to project: String?) async throws {
+        let c = try await link()
+        _ = try await boxCall("projects.moveSession", ["session": session, "project": project.map { $0 as Any } ?? NSNull()], c)
+    }
+    public func tellMembers(_ id: String, words: String, message: String) async throws -> ProjectDelivery {
+        let data = try await boxCall("projects.tell", ["id": id, "text": words, "clientMessageId": message], link())
+        return try JSONDecoder().decode(ProjectDelivery.self, from: data)
+    }
+    public func instructionFolders() async throws -> AgentInstructions {
+        try JSONDecoder().decode(AgentInstructions.self, from: try await boxCall("coding.list", [:], link()))
+    }
+    public func instructionText(project: String?, note: String?) async throws -> String {
+        struct Answer: Decodable { let text: String }
+        let c = try await link()
+        var params: [String: Any] = [:]
+        if let project { params["project"] = project }
+        if let note { params["note"] = note }
+        return try JSONDecoder().decode(Answer.self, from: try await boxCall("coding.get", params, c)).text
+    }
+    public func saveInstructions(project: String?, note: String?, text: String?) async throws {
+        let c = try await link()
+        var params: [String: Any] = ["text": text.map { $0 as Any } ?? NSNull()]
+        if let project { params["project"] = project }
+        if let note { params["note"] = note }
+        _ = try await boxCall("coding.set", params, c)
+    }
+
     public func nextMessages(_ id: String) async throws -> [String] {
         struct Setting: Decodable { let key: String; let value: Bool? }
         struct Panel: Decodable { let settings: [Setting] }
