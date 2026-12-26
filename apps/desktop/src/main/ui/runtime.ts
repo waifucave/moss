@@ -1710,7 +1710,7 @@ export class UiRuntime {
     const card = this.sealed.get(cardId);
     if (card === undefined) return undefined;
     if (!this.#mayPlace(part.plugin, card)) throw new LayerError("placing a sealed frame takes a card of this plugin's own tools, or the approvals.all capability");
-    if (element.startsWith("field:") && !this.hasField(card, element.slice("field:".length))) return "";
+    if (element.startsWith("field:") && !this.hasField(card, element.slice("field:".length), part)) return "";
     const tokens: Record<string, TokenValue> = {};
     for (const [name, value] of Object.entries(part.tokens)) if (name.startsWith("card.")) tokens[name] = value;
     let wears: SealedLook | undefined;
@@ -1755,7 +1755,7 @@ export class UiRuntime {
     // yet": it asks again when it shows the card).
     if (part.plugin.capabilities.has("approvals.all") && this.#surfaceEntryOf(part)?.window?.cards === true && this.cardSurfaceMayDraw?.(cardId) === false) return undefined;
     // A field the card lacks draws nothing: the part's holder stays empty and takes no room.
-    if (element.startsWith("field:") && !this.hasField(card, element.slice("field:".length))) return "";
+    if (element.startsWith("field:") && !this.hasField(card, element.slice("field:".length), part)) return "";
     // A glyph only on the button it fits (✓ approves, ✕ denies, ↗ opens a link); any other pairing is the label.
     let wears: SealedLook | undefined;
     if (element.startsWith("button:") && isLook(look)) {
@@ -1799,12 +1799,18 @@ export class UiRuntime {
     return alwaysSentence(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir());
   }
 
-  private hasField(card: { id: string; access?: unknown; accessRow?: unknown; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, name: string): boolean {
+  private hasField(card: { id: string; access?: unknown; accessRow?: unknown; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, name: string, part: Mount): boolean {
     if (name === "summary") return accessCardOf(card) !== undefined || this.summaryOf(card) !== undefined || this.sentenceOf(card) !== undefined;
     if (name === "preview") return this.summaryOf(card)?.preview !== undefined;
     if (name === "always") return this.alwaysOf(card) !== undefined;
     if (name === "step") return this.summaryOf(card)?.step !== undefined;
     const v = card.fields[name];
+    // The bundled conversation keeps its summary above the expanded details. Don't repeat its exact
+    // note there. A code field (the actual tool), a different sentence and every other view keep theirs.
+    if (name === "what" && part.spot === "conversation" && isOwn(part.plugin)) {
+      const what = v as { type?: string; text?: string } | undefined;
+      if (what?.type === "text" && what.text !== undefined && what.text === this.summaryOf(card)?.note) return false;
+    }
     return v !== undefined && v !== null && typeof v === "object";
   }
 

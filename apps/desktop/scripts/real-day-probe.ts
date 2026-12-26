@@ -219,6 +219,13 @@ export async function run(ctx: Day): Promise<void> {
       seam("WINDOW_SIZE_FILE", "1512x949 ");
       // The size file is read asynchronously. Locate the next control after the window has reached its requested size.
       await until("restored window size", async () => page<boolean>("innerWidth === 1512 && innerHeight === 949"));
+      // The shell can already report its fields while the window still shows the opening mark. Its first
+      // real picture and the next press belong to the revealed document, with its final fonts and positions.
+      await until("visible window after reopening", async () => {
+        const top = cdp.mainPage();
+        return top && await cdp.evaluate(top, '!document.querySelector("#moss-start, #moss-stage [data-moss-pending]") && !!document.querySelector("#moss-stage > iframe")') === true;
+      });
+      await page("document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))");
       if (!quit) throw new Error("Quit did not finish in 20s");
     } else {
       const connections = () => [join(ctx.home, "logs", "app.log"), join(ctx.logs, "app.log")].map((p) => existsSync(p) ? readFileSync(p, "utf8") : "").join("").split("pair: connected").length;
@@ -281,7 +288,10 @@ export async function run(ctx: Day): Promise<void> {
       await see(".cv-start__send:not(:disabled)");
     });
     await row("start", "Send the restored message", "The session starts in that exact repository", async () => {
-      await press(".cv-start__send:not(:disabled)"); await done(firstReply);
+      await page('document.querySelector(".cv-start__send").addEventListener("click", e => { window.__draftSent = e.isTrusted; }, { capture: true, once: true })');
+      await press(".cv-start__send:not(:disabled)");
+      await until("a real press on Send", () => page<boolean>("window.__draftSent === true"));
+      await done(firstReply);
       const state = await rpc.request<{ session: { root?: string } }>("session.get", { id: await current() });
       if (state.session.root !== "home/Alpha/work/orchard") throw new Error("The new session did not start in the chosen folder");
     });
@@ -439,9 +449,11 @@ export async function run(ctx: Day): Promise<void> {
           return a.width > 0 && a.height > 0 && a.left >= 0 && a.right <= innerWidth + 1 && a.top >= Math.max(0, b.top) - 1 && a.bottom <= Math.min(innerHeight, b.bottom) + 1;
         })()`);
         shot("session-permission-" + scheme);
-        const ok = visible && rows.map(r => r.name).join("/") === "Agent/Model/Begins with" && rows[2]!.whole
+        const folder = await shown(card + " [data-slot=host] iframe");
+        const repeated = await shown(card + " [data-slot=what] iframe");
+        const ok = visible && folder && !repeated && rows.map(r => r.name).join("/") === "Agent/Model/Begins with" && rows[2]!.whole
           && rows.every(r => r.label.one && r.value.one && r.label.fits && r.value.fits && r.label.y === r.value.y);
-        console.log("Session permission", J({ scheme, width, visible, rows, ok }));
+        console.log("Session permission", J({ scheme, width, visible, folder, repeated, rows, ok }));
         if (!ok) bad++;
       }
     }

@@ -622,6 +622,26 @@ describe("what a conversation's inner spots need is the data's own kind (spec re
   }
   const refs = (v: { items: readonly object[] }) => v.items.map((i) => (i as { ref?: string }).ref?.split("#")[0]).sort();
 
+  test("a session start in the conversation shows the explanatory note once and keeps the folder and the source rows", () => {
+    const { s, shell, conv } = conversationPart();
+    const store = s.rt.sealed = new SealedFrames();
+    const note = "It works in its own session.";
+    const card: SealedCard = {
+      id: "card_copy", kind: "tool", computer: "Studio", origin: "user", issuedAt: 1, expiresAt: null, hash: "b".repeat(64),
+      fields: { what: { type: "text", text: note }, source: { type: "rows", rows: [{ label: "Begins with", value: "This whole conversation" }] }, host: { type: "code", code: "home/Studio/work" } },
+      say: { ask: "This coding session wants to start another session on Studio", labels: {}, said: [] },
+      options: [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }],
+    };
+    store.fromCore(card);
+    const field = (name: string) => s.rt.sealedFrameOf(shell.shellFrame, conv.mount, card.id, "field:" + name);
+    const summary = new URL(field("summary")!).searchParams.get("token")!;
+    expect(s.rt.serveSeal(summary)?.html).toContain(note);
+    expect(field("what")).toBe("");
+    for (const name of ["source", "host"]) expect(field(name)).toStartWith("moss-sealed://card/");
+    store.fromCore({ ...card, id: "card_code", fields: { what: { type: "code", code: "mcp__notes__Read" } } });
+    expect(s.rt.sealedFrameOf(shell.shellFrame, conv.mount, "card_code", "field:what")).toStartWith("moss-sealed://card/");
+  });
+
   test("the conversation part (the moss layer) says the session's kind: a code session's add-ons come from sessions.read plugins only, a bot's from conversation.read ones only, an archived one's from neither", () => {
     const { s, shell, conv } = conversationPart();
     const ask = (session: string | undefined) => refs(s.rt.resolve(shell.shellFrame, conv.mount, "conversation.message.extra", undefined, session === undefined ? {} : { session }));
