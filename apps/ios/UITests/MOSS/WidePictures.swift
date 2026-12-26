@@ -78,4 +78,27 @@ final class WidePictures: XCTestCase {
             try shot("held")
         }
     }
+
+    /// A report in several bubbles: the second one held, and the thread that the reply to it opens. On whichever device runs it.
+    func testReport() throws {
+        continueAfterFailure = true
+        for look in ["light", "dark"] {
+            self.look = look
+            app.launchArguments = ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "basic-words-report", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            let second = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'the guestbook' AND NOT label CONTAINS 'password'")).firstMatch
+            XCTAssertTrue(second.waitForExistence(timeout: 40))
+            Thread.sleep(forTimeInterval: 3)
+            second.press(forDuration: 1)
+            XCTAssertTrue(app.buttons["Another reaction"].waitForExistence(timeout: 10))
+            try shot("report-held")
+            app.launch()
+            let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reply to: '")).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 40))
+            Thread.sleep(forTimeInterval: 2)
+            line.tap()
+            XCTAssertTrue(identified("reply-thread").waitForExistence(timeout: 10))
+            try shot("report-thread")
+        }
+    }
 }
