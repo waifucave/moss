@@ -89,6 +89,9 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             compose.onNode(deny).assertIsDisplayed()
             compose.onNodeWithContentDescription("Approve").assertHasClickAction().assertIsDisplayed()
         } else {
+            compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Read aloud").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/code-tools-$name-actions-${if (dark) "dark" else "light"}.png")
             compose.onNodeWithContentDescription("Session actions").performClick()
             compose.onNodeWithText("Session tools").performClick()
             compose.onNodeWithTag("tool-Context").performScrollTo().performClick()

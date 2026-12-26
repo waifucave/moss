@@ -207,6 +207,7 @@ private fun ContextPanel(model: ConversationModel, id: String, action: SheetOper
         }
         if (report.compacting != null) CodeNote(if (report.compacting == "now") "Summarising" else "Will summarise after this turn")
         if (box?.compacts == true) TextButton(enabled = !action.busy && !model.isRunning && report.compacting == null,
+            contentPadding = PaddingValues(vertical = 8.dp),
             onClick = { action.run { model.compactNow(); refresh++ } }) { Text("Summarise now") }
         box?.auto?.let { auto ->
             SheetSection("Automatic summary") {

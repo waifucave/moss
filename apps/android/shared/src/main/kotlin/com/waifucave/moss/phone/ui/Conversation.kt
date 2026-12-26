@@ -6,6 +6,8 @@ import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -1170,19 +1172,19 @@ internal fun MessageRow(
                 }
                 if (answerActions) {
                     val context = LocalContext.current
-                    // The two drawings stand 27 dp apart, and each still takes the touch on a whole square of its own. With a third they stand evenly.
+                    // Keep the glyphs centred on their touch targets even when optional actions are missing.
                     // The iPhone's `Theme.answerMarks`: on dark nearer the words than the quiet grey.
                     val ink = if (c.dark) androidx.compose.ui.graphics.Color(0xFFCCCCCC) else c.secondary
-                    Row(Modifier.offset(x = (-26).dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.offset(x = (-14).dp).horizontalScroll(rememberScrollState()).testTag("answer-actions"), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
                             context.getSystemService(android.content.ClipboardManager::class.java)
                                 ?.setPrimaryClip(android.content.ClipData.newPlainText("Answer", message.text))
-                        }) { Icon(MossIcon.Copy.vector, "Copy answer", tint = ink, modifier = Modifier.offset(x = 10.5.dp).size(20.dp)) }
+                        }) { Icon(MossIcon.Copy.vector, "Copy answer", tint = ink, modifier = Modifier.size(20.dp)) }
                         IconButton(onClick = {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message.text)
                             context.startActivity(Intent.createChooser(send, "Share answer"))
-                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.offset(x = if (onBranch != null) 0.dp else (-10.5).dp).size(20.dp)) }
-                        if (onBranch != null) IconButton(onClick = onBranch, modifier = Modifier.testTag("branch-answer")) { Icon(MossIcon.Branch.vector, Branches.TITLE, tint = ink, modifier = Modifier.offset(x = (-10.5).dp).size(20.dp)) }
+                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.size(20.dp)) }
+                        if (onBranch != null) IconButton(onClick = onBranch, modifier = Modifier.testTag("branch-answer")) { Icon(MossIcon.Branch.vector, Branches.TITLE, tint = ink, modifier = Modifier.size(20.dp)) }
                         val work = LocalWork.current
                         ReadAnswer(message.text, ink)
                         val seq = EarlierShown.seqOfMessage(message.id)
@@ -1190,10 +1192,10 @@ internal fun MessageRow(
                             val pinned = work.pins.orEmpty().any { it.seq == seq }
                             IconButton(onClick = { work.pin(seq, !pinned) }, enabled = !work.busy) {
                                 Icon(if (pinned) MossIcon.Unpin.vector else MossIcon.Pin.vector, if (pinned) "Unpin answer" else "Pin answer",
-                                    tint = ink, modifier = Modifier.offset(x = (-10).dp).size(20.dp))
+                                    tint = ink, modifier = Modifier.size(20.dp))
                             }
                         }
-                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.offset(x = (-13).dp))
+                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.padding(start = 4.dp))
                     }
                 }
             }
