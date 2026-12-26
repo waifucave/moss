@@ -12,7 +12,8 @@ import * as T from "../client/panel-tabs";
 import { newestCoding, Shell } from "../client/Shell";
 import { AgentTab } from "../client/Tabs";
 
-afterEach(cleanup);
+// End each window's batch while its own test bridge is still installed.
+afterEach(() => { globalThis.dispatchEvent(new Event("blur")); cleanup(); });
 afterEach(() => sessionStorage.clear());
 
 const s = (id: string, extra: Partial<SessionView> = {}): SessionView => ({ id, kind: "coding", computer: "Studio", status: "idle", startedAt: 1, updatedAt: 1, root: "home/Studio/moss", backend: "moss-code", ...extra });
@@ -135,7 +136,7 @@ describe("a side chat in the panel", () => {
       here: () => ({ boxes }),
       keep: (v) => { if ("box" in v) { if (v.words) boxes[v.box] = { words: v.words, files: 0 }; else delete boxes[v.box]; } },
     };
-    const flush = () => window.dispatchEvent(new Event("blur"));
+    const flush = () => globalThis.dispatchEvent(new Event("blur"));
     await mount({ kept });
     await click("ask about main");
     fireEvent.change(field()!, { target: { value: "also in July?" } });

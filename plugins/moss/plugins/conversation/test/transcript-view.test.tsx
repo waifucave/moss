@@ -60,7 +60,7 @@ describe("the three views", () => {
     await act(() => settle());
     expect(text()).not.toContain("Now the tests.");
     const line = document.querySelector<HTMLElement>(".cl-conv-tools__summary")!;
-    expect(line.textContent).toBe("Read a file, edited a file, ran a command+2−1");
+    expect(line.textContent).toBe("cart.ts · Read a file, edited a file, ran a command+2−1");
     fireEvent.click(line);
     expect(text()).toContain("Now the tests.");
     expect(document.querySelectorAll(".cl-conv-edits")).toHaveLength(1);
