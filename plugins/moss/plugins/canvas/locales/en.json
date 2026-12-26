@@ -110,7 +110,7 @@
     "moss.canvas.addFolder": "Add a folder",
     "moss.canvas.withoutFolder": "No folder",
     "moss.canvas.privateChat": "Private",
-    "moss.canvas.chatNoCommands": "Chats can't run commands on Windows yet. A session in a folder can.",
+    "moss.canvas.chatNoCommands": "On Windows, use a session in a folder to run commands because chats can’t limit them to your chosen files.",
     "moss.canvas.runsOn": "Runs on",
     "moss.canvas.environmentPill": "Runs on {name}",
     "moss.canvas.levelPill": "Permission mode: {level}",
@@ -273,6 +273,7 @@
     "moss.canvas.now": "now",
     "moss.canvas.minutes": "{n}m",
     "moss.canvas.hours": "{n}h",
-    "moss.canvas.days": "{n}d"
+    "moss.canvas.days": "{n}d",
+    "moss.canvas.entry.page.bar.title": "Sessions"
   }
 }

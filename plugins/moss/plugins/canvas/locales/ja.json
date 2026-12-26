@@ -105,7 +105,7 @@
     "moss.canvas.addFolder": "フォルダを追加",
     "moss.canvas.withoutFolder": "フォルダなし",
     "moss.canvas.privateChat": "プライベート",
-    "moss.canvas.chatNoCommands": "Windowsではまだチャットからコマンドを実行できません。フォルダ内のセッションでは実行できます。",
+    "moss.canvas.chatNoCommands": "Windowsではフォルダ内のセッションでコマンドを実行してください。チャットでは選んだファイルだけに操作を限定できません。",
     "moss.canvas.runsOn": "実行環境",
     "moss.canvas.environmentPill": "{name}で実行",
     "moss.canvas.levelPill": "権限モード：{level}",
@@ -267,6 +267,7 @@
     "moss.canvas.now": "今",
     "moss.canvas.minutes": "{n}分",
     "moss.canvas.hours": "{n}時間",
-    "moss.canvas.days": "{n}日"
+    "moss.canvas.days": "{n}日",
+    "moss.canvas.entry.page.bar.title": "セッション"
   }
 }
