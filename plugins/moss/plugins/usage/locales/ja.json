@@ -1,0 +1,87 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.usage.title": "使用量",
+    "moss.usage.plans": "プラン",
+    "moss.usage.today": "今日",
+    "moss.usage.none": "使用履歴はまだありません",
+    "moss.usage.noPlans": "プランをまだ取得していません",
+    "moss.usage.noneToday": "今日はまだ使っていません",
+    "moss.usage.source.moss": "MOSS",
+    "moss.usage.source.private-chats": "プライベートチャット",
+    "moss.usage.source.moss-cloud": "MOSS Cloud",
+    "moss.usage.source.codex": "Codex",
+    "moss.usage.source.claude-code": "Claude Code",
+    "moss.usage.source.opencode": "OpenCode",
+    "moss.usage.source.antigravity": "Antigravity",
+    "moss.usage.window.hours": {
+      "other": "{count}時間"
+    },
+    "moss.usage.window.daily": "日別",
+    "moss.usage.window.weekly": "週別",
+    "moss.usage.window.monthly": "月別",
+    "moss.usage.used": "{percent}%使用",
+    "moss.usage.limitReached": "上限に達しました",
+    "moss.usage.resets": "{when}にリセット",
+    "moss.usage.read": "{ago}に取得",
+    "moss.usage.inMinutes": {
+      "other": "{count}分後"
+    },
+    "moss.usage.inHours": {
+      "other": "{count}時間後"
+    },
+    "moss.usage.inHoursMinutes": "{hours}時間{minutes}分後",
+    "moss.usage.inDays": {
+      "other": "{count}日後"
+    },
+    "moss.usage.justNow": "たった今",
+    "moss.usage.minutesAgo": {
+      "other": "{count}分前"
+    },
+    "moss.usage.hoursAgo": {
+      "other": "{count}時間前"
+    },
+    "moss.usage.daysAgo": {
+      "other": "{count}日前"
+    },
+    "moss.usage.tokens": "{count}トークン",
+    "moss.usage.unpriced": "料金不明",
+    "moss.usage.free": "無料",
+    "moss.usage.partlyPriced": "一部の料金が不明なため、実際の費用はこの金額以上です",
+    "moss.usage.noBot": "ボットなし",
+    "moss.usage.own": "自分で作業",
+    "moss.usage.noSession": "どのセッションにも届いていません",
+    "moss.usage.unknown": "不明",
+    "moss.usage.other": {
+      "other": "他{count}件"
+    },
+    "moss.usage.range.day": "24時間",
+    "moss.usage.range.week": "7日間",
+    "moss.usage.range.month": "30日間",
+    "moss.usage.range.all": "全期間",
+    "moss.usage.metric.cost": "費用",
+    "moss.usage.metric.tokens": "トークン",
+    "moss.usage.by.source": "ソース",
+    "moss.usage.by.model": "モデル",
+    "moss.usage.by.bot": "ボット",
+    "moss.usage.by.computer": "環境",
+    "moss.usage.by.session": "セッション",
+    "moss.usage.byLabel": "集計単位",
+    "moss.usage.rangeLabel": "期間",
+    "moss.usage.metricLabel": "表示",
+    "moss.usage.perDay.cost": "日別の費用",
+    "moss.usage.perDay.tokens": "日別のトークン数",
+    "moss.usage.dayTip": "{date}：{amount}",
+    "moss.usage.column.name": "名前",
+    "moss.usage.column.input": "入力",
+    "moss.usage.column.output": "出力",
+    "moss.usage.column.cost": "費用",
+    "moss.usage.column.share": "割合",
+    "moss.usage.totalIn": "入力{count}",
+    "moss.usage.totalOut": "出力{count}",
+    "moss.usage.openSettings": "詳細",
+    "moss.usage.loading": "使用量を読み込み中…",
+    "moss.usage.failed": "使用量を読み込めませんでした"
+  }
+}
