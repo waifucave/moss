@@ -951,6 +951,8 @@
       "library.space",
       "main.get",
       "main.set",
+      "mcpApp.open",
+      "mcpApp.request",
       "memory.list",
       "memory.read",
       "models.list",

@@ -7,7 +7,7 @@ import XCTest
 final class ToolIconMappingTests: XCTestCase {
     func testActionStartsAndRetiresOnlyItsOwnDrawing() {
         func item(_ name: String?, _ failed: Bool?) -> LinkItem {
-            let action = MossPhoneCore.ToolAction(callId: "one", parentCallId: nil, name: name, failed: failed)
+            let action = MossPhoneCore.ToolAction(callId: "one", parentCallId: nil, name: name, failed: failed, page: false)
             let kind = MossPhoneCore.ItemKind.other(kind: name == nil ? "tool_result" : "tool_call")
             return Records.item(MossPhoneCore.SessionItem(id: "s1#5", session: "s1", seq: 5, at: 1, late: false,
                                                          kind: kind, action: action))

@@ -341,8 +341,7 @@ export const ToolResultEvent = ThreadBase.extend({
   display: ToolDisplay.optional(),
   /** Set only by the daemon, for a successful result of an MCP tool that names a `ui://` page (`_meta.ui.resourceUri`),
    *  and only when the engine holds the page for this call (`mcp-apps/`): the page's address, nothing of it. The app
-   *  asks the engine for the page (`mcpApp.open`); an address in a log proves nothing. `sync.push` strips it; the
-   *  phone's view withholds it. */
+   *  asks the engine for the page (`mcpApp.open`); an address in a log proves nothing. `sync.push` strips it. */
   app: ToolApp.optional(),
 });
 /** Opaque provider reasoning item (Responses API), captured at output_item.done and replayed
