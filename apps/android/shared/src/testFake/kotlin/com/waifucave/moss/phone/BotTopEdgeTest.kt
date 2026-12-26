@@ -98,6 +98,7 @@ class BotTopEdgeTest(private val dark: Boolean) {
     }
 
     /** A conversation a little longer than the screen rests with its first line, the day, where the name ends: that line is gone there, not cut in half. */
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
     @Test fun aDaysLineIsGoneBeforeItComesUnderTheName() {
         open(top = true)
         val foot = compose.onNodeWithTag("bot-top").fetchSemanticsNode().boundsInRoot.top + BOT_TOP_HEIGHT.value * density
