@@ -19,7 +19,8 @@
     "account.read",
     "sessions.delete",
     "sessions.work",
-    "usage.read"
+    "usage.read",
+    "shell.control"
   ],
   "contributes": {
     "ui": [

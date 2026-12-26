@@ -31,7 +31,8 @@ import { TREE_IO_MAX, type HolderCall, type LocalHolder } from "./holder";
 import type { TreeChangedNotice } from "./remote";
 import { judgePeer, needsAnswer, reviewerFor, type PeerPass, type PeerReviewer } from "./judge";
 import { judgeOpenPeer, shellRefusal } from "./peer-open";
-import { harmlessHere } from "../approvals/harmless-command";
+import { type CommandShell, harmlessHere } from "../approvals/harmless-command";
+import { gitBashInstalled } from "../fence/git-bash";
 import type { PersonReadRules } from "../fence/person-reads";
 import { fencedReadOnlyCommand } from "../approvals/bot-check";
 import type { ToolSettingAnswer } from "../approvals/tool-permissions";
@@ -451,7 +452,7 @@ export class TreeService {
     const noShell = open === undefined ? undefined : shellRefusal(input.data.shell, this.#o.holder.os);
     if (noShell !== undefined) return { output: { error: noShell }, isError: true };
     const readOnly = open === undefined && fencedReadOnlyCommand(input.data.shell === "powershell" ? "PowerShell" : "Bash", { command: input.data.command });
-    const pass = open === undefined ? await this.#judge(p, call, readOnly) : await this.#judgeOpen(open, call, "tool.run", toolCallBinding(p.tool, p.input), input.data.command, cwd);
+    const pass = open === undefined ? await this.#judge(p, call, readOnly) : await this.#judgeOpen(open, call, "tool.run", toolCallBinding(p.tool, p.input), input.data.command, cwd, input.data.shell ?? await this.#shellUnsaid());
     const write = open === undefined ? await this.#folder(p, call, pass, cwd, readOnly, tools) : undefined;
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
@@ -514,12 +515,18 @@ export class TreeService {
     });
   }
 
+  /** The shell of a command that names none: this environment's own, on Windows Git Bash, and PowerShell where there is none (`fence/win-fenced.ts`). */
+  async #shellUnsaid(): Promise<CommandShell> {
+    if (this.#o.holder.os !== "windows") return "bash";
+    return await gitBashInstalled(this.#o.holder.peerFloor.mossHome).catch(() => false) ? "bash" : "powershell";
+  }
+
   /** A session's command where the level here has no sandbox (`peer-open.ts`). */
-  async #judgeOpen(level: Level, call: HolderCall, method: string, params: unknown, command: string, cwd?: string): Promise<PeerPass> {
+  async #judgeOpen(level: Level, call: HolderCall, method: string, params: unknown, command: string, cwd?: string, shell: CommandShell = "bash"): Promise<PeerPass> {
     const { userHome, mossHome, os } = this.#o.holder.peerFloor;
     const real = (p: string) => realpath(p).catch(() => p);
     const review = this.#o.reviewer === undefined ? undefined : reviewerFor(this.#o.reviewer, call);
-    const harmless = level !== "automatic" && cwd !== undefined && harmlessHere(command, { cwd, roots: [], userHome: await real(userHome), mossHome: await real(mossHome), os, reads: this.#o.personReads });
+    const harmless = level !== "automatic" && cwd !== undefined && harmlessHere(command, { shell, cwd, roots: [], userHome: await real(userHome), mossHome: await real(mossHome), os, reads: this.#o.personReads });
     return judgeOpenPeer(level, harmless, {
       computer: this.#o.holder.name, method, params, as: call.as, now: this.#o.clock.now(),
       ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.answers ? { answers: this.#o.answers } : {}),

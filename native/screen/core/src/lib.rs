@@ -2,6 +2,7 @@
 //! It is a port of the macOS helper's `ScreenCore` (native/screen/macos), whose Swift tests are the oracle.
 
 pub mod annexb;
+pub mod awake;
 pub mod clip;
 pub mod control;
 pub mod events;

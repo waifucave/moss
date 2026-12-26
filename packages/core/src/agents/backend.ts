@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { afterLastWords } from "../platform/program-answer";
 import { UserSelections } from "./acp/selections";
 import { AcpAgentSession, type WireTap } from "./acp/session";
-import { opensAt } from "../fence/open-level";
+import { opensAt, type OpensOn } from "../fence/open-level";
 import { ADMISSIONS, admissionFor, type SandboxAdmission } from "./sandbox/admission";
 import type { PluginParts } from "./placement";
 import type { StdioMcpServer } from "@waifucave/clover-agent-sdk/acp";
@@ -68,7 +68,7 @@ export interface AcpBackendOptions {
   command?: BackendCommand;
   os?: Os;
   /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: `os`. */
-  opensOn?: () => Os;
+  opensOn?: () => OpensOn;
   /** Where each session's wire goes, and its stderr: the transcript (transcript.ts). */
   wire?: (sessionId: string) => AgentWire;
   /** The environment the allow-list reads from; the daemon's own by default. */

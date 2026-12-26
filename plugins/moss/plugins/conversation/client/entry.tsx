@@ -442,7 +442,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [pinnable, core, props.session]);
 
   // What this session waits on, as its own view counts it: its commands in the background, and the agents its agent reported itself.
-  const [own, setOwn] = useState<{ session: string; commands: number; agents: number; /** The calls that sent off the agents at work, joined. */ atWork?: string; /** The task of many agents, as text. */ many?: string; app?: string; tokens?: number } | undefined>(undefined);
+  const [own, setOwn] = useState<{ session: string; commands: number; agents: number; /** The calls that sent off the agents at work, joined. */ atWork?: string; /** The task of many agents, as text. */ many?: string; app?: string; locked?: true; tokens?: number } | undefined>(undefined);
   // Agents this session started: the sessions area's `session_changed`, kept by session id (the agent cards' live status).
   const [agentStatus, setAgentStatus] = useState<Record<string, AgentStatus>>({});
   useEffect(() => {
@@ -450,14 +450,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     if (!core || archived) return;
     let live = true;
     const count = (s: Pick<SessionView, "waiting" | "subagents" | "manyAgents" | "turnTokens">) => setOwn((was) => {
-      const next = { session: props.session, ...besideIt(s), ...atWorkOf(s), ...(s.waiting?.app === undefined ? {} : { app: s.waiting.app }), ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
-      return was?.session === next.session && was.commands === next.commands && was.agents === next.agents && was.atWork === next.atWork && was.many === next.many && was.app === next.app && was.tokens === next.tokens ? was : next;
+      const next = { session: props.session, ...besideIt(s), ...atWorkOf(s), ...(s.waiting?.app === undefined ? {} : { app: s.waiting.app, ...(s.waiting.locked === true ? { locked: true as const } : {}) }), ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
+      return was?.session === next.session && was.commands === next.commands && was.agents === next.agents && was.atWork === next.atWork && was.many === next.many && was.app === next.app && was.locked === next.locked && was.tokens === next.tokens ? was : next;
     });
     // Those already at work when the tab opens: listed once, then followed. What was heard meanwhile is newer, so it stays.
     void Promise.resolve(conv?.list?.()).then((list) => {
       if (!live || !Array.isArray(list)) return;
       const self = list.find((s) => s.id === props.session);
-      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, ...besideIt(self), ...atWorkOf(self), ...(self.waiting?.app === undefined ? {} : { app: self.waiting.app }) });
+      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, ...besideIt(self), ...atWorkOf(self), ...(self.waiting?.app === undefined ? {} : { app: self.waiting.app, ...(self.waiting.locked === true ? { locked: true as const } : {}) }) });
       const mine = list.filter((s) => s.kind === "agent" && s.parent === props.session);
       if (mine.length > 0) setAgentStatus((m) => ({ ...Object.fromEntries(mine.map((s) => [s.id, { status: failureEndWhenIdle({ status: s.status, failure: s.failure }) ?? s.status, ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) }])), ...m }));
     }, () => undefined);

@@ -45,6 +45,9 @@ public final class SessionsListModel {
     }
     /// The side chat to show once its session is on the screen: a notification or a card led to it.
     var openingSideChat: String?
+    /// The page to begin a side chat of this session is to show once the session is on the screen; `about`: the answer it is about.
+    struct Asking: Equatable { let session: String; let about: String? }
+    var askingBeside: Asking?
     /// The session whose changes `/diff` opens.
     var openingChanges: String?
     /// Words for a side chat that didn't go when it was begun: they wait in its box.

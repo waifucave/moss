@@ -97,7 +97,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       type: "object",
       properties: {
         reply_to: { type: "string", description: `The id of an earlier message this one answers, yours or theirs. Only when it isn't plain what you are answering. When the person wrote to you in a thread of replies, what you send goes into that thread by itself; "${BESIDE}" puts it in the conversation beside it.` },
-        text: { type: "string", description: "The message, as they read it. May be left out when you send files alone." },
+        text: { type: "string", description: "The message, as they read it. Each paragraph shows as a bubble of its own: one thought each, a blank line between them. A short message is one bubble. May be left out when you send files alone." },
         files: { type: "array", items: { type: "string" }, maxItems: 4 * REPLY_FILE_SEND_TOOL_MAX, description: "Full paths of files or pictures to send with it, on the environment you work on." },
         files_title: { type: "string", description: "One short line over the files." },
         ends_turn: { type: "boolean", description: "true when this is the last thing you do now: your turn ends with it. Leave it out when you go on working or call anything after it." },
@@ -157,7 +157,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       type: "object",
       properties: {
         message: { type: "string", description: `The message's id. ${ID_HELP}` },
-        text: { type: "string", description: "The whole message as it should read now." },
+        text: { type: "string", description: "The whole message as it should read now, with its paragraphs." },
         take_back: { type: "boolean", description: "true to take the message back instead, with its files: it leaves the conversation." },
       },
       required: ["message"],

@@ -7,11 +7,13 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { HelpMark, MossIcon, ProjectMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import {
+  IconRelaunch,
   IconArchive,
   IconArrow,
   IconBranch,
   IconPullRequest,
   IconChart,
+  IconAccountChevron,
   IconChevronDown,
   IconChevronRight,
   IconClose,
@@ -36,13 +38,13 @@ import {
   IconShield,
   IconSidebar,
 } from "./icons";
-import { AccountMenu, PlanRing } from "./AccountMenu";
+import { AccountMenu, PlanRing, planName } from "./AccountMenu";
 import { Recents, SideSwitch } from "./Recents";
 import { OutsideList } from "./OutsideList";
 import { SessionMenu } from "./SessionMenu";
 import { S } from "./strings";
 import { needsYouCount } from "./types";
-import type { AgentStatus, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession, TranscriptView } from "./types";
+import type { AgentStatus, AppUpdate, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession, TranscriptView } from "./types";
 
 const ARCHIVED = "moss:archived";
 /** The one group of the chats (`SessionView.chat`), each of which has a folder of its own that says nothing to a person. */
@@ -228,7 +230,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
         <span className="cl-sidebar__end" data-empty={(!marked && fold === undefined && !session.prs?.length && !session.tree) || undefined}>
           {talks ? <span className="cl-sidebar__talks" role="img" aria-label={S.talks} title={S.talks}><IconTalks /></span> : offline
             ? <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>
-            : waitsFor !== undefined ? <span className="cl-sidebar__waits" role="img" aria-label={S.waitsForApp(waitsFor)} title={S.waitsForApp(waitsFor)}><IconWaits /></span>
+            : waitsFor !== undefined ? <span className="cl-sidebar__waits" role="img" aria-label={S.waitsForApp(waitsFor, session.waitsLocked)} title={S.waitsForApp(waitsFor, session.waitsLocked)}><IconWaits /></span>
             : <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} data-unread={unread || undefined} />}
         </span>
       </button>
@@ -391,6 +393,17 @@ function banners(props: SidebarProps): Banner[] {
   return out;
 }
 
+/** A downloaded update: pressed, MOSS Code installs it and opens again, or says what it waits for first. */
+function UpdateRow({ update, onPress }: { update: AppUpdate; onPress?: () => void }) {
+  const ready = update.state === "ready";
+  return (
+    <button type="button" className="cl-sidebar__update" data-state={update.state} aria-disabled={ready ? undefined : true} onClick={ready ? onPress : undefined}>
+      <span className="cl-sidebar__update-words" role="status"><Fade className="cl-sidebar__title">{ready ? S.relaunch : update.state === "waiting" ? S.relaunchWaits(update) : S.relaunching}</Fade></span>
+      {ready && <IconRelaunch />}
+    </button>
+  );
+}
+
 export function Sidebar(props: SidebarProps) {
   // The folded projects and the list's scroll are the user's place: kept across a reload of the window's document (installing
   // a plugin with its own layer loads it again), so the list comes back where it was (`useKept`).
@@ -398,6 +411,7 @@ export function Sidebar(props: SidebarProps) {
   const folded = new Set(foldedKept);
   const accountButton = useRef<HTMLButtonElement>(null);
   const [accountMenu, setAccountMenu] = useState(false);
+  const plan = planName(props.plan);
   const closeAccountMenu = useCallback(() => setAccountMenu(false), []);
   const fold = (id: string) => setFoldedKept((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const rowsFold = { isFolded: (id: string) => folded.has(under(id)), onFoldRow: (id: string) => fold(under(id)) };
@@ -552,6 +566,8 @@ export function Sidebar(props: SidebarProps) {
         </div>
       )}
 
+      {props.update !== undefined && <UpdateRow update={props.update} {...(props.onUpdate !== undefined ? { onPress: props.onUpdate } : {})} />}
+
       <div className="cl-sidebar__footer">
         <button
           type="button"
@@ -568,8 +584,9 @@ export function Sidebar(props: SidebarProps) {
           </span>
           <span className="cl-sidebar__account-names">
             <Fade className="cl-sidebar__title">{props.account.name}</Fade>
-            {props.account.detail && <Fade className="cl-sidebar__account-detail">· {props.account.detail}</Fade>}
-            <IconChevronDown />
+            {plan !== undefined ? <span className="cl-sidebar__account-detail cl-sidebar__account-plan">· {plan}</span>
+              : props.account.detail && <Fade className="cl-sidebar__account-detail">· {props.account.detail}</Fade>}
+            <IconAccountChevron />
           </span>
         </button>
         {props.plan !== undefined && props.onOpenUsage !== undefined ? <PlanRing use={props.plan} onOpen={props.onOpenUsage} /> : (

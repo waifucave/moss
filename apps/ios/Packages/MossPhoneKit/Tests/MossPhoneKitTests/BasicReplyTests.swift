@@ -50,6 +50,14 @@ final class BasicReplyTests: XCTestCase {
         XCTAssertEqual(pieces("Pick one.\n\n```moss-bot\n{\"type\":\"choices\",\"items\":[]}\n```").count, 1, "a malformed block is words in the bubble")
     }
 
+    /// A blank line begins a bubble; a single line break stays one inside it, a break Markdown makes itself (two spaces) isn't doubled, and code keeps its own.
+    func testASingleLineBreakStaysInsideTheBubble() {
+        func said(_ text: String) -> [String] { Markdown.pieces(Markdown.blocks(text)).map(\.said) }
+        XCTAssertEqual(said("Name: **Luna**\nPlace: Porto  \nDay: Friday\n\nShall I book it?"), ["Name: Luna\nPlace: Porto\nDay: Friday", "Shall I book it?"])
+        XCTAssertEqual(said("- Soup\n  with bread\n- Rice"), ["\u{2022} Soup\nwith bread\n\u{2022} Rice"])
+        XCTAssertEqual(said("One line."), ["One line."])
+    }
+
     /// The table every surface keeps (bubble-cases.json): the same bubbles the engine lets go one by one.
     func testAnAnswersBubblesAreTheOnesTheEngineLetsGo() throws {
         struct Table: Decodable { struct Case: Decodable { let name: String; let parts: [String]; let bubbles: [String] }; let cases: [Case] }

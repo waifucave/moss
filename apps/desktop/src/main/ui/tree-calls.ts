@@ -23,6 +23,7 @@
 import { LEVELS, NOT_A_SETTING, PLAN_KEEP, PLAN_QUESTION, PLAN_START, RECENT_FOLDERS_MAX, SessionId, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type ChatReach, type SessionKind } from "@waifucave/moss-protocol";
 import { withImplied } from "@waifucave/moss-plugin-sdk";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
+import type { UpdateView } from "../update-row";
 import { resend } from "./resend";
 import { messageAction } from "./message-action";
 import { startCall, START_CALLS } from "./start-calls";
@@ -306,6 +307,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // "What's new" after an update (`news.ts`): whether there is any, and its release's page opened in the person's browser on their press.
   "app.news": read("shell.control"),
   "app.openNews": { ...press("shell.control"), chat: NOT_A_SETTING.opens },
+  // The sidebar's "Relaunch to update" (`update-row.ts`): where a downloaded update stands, and the person's own press that installs it.
+  "app.update": read("shell.control"),
+  "app.installUpdate": { ...press("shell.control"), chat: NOT_A_SETTING.opens },
   "agent.options": read(SESSIONS_START),
   "agent.recent": read(SESSIONS_START),
   "plugin.logs": read("logs.read"),
@@ -681,6 +685,8 @@ export interface TreeRoute {
   openGuide?(): Promise<void>;
   /** What the last update changed (`app.news`, `app.openNews`): the release's page, and that the person has looked. */
   news?: { page(): string | undefined; looked(): void };
+  /** The downloaded update (`app.update`, `app.installUpdate`). */
+  appUpdate?: { read(pluginId: string): UpdateView; press(): UpdateView };
   /** Main's own question before a raise to Fully automatic from Settings (`settings.set`): a native dialog the page can't draw
    *  or answer. True on the person's yes. Absent: such a raise is refused. */
   confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
@@ -921,6 +927,12 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     r.openLink(page);
     r.news!.looked();
     return { opened: true };
+  }
+  if (r.method === "app.update") return r.appUpdate?.read(part) ?? { state: "none" };
+  if (r.method === "app.installUpdate") {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Updating MOSS Code is its own window's.");
+    if (r.appUpdate === undefined) throw r.refuse("there is no update to install");
+    return r.appUpdate.press();
   }
   if (r.method === "account.signIn") return accountSignIn(r, part);
   if (r.method === "settings.set") return settingsSet(r, part, c);

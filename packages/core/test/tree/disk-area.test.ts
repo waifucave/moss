@@ -62,7 +62,7 @@ function setup(o: { rules?: string[]; /** Holds a session of another environment
   writeFileSync(join(mossHome, "settings.json"), "{}");
   const h = new LocalHolder({
     clock: { now: () => Date.now() }, name: () => "Studio", home, os: hostOs(), mossHome, fence: new MossFence({ home, mossHome }), level: () => "automatic", fileIdKey: new Uint8Array(32).fill(7),
-    ...(o.held === true ? { opensOn: () => "windows" as const } : {}),
+    ...(o.held === true ? { opensOn: () => "none" as const } : {}),
     ...(o.rules === undefined ? {} : { personReads: () => personReadRules({ user: o.rules!, userHome: home, sdkHome: join(mossHome, "sdk") }) }),
   });
   const disk = (real: string) => toDiskTreePath("Studio", hostOs(), real)!;
