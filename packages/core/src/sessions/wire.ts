@@ -205,10 +205,18 @@ export function onOf(on: MessageReplyOn | undefined, m: BotMessage | undefined):
   return gone ? {} : { on };
 }
 
-/** What is said to a bot and not to the person: an agent's report and its messages, and another bot's, session's or plugin's words. A bot's
- *  conversation doesn't show them: the bot says what matters of them itself. (A page a plugin shows speaks where the person used it.) */
+/** The label of what the person answered on a card about an app, as whoever asked is told of it. */
+export const APP_ACCESS_LABEL = "App access";
+/** Notes under these start no turn, and are written to the bot all the same: what became of a tab of its, a background command's end. */
+const TO_THE_BOT = new Set(["Browser", "Background command"]);
+
+/** What is said to a bot and not to the person: an agent's report and its messages, another bot's, session's or plugin's words, and the engine's own
+ *  notes to it (an app it may use now, a tab given back, a message that didn't arrive, a background task's end; the owner, 2026-12-26). A bot's
+ *  conversation doesn't show them, and nothing of them is unread: the bot says what matters itself. (A page a plugin shows speaks where the person used it;
+ *  a command they answered has its outcome, `approval`; and a note the engine writes for them, "Paused by itself", is theirs.) */
 const botAlone = (input: Extract<SessionRecord, { type: "input" }>["input"]): boolean =>
-  input.from === "task-notification" || input.from === "agent" || input.from === "bot" || input.from === "session" || (input.from === "plugin" && input.app === undefined);
+  input.from === "task-notification" || input.from === "agent" || input.from === "bot" || input.from === "session" || (input.from === "plugin" && input.app === undefined)
+  || ((input.from === "notice" || input.from === "task") && input.approval === undefined) || (input.from === "note" && input.by.kind === "core" && TO_THE_BOT.has(input.label));
 
 /** Whether a caller reads sealed card parts: only the user, through the app, a phone or the web, never the CLI. */
 export function readsSealed(caller: Caller): boolean {
@@ -271,6 +279,8 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // An input put back in line repeats its earlier record, which the client was already shown: only that it waits again.
       if (record.requeues !== undefined) return { type: "message_delivery", ...envelope, messages: [record.requeues], state: "waiting" };
       if (opts.kind === "bot" && opts.botsOwn !== true && botAlone(record.input)) return undefined;
+      // (The person knows what they answered about an app: no conversation says it.)
+      if (record.input.from === "notice" && record.input.label === APP_ACCESS_LABEL && opts.botsOwn !== true) return undefined;
       const event = inputEvent(record, envelope, threadId, opts);
       return event === undefined ? undefined : { ...event, disposition: dispositionOf(record) };
     }

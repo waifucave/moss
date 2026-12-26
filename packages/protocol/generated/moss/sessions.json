@@ -12185,6 +12185,221 @@
         "additionalProperties": false
       }
     },
+    "routine.create": {
+      "doc": "The person makes a routine for one of their bots by hand: the environment that runs the bots writes its file under the Routine tool's rules (§7), and it is theirs, not the bot's idea. A schedule that doesn't read and a name another routine of the bot has are refused. The person's window and their paired phone only.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "schedule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "instructions": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60000
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "effort": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "offline": {
+            "type": "string",
+            "enum": [
+              "wait",
+              "local",
+              "skip"
+            ]
+          }
+        },
+        "required": [
+          "bot",
+          "name",
+          "schedule",
+          "instructions"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "routine": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "bot": {
+                "type": "string",
+                "maxLength": 81,
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+              },
+              "computer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 63,
+                "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "pattern": "^(home|bots|disk)(\\/|$)"
+              },
+              "triggers": {
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "summary": {
+                      "type": "string",
+                      "maxLength": 500
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "summary"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "level": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "waiting-for-ok",
+                  "duplicate",
+                  "bot-removed"
+                ]
+              },
+              "once": {
+                "type": "boolean",
+                "const": true
+              },
+              "chat": {
+                "type": "boolean",
+                "const": true
+              },
+              "own": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "lately": {
+                "type": "object",
+                "properties": {
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "brought": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "runs",
+                  "brought"
+                ],
+                "additionalProperties": false
+              },
+              "pausedWhy": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "model": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "effort": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "offline": {
+                "type": "string",
+                "enum": [
+                  "wait",
+                  "local",
+                  "skip"
+                ]
+              },
+              "waitsForInternet": {
+                "type": "boolean",
+                "const": true
+              },
+              "lastRunAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nextRunAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "bot",
+              "computer",
+              "file",
+              "triggers",
+              "level",
+              "state"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "routine"
+        ],
+        "additionalProperties": false
+      }
+    },
     "routine.edit": {
       "doc": "The user changes a routine on this computer: the core rewrites that routine's own file (§7, the file stays the truth) under the Routine tool's rules: a schedule that doesn't read is refused, its id and webhook key stay where they are, a new name renames its file in the bot's own folder and can't take another routine's name, and a raised level waits for its OK again. The person's window and their paired phone only.",
       "owner": "D",

@@ -196,6 +196,23 @@ describe("a bot as engine data", () => {
     await b.shutdown();
   });
 
+  test("what the engine tells the bot alone is neither its last line nor unread", async () => {
+    const b = await recordsBoot(tempDir(), new FakeClock()), call = methods(b);
+    await b.bots.createBot({ name: "Nova", instructions: "You are Nova." }, { kind: "user" });
+    await b.host.sendUser("b_nova", user("hi Nova"));
+    await flush();
+    b.drivers.for("b_nova").emit({ type: "assistant_message", text: "Hi!" });
+    b.drivers.for("b_nova").end({ text: "Hi!" });
+    await flush();
+    const now = async () => ((await call("bot.summaries", {})).summaries as { last?: { text: string; at: number }; unread: boolean }[])[0]!;
+    await call("bot.markRead", { id: "nova", at: (await now()).last!.at });
+    await b.host.deliver("b_nova", { from: "notice", label: "Browser", text: "The person gave the tab back." });
+    await flush();
+    b.drivers.for("b_nova").end({});
+    await flush();
+    expect(await now()).toMatchObject({ last: { text: "Hi!" }, unread: false });
+  });
+
   test("a routine run the bot leaves quiet changes neither its last line nor its unread state; one with news does", async () => {
     const home = tempDir();
     const clock = new FakeClock();
