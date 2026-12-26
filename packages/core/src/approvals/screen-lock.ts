@@ -11,7 +11,7 @@
 import { APP_ACCESS_OWN_BROWSER } from "@waifucave/moss-protocol";
 import type { DisplayState } from "../screen/display";
 import type { ScreenOpener } from "../screen/unlock";
-import type { AccessAsker } from "./app-access";
+import { AGENT_WAIT_MS, type AccessAsker } from "./app-access";
 import { newAsk, unlockRequest, type UnlockCards, type UnlockNote, type UnlockQuestion } from "./unlock-card";
 
 const STILL = "Files, commands and MOSS's built-in browser still work.";
@@ -63,7 +63,6 @@ interface Waiting {
   tell: boolean;
 }
 
-const AGENT_WAIT_MS = 5 * 60_000;
 /** How long an agent that was told may take to use the screen before it is locked again, and how soon after its turn it is. */
 const USE_MS = 3 * 60_000;
 const DONE_MS = 5_000;
@@ -85,7 +84,8 @@ export class ScreenLock {
 
   /** The display is on for this act and the screen open when it resolves; else the line it is refused with. `about`: the app's id. The person's own browser
    *  through its extension needs no display. */
-  async ready(about: string, who: AccessAsker): Promise<string | undefined> {
+  async ready(about: string, who: AccessAsker, waitMs = this.#o.agentWaitMs ?? AGENT_WAIT_MS): Promise<string | undefined> {
+    const until = performance.now() + waitMs;
     if (about === APP_ACCESS_OWN_BROWSER) return undefined;
     await this.#opening;
     await this.#locking;
@@ -101,10 +101,10 @@ export class ScreenLock {
     // (An environment whose MOSS restarted has its card back.)
     else if (w.question !== undefined && who.there !== undefined) await who.there.unlock?.(w.question).catch(() => {});
     // Answered, or unlocked, while the card was being shown.
-    if (this.#waiting.get(who.session) !== w) return this.#declined.has(who.session) ? declinedLine(on) : this.ready(about, who);
+    if (this.#waiting.get(who.session) !== w) return this.#declined.has(who.session) ? declinedLine(on) : this.ready(about, who, until - performance.now());
     if (!who.waits) { w.tell = true; return askedLine(on); }
-    const word = await this.#answer(w);
-    return word === undefined ? askedLine(on) : word === "declined" ? declinedLine(on) : this.ready(about, who);
+    const word = await this.#answer(w, Math.max(0, until - performance.now()));
+    return word === undefined ? askedLine(on) : word === "declined" ? declinedLine(on) : this.ready(about, who, until - performance.now());
   }
 
   /** The screen is open: whoever opened it, no card asks any more. `really` false: nobody looks any more. */
@@ -197,10 +197,10 @@ export class ScreenLock {
     return true;
   }
 
-  #answer(w: Waiting): Promise<LockWord | undefined> {
+  #answer(w: Waiting, waitMs: number): Promise<LockWord | undefined> {
     return new Promise((resolve) => {
       const done = (word: LockWord | undefined): void => { clearTimeout(timer); w.calls.delete(done); if (word === undefined) w.tell = true; resolve(word); };
-      const timer = setTimeout(() => done(undefined), this.#o.agentWaitMs ?? AGENT_WAIT_MS);
+      const timer = setTimeout(() => done(undefined), waitMs);
       (timer as { unref?: () => void }).unref?.();
       w.calls.add(done);
     });

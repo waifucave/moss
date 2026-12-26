@@ -4327,7 +4327,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     named: (who) => askerName(who.session, who.bot, who.agent), blind: (on) => daemonParts?.screen?.host.blind(on), log: (line) => console.error(line),
   });
   const appAccess = new AppAccess({
-    ready: (q, who) => screenLock.ready(q.id, who),
+    ready: (q, who, waitMs) => screenLock.ready(q.id, who, waitMs),
     acted: (q, who) => {
       const peer = who.there === undefined ? undefined : partsOfPeerSession(who.session), id = peer?.session ?? who.session;
       const side = daemonParts?.bots, view = side?.host.get(id);
