@@ -1,6 +1,7 @@
 // The core's own text, in English (spec §5.5: the `locales` point's built-in table). Packs translate it like any
 // plugin's keys, except the `moss.card.` and `moss.ok.` keys, which only trusted tables may (strings.ts). The core
 // root, the welcome guide and safe mode's plugin manager read these; so do the main process's menus and dialogs.
+import ja from "./locales/ja.json" with { type: "json" };
 import type { LocaleValue } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { WORK_WORDS } from "../../../../../packages/app-release/src/menu-work";
 
@@ -169,6 +170,12 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.terminal.cancel": "Cancel",
 
   // The main process
+  "moss.core.menu.settings": "Settings…",
+  "moss.core.menu.quit": "Quit {app}",
+  "moss.core.tray.waiting": "Waiting to switch to a newer MOSS…",
+  "moss.core.tray.engineDown": "MOSS Code is waiting for the new engine to start",
+  "moss.core.tray.offline": "Offline: MOSS Code can't update yet",
+  "moss.core.tray.updating": "Updating MOSS Code…",
   "moss.core.tray.open": "Open MOSS Code",
   ...Object.fromEntries(Object.entries(WORK_WORDS).map(([key, words]) => [`moss.core.work.${key}`, words])),
   "moss.core.tray.hide-item": "Hide {title}",
@@ -200,4 +207,4 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
 };
 
 /** The core's built-in tables, by language. */
-export const CORE_STRINGS: Readonly<Record<string, Readonly<Record<string, LocaleValue>>>> = { en: CORE_STRINGS_EN };
+export const CORE_STRINGS: Readonly<Record<string, Readonly<Record<string, LocaleValue>>>> = { en: CORE_STRINGS_EN, ja: ja.strings };

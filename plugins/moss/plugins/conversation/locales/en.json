@@ -127,7 +127,7 @@
     "moss.conversation.pageBack": "Back to the conversation",
     "moss.conversation.toolOnComputer": "on {computer}",
     "moss.conversation.toolNoOutput": "No output",
-    "moss.conversation.computerUse": "Computer",
+    "moss.conversation.computerUse": "Computer use",
     "moss.conversation.toolLines": {
       "one": "{count} line",
       "other": "{count} lines"

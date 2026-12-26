@@ -122,7 +122,7 @@
     "moss.conversation.pageBack": "会話に戻る",
     "moss.conversation.toolOnComputer": "{computer}上",
     "moss.conversation.toolNoOutput": "出力なし",
-    "moss.conversation.computerUse": "コンピュータ",
+    "moss.conversation.computerUse": "コンピュータ操作",
     "moss.conversation.toolLines": {
       "other": "{count}行"
     },
