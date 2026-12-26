@@ -1885,6 +1885,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Told after each settled change of settings.json (the settings sync's look at its keys, lead L12). */
   const settingsChangeListeners = new Set<() => void>();
   const pauseListeners = new Set<() => void>();
+  // The pause: every session that it holds is done with the screen for now.
+  pauseListeners.add(() => {
+    const side = daemonParts?.bots;
+    if (side?.gate.paused !== true) return;
+    for (const session of pluginMcp?.screenSessions() ?? []) {
+      const view = side.host.get(session);
+      if (view !== undefined && !side.gate.mayAct({ kind: view.kind })) pluginMcp?.screenEnded(session);
+    }
+  });
   // WS-21: the two claude-format files in `sdk/`. Feature code reads them live (`sdk-files.ts`); these
   // watchers add the same debounce + keep-last-good notification the settings watcher gives
   // `settings.json`, for the one reaction a moved key still drives here (the memory importer).
@@ -4303,7 +4312,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         name: (bot ?? (view?.title?.trim() || who.agent || (who.bot === undefined ? "An agent" : "A bot"))).slice(0, 200), action: q.action, about: q,
       });
     },
-    ended: (session) => atWork.ended(session),
+    // Its turn, the person's stop and its own end, here and of a conversation on another environment (app-access-link.ts).
+    ended: (session) => { atWork.ended(session); pluginMcp?.screenEnded(partsOfPeerSession(session)?.session ?? session); },
+    screenBack: () => { for (const session of pluginMcp?.screenSessions() ?? []) pluginMcp?.screenEnded(session); },
     store: fileAccessStore(mossHome), icons: appIcons, broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment",
     now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
     about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "Bots and agents can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),

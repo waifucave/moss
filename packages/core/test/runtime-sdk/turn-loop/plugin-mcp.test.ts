@@ -311,6 +311,32 @@ test("with no tick list from the host (no node yet), a per-computer server fails
   }
 });
 
+test("a session that used the screen is said to be done with it, once; one that didn't, and another plugin's server, hear nothing", async () => {
+  const registry = fakeRegistry([entry("moss/opensky", "opensky", { type: "host" }), entry("moss", "web", { type: "host" })], { moss: "/nonexistent", "moss/opensky": "/nonexistent" });
+  const fake = fakeHost();
+  const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio" });
+  try {
+    await mcp.refresh();
+    const heard: unknown[] = [];
+    for (const { plugin, channel } of fake.opened) { const send = channel.send.bind(channel); channel.send = (m, as) => { if (String(m.method).startsWith("notifications/opensky/")) heard.push([plugin, m.method, m.params, m.id]); return send(m, as); }; }
+    const use = (server: string, session: string) => mcp.call({ server, tool: "WebSearch", input: {}, as: BOT, session });
+    await use("opensky", "b_alpha");
+    await use("web", "b_other");
+    expect(mcp.screenSessions()).toEqual(["b_alpha"]);
+    mcp.screenEnded("b_other");
+    expect(heard).toEqual([]);
+    mcp.screenEnded("b_alpha");
+    mcp.screenEnded("b_alpha");
+    expect(heard).toEqual([["moss/opensky", "notifications/opensky/screen-ended", { _meta: { "moss/session": "b_alpha" } }, undefined]]);
+    // The next use counts again.
+    await use("opensky", "b_alpha");
+    mcp.screenEnded("b_alpha");
+    expect(heard).toHaveLength(2);
+  } finally {
+    mcp.close();
+  }
+});
+
 test("a call that takes longer than its limit fails timeout, and the server is told to end it", async () => {
   const registry = fakeRegistry([entry("moss", "web", { type: "host" })], { moss: "/nonexistent" });
   const fake = fakeHost();
