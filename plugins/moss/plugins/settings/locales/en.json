@@ -386,6 +386,21 @@
     "moss.settings.chooseLanguage": "Choose your language",
     "moss.settings.searchLanguages": "Find a language",
     "moss.settings.closeLanguages": "Close the language list",
-    "moss.settings.noLanguage": "No language matches"
+    "moss.settings.noLanguage": "No language matches",
+    "moss.settings.ui.openSourceSoftware": "Open-source software",
+    "moss.settings.ui.mOSSInstallsItForTheLiveFolders": ". MOSS installs it for the live folders of your other environments.",
+    "moss.settings.ui.mOSSDidnTAnswerTryAgainIn": "MOSS didn't answer. Try again in a moment.",
+    "moss.settings.ui.joinYourEnvironments": "Join your environments",
+    "moss.settings.ui.botsEligibleKeysAndSupportedSignIns": "Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each environment. Compare all four words. Only the other environment can confirm.",
+    "moss.settings.ui.enterTheCodeFromDevicesOnYour": "Enter the code from Devices on your other environment.",
+    "moss.settings.ui.skipForNow": "Skip for now",
+    "moss.settings.ui.setUpSeparately": "Set up separately",
+    "moss.settings.ui.toolType": "Tool type",
+    "moss.settings.ui.readingTheToolType": "Reading the tool type…",
+    "moss.settings.ui.readOnly": "Read only",
+    "moss.settings.ui.askBeforeEveryAction": "Ask before every action",
+    "moss.settings.ui.askBeforeRiskyActions": "Ask before risky actions",
+    "moss.settings.ui.askBeforeRiskyActionsEditsAllowed": "Ask before risky actions, edits allowed",
+    "moss.settings.ui.fullyAutomatic": "Fully automatic"
   }
 }

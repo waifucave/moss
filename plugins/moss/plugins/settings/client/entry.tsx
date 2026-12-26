@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 // Settings on the runtime: the `main` entry keyed `settings`, which the shell shows as a dialog over the tab under it.
 // Only MOSS's own settings: the account, the devices, appearance (the theme plugin, the language), notifications,
 // the plugins with their states, OKs and logs, each computer's level, and the bots, which open in the bot editor.
@@ -463,8 +464,8 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   // Reserve the coding tab while the first list is in flight. Otherwise its
   // arrival moves every extension one row underneath a pending press.
   if (core && waitingForList) extra.push({
-    id: "coding.toolType", title: "Tool type", icon: <IconToolType />,
-    render: () => <p role="status" className="cl-settings__note">Reading the tool type…</p>,
+    id: "coding.toolType", title: windowText("moss.settings.ui.toolType"), icon: <IconToolType />,
+    render: () => <p role="status" className="cl-settings__note">{windowText("moss.settings.ui.readingTheToolType")}</p>,
   });
 
   // One source for "the main computer" on both pages: the devices list's mark, the computer the person chose (what "Make X the
@@ -492,11 +493,11 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       return { computer: c.name, ...(c.link === "self" ? { here: true } : {}), level: typeof entry?.value === "string" ? entry.value : c.level, ...(entry?.change === "yes" || entry?.change === "confirm" ? {} : { fixed: true as const }) };
     }),
     levelOptions: [
-      { id: "read-only", label: "Read only" },
-      { id: "ask", label: "Ask before every action" },
-      { id: "ask-risky", label: "Ask before risky actions" },
-      { id: "accept-edits", label: "Ask before risky actions, edits allowed" },
-      { id: "automatic", label: "Fully automatic" },
+      { id: "read-only", label: windowText("moss.settings.ui.readOnly") },
+      { id: "ask", label: windowText("moss.settings.ui.askBeforeEveryAction") },
+      { id: "ask-risky", label: windowText("moss.settings.ui.askBeforeRiskyActions") },
+      { id: "accept-edits", label: windowText("moss.settings.ui.askBeforeRiskyActionsEditsAllowed") },
+      { id: "automatic", label: windowText("moss.settings.ui.fullyAutomatic") },
     ],
     ...(botsRun ? { botsRun } : {}),
     devices: [...devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...filesOf(space, d.name), ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), since: d.addedAt, ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),

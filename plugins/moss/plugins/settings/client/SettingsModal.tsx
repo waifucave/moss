@@ -1,3 +1,4 @@
+import { windowText } from "./window-text";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // The settings window: a dialog over the app, with a searchable list of sections on the left and the
 // chosen section's page of settings on the right. The sections are MOSS's own (spec §5.8, §12): the
@@ -224,11 +225,11 @@ function Pairing({ props }: { props: SettingsModalProps }) {
   const lapsed = ticking && p!.expiresAt! <= now;
   return (
     <section className="cl-settings__pairing" aria-label={S.pairTitle}>
-      {joining ? <h3 className="cl-settings__subhead">Join your environments</h3> : <Subhead title={S.pairTitle} help={S.pairDetail} />}
-      {joining && <p className="cl-settings__note">Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each environment. Compare all four words. Only the other environment can confirm.</p>}
+      {joining ? <h3 className="cl-settings__subhead">{windowText("moss.settings.ui.joinYourEnvironments")}</h3> : <Subhead title={S.pairTitle} help={S.pairDetail} />}
+      {joining && <p className="cl-settings__note">{windowText("moss.settings.ui.botsEligibleKeysAndSupportedSignIns")}</p>}
       {!p ? (
         <>
-          {joining && <p className="cl-settings__note">Enter the code from Devices on your other environment.</p>}
+          {joining && <p className="cl-settings__note">{windowText("moss.settings.ui.enterTheCodeFromDevicesOnYour")}</p>}
           <div className="cl-settings__control cl-settings__pair-row">
             {!joining && props.onPairBegin && (
               <button type="button" className="cl-settings__button" onClick={props.onPairBegin}>
@@ -1016,16 +1017,16 @@ export function SettingsModal(input: SettingsModalProps) {
   // Keep the pairing page in its original capability-bearing frame. Only the
   // guide's entry omits the Settings navigation. Cards still render above it.
   if (section === "devices" && props.item === "setup-join" && props.onPairJoin) {
-    return <section className="cl-settings cl-settings__join" role="dialog" aria-modal="true" aria-label="Join your environments">
+    return <section className="cl-settings cl-settings__join" role="dialog" aria-modal="true" aria-label={windowText("moss.settings.ui.joinYourEnvironments")}>
       {props.cards}
       <SessionShard size={70} mood={props.pairing?.joining ? "working" : "idle"} />
       <Pairing props={props} />
       {props.failure && <p role="alert">{props.failure}</p>}
       <div className="cl-settings__control">
-        {!props.pairing && <button type="button" className="cl-settings__button" onClick={onClose}>Skip for now</button>}
+        {!props.pairing && <button type="button" className="cl-settings__button" onClick={onClose}>{windowText("moss.settings.ui.skipForNow")}</button>}
         {props.onOpenSetup && (!props.pairing || props.pairing.ended !== undefined) &&
           <button type="button" className="cl-settings__button" onClick={props.onOpenSetup}>
-            Set up separately
+            {windowText("moss.settings.ui.setUpSeparately")}
           </button>}
       </div>
     </section>;

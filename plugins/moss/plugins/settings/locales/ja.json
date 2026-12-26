@@ -378,6 +378,21 @@
     "moss.settings.chooseLanguage": "言語を選択",
     "moss.settings.searchLanguages": "言語を検索",
     "moss.settings.closeLanguages": "言語一覧を閉じる",
-    "moss.settings.noLanguage": "該当する言語がありません"
+    "moss.settings.noLanguage": "該当する言語がありません",
+    "moss.settings.ui.openSourceSoftware": "オープンソースソフトウェア",
+    "moss.settings.ui.mOSSInstallsItForTheLiveFolders": "。他の環境のフォルダを利用するためにMOSSがインストールします。",
+    "moss.settings.ui.mOSSDidnTAnswerTryAgainIn": "MOSSが応答しません。少し待ってからお試しください。",
+    "moss.settings.ui.joinYourEnvironments": "環境を連携",
+    "moss.settings.ui.botsEligibleKeysAndSupportedSignIns": "ボット、対象のキー、対応するログイン情報が同期されます。フォルダ、エージェント、承認レベルは環境ごとに保持されます。4単語を照合し、もう一方の環境で確認してください。",
+    "moss.settings.ui.enterTheCodeFromDevicesOnYour": "もう一方の環境の「デバイス」に表示されたコードを入力してください。",
+    "moss.settings.ui.skipForNow": "今はスキップ",
+    "moss.settings.ui.setUpSeparately": "個別に設定",
+    "moss.settings.ui.toolType": "ツールの種類",
+    "moss.settings.ui.readingTheToolType": "ツールの種類を読み込み中…",
+    "moss.settings.ui.readOnly": "読み取り専用",
+    "moss.settings.ui.askBeforeEveryAction": "操作ごとに確認",
+    "moss.settings.ui.askBeforeRiskyActions": "リスクのある操作の前に確認",
+    "moss.settings.ui.askBeforeRiskyActionsEditsAllowed": "リスクのある操作の前に確認、編集は許可",
+    "moss.settings.ui.fullyAutomatic": "全自動"
   }
 }
