@@ -79,6 +79,7 @@ import { moveInputs, pendingPluginBots } from "./move";
 import { botOrderFile, readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
+import { ENDING_QUESTION, endingOf } from "../routines/ending";
 import type { OutboxHooks } from "../links/outbox";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
@@ -352,7 +353,7 @@ export interface SideThreadRun {
   unasked?: true;
   /** The run begins as a copy of the bot's conversation as it is then. */
   chat?: boolean;
-  /** Its report comes whatever it says: a reminder the person asked for. Otherwise one that ends with NOTHING is reported to nobody. */
+  /** Its report comes whatever it says: a reminder the person asked for. Otherwise one that has nothing to say is reported to nobody (`routines/ending.ts`). */
   always?: boolean;
   /** What its bot reads with the report, for it alone. */
   lately?(): string;
@@ -851,7 +852,7 @@ export class BotService {
       model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }), shellMode,
     }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode, undefined, run.chat !== true ? undefined : inWords ? "words" : "copy")));
     run.onSession?.(session);
-    const ended = new Promise<TurnEnd>((resolve) => {
+    const turnOver = (): Promise<TurnEnd> => new Promise<TurnEnd>((resolve) => {
       const off = host.subscribe(session, (r) => {
         // Lost its connection and waits for it (`local-model/offline.ts`): the run isn't over, it goes on when the connection is back.
         if (r.type === "turn_ended" && r.end.held === true) return;
@@ -864,8 +865,18 @@ export class BotService {
         }
       });
     });
-    await host.deliver(session, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text: run.text, ...(run.unasked === true ? { unasked: true as const } : {}) });
-    const end = await ended;
+    const turn = async (text: string): Promise<TurnEnd> => {
+      const ended = turnOver();
+      await host.deliver(session, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text, ...(run.unasked === true ? { unasked: true as const } : {}) });
+      return ended;
+    };
+    let end = await turn(run.text), nothing = false;
+    // A routine that comes back says with its last message whether there is something for the conversation; one that says neither is asked, once.
+    if (end.reason === "end_turn" && run.always !== true && run.lately !== undefined) {
+      const ending = endingOf(end.text) ?? await turn(ENDING_QUESTION).then((r) => (r.reason === "end_turn" && (r.text ?? "").trim() !== "" ? endingOf(r.text) : undefined), () => undefined);
+      if (ending !== undefined && "nothing" in ending) nothing = true;
+      else if (ending !== undefined && ending.report !== "") end = { ...end, text: ending.report };
+    }
     readOver?.(end.reason === "end_turn");
     const text = sideThreadResult(end), said = sideThreadSaid(end);
     // Only a turn that ended on its own went well; a refusal, a failure (a timeout among them), a stop or a cut-off
@@ -875,7 +886,6 @@ export class BotService {
     // The report goes to the bot's conversation as a notification it writes up itself (to the computer running the
     // bot, wherever that is: the host forwards it, review S1); one id per side thread's result, so the restart
     // sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
-    const nothing = !failed && run.always !== true && run.lately !== undefined && ((end.text ?? "").trim() === "" || isNothing(end.text!));
     if (run.quiet !== true && !nothing) await this.#postRoutineResult(live.mainSession, {
       routine: run.routine, name: run.name, sideThread: session, text, ...(said === undefined ? {} : { said }), failed, at: endedAt,
       ...(chosen.note === undefined ? {} : { note: chosen.note }), ...(run.lately === undefined || failed ? {} : { lately: run.lately() }), ...(run.unasked === true ? { unasked: true as const } : {}),
@@ -2044,9 +2054,6 @@ export class BotService {
 export function sideThreadSaid(end: TurnEnd): string | undefined {
   return end.reason === "failed" && end.said !== undefined ? `The run failed. ${end.said}` : undefined;
 }
-
-/** A run that says it has nothing for anybody: the one word, as it is told to say it. */
-export const isNothing = (text: string): boolean => /^[\s"'`*_.]*nothing[\s"'`*_.!]*$/i.test(text);
 
 /** A side thread's short result: its final text, or what stopped it. */
 export function sideThreadResult(end: TurnEnd): string {

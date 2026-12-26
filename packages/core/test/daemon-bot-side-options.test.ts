@@ -141,7 +141,7 @@ describe("the bot side's options on a booted daemon", () => {
     await waitFor("the routine's side thread", () => latest((m) => m.ctx.kind === "side-thread")?.running === true);
     const thread = latest((m) => m.ctx.kind === "side-thread")!;
     expect(thread.turns[0]?.input).toMatchObject({ from: "routine", routine: "r_ticktick", name: "Tick" });
-    thread.end({ text: "It's tea time." });
+    thread.end({ text: "REPORT: It's tea time." });
     await waitFor("its result in Luna's conversation", () => side.host.history(luna).some((r) => r.type === "input" && r.input.from === "routine"));
     const posted = side.host.history(luna).find((r) => r.type === "input" && r.input.from === "routine");
     expect(posted).toMatchObject({ input: { from: "routine", routine: "r_ticktick", text: "It's tea time." } });

@@ -1,5 +1,6 @@
 // D-M3's routines (spec §7): files, time zones, the engine (live files, ids, duplicates, missed runs, raised levels,
 // webhooks), on fake bots and a fake clock in temp homes.
+import { ENDING_WORDS } from "../ending";
 import { afterEach, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -126,7 +127,7 @@ describe("the routine engine", () => {
     clock.advance(60_000);
     await flush();
     expect(bots.runs).toHaveLength(1);
-    expect(bots.runs[0]).toMatchObject({ routine: id, name: "Brief", text: "Do the thing.\n", computer: "Studio", level: "ask-risky" });
+    expect(bots.runs[0]).toMatchObject({ routine: id, name: "Brief", text: `Do the thing.\n\n${ENDING_WORDS}`, computer: "Studio", level: "ask-risky" });
     expect(engine.get(id!)!.nextRunAt).toBe(iso("2026-11-07T08:00:00Z"));
     expect(engine.runs(id!).runs.map((r) => r.outcome)).toEqual(["done"]);
     engine.stop();
