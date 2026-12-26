@@ -223,7 +223,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     paint.observe({ type: "paint", buffered: true });
   }
   contextBridge.exposeInMainWorld("mossSealed", {
-    answer: (option: string, children?: readonly string[], press?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press }),
+    answer: (option: string, children?: readonly string[], press?: unknown, unlock?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press, ...(unlock !== undefined ? { unlock } : {}) }),
     visible: (visible: boolean) => void ipcRenderer.send("moss:sealed-visible", { token, visible }),
     fresh: (seen: boolean, ms: number, press?: unknown) => void ipcRenderer.send("moss:sealed-fresh", { token, seen, ms, press }),
     pressed: (what: string, press?: unknown) => void ipcRenderer.send("moss:sealed-press", { token, what, press }),

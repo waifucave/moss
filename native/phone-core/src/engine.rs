@@ -2923,7 +2923,7 @@ pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Res
 
 /// The calls that carry a value the person typed for the environment's secret store: sent once on the live link (never held for a dial or
 /// tried again), the value cleared once framed, never through the plain `call`, and answered with a fixed sentence when they fail.
-pub const PRIVATE_CALLS: [&str; 3] = ["secret.submit", "secret.save", "plugin.auth.signIn"];
+pub const PRIVATE_CALLS: [&str; 4] = ["secret.submit", "secret.save", "plugin.auth.signIn", "unlock.enter"];
 
 /// Whether this call is one of those: `settings.set` is where it fills a setting that is a key (`secretOnly`).
 pub fn is_private(method: &str, params: &Value) -> bool {

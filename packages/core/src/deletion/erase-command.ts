@@ -21,6 +21,8 @@ export interface EraseCommandEnv {
   err(line: string): void;
   openSecrets?: () => Promise<NonNullable<EraseDeps["secrets"]>>;
   dropOsItems?: () => Promise<void>;
+  /** Deletes the password that unlocks this Mac, where one is kept: MOSS Screen's own Keychain item (screen/unlock.ts). */
+  forgetUnlock?: () => Promise<void>;
   /** Takes MOSS's login item away (`moss-core autostart remove`). */
   removeLoginItem?: () => Promise<void>;
 }
@@ -60,6 +62,11 @@ export async function runErase(env: EraseCommandEnv): Promise<number> {
     secrets = await env.openSecrets?.();
   } catch {
     env.err("erase: MOSS's saved keys couldn't be opened; delete them by hand (see the help page)");
+  }
+  try {
+    await env.forgetUnlock?.();
+  } catch {
+    env.err("erase: the password to unlock this Mac couldn't be deleted: delete it in Keychain Access");
   }
   try {
     const out = await eraseHome({ home: env.home, ...(env.userHome ? { userHome: env.userHome } : {}), ...(secrets ? { secrets } : {}), ...(env.dropOsItems ? { dropOsItems: env.dropOsItems } : {}), log: env.err });

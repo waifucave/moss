@@ -17,7 +17,7 @@
 //   `computer` (the `computer` parameter, the `computers` area).
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { AnyPluginId, BotId, ComputerName, DeviceId, Timestamp } from "./common";
+import { AnyPluginId, BotId, CardId, ComputerName, DeviceId, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
@@ -38,6 +38,8 @@ export const LINK_FEATURE_BROWSER_CHOICE = "browser-choice-1";
 /** The link feature an engine names when a conversation that waits for another environment's screen to be unlocked shows and hears it where it is
  *  (`access.lock`). */
 export const LINK_FEATURE_SCREEN_LOCK = "screen-lock-1";
+/** The link feature an engine names when the card that asks to unlock another environment's screen shows where the conversation is (`access.unlock*`). */
+export const LINK_FEATURE_SCREEN_UNLOCK = "screen-unlock-1";
 /** The section and the ids' prefix of the apps the person answered a card about (`opensky:<app id>`). */
 export const APP_ACCESS_SECTION = "opensky";
 export const APP_ACCESS_ID_PREFIX = "opensky:";
@@ -47,6 +49,9 @@ export type AppAccessAnswer = (typeof APP_ACCESS_ANSWERS)[number];
 /** The two rows that are no app: the person's own mouse and keyboard, and their own browser. */
 export const APP_ACCESS_FOREGROUND = "foreground";
 export const APP_ACCESS_OWN_BROWSER = "browser-extension";
+/** What stands in such a card's row when it asks to unlock an environment's screen: no row of the list, and nothing of its answer is kept. A client that
+ *  finds it on a card (`Card.accessRow`, after the prefix) reads `unlock.about` for the password's field. */
+export const APP_ACCESS_UNLOCK = "unlock-screen";
 /** The record stream's prefix (sync/record-stream.ts): one record per environment, its id the device id. */
 export const SETTINGS_LIST_STREAM_PREFIX = "settings-list:";
 
@@ -151,6 +156,16 @@ export const SecretPrompt = z.object({
   request: z.string().uuid(), bot: BotId, name: utf16(96, 1), purpose: utf16(500, 1), replacing: z.boolean(),
 });
 export type SecretPrompt = z.infer<typeof SecretPrompt>;
+/** What a client draws on a card that asks to unlock an environment's screen, beside the card itself. */
+export const UnlockAbout = z.object({
+  computer: ComputerName,
+  /** That environment keeps no password: the card has a field for it. */
+  field: z.boolean(),
+  ask: z.string().regex(/^[0-9a-f]{24}$/),
+  /** That environment's own X25519 key, base64url. */
+  key: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+export type UnlockAbout = z.infer<typeof UnlockAbout>;
 export const SecretPromptsChanged = coreEvent("secret_prompts_changed", {});
 
 export const SecretName = z.string().regex(/^[A-Za-z0-9._-]{1,96}$/);
@@ -182,6 +197,20 @@ export const SETTINGS_LIST_METHODS = {
     params: z.strictObject({ request: z.string().uuid(), value: utf16(8192, 1).nullable() }),
     result: z.object({ saved: z.boolean() }),
     doc: "Send directly from an entry card to the environment credential store, or null to cancel. Never replay or queue.",
+  }),
+  unlockAbout: defineMethod({
+    name: "unlock.about", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: "reads",
+    params: z.object({ card: CardId }),
+    result: z.object({ card: UnlockAbout.nullable() }),
+    doc: "What a card that asks to unlock an environment's screen needs to be drawn: whether it has a field for the password, and the key one is sealed to. Null once the card is over.",
+  }),
+  unlockEnter: defineMethod({
+    name: "unlock.enter", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.answer,
+    params: z.strictObject({ card: CardId, password: utf16(1024, 1).optional(), sealed: z.string().regex(/^[A-Za-z0-9_-]{60,8192}$/).optional(), keep: z.boolean() }),
+    result: z.object({ ok: z.boolean(), say: utf16(300).optional() }),
+    doc: "The password typed on that card, before it is answered: checked by the environment it opens, and kept there when `keep`. A phone sends it `sealed` to that environment (HPKE to `key`, info `moss unlock v1`, the card's `ask` as its associated data). Never replay, queue or log.",
   }),
   secretSaved: defineMethod({
     name: "secret.saved", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,

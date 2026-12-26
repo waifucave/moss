@@ -1,6 +1,7 @@
 // The Electron half of the plugin runtime: the app's schemes, the UI session's hardening, the protocol handlers that
 // serve the core root and the layers, the IPC the preload's bridge speaks, and the crash census. Spike S9's measured
 // design, with decision 94 (stock Electron) and the E-M0 review: the WebRTC UDP policy on every window, no PAC.
+import { unlockGivenOf } from "@waifucave/moss-protocol";
 import { Answers } from "@waifucave/moss-app-release/leaving";
 import { browserReach, browserRefusal } from "./browser-calls";
 import { readFileSync } from "node:fs";
@@ -571,7 +572,7 @@ export interface IpcHooks {
   /** A sealed button's answer: the app signs it with the answer key over the frame's own channel (§5.5; E-M3), the
    *  computer-use gate first, in the main process (B3). `senderKey` is the sender frame's own key, checked against the
    *  mint's binding (B4). */
-  sealedAnswer(token: string, option: string | undefined, senderKey: string, children?: readonly string[], press?: PressRef): Promise<{ accepted: boolean; reason?: string; key?: "changed" | "fault"; again?: true; covered?: "this" | "moss" | "code" | "host" | "ours" }>;
+  sealedAnswer(token: string, option: string | undefined, senderKey: string, children?: readonly string[], press?: PressRef, unlock?: { password: string; keep: boolean }): Promise<{ accepted: boolean; reason?: string; /** Why, for the card itself. */ say?: string; key?: "changed" | "fault"; again?: true; covered?: "this" | "moss" | "code" | "host" | "ours" }>;
   /** A sealed frame's page reports its own visibility (IOv2), so the main process can disarm the fallback once all of
    *  a card's buttons show (§5.5's fallback rule). Checked like the answer: the sender must be the sealed frame its
    *  token was served to. */
@@ -1240,7 +1241,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       const key = f.parent !== null && !f.parent.detached
         ? `p:${f.parent.processId}:${f.parent.routingId}`
         : `m:${f.processId}:${f.routingId}`;
-      return hooks.sealedAnswer(token, option, key, ch, parsePressRef(a.press));
+      return hooks.sealedAnswer(token, option, key, ch, parsePressRef(a.press), unlockGivenOf(a.unlock));
     } catch (err) {
       if (err instanceof LayerError) log(`sealed: answer refused at handler (${err.message})`);
       throw err;

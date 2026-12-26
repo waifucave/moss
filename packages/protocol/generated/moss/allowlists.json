@@ -320,6 +320,8 @@
       "ui.keyTaken",
       "ui.set",
       "ui.settings",
+      "unlock.about",
+      "unlock.enter",
       "update.apply",
       "update.status",
       "usage.plans",
@@ -1059,6 +1061,8 @@
       "tool.setAvailability",
       "tool.setPermission",
       "tool.takeBackRule",
+      "unlock.about",
+      "unlock.enter",
       "usage.plans",
       "usage.rows",
       "usage.summary"

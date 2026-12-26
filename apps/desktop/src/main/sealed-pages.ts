@@ -12,7 +12,7 @@
 
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { SealedLook, TokenValue } from "@waifucave/moss-plugin-sdk";
-import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, SHORT_MARK, TITLED_STYLE, SIZE_SCRIPT, commandInOneLineHtml, esc, sealedButtonHtml, sealedPage, shellLinesHtml } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
@@ -418,6 +418,8 @@ export function ownCardPage(input: {
   options: readonly { id: string; kind: "approve" | "deny"; label: unknown; remember?: "always"; more?: true }[];
   /** A card that asks whether an app may be used (`accessCardOf`), and the app's own icon where the system gave one: a small card of its own. */
   access?: AccessCardSaid;
+  /** The environment such a card asks the password of, on one with a field for it. */
+  unlock?: string;
   icon?: string;
   who?: { bot?: string; pluginId?: string };
   /** What the app says of a tool call in a line and a preview (card-summary.ts); absent for any other card. */
@@ -579,7 +581,7 @@ export function ownCardPage(input: {
     });
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireKids); else wireKids();
-  const say = (w, press) => { try { b.pressed?.(w, press); } catch (e) { /* going */ } };${FRESH_SCRIPT}
+  const say = (w, press) => { try { b.pressed?.(w, press); } catch (e) { /* going */ } };${FRESH_SCRIPT}${UNLOCK_ENTRY_SCRIPT}
   document.addEventListener("click", (e) => {
     if (!e.isTrusted) { say("untrusted"); return; }
     const press = numberPress(e);
@@ -603,6 +605,8 @@ export function ownCardPage(input: {
       return;
     }
     e.preventDefault();
+    const given = b2.dataset.kind === "approve" ? unlockGiven() : null;
+    if (given === undefined) return;
     say("received", press);
     // Exactly the boxes ticked on screen at the press go with an approve; a deny carries none.
     const picked = b2.dataset.kind === "approve" ? ticks() : undefined;
@@ -610,7 +614,7 @@ export function ownCardPage(input: {
     const state = document.querySelector(".state");
     if (state !== null) state.textContent = "…";
     // A refused answer says so on the card, and its buttons answer again.
-    const refused = (r) => { lockKids(false); document.body.dataset.answered = "no"; if (state !== null) state.textContent = r !== null && typeof r === "object" && typeof r.covered === "string" ? (${JSON.stringify(WINDOW_OVER_TEXTS)}[r.covered] ?? ${JSON.stringify(WINDOW_OVER_TEXTS.ours)}) : r !== null && typeof r === "object" && r.again === true ? ${JSON.stringify(PRESS_AGAIN_TEXT)} : r !== null && typeof r === "object" && r.key === "changed" ? ${JSON.stringify(KEY_CHANGED_TEXT)} : r !== null && typeof r === "object" && r.key === "fault" ? ${JSON.stringify(KEY_FAULT_TEXT)} : ${JSON.stringify(REFUSED_TEXT)}; };
+    const refused = (r) => { lockKids(false); document.body.dataset.answered = "no"; if (state !== null) state.textContent = typeof r?.say === "string" ? r.say : r !== null && typeof r === "object" && typeof r.covered === "string" ? (${JSON.stringify(WINDOW_OVER_TEXTS)}[r.covered] ?? ${JSON.stringify(WINDOW_OVER_TEXTS.ours)}) : r !== null && typeof r === "object" && r.again === true ? ${JSON.stringify(PRESS_AGAIN_TEXT)} : r !== null && typeof r === "object" && r.key === "changed" ? ${JSON.stringify(KEY_CHANGED_TEXT)} : r !== null && typeof r === "object" && r.key === "fault" ? ${JSON.stringify(KEY_FAULT_TEXT)} : ${JSON.stringify(REFUSED_TEXT)}; };
     // The same rule as a part's button: the press counts only if the report that follows it says the button shows uncovered.
     void askFresh(b2, press).then((ok) => {
       if (!ok) {
@@ -621,7 +625,8 @@ export function ownCardPage(input: {
         setTimeout(() => { delete b2.dataset.again; b2.removeAttribute("title"); if (state !== null && state.textContent === ${JSON.stringify(PRESS_AGAIN_TEXT)}) state.textContent = ""; }, 1800);
         return null;
       }
-      return (picked === undefined ? b.answer(b2.dataset.option, undefined, press) : b.answer(b2.dataset.option, picked, press)).then((r) => {
+      return b.answer(b2.dataset.option, picked, press, given ?? undefined).then((r) => {
+        unlockOver(r?.accepted === true);
         if (r !== null && typeof r === "object" && r.accepted === true) { document.body.dataset.answered = "yes"; if (state !== null) state.textContent = ""; }
         else refused(r);
       });
@@ -666,13 +671,14 @@ export function ownCardPage(input: {
   // Whether an app may be used: its icon, the question, a line where there is something to know, "Always allow", and the other answers behind
   // "More options" (another answer in view is outlined; a closed `details`: opening it starts the page's wait over, as "show everything" does).
   if (input.access !== undefined) {
-    const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="button" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(labelOf(o.label)))}</span>`}</button>`;
+    const entry = input.unlock === undefined ? "" : unlockEntryHtml(input.unlock, { escape: sealedEscape, esc });
+    const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="${entry !== "" && o.kind === "approve" ? "submit" : "button"}" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(labelOf(o.label)))}</span>`}</button>`;
     const { shown, more } = splitOptions(offered);
-    return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}</style>
+    return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}${entry === "" ? "" : UNLOCK_ENTRY_CSS}</style>
 <main class="own own-access">
 <header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
-<div class="own-foot"><div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
-<p class="state" data-state="waiting" role="status"></p></div>
+${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
+<p class="state" data-state="waiting" role="status"></p></div>${entry === "" ? "" : "</form>"}
 </main>`, "seal-own", true, script);
   }
   return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<main class="own">

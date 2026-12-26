@@ -39,7 +39,7 @@ function world(o: { home?: string; standing?: string[]; about?: (id: string) => 
   const access = new AppAccess({
     store: fileAccessStore(dir), icons: fileIconStore(dir), broker: () => broker, computer: () => "Studio", now: () => now++, agentWaitMs: o.wait ?? 30,
     standing: () => o.standing ?? ["foreground", "browser-extension"], ...(o.about !== undefined ? { about: o.about } : {}), tell: (s, t) => told.push([s, t]), changed: () => { changed++; },
-    acted: (q, who) => work.push(`${who.session} ${q.action} ${q.name}`), ended: (s) => work.push(`${s} ended`),
+    acted: (q, who) => work.push(`${who.session} ${q.action} ${q.name}`), ended: (s) => { work.push(`${s} ended`); },
   });
   const answer = async (card: Card, option: string) => {
     expect(await broker.answer(card.id, { optionId: option, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");

@@ -40,6 +40,7 @@ pub mod pairing;
 pub mod push;
 pub mod runtime;
 pub mod sas;
+pub mod unlock;
 pub mod visible;
 
 use std::sync::Arc;

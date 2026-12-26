@@ -1,0 +1,73 @@
+// What the engine and MOSS Screen say to each other when a locked Mac is opened (screen/unlock.ts). MOSS Screen is a stand-in program, the password made up.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startUnlockHelper } from "../../src/screen/binary";
+import { spawnProcess } from "../../src/screen/process";
+import { forgetUnlockPassword, MossScreenOpener, UnlockNoted } from "../../src/screen/unlock";
+
+const closing: (() => void)[] = [];
+afterEach(() => { for (const c of closing.splice(0)) c(); });
+
+/** Answers each line as MOSS Screen does (native/screen/macos, UnlockPart.swift). */
+const STAND_IN = `
+let kept = false, held = false, buf = "";
+const say = (ev, more = {}) => process.stdout.write(JSON.stringify({ ev, kept, ...more }) + "\\n");
+process.stdin.on("data", (d) => { buf += d; const lines = buf.split("\\n"); buf = lines.pop(); for (const l of lines) { const m = JSON.parse(l);
+  if (m.op === "state") say("kept");
+  else if (m.op === "enter") { if (m.password !== "made up") say("wrong"); else { kept = m.keep; held = true; say("entered"); } }
+  else if (m.op === "unlock") { if (m.silent) return; say(held || kept ? "unlocked" : "none"); held = false; }
+  else if (m.op === "lock") say("locked");
+  else if (m.op === "forget") { kept = false; say("kept"); } } });
+process.stdin.on("end", () => process.exit(0));
+`;
+function opener(script = STAND_IN, stepMs?: number) {
+  const dir = mkdtempSync(join(tmpdir(), "moss-unlock-")), file = join(dir, "stand-in.mjs"), log: string[] = [], noted: boolean[] = [];
+  writeFileSync(file, script);
+  let starts = 0;
+  const o = new MossScreenOpener({ start: (io) => { starts++; return spawnProcess([process.execPath, file], io); }, log: (l) => log.push(l), noted: (k) => noted.push(k), ...(stepMs === undefined ? {} : { stepMs }) });
+  closing.push(() => o.close());
+  return { o, log, noted, starts: () => starts };
+}
+
+describe("the steps", () => {
+  test("a wrong password is said, the right one is kept, opens the screen, and it is locked again; no line of the log has it", async () => {
+    const { o, log, noted, starts } = opener();
+    expect(await o.kept()).toBe(false);
+    expect(await o.enter("another", true)).toBe(false);
+    expect(await o.enter("made up", true)).toBe(true);
+    expect(await o.kept()).toBe(true);
+    expect(await o.unlock()).toBe("unlocked");
+    await o.lock();
+    await o.forget();
+    expect(await o.kept()).toBe(false);
+    expect([starts(), noted.at(-1), log.join("\n").includes("made up")]).toEqual([1, false, false]);
+    expect(log).toEqual(["[unlock] unlocked", "[unlock] locked again"]);
+  });
+
+  test("a program that ends or says nothing opens nothing, and the next step starts it again", async () => {
+    const ends = opener("process.exit(0)");
+    expect([await ends.o.unlock(), await ends.o.kept()]).toEqual(["unexpected", undefined]);
+    await expect(ends.o.enter("made up", true)).rejects.toThrow("didn't take the password");
+    const silent = opener("process.stdin.resume()", 80);
+    expect(await silent.o.unlock()).toBe("unexpected");
+  });
+
+  test("only a Mac with MOSS Screen has it", () => {
+    const io = { data: () => {}, exit: () => {} };
+    expect([startUnlockHelper(io, { platform: "win32" }), startUnlockHelper(io, { platform: "linux" }), startUnlockHelper(io, { platform: "darwin", execPath: "/nowhere/moss-core", realpath: (p) => p, exists: () => false })]).toEqual([undefined, undefined, undefined]);
+  });
+});
+
+test("an erase deletes a kept password, and starts nothing where none is kept", async () => {
+  const home = mkdtempSync(join(tmpdir(), "moss-unlock-home-")), noted = new UnlockNoted(home), dir = mkdtempSync(join(tmpdir(), "moss-unlock-"));
+  writeFileSync(join(dir, "s.mjs"), STAND_IN);
+  let starts = 0;
+  const start = (io: Parameters<typeof spawnProcess>[1]) => { starts++; return spawnProcess([process.execPath, join(dir, "s.mjs")], io); };
+  await forgetUnlockPassword(home, start);
+  expect(starts).toBe(0);
+  noted.set(true);
+  await forgetUnlockPassword(home, start);
+  expect([starts, noted.kept]).toEqual([1, false]);
+});

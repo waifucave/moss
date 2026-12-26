@@ -28,7 +28,9 @@ import type { ApprovalDecision } from "../contracts/approval-broker";
 import { renameOverSync } from "../platform/rename-retry";
 import type { MossApprovalBroker, MossApprovalRequest } from "./broker";
 import type { BrowserWord, CardWhy } from "./browser-choice";
+import type { LockWord } from "./screen-lock";
 import { plainOf } from "./strings";
+import type { UnlockQuestion } from "./unlock-card";
 
 /** The interface's name in both sides' `capabilities.experimental` and in a question's `_meta`, and its version. */
 export const ACCESS_META = "opensky/access";
@@ -106,9 +108,12 @@ export interface AccessThere {
   offer?(q: { ask: string; id: string; name: string; why: CardWhy }): Promise<void>;
   unoffer?(ask: string): void;
   word?(what: BrowserWord, id: string, name: string): void;
-  /** The conversation waits for the person to unlock this environment's screen, or no longer; `really`: they did (screen-lock.ts). Left out with an
+  /** The conversation waits for the person to unlock this environment's screen, or no longer, and what it hears then (screen-lock.ts). Left out with an
    *  environment that is older. */
-  lock?(waits: boolean, really?: boolean): void;
+  lock?(waits: boolean, word?: LockWord): void;
+  /** The card that asks to unlock this environment's screen shows there, or goes (unlock-card.ts). Left out with an environment that is older. */
+  unlock?(q: UnlockQuestion): Promise<void>;
+  unlockGone?(ask: string): void;
 }
 
 /** One row of the list in Settings. */
@@ -313,9 +318,9 @@ export interface AppAccessOptions {
   changed?: () => void;
   /** The app may be used: the environment is made ready for it, or the line the act is refused with (screen-lock.ts). */
   ready?: (q: AccessQuestion, who: AccessAsker) => Promise<string | undefined>;
-  /** An act was let through; and the conversation's turn, or itself, ended (at-work.ts). */
+  /** An act was let through; and the conversation's turn, or itself, ended (at-work.ts): true while something for it still waits for its next turn. */
   acted?: (q: AccessQuestion, who: AccessAsker) => void;
-  ended?: (session: string) => void;
+  ended?: (session: string) => boolean | void;
   log?: (line: string) => void;
   /** Tests: a shorter wait. */
   agentWaitMs?: number;
@@ -553,12 +558,12 @@ export class AppAccess {
   /** A conversation's turn ended: what was allowed once and used is over. An answer that came after its call went on waits for the
    *  turn it starts: true while one does. */
   turnEnded(session: string): boolean {
-    this.#o.ended?.(session);
+    const more = this.#o.ended?.(session) === true;
     const once = this.#once.get(session);
-    if (once === undefined) return false;
+    if (once === undefined) return more;
     for (const [id, used] of [...once]) if (used) once.delete(id);
     if (once.size === 0) this.#once.delete(session);
-    return once.size > 0;
+    return once.size > 0 || more;
   }
 
   /** A conversation is over (stopped, deleted): its own answers go, and its open cards with them. */

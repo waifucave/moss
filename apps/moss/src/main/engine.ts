@@ -10,7 +10,7 @@
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
-import { AccessIcons, MessageId, MessageReactions, MessageReply, pairJoinNotice, type LibraryItem } from "@waifucave/moss-protocol";
+import { AccessIcons, MessageId, MessageReactions, MessageReply, pairJoinNotice, type LibraryItem, UnlockEntries, type UnlockAbout } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
@@ -1127,8 +1127,12 @@ export class MossEngine {
   /** The icons of the apps cards ask about, from the environment whose card it is (`settings.icon`). */
   readonly appIcons = new AccessIcons(async (computer, id) => (await this.ask<{ png?: unknown }>("settings.icon", { computer, id }))?.png);
 
+  readonly #unlocks = new UnlockEntries(async (card) => (await this.ask<{ card: UnlockAbout | null }>("unlock.about", { card }))?.card);
+
   private cardArrived(card: unknown): void {
+    this.sealed.unlocks = this.#unlocks;
     this.sealed.fromCore(card);
+    this.sealed.unlocks.want(card as { id?: unknown; accessRow?: unknown });
     this.appIcons.want(card as { accessRow?: unknown; computer?: unknown });
     const c = card as { id?: unknown; bot?: unknown; session?: unknown; kind?: unknown; change?: unknown; origin?: unknown; access?: unknown; away?: unknown };
     if (typeof c?.id !== "string") return;
