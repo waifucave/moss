@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -169,10 +170,11 @@ private fun PatchView(change: FileChange) {
             Text(when { change.binary -> "Binary file"; change.tooLarge -> "Too large to compare"; else -> "No line changes" })
         }
         items(change.lines) { line ->
-            val ink = when (line.kind) { "add" -> c.success; "del" -> c.destructive; "header" -> c.secondary; else -> c.text }
+            // As on the iPhone: the words in their own colour, and what came or went on a tint.
+            val ground = when (line.kind) { "add" -> c.success.copy(alpha = 0.13f); "del" -> c.destructive.copy(alpha = 0.13f); else -> Color.Transparent }
             val prefix = when (line.kind) { "add" -> "+"; "del" -> "−"; "header" -> ""; else -> " " }
-            Text(prefix + line.text, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), color = ink)
+            Text(prefix + line.text, modifier = Modifier.fillMaxWidth().background(ground).padding(vertical = 2.dp),
+                style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), color = if (line.kind == "header") c.secondary else c.text)
         }
     }
 }

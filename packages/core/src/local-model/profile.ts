@@ -7,6 +7,7 @@
 import { DEFAULT_BOT_INSTRUCTIONS } from "../bots/default-bot";
 import type { ToolWords } from "@waifucave/clover-agent-sdk";
 import { defuseTags } from "../runtime-sdk/turn-loop/prompt";
+import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 
 /** The runtime's tools a turn on the local model has. On Windows the core's own shell takes Bash's place. */
 export const SMALL_TOOLS: readonly string[] = ["Read", "Write", "Edit", "Glob", ...(process.platform === "win32" ? [] : ["Bash"])];
@@ -19,7 +20,22 @@ export const SMALL_TOOL_WORDS: Readonly<Record<string, ToolWords>> = {
   Edit: { description: "Replaces a piece of text in a file.", properties: { file_path: "The file's full path", old_string: "The exact text to replace", new_string: "The text to put in its place" } },
   Glob: { description: "Finds files by name, for example **/*report*.", properties: { pattern: "The name pattern", path: "The folder to look in" } },
   Bash: { description: "Runs a shell command and returns what it prints.", properties: { command: "The command" } },
+  PowerShell: { description: "Runs a Windows PowerShell command and returns what it prints.", properties: { command: "The command" } },
 };
+
+/** One of the core's own tools in those few words, with only the parameters they name: the runtime's `toolDescriptions` reach its own tools alone. (Windows' two
+ *  shells in full were six in ten of all a first message had to be read for, half a minute on a computer without a graphics card.) */
+export function inFewWords(tool: CoreToolDef, words: ToolWords | undefined = SMALL_TOOL_WORDS[tool.name]): CoreToolDef {
+  if (words === undefined) return tool;
+  const { properties = {}, required } = tool.inputSchema as { properties?: Record<string, object>; required?: readonly string[] };
+  const named = Object.entries(words.properties ?? {}).filter(([k]) => k in properties);
+  return {
+    ...tool, description: words.description ?? tool.description,
+    inputSchema: { type: "object", properties: Object.fromEntries(named.map(([k, description]) => [k, { ...properties[k], description }])), ...(required === undefined ? {} : { required }) },
+  };
+}
+/** What a coding session on the local model is given of the core's shells: Windows' one, in few words (Bash beside it says the same again). */
+export const smallShell = (tools: readonly CoreToolDef[]): CoreToolDef[] => tools.filter((t) => t.name === "PowerShell").map((t) => inFewWords(t));
 
 /** The most of one tool's result it is given: a long file would push the conversation out of its small context. */
 export const SMALL_RESULT_CHARS = 12_000;

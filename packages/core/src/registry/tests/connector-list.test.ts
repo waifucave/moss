@@ -74,16 +74,19 @@ describe("the connectors MOSS knows", () => {
     expect([connectorAt("https://gitlab.com/someone"), connectorAt("not an address")]).toEqual([undefined, undefined]);
   });
 
-  test("a maker's logo stands for its service where its page allows it, as the file the notices name; every other has its letter", () => {
+  test("a maker's logo stands for its service, as the file the notices name with its page and day; every other has its letter", () => {
     const folder = join(import.meta.dir, "../connector-pictures"), notices = readFileSync(join(folder, "THIRD-PARTY.md"), "utf8");
     const files = readdirSync(folder).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)).sort();
-    expect(files).toEqual(["atlassian", "cal-com", "context7", "github", "hugging-face", "linear", "neon", "supabase"]);
+    const rows = [...notices.matchAll(/^\| `([a-z0-9-]+)\.png` \| [^|]+ \| \d{4}-\d\d-\d\d \| [^|]+ \| [^|]*<https:\/\/[^|>]+> \|$/gm)].map((m) => m[1]!);
+    expect(rows).toEqual(files);
     expect(Object.keys(CONNECTOR_PICTURES).sort()).toEqual(files);
     for (const id of files) {
       const png = readFileSync(join(folder, `${id}.png`));
-      expect([id, CONNECTOR_PICTURES[id] === png.toString("base64"), png.readUInt32BE(16), png.readUInt32BE(20), notices.includes(`| \`${id}.png\` |`)]).toEqual([id, true, 96, 96, true]);
+      expect([id, CONNECTOR_PICTURES[id] === png.toString("base64"), png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([id, true, 96, 96]);
     }
-    expect(connectorList([]).filter((c) => c.picture !== undefined).map((c) => c.id).sort()).toEqual(files.filter((f) => f !== "github"));
+    // Each belongs to a service in the list, or to one the person sets up by hand.
+    const shown = [...connectorList([]), ...setUpList(["github", "canva"].map((id) => ({ id: `moss/${id}`, state: "off", enabled: false }) as never))];
+    expect(shown.filter((c) => c.picture !== undefined).map((c) => c.id).sort()).toEqual(files);
     const listed = (picture: string) => PLUGINS_METHODS.pluginConnectorList.result.safeParse({ connectors: [{ ...connectorList([])[0]!, picture }] }).success;
     expect([listed(CONNECTOR_PICTURES.linear!), listed("A".repeat(65_540)), listed("https://logo.example/a.png")]).toEqual([true, false, false]);
     expect(setUpList([{ id: "moss/github", state: "off", enabled: false } as never])[0]?.picture).toBe(CONNECTOR_PICTURES.github);

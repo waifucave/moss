@@ -1208,6 +1208,14 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating]:has(> .messages[data-at-end]):not(:has(> .thread)) > .composer .composer__box,
 .conversation[data-floating]:has(> .messages[data-at-end]):not(:has(> .thread)) > .composer .composer__box[data-asking]::before { backdrop-filter: none; will-change: auto; }
 .box-card { padding: 16px; }
+/* A file held over the window goes to the box, not into the card's own page. */
+.middle[data-drop] .box-card iframe { pointer-events: none; }
+/* What is attached while the card has the box: one line over it, on the glass of the way back to the end. The box's foot stays where it is, so the card doesn't move. */
+.composer__kept {
+  display: flex; gap: 0.3em; box-sizing: border-box; width: fit-content; max-width: 100%; height: 34px; margin: 0 auto 8px; padding: 0 16px; border-radius: 17px;
+  background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), var(--glass-shadow); font-size: 13px; line-height: 34px; white-space: nowrap;
+}
+.composer__kept-what { min-width: 0; overflow: hidden; font-weight: 600; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .box-card iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; transition: height 0.35s cubic-bezier(0.2, 0, 0, 1); }
 .box-card .card__said { padding: 12px 0 0; }
 @media (prefers-reduced-motion: reduce) { .box-card iframe { transition: none; } }
@@ -1216,6 +1224,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box { background: var(--surface); backdrop-filter: none; box-shadow: none; outline: 1px solid var(--muted); }
   .composer__box[data-asking]::before { background: var(--surface); backdrop-filter: none; }
+  .composer__kept { background: var(--surface); backdrop-filter: none; box-shadow: none; outline: 1px solid var(--muted); }
 }
 
 /* Drawn without graphics (the preload's `data-opaque`): a wide blur then lets a share of the sharp page through, so what lies under a bar could be read.
@@ -1226,7 +1235,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
   will-change: auto;
 }
 :root[data-opaque] :is(.conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box) { background: var(--surface); backdrop-filter: none; will-change: auto; }
-:root[data-opaque] .composer__box[data-asking]::before { background: var(--surface); backdrop-filter: none; }
+:root[data-opaque] :is(.composer__box[data-asking]::before, .composer__kept) { background: var(--surface); backdrop-filter: none; }
 :root[data-opaque] .soft-edge > i { backdrop-filter: none; }
 :root[data-opaque] .thread__ground { background: var(--bg); backdrop-filter: none; }
 :root[data-opaque] :is(.held__bar, .held__menu) { background: var(--surface); backdrop-filter: none; }

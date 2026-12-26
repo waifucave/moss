@@ -1005,6 +1005,7 @@ internal fun MessageRow(
                 if (answerActions) {
                     val context = LocalContext.current
                     // The two drawings stand 27 dp apart, and each still takes the touch on a whole square of its own. With a third they stand evenly.
+                    // The iPhone's `Theme.answerMarks`: on dark nearer the words than the quiet grey.
                     val ink = if (c.dark) androidx.compose.ui.graphics.Color(0xFFCCCCCC) else c.secondary
                     Row(Modifier.offset(x = (-26).dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
