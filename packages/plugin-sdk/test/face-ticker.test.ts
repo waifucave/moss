@@ -26,6 +26,9 @@ interface FakeDoc {
 
 class FakeClock implements TickerClock {
   t = 0;
+  /** The time from one display frame to the next, in turn. */
+  frames: number[] = [16];
+  private shown = 0;
   private nextId = 1;
   private rafs = new Map<number, (now: number) => void>();
   private timers = new Map<number, { at: number; cb: () => void }>();
@@ -58,7 +61,7 @@ class FakeClock implements TickerClock {
     return { rafs: this.rafs.size, timers: this.timers.size };
   }
 
-  /** Advance virtual time by `ms`, firing scheduled rAFs (every 16 ms) and due timers in order. */
+  /** Advance virtual time by `ms`, firing scheduled rAFs (every 16 ms unless `frames` says otherwise) and due timers in order. */
   advance(ms: number): void {
     const end = this.t + ms;
     while (this.t < end) {
@@ -70,7 +73,7 @@ class FakeClock implements TickerClock {
           nextTimerId = id;
         }
       }
-      const nextRafAt = this.rafs.size > 0 ? this.t + 16 : Number.POSITIVE_INFINITY;
+      const nextRafAt = this.rafs.size > 0 ? this.t + this.frames[this.shown % this.frames.length]! : Number.POSITIVE_INFINITY;
       const stepTo = Math.min(end, nextTimerAt, nextRafAt);
       if (stepTo > end || (!Number.isFinite(nextTimerAt) && !Number.isFinite(nextRafAt))) {
         this.t = end;
@@ -84,6 +87,7 @@ class FakeClock implements TickerClock {
       } else if (this.rafs.size > 0 && nextRafAt <= this.t) {
         const batch = [...this.rafs.entries()];
         this.rafs.clear();
+        this.shown++;
         for (const [, cb] of batch) cb(this.t);
       }
     }
@@ -383,6 +387,36 @@ describe("demand-driven shared face ticker", () => {
     drawn(2_000);
     h.lookAt(0.5, 0.2, 1);
     expect(drawn(500)).toBeGreaterThanOrEqual(11);
+    ticker.dispose();
+  });
+
+  test("on a slow, uneven display the pace holds: a picture it had no frame for is drawn in a later one, never two at once, never above the pace", () => {
+    // Nineteen frames a second on the average, as a hosted Mac shows them, now and then more than one picture's time apart.
+    currentClock.frames = [40, 45, 95, 38, 50, 110, 42, 36, 48, 30, 45];
+    const ticker = createFaceTicker(currentClock, 24, 12);
+    const c = makeFakeCanvas(56), h = ticker.mount(c.el, "Juniper", { mood: "working", calm: false });
+    setIntersecting([{ el: c.el, visible: true }]);
+    currentClock.advance(TRANSITION_MS + 2_000);
+    const from = c.drawTimes.length;
+    currentClock.advance(20_000);
+    const times = c.drawTimes.slice(from), gaps = times.slice(1).map((t, i) => t - times[i]!);
+    expect(times.length).toBeGreaterThanOrEqual(236);
+    expect(times.length).toBeLessThanOrEqual(241);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1000 / 12 / 2);
+    // A standstill of ten seconds is not made up: three pictures at the most.
+    currentClock.frames = [16];
+    currentClock.t += 10_000;
+    const before = c.draws;
+    currentClock.advance(5_000);
+    expect(c.draws - before).toBeLessThanOrEqual(64);
+    // At rest nothing is owed, and what moves next starts at its own pace.
+    h.setMood("idle");
+    currentClock.advance(TRANSITION_MS + 8_000);
+    h.setMood("working");
+    currentClock.advance(TRANSITION_MS + 1_000);
+    const again = c.draws;
+    currentClock.advance(5_000);
+    expect(c.draws - again).toBeLessThanOrEqual(61);
     ticker.dispose();
   });
 
