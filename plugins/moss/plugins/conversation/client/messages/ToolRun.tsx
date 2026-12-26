@@ -13,7 +13,7 @@ import { countsOf, madeBy, editedFiles } from "../edits";
 import { AppPage } from "./AppPage";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { callWords, computerUse, connectorName, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
+import { callWords, computerUse, connectorName, foldedPurpose, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 import { isRaw, labelled } from "../work-labels";
 
@@ -289,7 +289,9 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
   const detail = single && (!single.children || sendsAgent(single)) ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
-  useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others, false, ctx.atWork, ctx.many)}|${detail ?? ""}|${computer ?? ""}`);
+  const purpose = !expanded && !failed ? foldedPurpose(others) : undefined;
+  const sentence = (purpose ? purpose + " · " : "") + toolSentence(others, false, ctx.atWork, ctx.many);
+  useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${sentence}|${detail ?? ""}|${computer ?? ""}`);
   // A run of one call has nothing to choose from: opened, it shows the call's result at once.
   const alone = calls.length === 1;
   // Of several commands that run, the one that began last; opened, each step has its own.
@@ -338,7 +340,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
       >
         {(status === "running" || status === "waiting" || calls.some((c) => ctx.atWork?.has(c.callId) === true)) && !line && <RunningDots />}
         <RunMark name={kind} status={status} picture={pictureOf(calls, ctx)} />
-        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true, ctx.atWork, ctx.many)}>{toolSentence(others, false, ctx.atWork, ctx.many)}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
+        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true, ctx.atWork, ctx.many)}>{sentence}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
         {meta !== undefined && <span className="cl-conv-tools__meta"><bdi>{meta}</bdi></span>}
         {own.length > 0 && (

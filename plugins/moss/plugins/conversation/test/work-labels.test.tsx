@@ -28,6 +28,16 @@ function draw(items: ConversationItem[], answers: (p: { of: string[]; make?: tru
 }
 
 describe("a step with no words of its agent's", () => {
+  test("a folded run names what it did beside the count, without printing arguments or asking the model for another title", async () => {
+    const w = draw([raw("a", { about: "Check the orders" }), raw("b", { about: "Check the orders" }), raw("c", { command: "git diff -- orders" })], () => ({ labels: [], making: [] }));
+    await wait(60);
+    expect(w.lines()).toEqual(["Check the orders · git diff · Ran 3 commands"]);
+    expect(w.asked).toEqual([]);
+    fireEvent.click(w.container.querySelector(".cl-conv-tools__summary")!);
+    expect(w.lines()).toEqual(["Ran 3 commands"]);
+    expect(w.container.querySelectorAll(".cl-conv-call")).toHaveLength(3);
+  });
+
   test("reads as before until its label is there, and the opened row still has the command", async () => {
     let made = false;
     const w = draw([raw("c1")], (p) => { if (p.make) { setTimeout(() => { made = true; }, 5); return { labels: [], making: p.of }; } return made ? { labels: [{ of: "call:c1", label: "Run the order tests" }], making: [] } : { labels: [], making: [] }; });

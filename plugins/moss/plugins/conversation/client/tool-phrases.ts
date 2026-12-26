@@ -219,6 +219,28 @@ export function callWords(call: ToolCall): { words: string; file?: string } | un
   return verbs !== undefined && file !== undefined ? { words: verbs[form], file } : undefined;
 }
 
+/** A short account of a folded run. Prefer the descriptions the agent supplied, then the files or familiar operations.
+ *  No raw command arguments in the heading. The counts, failures and the full steps stay available. */
+export function foldedPurpose(calls: readonly ToolCall[]): string | undefined {
+  if (calls.length < 2) return undefined;
+  const purposes = new Set<string>();
+  const files = new Set<string>();
+  for (const c of calls) {
+    const words = callWords(c);
+    if (words?.file) files.add(words.file);
+    else if (words?.words) purposes.add(words.words.replace(/\s+/g, " ").trim());
+    else if (c.command) {
+      // Only a named operation, never a guess at the contents of a script.
+      const op = /^\s*(git (?:status|diff|log|show|fetch|pull|push|commit|add)|(?:npm|bun|pnpm|yarn|cargo|swift|go)(?: run)? (?:test|build|lint|check|typecheck)|pytest|rg|grep|ls|pwd)(?:\s|$)/.exec(c.command)?.[1];
+      if (op) purposes.add(op);
+    }
+    if (purposes.size >= 2) break;
+  }
+  const parts = [...(purposes.size ? purposes : files)].slice(0, 2);
+  if (!parts.length) return undefined;
+  return parts.map((p) => p.length <= 40 ? p : p.slice(0, 41).replace(/\s+\S*$/, "").slice(0, 40)).join(" · ");
+}
+
 /** One stretch of same-named calls in one form, as a lowercase fragment. */
 export function toolFragment(name: string, count: number, form: PhraseForm = "done", full = false): string {
   const phrase = phraseFor(name, full);
