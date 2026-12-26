@@ -24,6 +24,7 @@
 //   set (`<home>/settings/routine-oks.json`), so a bot can't approve its own raise.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { isAnyPluginId, levelAbove, pluginIdFromSegment, type Level, type RoutineRunView, type RoutineView } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -539,8 +540,8 @@ export class RoutineEngine {
     const file = routineFileName(name);
     for (let n = 1; ; n++) {
       const path = routineFilePath(this.#o.home, bot, n === 1 ? file : `${file}-${n}`);
-      mkdirSync(dirname(path), { recursive: true });
-      try { writeFileSync(path, text, { flag: "wx" }); break; }
+      await mkdir(dirname(path), { recursive: true });
+      try { await writeFile(path, text, { flag: "wx" }); break; }
       catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST" || n >= 100) throw err; }
     }
     await this.rescan();
