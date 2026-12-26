@@ -674,8 +674,11 @@ export class TreeTools {
       const older = ctx.background === true && (r.output as { timedOut?: unknown } | null)?.timedOut === true;
       return { ...r, computer: loc.computer, cwd, ...(older ? { output: { ...(r.output as object), note: TIMED_OUT_OLDER_HOLDER } } : {}), ...(movesFolder(command) ? { movedInside: true as const } : {}) };
     } catch (e) {
-      // A command that asked to stay open or run long is stopped by its holder when the link drops (service.ts): said so.
-      // Here the call was already sent (a computer that was off, or a connection that failed, ended above): whatever way the link dropped under it, the holder ends the command.
+      // Only a link going down stops the holder's open commands (service.ts). A connection can end
+      // while the link stays up on another one, in which case there is no such assurance.
+      if (isContractError(e, "offline") && (e.detail?.notSent === true || (e.detail?.lostInFlight === true && link.view().up))) {
+        throw offlineAs(loc.computer, e);
+      }
       if ((ctx.stdin === true || ctx.background === true) && e instanceof ContractError && (e.code === "offline" || e.code === "closed" || e.code === "computer_offline")) {
         throw new ContractError("computer_offline", `the link to ${loc.computer} was lost; its command was stopped there`, { computer: loc.computer, lost: true });
       }
