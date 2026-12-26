@@ -53,6 +53,11 @@ function hardCoded(path: string, raw: string): string[] {
     if (ts.isParenthesizedExpression(n)) return visible(n.expression);
     if (ts.isConditionalExpression(n)) { visible(n.whenTrue); visible(n.whenFalse); return; }
     if (ts.isBinaryExpression(n) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken].includes(n.operatorToken.kind)) return visible(n.right);
+    if (ts.isTemplateExpression(n)) {
+      const words = [n.head.text, ...n.templateSpans.map(s => s.literal.text)].join(" ");
+      if (/[a-zA-Z]{2}/.test(words)) hits.push(`${path}:${source.getLineAndCharacterOfPosition(n.getStart()).line + 1} ${words}`);
+      return;
+    }
     if (!ts.isJsxText(n) && !ts.isStringLiteralLike(n)) return;
     const value = n.text.trim();
     if (/[a-zA-Z]{2}/.test(value) && !fixed.has(value) && !/^https?:\/\//.test(value)) {
@@ -76,6 +81,7 @@ function hardCoded(path: string, raw: string): string[] {
 
 test("a new literal in a control, its tooltip or its accessible name is reported", () => {
   expect(hardCoded("example.tsx", '<button title="Open" aria-label={yes ? "Save" : t(key)}>Close</button>')).toHaveLength(3);
+  expect(hardCoded("example.tsx", '<button title={`Open ${name}`}>{t(key)}</button>')).toHaveLength(1);
   const hits: string[] = [];
   const folders = ["apps/moss/src/window", ...readdirSync(plugins, { withFileTypes: true })
     .filter(d => d.isDirectory()).map(d => `plugins/moss/plugins/${d.name}/client`)];

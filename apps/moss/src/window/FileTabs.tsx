@@ -57,7 +57,7 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
         <div key={key} className="top-tab" data-file={key === front ? JSON.stringify(shownFile(file)) : undefined} data-front={key === front || undefined} title={name} {...dragOf(shownFile(file))} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
           {/* A press on the one in front goes back to the chat. */}
           <button type="button" role="tab" className="top-tab__show" aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{documentIcon(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
-          <button type="button" className="top-tab__close" aria-label={`Close ${name}`} title={windowText("moss.bots.close")} onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
+          <button type="button" className="top-tab__close" aria-label={windowText("moss.bots.named.closeNamed", { name })} title={windowText("moss.bots.close")} onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
         </div>); })}
     </div>
   );

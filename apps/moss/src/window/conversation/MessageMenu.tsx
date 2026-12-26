@@ -80,7 +80,7 @@ export function MessageMenu({ held, bot, kept, chosen, onReact, onReply, onClose
   }, [close, onClose]);
   const y = at?.y ?? from.top, scale = at?.scale ?? 1;
   const edge: CSSProperties = held.mine ? { right: Math.max(SIDE, innerWidth - from.right) } : { left: Math.max(SIDE, from.left) };
-  const emoji = (e: string): ReactNode => <button key={e} type="button" aria-label={`React with ${e}`} aria-pressed={chosen === e} onClick={() => { onReact(e); close(); }}>{e}</button>;
+  const emoji = (e: string): ReactNode => <button key={e} type="button" aria-label={windowText("moss.bots.named.react", { emoji: e })} aria-pressed={chosen === e} onClick={() => { onReact(e); close(); }}>{e}</button>;
   const reveal = (f: NonNullable<Held["file"]>): void => { const door = bridge(); void (door.openReplyFile !== undefined ? door.openReplyFile(bot, f.seq, f.n, "reveal") : door.openShown?.({ bot, name: f.name, kind: "file", seq: f.seq, n: f.n }, "reveal")); };
   const act = (what: () => void) => () => { what(); close(); };
   return (
@@ -133,7 +133,7 @@ export function Reactions({ message, all, onRemove }: { message: string; all: Re
     watch.observe(el, { childList: true, subtree: true });
     return () => { watch.disconnect(); off(); };
   });
-  return <>{mine.map(([key, e], i) => <button key={key} ref={i === 0 ? first : undefined} type="button" data-of={key.slice(message.length + 1)} className="reaction reaction--own" style={{ positionAnchor: name(key) } as CSSProperties} title={windowText("moss.bots.takeItAway")} aria-label={`Your reaction: ${e}. Take it away`} onClick={() => onRemove(key)}>{e}</button>)}</>;
+  return <>{mine.map(([key, e], i) => <button key={key} ref={i === 0 ? first : undefined} type="button" data-of={key.slice(message.length + 1)} className="reaction reaction--own" style={{ positionAnchor: name(key) } as CSSProperties} title={windowText("moss.bots.takeItAway")} aria-label={windowText("moss.bots.named.undoReaction", { emoji: e })} onClick={() => onRemove(key)}>{e}</button>)}</>;
 }
 
 /** The right button over a conversation. A press of it can select the word under it: what was selected before is what counts. */

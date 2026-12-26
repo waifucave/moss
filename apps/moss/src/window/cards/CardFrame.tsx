@@ -48,7 +48,7 @@ export function CardFrame(props: { card: CardRow; bare?: boolean; /** It stands 
       {src !== undefined
         ? <iframe data-card-frame={props.card.id} src={src} aria-label={windowText("moss.bots.aCardThatNeedsYou")} style={{ height: fit }} />
         : <p className="card__wait">{windowText("moss.bots.openingTheCard")}</p>}
-      {props.card.away !== undefined && said === undefined ? <p className="card__said" role="status" data-card-away>{`${props.card.away} can't be reached now. You can answer once it is back.`}</p> : null}
+      {props.card.away !== undefined && said === undefined ? <p className="card__said" role="status" data-card-away>{windowText("moss.bots.named.cardOffline", { away: props.card.away })}</p> : null}
       {said !== undefined ? <p className="card__said" role="status" data-card-said>{said}</p> : null}
       {props.card.session !== undefined ? <CardSession session={props.card.session} /> : null}
     </div>

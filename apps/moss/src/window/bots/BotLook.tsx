@@ -30,7 +30,7 @@ export function BotLook({ bot, rev, aside, onClose }: { bot: BotRow; /** Moves w
   return (
     <div className="settings-layer" hidden={aside === true} onMouseDown={(e) => { if (e.target === e.currentTarget) void done(); }}>
       <div
-        ref={box} className="bot-look" role="dialog" aria-modal="true" aria-label={`Customize ${now}`} tabIndex={-1} data-bot-look={bot.id}
+        ref={box} className="bot-look" role="dialog" aria-modal="true" aria-label={windowText("moss.bots.named.customizeCurrent", { now })} tabIndex={-1} data-bot-look={bot.id}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "Escape") { e.stopPropagation(); onClose(); }

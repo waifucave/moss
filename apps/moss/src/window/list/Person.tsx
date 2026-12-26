@@ -36,7 +36,7 @@ export function Person(props: { view: MossView; page?: "plugins" | "settings"; o
           <div className="person-menu__rows" onKeyDown={onKey}>
             {run !== undefined ? (
               <p className="list__bots-run" data-bots-run={run.state} role="status">
-                {run.state === "running" ? `Running on ${run.name ?? "another environment"}` : pausedWords(run)}
+                {run.state === "running" ? (run.name === undefined ? windowText("moss.bots.named.runningElsewhere") : windowText("moss.bots.named.runningOn", { name: run.name })) : pausedWords(run)}
                 {run.state === "paused" ? (
                   <HelpMark
                     label={windowText("moss.bots.aboutYourPausedBots")}

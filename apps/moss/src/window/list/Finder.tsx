@@ -11,8 +11,8 @@ import type { BotRow, Message } from "../../shared/view";
 
 type Kind = "all" | "chats" | "images" | "files" | "links";
 const KINDS: { id: Kind; name: string; hint: string }[] = [
-  { id: "all", name: "All", hint: "Search bots and what was said" }, { id: "chats", name: "Chats", hint: "Search what was said" },
-  { id: "images", name: "Images", hint: "Search images" }, { id: "files", name: "Files", hint: "Search files" }, { id: "links", name: "Links", hint: "Search links" },
+  { id: "all", get name() { return windowText("moss.bots.find.nameAll"); }, get hint() { return windowText("moss.bots.find.hintAll"); } }, { id: "chats", get name() { return windowText("moss.bots.find.nameChats"); }, get hint() { return windowText("moss.bots.find.hintChats"); } },
+  { id: "images", get name() { return windowText("moss.bots.find.nameImages"); }, get hint() { return windowText("moss.bots.find.hintSearchImages"); } }, { id: "files", get name() { return windowText("moss.bots.find.nameFiles"); }, get hint() { return windowText("moss.bots.find.hintSearchFiles"); } }, { id: "links", get name() { return windowText("moss.bots.find.nameLinks"); }, get hint() { return windowText("moss.bots.find.hintSearchLinks"); } },
 ];
 interface Said { bot: BotRow; m: Message; words: string; links: string[] }
 interface Row { key: string; bot: string; message?: string; draw: ReactNode }
@@ -86,7 +86,7 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
       ...chats.map((s): Row => ({ key: `${s.bot.id}/${s.m.id}`, bot: s.bot.id, message: s.m.id, draw: <>
         <Face name={s.bot.name} {...(s.bot.face !== undefined ? { face: s.bot.face } : {})} mood="idle" size={32} surface="page" />
         <span className="found__text">
-          <span className="found__head"><b>{s.m.from === "user" ? `You to ${s.bot.name}` : s.bot.name}</b><small>{shortTime(s.m.at)}</small></span>
+          <span className="found__head"><b>{s.m.from === "user" ? windowText("moss.bots.named.youTo", { name: s.bot.name }) : s.bot.name}</b><small>{shortTime(s.m.at)}</small></span>
           <span className="found__said"><Excerpt words={s.words} q={q} /></span>
         </span>
       </> })),
@@ -147,7 +147,7 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
             </li>
           ))}
         </ul>
-        {rows.length === 0 ? <p className="finder__none" role="status">{reading ? windowText("moss.bots.searching") : q !== "" ? `Nothing found for “${query.trim()}”.` : kind === "all" ? props.empty : `No ${kind} yet.`}</p> : null}
+        {rows.length === 0 ? <p className="finder__none" role="status">{reading ? windowText("moss.bots.searching") : q !== "" ? windowText("moss.bots.named.noResultsFor", { query: query.trim() }) : kind === "all" ? props.empty : windowText("moss.bots.named.noKind", { kind: KINDS[look]!.name.toLowerCase() })}</p> : null}
         </div></div>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
 import { useEffect, useState } from "react";
 import { bridge } from "../bridge";
@@ -87,7 +88,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
                 <summary className="muted small"><MossIcon name="chevron-right" size={12} />{windowText("moss.bots.pairingText")}</summary>
                 <p className="ma2-pair__code" data-pair-text><code>{p.qr}</code></p>
               </details>}
-              {p.expiresAt !== undefined ? <p className="muted small" data-pair-expiry>{`Works until ${new Date(p.expiresAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`}</p> : null}
+              {p.expiresAt !== undefined ? <p className="muted small" data-pair-expiry>{windowText("moss.bots.named.expiry", { time: new Date(p.expiresAt).toLocaleTimeString(windowLanguage(), { hour: "numeric", minute: "2-digit" }) })}</p> : null}
             </>
           )}
           <div className="ma2-pair__actions">

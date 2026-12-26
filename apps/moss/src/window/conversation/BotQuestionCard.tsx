@@ -109,7 +109,7 @@ export function BotQuestionCard({ question, name, answer }: {
       {questions.map((q, i) => {
         const mine = over ? optionsIn(q, question.answers?.[q.question]) : marks[i]!, mineTurn = !over && !sent && i === turn;
         return (
-          <section key={i} className="ask" role="group" aria-label={`${name} asks: ${q.question}`} data-over={over || sent || undefined} data-ended={ended[i] || undefined} data-turn={mineTurn || undefined}>
+          <section key={i} className="ask" role="group" aria-label={windowText("moss.bots.named.questionFrom", { name, question: q.question })} data-over={over || sent || undefined} data-ended={ended[i] || undefined} data-turn={mineTurn || undefined}>
             <p className="ask__question" dir="auto"><bdi>{q.question}</bdi></p>
             {q.options.map((o, n) => {
               const on = mine.includes(o.label);

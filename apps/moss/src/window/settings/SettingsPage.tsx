@@ -275,7 +275,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       onPairBegin={() => { setFailure(undefined); void bridge().pairBegin().then((r) => { if (!r.ok) setFailure(r.why); }, () => setFailure(windowText("moss.bots.noCodeCouldBeShownTryAgain"))); }}
       pairSlot={<PairDevice pairing={props.pairing} />}
       devicesSlot={<><ScreenCard />{watchable.map((c) => (
-        <Row key={c.name} label={`${c.name}'s screen`}>
+        <Row key={c.name} label={windowText("moss.bots.named.deviceScreen", { name: c.name })}>
           <button type="button" className="cl-settings__button" data-watch-screen disabled={!!c.screenUnavailable} onClick={() => props.onWatchScreen?.(c.name)}>{c.screenUnavailable ?? windowText("moss.bots.watch")}</button>
         </Row>
       ))}</>}
@@ -623,7 +623,7 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
     props.onChanged();
   };
   const signOut = async (): Promise<void> => {
-    setNote((await bridge().signOut(r.pluginId, r.index)) ? `Look for the card to confirm ${r.method === "api-key" ? "removing the key" : "signing out"}.` : windowText("moss.bots.theEngineDidnTTakeIt"));
+    setNote((await bridge().signOut(r.pluginId, r.index)) ? (r.method === "api-key" ? windowText("moss.bots.named.keyRemoval") : windowText("moss.bots.named.signOut")) : windowText("moss.bots.theEngineDidnTTakeIt"));
   };
   const askKey = r.method === "api-key" && (!signedIn || editing);
   const added = addedLine(r.from, Date.now());
@@ -639,7 +639,7 @@ function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
           <>
             <input
               type="password" className="ma2-field" placeholder={windowText("moss.bots.pasteAKey")} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey}
-              autoComplete="off" spellCheck={false} autoCapitalize="off" aria-label={`${r.name}'s key`} data-key-field
+              autoComplete="off" spellCheck={false} autoCapitalize="off" aria-label={windowText("moss.bots.named.serviceKey", { name: r.name })} data-key-field
             />
             <button type="button" className="text-button text-button--solid" disabled={draft.trim() === ""} onClick={() => void sendKey()}>{windowText("moss.bots.save")}</button>
             {editing ? <button type="button" className="text-button" onClick={() => { setDraft(""); setEditing(false); }}>{windowText("moss.bots.cancel")}</button> : null}
@@ -671,9 +671,9 @@ function LibrarySpacePage({ call }: { call: SettingsCall | undefined }) {
   if (space === undefined) return <Pending />;
   const waiting = space.waiting.reduce((n, w) => n + w.files, 0);
   return <>
-    <Row label={`${sizeOf(space.bytes)} kept on ${space.on}`}>{null}</Row>
+    <Row label={windowText("moss.bots.named.librarySpace", { size: sizeOf(space.bytes), on: space.on })}>{null}</Row>
     {space.away === true ? <p className="cl-settings__note">{space.on} {windowText("moss.bots.canTBeReachedNowOnlyWhat")}</p> : null}
-    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? windowText("moss.bots.1FileIs") : `${waiting} files are`} {windowText("moss.bots.stillBeingCopiedThere")}</p> : null}
+    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? windowText("moss.bots.1FileIs") : windowText("moss.bots.named.pendingFiles", { waiting })} {windowText("moss.bots.stillBeingCopiedThere")}</p> : null}
   </>;
 }
 
@@ -688,7 +688,7 @@ function Archived() {
     <>
       {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="cl-settings__note">{windowText("moss.bots.none")}</p> : bots.map((b) => (
         <div key={b.id} data-archived-bot={b.id}><Row label={b.name}>
-          <button type="button" className="cl-settings__button" onClick={() => void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? `${b.name} is back.` : windowText("moss.bots.theEngineDidnTBringTheBot")); load(); })}>{windowText("moss.bots.bringBack")}</button>
+          <button type="button" className="cl-settings__button" onClick={() => void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? windowText("moss.bots.named.backAgain", { name: b.name }) : windowText("moss.bots.theEngineDidnTBringTheBot")); load(); })}>{windowText("moss.bots.bringBack")}</button>
           <button type="button" className="cl-settings__button cl-settings__button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote(windowText("moss.bots.theEngineDidnTTakeTheAskOther")); })}>{windowText("moss.bots.delete")}</button>
         </Row></div>
       ))}

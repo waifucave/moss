@@ -1,3 +1,4 @@
+import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
 // A bot's page, "On its own" (the owner, 2026-12-24): whether it starts things by itself, and what it did over the last 30 days (`bot.looks`): the looks
 // that found nothing are one quiet line between, opened by a press. The phones have the same (`OwnWork.swift`, `OwnWork.kt`), and the same rows in their tests.
@@ -28,16 +29,16 @@ export function lookLines(looks: readonly BotLookRow[]): LookLine[] {
 
 const DAY = 86_400_000;
 const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() === new Date(b).toDateString();
-const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const clock = (at: number): string => new Date(at).toLocaleTimeString(windowLanguage(), { hour: "numeric", minute: "2-digit" });
 /** When it was, the same everywhere: "Today 4:26 PM", "Wed", "Dec 18". */
 export function lookDay(at: number, now = Date.now()): string {
   if (sameDay(at, now)) return `Today ${clock(at)}`;
-  return now - at < 6 * DAY ? new Date(at).toLocaleDateString([], { weekday: "short" }) : new Date(at).toLocaleDateString([], { month: "short", day: "numeric" });
+  return now - at < 6 * DAY ? new Date(at).toLocaleDateString(windowLanguage(), { weekday: "short" }) : new Date(at).toLocaleDateString(windowLanguage(), { month: "short", day: "numeric" });
 }
 /** "Next look around 6 PM", by the nearest hour. */
 export function nextLookLine(at: number, now = Date.now()): string {
-  const hour = Math.round(at / 3_600_000) * 3_600_000, day = sameDay(hour, now) ? "" : sameDay(hour, now + DAY) ? "tomorrow " : `${new Date(hour).toLocaleDateString([], { weekday: "short" })} `;
-  return `Next look ${day}around ${new Date(hour).toLocaleTimeString([], { hour: "numeric" })}`;
+  const hour = Math.round(at / 3_600_000) * 3_600_000, day = sameDay(hour, now) ? "" : sameDay(hour, now + DAY) ? "tomorrow " : `${new Date(hour).toLocaleDateString(windowLanguage(), { weekday: "short" })} `;
+  return `Next look ${day}around ${new Date(hour).toLocaleTimeString(windowLanguage(), { hour: "numeric" })}`;
 }
 
 function Look(props: { look: BotLookRow }) {
@@ -79,7 +80,7 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
           <span className="ma2-row__label">{windowText("moss.bots.startsThingsByItself")}</span>
           <label className="ma2-switch">
             <input
-              type="checkbox" role="switch" data-own-work checked={rec.ownWork !== false} aria-label={`${rec.name} starts things by itself`}
+              type="checkbox" role="switch" data-own-work checked={rec.ownWork !== false} aria-label={windowText("moss.bots.named.startsTasks", { name: rec.name })}
               onChange={(e) => void edit({ ownWork: e.target.checked }, e.target.checked ? `${rec.name} starts things by itself.` : `${rec.name} waits for you to write.`)}
             />
             <span aria-hidden="true" />

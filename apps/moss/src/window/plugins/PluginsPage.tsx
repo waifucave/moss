@@ -80,7 +80,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
           <section key={p.id} className="plugin ma2-plugin" data-plugin={p.id}>
             <h2>{p.name}{!p.enabled ? <span className="chip chip--paused">{windowText("moss.bots.turnedOff")}</span> : null}</h2>
             {p.tools.length === 0 && p.unconnected === undefined ? <p className="muted">{windowText("moss.bots.noToolsItsModelsVoicesOrParts")}</p> : null}
-            {(p.unconnected ?? []).map((name) => <p key={name} className="muted" data-unconnected>{(p.services ?? []).length + (p.unconnected ?? []).length > 1 ? `${name}: its` : windowText("moss.bots.its")} {windowText("moss.bots.toolsShowHereOnceItSConnected")}</p>)}
+            {(p.unconnected ?? []).map((name) => <p key={name} className="muted" data-unconnected>{(p.services ?? []).length + (p.unconnected ?? []).length > 1 ? windowText("moss.bots.named.pluginParts", { name }) : windowText("moss.bots.its")} {windowText("moss.bots.toolsShowHereOnceItSConnected")}</p>)}
             {p.tools.length === 0 ? null : (
               <ul className="ma2-tools">
                 <li className="ma2-tools__head" aria-hidden="true">
@@ -90,7 +90,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
                   ...(g.title === undefined ? [] : [
                     <li key={`${g.server}/${g.title}`} className="ma2-tools__group" data-group={g.tools[0]!.readOnly ? "read-only" : "can-change"}>
                       <h3>{g.title}<span>{g.tools.length}</span></h3>
-                      <Choice label={`${g.title}: when a bot uses them`} kind="group" value={g.tools.every((t) => t.permission === g.tools[0]!.permission) ? g.tools[0]!.permission : undefined} options={PERMISSION}
+                      <Choice label={windowText("moss.bots.named.groupPermissions", { title: g.title })} kind="group" value={g.tools.every((t) => t.permission === g.tools[0]!.permission) ? g.tools[0]!.permission : undefined} options={PERMISSION}
                         onPick={(x) => void change("tool.setPermission", toolChange(g.server, g.tools.map((t) => t.tool), x))} />
                     </li>,
                     ...(g.unmarked === undefined ? [] : [<li key={`${g.server}/unmarked`} className="ma2-tools__unmarked" data-unmarked>{TOOL_WORDS.unmarked(g.unmarked)}</li>]),
@@ -99,10 +99,10 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
                   <li key={`${t.server}/${t.tool}`} className="ma2-tool" data-tool={t.tool} data-server={t.server}>
                     <span className="ma2-tool__name" title={t.title === undefined ? undefined : t.tool}>{t.title ?? t.tool}{t.isNew ? <span className="ma2-default-mark">{windowText("moss.bots.new")}</span> : null}</span>
                     <Choice
-                      label={`${t.tool}: bots get it`} kind="availability" value={t.availability} options={AVAILABILITY}
+                      label={windowText("moss.bots.named.toolAvailability", { tool: t.tool })} kind="availability" value={t.availability} options={AVAILABILITY}
                       {...(t.declared !== undefined ? { declared: t.declared } : {})} onPick={(a) => void availability(t, a)}
                     />
-                    <Choice label={`${t.tool}: when a bot uses it`} kind="permission" value={t.permission} options={PERMISSION} onPick={(x) => void permission(t, x)} />
+                    <Choice label={windowText("moss.bots.named.toolPermission", { tool: t.tool })} kind="permission" value={t.permission} options={PERMISSION} onPick={(x) => void permission(t, x)} />
                     {(t.cardRules ?? []).map((r) => (
                       <span key={r.bot ?? ""} className="ma2-tool__rule">
                         {TOOL_WORDS.rule(r.bot === undefined ? TOOL_WORDS.codingSessions : r.botName, r.computers)}
@@ -143,7 +143,7 @@ function Choice<T extends string>(props: { label: string; kind: string; /** None
           <button
             key={o.value} type="button" role="radio" aria-checked={on} data-value={o.value} {...(declared ? { "data-declared": "true" } : {})}
             className={`${on ? "is-on" : ""}${o.value === "deny" || o.value === "off" ? ` ma2-seg__${o.value}` : ""}`}
-            title={declared ? `${o.label} (the plugin's default)` : o.label}
+            title={declared ? windowText("moss.bots.named.declared", { label: o.label }) : o.label}
             onClick={() => props.onPick(o.value)}
           >
             {o.label}{declared ? <span className="ma2-default-mark" aria-label={windowText("moss.bots.thePluginSDefault")}>{windowText("moss.bots.defaultOther")}</span> : null}

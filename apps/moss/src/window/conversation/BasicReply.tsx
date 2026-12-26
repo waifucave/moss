@@ -64,7 +64,7 @@ function Places({ places }: { places: Place[] }) {
         <span className="basic-place__number">{i + 1}</span>
         <span className="basic-session__words"><span className="basic-session__name">{p.title}</span>{p.caption && <small><span className="basic-session__name">{p.caption}</span></small>}</span>
       </button>
-      <button type="button" className="basic-place__open" aria-label={`Open ${p.title} in ${native ? "Apple Maps" : "OpenStreetMap"}`} title={native ? windowText("moss.bots.openInAppleMaps") : windowText("moss.bots.openInOpenStreetMap")} onClick={async e => {
+      <button type="button" className="basic-place__open" aria-label={windowText("moss.bots.named.openMap", { title: p.title, app: native ? "Apple Maps" : "OpenStreetMap" })} title={native ? windowText("moss.bots.openInAppleMaps") : windowText("moss.bots.openInOpenStreetMap")} onClick={async e => {
         if (!e.nativeEvent.isTrusted) return;
         if (native && await bridge().showPlaces?.([p]).catch(() => false)) return;
         void bridge().openLink(`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=16/${p.lat}/${p.lon}`);

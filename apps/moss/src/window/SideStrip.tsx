@@ -56,7 +56,7 @@ export function SideStrip(now: {
   const file = shown?.id === "files" ? props.file : undefined;
   const panel = (kind: string): ReactNode => <SidePanel key={`${bot.id}-${kind}`} bot={bot} environment={props.environment} kept={new Map([[bot.id, T.front(T.fromKinds([kind]), kind)]])} onClose={() => props.onAt(undefined)} />;
   return (
-    <aside className="side" aria-label={`More of ${bot.name}`} data-form={shown === undefined ? "thin" : "wide"} inert={!now.open}>
+    <aside className="side" aria-label={windowText("moss.bots.named.moreOf", { name: bot.name })} data-form={shown === undefined ? "thin" : "wide"} inert={!now.open}>
       {shown !== undefined ? (
         <section className="side__page">
           <header className="side__head">
@@ -80,7 +80,7 @@ export function SideStrip(now: {
             <MossIcon name={e.icon} size={22} /><span aria-hidden="true">{e.name}</span>
           </button>
         ))}
-        <button type="button" className="rail-button side__last" aria-label={`${bot.name}'s settings`} title={`${bot.name}'s settings`} onClick={props.onSettings}><MossIcon name="controls" size={22} /><span aria-hidden="true">{windowText("moss.bots.settings")}</span></button>
+        <button type="button" className="rail-button side__last" aria-label={windowText("moss.bots.named.settingsOf", { name: bot.name })} title={windowText("moss.bots.named.settingsOf", { name: bot.name })} onClick={props.onSettings}><MossIcon name="controls" size={22} /><span aria-hidden="true">{windowText("moss.bots.settings")}</span></button>
       </nav>
     </aside>
   );

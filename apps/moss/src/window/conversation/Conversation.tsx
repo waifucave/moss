@@ -504,12 +504,12 @@ export function Conversation(props: { /** While the window is small: where the m
   const waitingCard = props.cards.find((c) => c !== comparison);
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
-    <main className="conversation" hidden={props.away} style={props.compact ? undefined : { ...conversationChrome(), /* The bubbles and the message box share their edges, as on the iPad. */ "--cl-transcript-inset": "0px", ...(accent !== undefined && accent !== "ink" ? { "--user-bg": bubbleFill(accent) ?? appearance.color, "--user-text": "#FFFFFF" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`} {...(props.compact ? {} : right.on)}>
+    <main className="conversation" hidden={props.away} style={props.compact ? undefined : { ...conversationChrome(), /* The bubbles and the message box share their edges, as on the iPad. */ "--cl-transcript-inset": "0px", ...(accent !== undefined && accent !== "ink" ? { "--user-bg": bubbleFill(accent) ?? appearance.color, "--user-text": "#FFFFFF" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={windowText("moss.bots.named.conversationWith", { name: props.bot.name })} {...(props.compact ? {} : right.on)}>
       <OwnReactions.Provider value={own}>
       {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
           <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={64} surface="header" />
-          <button type="button" className="conversation__capsule" aria-label={`Customize ${bot.name}`} title={`Customize ${bot.name}`} onClick={props.onCustomize}>
+          <button type="button" className="conversation__capsule" aria-label={windowText("moss.bots.named.customizeBot", { name: bot.name })} title={windowText("moss.bots.named.customizeBot", { name: bot.name })} onClick={props.onCustomize}>
             <h1>{bot.name}</h1><MossIcon name="chevron-right" size={14} />
           </button>
         </div>
@@ -626,7 +626,7 @@ const OpenThread = createContext<((message: string) => void) | undefined>(undefi
 /** The message a reply answers, small and grey over it, with an arrow to it. A press opens their thread. */
 function ReplyLine({ of, children }: { of: string; children: string }) {
   const open = useContext(OpenThread);
-  return <button type="button" className="said-quote" title={open === undefined ? undefined : windowText("moss.bots.showTheThread")} aria-label={`Reply to: ${children}${open === undefined ? "" : ". Show the thread"}`} disabled={open === undefined} onClick={() => open?.(of)}><span>{children}</span></button>;
+  return <button type="button" className="said-quote" title={open === undefined ? undefined : windowText("moss.bots.showTheThread")} aria-label={(open === undefined ? windowText("moss.bots.named.reply", { text: children }) : windowText("moss.bots.named.openThread", { text: children }))} disabled={open === undefined} onClick={() => open?.(of)}><span>{children}</span></button>;
 }
 
 /** One thread over the conversation, its messages back to back over the message box, which answers in it. They come from where they stand in the
@@ -806,7 +806,7 @@ function SentFiles({ files, reaction }: { files: readonly Attachment[]; /** The 
         const picture = f.kind === "image" && f.preview !== undefined;
         const inside = picture ? <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} /> : <span className="reply-files__img file-tile" aria-hidden="true">{documentIcon(f.name, 40)}</span>;
         return f.preview !== undefined && open !== undefined
-          ? <button key={`${f.name}-${i}`} type="button" className="reply-files__picture" data-attachment={f.kind} title={f.name} aria-label={`Open ${f.name}`} {...drag(f)} onClick={() => open(f)}>{inside}</button>
+          ? <button key={`${f.name}-${i}`} type="button" className="reply-files__picture" data-attachment={f.kind} title={f.name} aria-label={windowText("moss.bots.named.openNamed", { name: f.name })} {...drag(f)} onClick={() => open(f)}>{inside}</button>
           : <div key={`${f.name}-${i}`} className="reply-files__picture" data-attachment={f.kind} title={f.name} role="img" aria-label={f.name} {...drag(f)}>{inside}</div>;
       })}
       {reaction}
@@ -819,10 +819,10 @@ function Staged({ item, onRemove }: { item: Attached; onRemove: () => void }) {
   const picture = item.kind === "image" && item.preview !== undefined, open = useContext(FilePreview);
   return (
     <span className="staged__item" role="listitem" data-kind={picture ? "picture" : "file"} title={item.name} {...(item.kind === "file" ? { "data-attached-file": "" } : {})}>
-      <button type="button" className="staged__open" aria-label={`Show ${item.name}`} disabled={open === undefined} onClick={() => open?.({ name: item.name, kind: item.kind, ...(item.preview !== undefined ? { preview: item.preview } : {}) })}>
+      <button type="button" className="staged__open" aria-label={windowText("moss.bots.named.showNamed", { name: item.name })} disabled={open === undefined} onClick={() => open?.({ name: item.name, kind: item.kind, ...(item.preview !== undefined ? { preview: item.preview } : {}) })}>
         {picture ? <img src={item.preview} alt="" draggable={false} /> : <span className="file-tile" aria-hidden="true">{documentIcon(item.name, 26)}</span>}
       </button>
-      <button type="button" className="staged__remove" aria-label={`Remove ${item.name}`} title={windowText("moss.bots.remove")} onClick={onRemove}><MossIcon name="close" size={14} /></button>
+      <button type="button" className="staged__remove" aria-label={windowText("moss.bots.named.removeItem", { name: item.name })} title={windowText("moss.bots.remove")} onClick={onRemove}><MossIcon name="close" size={14} /></button>
     </span>
   );
 }
@@ -839,7 +839,7 @@ function OwnWords({ text }: { text: string }) {
   })}</>;
 }
 
-const BotReaction = ({ name, emoji }: { name: string; emoji: string }) => <span className="reaction" role="img" aria-label={`${name} reacted with ${emoji}`}>{emoji}</span>;
+const BotReaction = ({ name, emoji }: { name: string; emoji: string }) => <span className="reaction" role="img" aria-label={windowText("moss.bots.named.reacted", { name, emoji })}>{emoji}</span>;
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
 const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
@@ -1295,13 +1295,13 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
           {images.map((i) => (
             <span key={i.id} className="file-chip">
               {i.name}
-              <button type="button" aria-label={`Remove ${i.name}`} onClick={() => { drop(i.id); setImages((now) => now.filter((x) => x.id !== i.id)); }}><MossIcon name="close" size={12} /></button>
+              <button type="button" aria-label={windowText("moss.bots.named.removeImage", { name: i.name })} onClick={() => { drop(i.id); setImages((now) => now.filter((x) => x.id !== i.id)); }}><MossIcon name="close" size={12} /></button>
             </span>
           ))}
           {files.map((f) => (
             <span key={f.id} className="file-chip" data-attached-file>
               {f.name}
-              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => { drop(f.id); setFiles((now) => now.filter((x) => x.id !== f.id)); }}><MossIcon name="close" size={12} /></button>
+              <button type="button" aria-label={windowText("moss.bots.named.removeFile", { name: f.name })} onClick={() => { drop(f.id); setFiles((now) => now.filter((x) => x.id !== f.id)); }}><MossIcon name="close" size={12} /></button>
             </span>
           ))}
         </div>
@@ -1309,7 +1309,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
       {/* The card has the box, and what is attached can't be seen in it until it is answered. */}
       {props.card !== undefined && images.length + files.length > 0 ? (
         <p className="composer__kept" role="status">
-          <span className="composer__kept-what">{images.length + files.length === 1 ? (images[0] ?? files[0])!.name : `${images.length + files.length} files`}</span>
+          <span className="composer__kept-what">{images.length + files.length === 1 ? (images[0] ?? files[0])!.name : windowText("moss.bots.named.fileCount", { count: images.length + files.length })}</span>
           <span>{images.length + files.length === 1 ? windowText("moss.bots.goesWithYourNextMessage") : windowText("moss.bots.goWithYourNextMessage")}</span>
         </p>
       ) : null}
@@ -1326,14 +1326,14 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
         </button>
         {/* While the box is empty and has the keyboard, its hint says how a new line is made. */}
         {props.compact || text !== "" ? null : <span className="composer__line" aria-hidden="true">{MAC ? "⌘" : "Ctrl"}<ReturnSign size={18} />{windowText("moss.bots.forNewLine")}</span>}
-        <textarea ref={field} autoFocus={props.compact} rows={1} placeholder={props.answers !== undefined ? windowText("moss.bots.reply") : `Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} onPaste={(e) => {
+        <textarea ref={field} autoFocus={props.compact} rows={1} placeholder={props.answers !== undefined ? windowText("moss.bots.reply") : windowText("moss.bots.named.sendTo", { name: props.bot.name })} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} onPaste={(e) => {
           // Files pasted into the box attach like dropped ones; text pasted with them still lands in the field.
           const data = e.clipboardData;
           if (paste(data) && !data?.getData?.("text/plain")) e.preventDefault();
-        }} aria-label={`Message ${props.bot.name}`} />
+        }} aria-label={windowText("moss.bots.named.sendTo", { name: props.bot.name })} />
         {/* One of the two: with something to send it is Send, and Escape still stops. */}
         {turnLive && (props.compact || (text.trim() === "" && images.length === 0 && files.length === 0)) ? (
-          <button type="button" className="icon-button stop" aria-label={windowText("moss.bots.stop")} title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
+          <button type="button" className="icon-button stop" aria-label={windowText("moss.bots.stop")} title={windowText("moss.bots.named.stopTurn", { name: props.bot.name })} data-stop onClick={() => void stop()}>
             <MossIcon name="stop" size={props.compact ? 17 : 21} selected />{props.compact ? null : <KeyCap>esc</KeyCap>}
           </button>
         ) : null}

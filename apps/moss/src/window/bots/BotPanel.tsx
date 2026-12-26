@@ -116,7 +116,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
       className="cl-settings ma2-bot-panel"
       root={{ "data-bot-panel": id, tabIndex: -1 }}
       rootRef={box}
-      title={`${props.bot.name}'s settings`}
+      title={windowText("moss.bots.named.botSettings", { name: props.bot.name })}
       closeLabel={windowText("moss.bots.close")}
       close={{ "data-bot-panel-close": true }}
       onClose={props.onClose}
@@ -164,7 +164,7 @@ function BuiltIn(props: {
             <span className="ma2-row__label">{windowText("moss.bots.repliesOf", { name: rec.name })}</span>
             <label className="ma2-switch">
               <input
-                type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={`${rec.name}'s visual answers`}
+                type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={windowText("moss.bots.named.visualAnswers", { name: rec.name })}
                 onChange={(e) => void edit({ visualAnswers: e.target.checked }, e.target.checked ? "Visual answers are on." : "Visual answers are off.")}
               />
               <span aria-hidden="true" />
@@ -185,7 +185,7 @@ function BuiltIn(props: {
     case "archive":
       return (
         <>
-          <Card title={windowText("moss.bots.archive")} id="archive" help={`Archiving puts ${rec.name} away: nothing is deleted. Its conversation, memory and routines come back with it from Settings.`}>
+          <Card title={windowText("moss.bots.archive")} id="archive" help={windowText("moss.bots.named.aboutArchive", { name: rec.name })}>
             <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't archive the bot."); })}>{windowText("moss.bots.archive")} {rec.name}</button>
           </Card>
           <Card title={windowText("moss.bots.delete")} id="delete" note="Deleting is for good, on this environment." help={windowText("moss.bots.yourOtherEnvironmentsKeepTheirCopiesUntil")}>
@@ -219,7 +219,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
           <div className="ma2-row" data-settings="model">
           <span className="ma2-row__label">{windowText("moss.bots.runsOn")}</span>
           <Pick
-            value={rec.model === undefined ? "" : baseOf(rec.model)} label={`${rec.name}'s model`} data="model-picker"
+            value={rec.model === undefined ? "" : baseOf(rec.model)} label={windowText("moss.bots.named.modelOf", { name: rec.name })} data="model-picker"
             onSave={(v) => {
               // The effort stays only when the new model lists it; else the same edit clears it.
               const next = v === "" ? dflt?.model : v;
@@ -238,7 +238,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
             <div className="ma2-row" data-settings="speed">
               <span className="ma2-row__label">{windowText("moss.bots.speed")}</span>
               <Pick
-                value={runsOnId} label={`${rec.name}'s speed`} data="speed-picker"
+                value={runsOnId} label={windowText("moss.bots.named.speedOf", { name: rec.name })} data="speed-picker"
                 onSave={(v) => {
                   if (v === runsOnId) return;
                   // A mode is a model of its own: the pick sets the bot's model to it (or back to its standard one).
@@ -254,7 +254,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
             <div className="ma2-row" data-settings="effort">
               <span className="ma2-row__label">{windowText("moss.bots.effort")}</span>
               <Pick
-                value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
+                value={rec.effort ?? ""} label={windowText("moss.bots.named.effortOf", { name: rec.name })} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
                 options={[
                   // What the bot runs at with none picked: the person's default effort when it runs on the default model, else the model's own.
                   { value: "", label: ((e) => e !== undefined ? `Default (${e})` : "Default")(rec.model === undefined ? dflt?.effort ?? runsOn?.defaultEffort : runsOn?.defaultEffort) },
@@ -340,7 +340,7 @@ function Instructions(props: { name: string; bytes: number; state: InstructionsS
   if (now !== "waiting" && now !== undefined) {
     return (
       <>
-        <textarea className="ma2-field ma2-instructions" rows={8} value={v} onChange={(e) => setV(e.target.value)} placeholder={`Who ${props.name} is, how ${props.name} talks…`} aria-label={`${props.name}'s instructions`} data-instructions-text />
+        <textarea className="ma2-field ma2-instructions" rows={8} value={v} onChange={(e) => setV(e.target.value)} placeholder={windowText("moss.bots.named.instructionsHint", { name: props.name })} aria-label={windowText("moss.bots.named.instructionsFor", { name: props.name })} data-instructions-text />
         <div className="ma2-inline ma2-inline--end">
           <button type="button" className="text-button" disabled={v === now} onClick={() => setV(now)}>{windowText("moss.bots.undoChanges")}</button>
           <button type="button" className="text-button text-button--solid" disabled={v === now} onClick={() => void save()}>{windowText("moss.bots.saveInstructions")}</button>
@@ -350,8 +350,8 @@ function Instructions(props: { name: string; bytes: number; state: InstructionsS
   }
   return (
     <>
-      <p className="muted small" data-instructions-size>{props.bytes === 0 ? `${props.name} has no instructions yet.` : `${props.name}'s instructions file holds ${sizeWords(props.bytes)}.`}</p>
-      <textarea className="ma2-field ma2-instructions" rows={5} value="" disabled readOnly placeholder={`Who ${props.name} is, how ${props.name} talks…`} aria-label={`${props.name}'s instructions`} />
+      <p className="muted small" data-instructions-size>{props.bytes === 0 ? windowText("moss.bots.named.noInstructions", { name: props.name }) : windowText("moss.bots.named.sizeOfInstructions", { name: props.name, size: sizeWords(props.bytes) })}</p>
+      <textarea className="ma2-field ma2-instructions" rows={5} value="" disabled readOnly placeholder={windowText("moss.bots.named.instructionsHint", { name: props.name })} aria-label={windowText("moss.bots.named.instructionsFor", { name: props.name })} />
       {now === undefined ? <Pending /> : null}
       {now === "waiting" ? <p className="muted small" data-instructions-why>{windowText("moss.bots.editingComesOnceMOSSCanShowYou")}</p> : null}
       <div className="ma2-inline ma2-inline--end">
