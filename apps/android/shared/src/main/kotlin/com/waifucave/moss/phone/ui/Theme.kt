@@ -27,6 +27,7 @@ data class MossColors(
     val dark: Boolean,
     val background: Color,
     val text: Color,
+    /** Words and marks that stand back, on any ground (the iPhone's `Theme.subtle`): past 4.5 to 1 on each of them, where the system's own grey falls short. */
     val secondary: Color,
     val tertiary: Color,
     /** The person's bubble: black with white text (white with black text in dark), as the desktop draws it. */
@@ -48,6 +49,7 @@ data class MossColors(
     val stroke: Color,
     val code: Color,
     val grouped: Color,
+    /** Red words, read on every ground as well. */
     val destructive: Color,
     /** A good outcome: a reply interface's success callout. */
     val success: Color,
@@ -65,19 +67,19 @@ data class MossColors(
 val Ink = Color(0xFF1B1D2B)
 
 private val Light = MossColors(
-    dark = false, background = Color.White, text = Color(0xFF111111), secondary = Color(0xFF8A8A8E), tertiary = Color(0xFFC4C4C7),
+    dark = false, background = Color.White, text = Color(0xFF111111), secondary = Color(0xFF5C5C5C), tertiary = Color(0xFFC4C4C7),
     userBubble = Color(0xFF121212), userBubbleText = Color.White, botBubble = Color(0xFFF0F0F0),
     inverse = Color(0xFF121212), onInverse = Color.White, softButton = Color(0xFFF3F3F3),
     unreadDot = Color(0xFF111111), link = Color(0xFF111111), waiting = Color(0xFFFF9500), waitingText = Color(0xFFB24F00),
-    card = Color.White, stroke = Color(0x24000000), code = Color(0xFFF2F2F4), grouped = Color(0xFFF2F2F7), destructive = Color(0xFFE5372B), success = Color(0xFF34C759), barPill = Color(0xFFECECEC),
+    card = Color.White, stroke = Color(0x24000000), code = Color(0xFFF2F2F4), grouped = Color(0xFFF2F2F7), destructive = Color(0xFFC62F24), success = Color(0xFF34C759), barPill = Color(0xFFECECEC),
     quiet = Color(0xFF5C5C5C), cardGround = Color.White, fileInk = Color(0xFFC9382A), fileGround = Color(0x17C9382A),
 )
 private val Dark = MossColors(
-    dark = true, background = Color.Black, text = Color(0xFFF2F2F2), secondary = Color(0xFF8D8D93), tertiary = Color(0xFF48484A),
+    dark = true, background = Color.Black, text = Color(0xFFF2F2F2), secondary = Color(0xFFADADAD), tertiary = Color(0xFF48484A),
     userBubble = Color(0xFFEDEDED), userBubbleText = Color(0xFF121212), botBubble = Color(0xFF212121),
     inverse = Color(0xFFEDEDED), onInverse = Color(0xFF121212), softButton = Color(0xFF2B2B2B),
     unreadDot = Color(0xFFEDEDED), link = Color(0xFFF2F2F2), waiting = Color(0xFFFF9F0A), waitingText = Color(0xFFFF9F0A),
-    card = Color(0xFF1C1C1E), stroke = Color(0x24FFFFFF), code = Color(0xFF2C2C2E), grouped = Color(0xFF000000), destructive = Color(0xFFFF453A), success = Color(0xFF30D158), barPill = Color(0xFF383838),
+    card = Color(0xFF1C1C1E), stroke = Color(0x24FFFFFF), code = Color(0xFF2C2C2E), grouped = Color(0xFF000000), destructive = Color(0xFFFF6B61), success = Color(0xFF30D158), barPill = Color(0xFF383838),
     quiet = Color(0xFFADADAD), cardGround = Color(0xFF1A1A1A), fileInk = Color(0xFFFF8B7D), fileGround = Color(0x24FF8B7D),
 )
 
@@ -107,7 +109,7 @@ fun MossTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> 
         background = c.background, onBackground = c.text, surface = c.background, onSurface = c.text,
         surfaceVariant = c.softButton, onSurfaceVariant = c.secondary, surfaceTint = Color.Transparent,
         inverseSurface = c.inverse, inverseOnSurface = c.onInverse, inversePrimary = c.background,
-        error = c.destructive, onError = Color.White, outline = Color(0xFF545458), outlineVariant = Color(0xFF38383A), scrim = Color.Black,
+        error = c.destructive, onError = Color.Black, outline = Color(0xFF545458), outlineVariant = Color(0xFF38383A), scrim = Color.Black,
         surfaceBright = Color(0xFF2C2C2E), surfaceDim = Color.Black, surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF141414),
         surfaceContainer = Color(0xFF1C1C1E), surfaceContainerHigh = Color(0xFF242426), surfaceContainerHighest = Color(0xFF2C2C2E),
     ) else lightColorScheme(
