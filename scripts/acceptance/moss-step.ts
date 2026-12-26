@@ -529,12 +529,17 @@ async function cardIds(c: MossClient): Promise<Set<string>> {
  *  right: while it stands open the bots are away. */
 async function closeDialogs(s: UnitState): Promise<void> {
   await s.w.eval<boolean>("(() => { const b = document.querySelector('[data-bot-panel-close]') || document.querySelector('.settings-layer .cl-settings__close') || document.querySelector('.bot-look .finder__done'); if (b) b.click(); return true; })()").catch(() => false);
+  // The Library fills the window and lies over the button that closes the strip: it is left by its own cross first.
+  if (await s.w.eval<boolean>(`!!document.querySelector('${LIBRARY_CLOSE}')`).catch(() => false)) {
+    await s.w.click(LIBRARY_CLOSE);
+    await s.w.waitFor("the chat back in the Library's place", `!document.querySelector('${LIBRARY_CLOSE}')`, 10_000);
+  }
   if (await s.w.eval<boolean>(`!!document.querySelector('${SIDE_CLOSE}')`).catch(() => false)) {
     await s.w.click(SIDE_CLOSE);
     await s.w.waitFor("the bots back in the place of the strip on the right", `!document.querySelector('${SIDE_CLOSE}') && document.querySelector(".side")?.inert !== false`, 10_000);
   }
 }
-const SIDE_OPEN = 'button[aria-label="Open the sidebar"]', SIDE_CLOSE = 'button[aria-label="Close the sidebar"]';
+const SIDE_OPEN = 'button[aria-label="Open the sidebar"]', SIDE_CLOSE = 'button[aria-label="Close the sidebar"]', LIBRARY_CLOSE = 'button[aria-label="Close the library"]';
 
 /** One entry of the strip on the right of the open conversation ("Screen", "Library", "Routines", …), as the person opens it. */
 async function openSide(s: UnitState, entry: string): Promise<void> {
