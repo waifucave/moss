@@ -452,6 +452,16 @@
   color: var(--moss-color-text-muted);
 }
 
+.cl-sidebar__row-label {
+  min-width: 0;
+  max-width: 40%;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+  font-weight: var(--moss-font-weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
 .cl-sidebar__label > .cl-sidebar__end {
   margin-left: auto;
 }

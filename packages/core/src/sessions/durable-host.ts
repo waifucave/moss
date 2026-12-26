@@ -612,6 +612,8 @@ interface Hosted {
   reacted?: ReturnType<Clock["setTimeout"]>;
   /** The words of the answer a code session is writing now, all of them; none once the answer is in the log or its turn ended. */
   written?: string;
+  /** A suggestion for the row only. Never written to the session's meta or its log. */
+  statusLabel?: string;
   /** The same of a bot that runs on another computer, as that one says it; none once its answer or its turn's end is here. */
   mirrored?: string;
   /** The message that the answer being written (here, or `mirrored`) is a reply to. */
@@ -1423,6 +1425,19 @@ export class DurableSessionHost implements SessionHost {
   get(id: string): SessionView | undefined {
     const s = this.#sessions.get(id);
     return s ? this.#viewOf(s) : undefined;
+  }
+
+  /** The person's own label always wins. Only the displayed row takes the suggestion. */
+  statusLabel(id: string, label: string | undefined): void {
+    const s = this.#sessions.get(id);
+    if (!s || s.statusLabel === label || (label && (s.meta.label || s.meta.archived || s.view.status !== "idle"))) return;
+    if (label) s.statusLabel = label;
+    else delete s.statusLabel;
+    this.#emitView(s);
+  }
+
+  clearStatusLabels(): void {
+    for (const s of this.#sessions.values()) if (!s.copy && s.statusLabel) this.statusLabel(s.meta.id, undefined);
   }
 
   #inputQuestions = true;
@@ -2530,6 +2545,7 @@ export class DurableSessionHost implements SessionHost {
     else if ("label" in edit) {
       const label = edit.label === null ? "" : titleText(edit.label, SESSION_LABEL_MAX);
       if (edit.label !== null && !label) throw new ContractError("refused", "Enter a label");
+      delete s.statusLabel;
       if (label) next.label = label; else delete next.label;
     }
     else if ("under" in edit) {
@@ -3132,7 +3148,13 @@ export class DurableSessionHost implements SessionHost {
   /** A session of an agent `from` keeps, as it lists it: shown here under it. One whose conversation is here follows by its records. */
   listAs(view: SessionView, meta: HandedMeta, from: string): void {
     let s = this.#sessions.get(view.id);
-    if (s !== undefined && (!s.copy || s.meta.kept?.listed === undefined)) return;
+    // A row can have a temporary label with no label in the person's own settings. The keeper
+    // supplies it to the other environments. A copy never spends a second model call on it.
+    const suggested = meta.label === undefined ? view.label : undefined;
+    if (s !== undefined && (!s.copy || s.meta.kept?.listed === undefined)) {
+      if (s.copy && s.meta.kept?.by === from) this.statusLabel(view.id, suggested);
+      return;
+    }
     const listed = { status: view.status, at: view.updatedAt, needsYou: view.needsYou };
     if (s === undefined) {
       this.ingest(view, [], { from, late: false, arriving: true });
@@ -3143,6 +3165,8 @@ export class DurableSessionHost implements SessionHost {
       const { root, backend, model, effort, level, planning, awake, project } = view;
       this.#writeMeta(s, { root, backend, model, effort, level, planning, awake, project, kept: { by: from, move: view.id, listed }, computer: from });
     }
+    if (suggested) s.statusLabel = suggested;
+    else delete s.statusLabel;
     this.#emitView(s);
     if (!isEnded(view.status)) this.#settleTo(view.id);
   }
@@ -5141,6 +5165,7 @@ export class DurableSessionHost implements SessionHost {
     const { icon: _copied, turnTokens: _then, manyAgents: _many, inputQuestion: _old, ...was } = structuredClone(s.view);
     const listed = s.meta.kept?.listed;
     const view = listed === undefined ? was : { ...was, status: listed.status, updatedAt: listed.at, listed: true as const };
+    if (s.statusLabel && !view.label && view.status === "idle") view.label = s.statusLabel;
     const hint = s.meta.inputHint;
     if (this.#inputQuestions && hint && !("closed" in hint)) Object.assign(view, { inputQuestion: { ...hint } });
     // So are a project's name and its main session's pin; a finished one's sessions stand alone, their copies here too.

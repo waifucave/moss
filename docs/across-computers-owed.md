@@ -146,9 +146,6 @@ reach, because it needs something that isn't in a test run.
     `peer-folder-not-moved`) and clears it on a card from the unchecked folder's notice in either app on that Windows
     environment or from their terminal (`moss device folders clear <folder>`); a restart of the
     engine takes the grant back. What it moves aside is said in a notice too (`peer-folder-moved-aside`, where it went).
-- **A bot committing on another computer.** Every `.git` is denied whole to a peer's command, as to a local bot's
-  sandboxed one; a commit is the outside-the-sandbox card on the bot's own computer only. A peer's form of that card
-  (on the holder, run as the person there) is not built. One backlog item for both.
 
 ## A known limit: a folder a bot's shell makes in `scratch/`
 

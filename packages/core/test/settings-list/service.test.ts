@@ -9,7 +9,7 @@ import { isContractError } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
-import { agentsPerBotFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
+import { agentsPerBotFrom, helperLimitFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
@@ -482,7 +482,11 @@ describe("settings.set on this environment", () => {
   test("New sessions show: standard until changed, one of three, from the desktop and a phone alike", async () => {
     const w = world();
     let view: "short" | "standard" | "all" = "standard";
-    w.sources.coding = { instructions: async () => "", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => view, setTranscript: async (v) => { view = v; } };
+    let labels = false;
+    w.sources.coding = { instructions: async () => "", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => view, setTranscript: async (v) => { view = v; }, statusLabels: () => labels, setStatusLabels: async (on) => { labels = on; } };
+    expect((await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.statusLabels")).toMatchObject({ kind: "toggle", value: false, apps: ["moss-code"] });
+    await w.list.set(phone, { computer: "Studio", id: "coding.statusLabels", value: true });
+    expect(labels).toBe(true);
     const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.transcript");
     expect(await read()).toMatchObject({ section: "coding", kind: "choice", value: "standard", apps: ["moss-code"], change: "yes" });
     await w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "all" });
@@ -501,6 +505,19 @@ describe("settings.set on this environment", () => {
     await expect(w.list.set(phone, { computer: "Studio", id: "coding.notices", value: "loud" })).rejects.toThrow();
     // A word a later MOSS wrote reads as the usual.
     expect(deskLevelFrom({ coding: { notices: "sometimes" } })).toBe("all");
+  });
+
+  test("the shared helper limit is live on a phone and the desktop and leaves Agents at once alone", async () => {
+    const w = world();
+    let settings = Settings.parse({ schemaVersion: 3, botAgents: { perBot: 5 } });
+    w.sources.helperLimit = () => helperLimitFrom(settings);
+    w.sources.setHelperLimit = async (helpers) => { settings = { ...settings, botAgents: { ...settings.botAgents, helpers } }; };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "bots.helperLimit");
+    expect(await read()).toMatchObject({ kind: "number", value: 60, belongs: "computer", apps: ["moss", "moss-code"] });
+    await w.list.set(app, { computer: "Studio", id: "bots.helperLimit", value: 18 });
+    expect([(await read())?.value, agentsPerBotFrom(settings)]).toEqual([18, 5]);
+    for (const value of [0, 201, 2.5]) await expect(w.list.set(phone, { computer: "Studio", id: "bots.helperLimit", value })).rejects.toThrow();
+    expect(helperLimitFrom(settings)).toBe(18);
   });
 
   test("Agents at once: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {

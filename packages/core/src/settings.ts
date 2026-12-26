@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
 import { advanceAuthorityRevision } from "./authority-revision";
 import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
@@ -662,7 +663,7 @@ export const Settings = z.object({
   }).optional(),
   /** "Agents at once": how many agents one bot of this environment may have (`agentsPerBotFrom`, live at each start). A plain
    *  number on purpose: a value outside the range never makes this file invalid, and is read as the nearest one in it. */
-  botAgents: z.object({ perBot: z.number().optional() }).optional(),
+  botAgents: z.object({ perBot: z.number().optional(), helpers: z.number().optional() }).optional(),
   phoneAlerts: z.record(z.string(), z.boolean()).optional(),
   /** Whether bots and agents may still look at the apps they may use while this Mac's screen is locked (approvals/screen-lock.ts): on unless turned off. Live. */
   whileLocked: z.object({ apps: z.boolean().optional() }).optional(),
@@ -677,7 +678,7 @@ export const Settings = z.object({
     routines: z.enum(ROUTINES_OFFLINE).optional(),
   }).optional(),
   /** Coding sessions: what the branches MOSS names start with (none written: `moss/`), and how much of its work a new one shows (none written: the usual). */
-  coding: z.object({ branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional(),
+  coding: z.object({ statusLabels: z.boolean().optional(), branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional(),
     /** What this computer's desktop tells the person of coding sessions (`notify/desk-notices.ts`, `deskLevelFrom`). A plain string on purpose, as `computers.mode`. */
     notices: z.string().max(32).optional() }).optional(),
   /** Talking with a session aloud (`talks/service.ts`). Off unless the person turned it on: no real provider has been tried yet. Live. */
@@ -1550,6 +1551,9 @@ export const keywordTriggerEnabledFrom = (s: Settings): boolean => s.workflows?.
  *  calls this (via a live getter over the `settings` holder) rather than re-deriving it inline. */
 export const lspAutoDiagnosticsEnabledFrom = (s: Settings): boolean => s.lsp?.autoDiagnostics !== false;
 
+/** A session's status label costs a light model call. Only after the person turns it on. */
+export const statusLabelsFrom = (s: Settings | null | undefined): boolean => s?.coding?.statusLabels === true;
+
 /** session-activity-hygiene T7: same default-ON shape as `memoryEnabledFrom`/`workflowsEnabledFrom`
  *  above — absent block, absent field, or `true` all mean the session cleaner's pass runs; only an
  *  explicit `false` turns it off. The single place THIS decision is made: daemon.ts's
@@ -1560,6 +1564,12 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
 /** The stored `computers.mode`, as written (undefined: not set). The ONE reader; `newSessionShellMode` (tree/route.ts) turns it into
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
+
+/** All helpers in coding sessions that bots started on this environment. */
+export function helperLimitFrom(s: Settings | null | undefined): number {
+  const n = s?.botAgents?.helpers;
+  return n === undefined || !Number.isFinite(n) ? DEFAULT_HELPERS : Math.min(MAX_HELPERS, Math.max(1, Math.trunc(n)));
+}
 
 /** The setting's name, as Settings and what a bot is told of it say it. One number for a bot and for a coding session with many agents (the owner's word, 2026-12-24). */
 export const AGENTS_PER_BOT_TITLE = "Agents at once";
