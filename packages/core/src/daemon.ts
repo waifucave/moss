@@ -6806,7 +6806,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         const check = broker === undefined ? undefined : botApprovalCheck(broker, checkOpts);
         const baseTools = botCoreTools({
-          side: { tools: (id) => side()?.tools(id) ?? [] },
+          side: { tools: (id) => side()?.tools(id) ?? [], stopFork: async (session, id) => await side()?.bots.stopFork(session, id) ?? false },
           agents: { manager: () => agents()?.manager, backends: agentBackendIds, levelOf: (ctx) => { const at = judgedLevel(ctx); return at === levelOfSession(ctx) ? ctx.level : at; }, definition: definitionOf, modelsOf: agentModels, opened: (ctx) => agentStarts.opened(ctx.sessionId), keyShown: (ctx, start) => agentStarts.keyShown(ctx.sessionId, { ...start, computer: start.computer === "" ? ctx.computer : start.computer }), settled: (ctx, start, end) => agentStarts.settled(ctx.sessionId, { ...start, computer: start.computer === "" ? ctx.computer : start.computer }, end) },
           // A command the person allowed, running in the background (lane M16), stops by its task id through TaskStop; on
           // Windows (lane WS7) the core's background commands too.

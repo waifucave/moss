@@ -74,7 +74,7 @@ import {
   FILE_EDIT_PATH_MAX, FILE_EDITS_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH,
   type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin, SESSION_LABEL_MAX, standsUnder,
   type MessageReply,
-  type MessageReplyOn, FORK_BACKEND, isForkedTask,
+  type MessageReplyOn, isForkedTask,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -4088,7 +4088,7 @@ export class DurableSessionHost implements SessionHost {
       input: {
         from: "task-notification",
         agent: s.meta.id,
-        backend: isForkedTask(s.meta) ? FORK_BACKEND : s.meta.backend ?? "unknown",
+        backend: s.meta.backend ?? "unknown",
         stopReason: stopReason === "end_turn" && end.reason === "interrupted" ? "cancelled" : stopReason,
         // Capped: an agent's report is data its bot reads, never a way to fill its context; the whole is in its transcript.
         text: agentReportText(end.text ?? ""),

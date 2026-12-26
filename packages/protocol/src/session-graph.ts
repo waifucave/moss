@@ -33,13 +33,11 @@ export const SessionStarter = z.discriminatedUnion("kind", [
 ]);
 export type SessionStarter = z.infer<typeof SessionStarter>;
 
-/** Whether a session is a task a bot gave to a copy of itself (`Fork`): a side thread of the bot's that is no routine's run. No mark of its own is kept: every
- *  run of a routine names its routine. */
-export const isForkedTask = (s: { kind: string; bot?: string | undefined; routine?: string | undefined }): boolean =>
-  s.kind === "side-thread" && s.bot !== undefined && s.routine === undefined;
-
-/** What stands in an agent's place where such a task is told of like one (`agent_opened`, a report). */
+/** What stands in an agent's place for a task a bot gave to a copy of itself (`Fork`): in its session, where it begins (`agent_opened`) and in its report. */
 export const FORK_BACKEND = "fork";
+
+/** Whether a session is such a task: a side thread of the bot's, beside those its routines run in. */
+export const isForkedTask = (s: { kind: string; backend?: string | undefined }): boolean => s.kind === "side-thread" && s.backend === FORK_BACKEND;
 
 // -------------------------------------------------------------------------------------------------
 // Waiting

@@ -17,7 +17,7 @@ import type { CoreToolDef } from "./servers";
 
 export interface BotCoreToolsOptions {
   /** Lane D's bot side: `SendMessage` and `ListAgents` for one session. */
-  side: { tools(sessionId: string): readonly CoreToolDef[] };
+  side: { tools(sessionId: string): readonly CoreToolDef[]; /** `BotService.stopFork`, for TaskStop: a task the bot gave to a copy of itself. */ stopFork?(sessionId: string, id: string): Promise<boolean> };
   /** A background task of the session's that `TaskStop` stops by its id when no agent has it: a command the person
    *  allowed that MOSS runs in the background (bots/deferred-commands.ts), and on Windows the core's background commands
    *  (`stopWindowsBackground`, lane WS7). Null: none has that id. */
@@ -61,7 +61,7 @@ export function botCoreTools(o: BotCoreToolsOptions): NonNullable<BotDriverDeps[
         ...(o.agents.opened === undefined ? {} : { opened: () => o.agents!.opened!(ctx) }),
         botModel: () => ctx.current().model,
         ...(o.stopTask === undefined ? {} : {
-          stopRuntimeTask: async (id: string) => (await o.side.bots.stopFork(ctx.sessionId, id) ? { text: `Stopped ${id}.`, isError: false } : await o.stopTask!(ctx, id)) ?? { text: `TaskStop: none of your background agents or commands has the id ${id}`, isError: true },
+          stopRuntimeTask: async (id: string) => (await o.side.stopFork?.(ctx.sessionId, id) === true ? { text: `Stopped ${id}.`, isError: false } : await o.stopTask!(ctx, id)) ?? { text: `TaskStop: none of your background agents or commands has the id ${id}`, isError: true },
           ...(o.stopReaches === undefined ? {} : { stopReaches: o.stopReaches }),
         }),
         // Lane D's provider check: an agent on a provider the user didn't choose or allow for the bot asks first.

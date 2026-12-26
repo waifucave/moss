@@ -180,11 +180,11 @@ export function describeSession(v: SessionView, botName: (id: string) => string 
   parts.push(v.status + (v.failure ? ` (${v.failure})` : "") + (v.status === "stopped" && resumable?.(v.id) === true ? ", resumable" : ""));
   if (waitingForBackend?.(v.id) !== undefined) parts.push(AGENT_PROGRAM_MISSING.replace(/^waits: /, "a message waits: "));
   parts.push(`on ${environments.said(v.computer)}`);
-  if (v.backend) parts.push(`backend ${v.backend}`);
+  if (v.backend && !isForkedTask(v)) parts.push(`backend ${v.backend}`);
   if (v.model) parts.push(`model ${v.model}`);
   if (v.root) parts.push(`in ${v.root}`);
   if (v.routine) parts.push(`routine ${v.routine}`);
-  if (isForkedTask(v)) parts.push("a task given to Fork");
+  if (isForkedTask(v)) parts.push(v.status === "idle" ? "a task given to Fork, which waits for something it started" : "a task given to Fork");
   if (v.definition) parts.push(`from the agent definition ${v.definition}`);
   if (v.title && v.kind !== "bot") parts.push(`"${v.title}"`);
   if (v.parent) parts.push(`for ${v.parent}`);

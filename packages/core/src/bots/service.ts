@@ -859,7 +859,7 @@ export class BotService {
     const over = (used: boolean): void => { off(); readOver?.(used); this.#sideModels.delete(session); this.#copies.delete(session); };
     try {
       host.open({
-        id: session, kind: "side-thread", bot: live.id, parent: caller, computer, title: task.title, model, ...(effort === undefined ? {} : { effort }), shellMode,
+        id: session, kind: "side-thread", bot: live.id, parent: caller, computer, backend: FORK_BACKEND, title: task.title, model, ...(effort === undefined ? {} : { effort }), shellMode,
       }, this.#driver(live, this.#context(live, session, "side-thread", computer, undefined, shellMode, undefined, "copy", { title: task.title, ...(task.point === undefined ? {} : { point: task.point }) })));
       off = host.subscribe(session, (r) => { if (r.type === "status" && (r.status === "stopped" || r.status === "failed")) over(true); });
       await host.deliver(session, { from: "bot", bot: live.id, session: caller, text: task.text, depth: Math.min(host.depths.depthOf(caller) + 1, EXCHANGE_DEPTH_LIMIT) });

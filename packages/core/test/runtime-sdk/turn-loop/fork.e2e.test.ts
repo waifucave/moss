@@ -185,6 +185,52 @@ describe("a copy with a task", () => {
   }, LIMIT);
 });
 
+/** What requests cost in the order they were sent, in the input tokens they come to at Opus's prices (a token is four characters here): what an earlier one already
+ *  sent, up to the first difference, is read out of the cache for a tenth; the rest is written into it for an hour, at twice the price. */
+function costOf(sent: readonly Sent[]): { tokens: number; read: number; wrote: number } {
+  const before: string[][] = [];
+  let read = 0, wrote = 0;
+  for (const b of sent) {
+    const parts = [JSON.stringify(head(b)), ...blocks(b).map((x) => JSON.stringify(x))];
+    const same = Math.max(0, ...before.map((p) => { const at = parts.findIndex((x, i) => p[i] !== x); return at === -1 ? parts.length : at; }));
+    parts.forEach((x, i) => { if (i < same) read += x.length / 4; else wrote += x.length / 4; });
+    before.push(parts);
+  }
+  return { tokens: Math.round(read * 0.1 + wrote * 2), read: Math.round(read), wrote: Math.round(wrote) };
+}
+
+test("the same work beside the conversation and in it: the conversation stays small, and what it costs once is made up by the turns after it", async () => {
+  // Six pages of some 5,000 tokens each, read one after the other; then the person goes on.
+  const pages = (w: World): Answers => Array.from({ length: 6 }, (_, i) => {
+    const at = join(w.work, `page-${i}.txt`);
+    writeFileSync(at, `Page ${i}. `.concat(`Line of page ${i} with some words in it.\n`.repeat(480)));
+    return { call: "Read", input: { file_path: at } };
+  });
+  const after = 12, spent: Record<"beside" | "within", { at: number[]; size: number }> = { beside: { at: [], size: 0 }, within: { at: [], size: 0 } };
+  for (const way of ["beside", "within"] as const) {
+    const w = await engine();
+    await talk(w);
+    const from = w.api.asked.length;
+    const sofar = () => costOf(w.api.asked.slice(0).filter(withTools).map((a) => a.body as Sent)).tokens - base;
+    const base = costOf(w.api.asked.slice(0, from).filter(withTools).map((a) => a.body as Sent)).tokens;
+    if (way === "beside") {
+      await start(w, "Look into row-three", [fork("Read the pages", "Read the six pages."), { say: "" }], { "Read the pages": [...pages(w), { say: "REPORT: The pages say the same." }] });
+      await w.until("the report", () => inputs(w).length === 1);
+      await idle(w);
+    } else await w.turn(w.bot, "Look into row-three", ...pages(w), say("The pages say the same."), { say: "" });
+    spent[way].at.push(sofar());
+    for (let i = 1; i <= after; i++) { await w.turn(w.bot, `And then number ${i}?`, { say: "" }); spent[way].at.push(sofar()); }
+    spent[way].size = Math.round(JSON.stringify(bare(w.api.asked.filter((a) => withTools(a) && !isCopy(a)).at(-1)!.body.messages)).length / 4);
+    await stopEngine();
+  }
+  const even = spent.beside.at.findIndex((n, i) => n <= spent.within.at[i]!);
+  console.log(`[fork] the same work, in input tokens' worth: beside ${spent.beside.at.join(" ")}; within ${spent.within.at.join(" ")}; even after ${even} more turns; the conversation then has ${spent.beside.size} against ${spent.within.size} tokens`);
+  expect(spent.beside.size).toBeLessThan(spent.within.size - 25_000);
+  // At once it costs hardly more: the copy reads the conversation out of the cache.
+  expect(spent.beside.at[0]!).toBeLessThan(spent.within.at[0]! * 1.25);
+  expect(spent.beside.at.at(-1)! - spent.beside.at[0]!).toBeLessThan((spent.within.at.at(-1)! - spent.within.at[0]!) / 2);
+}, 240_000);
+
 describe("where a copy is cut", () => {
   const line = (type: string, content: unknown, more = {}) => JSON.stringify({ type, message: { content }, ...more });
   const saved = [

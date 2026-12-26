@@ -988,6 +988,14 @@ interface Ui {
 * **[D] Background work never runs in the main conversation:**
   * **Routine runs** each run in a **side thread** of the bot (its own context, the same `<bot-instructions>` and memory) on the computer that holds the routine, and post a short result into the main conversation (§7).
   * **`Agent` delegations run as background agents** with their own context (§9.3); their messages and final reports arrive in the main conversation.
+  * **[D] A task for a copy of itself** (the owner, 2026-12-26: "it will fork his thread like routines, do the task and return the result"). With `Fork { title, task }` a bot gives a large one-time piece of work to a copy of itself: research, many files or pages, a long comparison. The copy knows the conversation up to the step that called it and works in a side thread, on the same model, effort, tools and level; the bot's turn goes on at once. Not for a quick look, for what needs the person's answer, or for a coding agent's work.
+    * **[P] It is the routines' copy** (§7): the same beginning to the letter, the same refusals (it writes to nobody, asks nobody, forks nothing), the runtime's copy deleted at its end. Copied in the middle of a turn it is cut right after the step that holds the call, once the runtime has kept all of that step's answers, so its first request is the conversation's next one with the task after it. The task's words and what it may not do come last. A task's copy starts no agent, and can't write to its own conversation: its report is what reaches it.
+    * **[P] Its report** is the notice every agent's is: which task by title and id, how it ended, how long it took and what it used. Nothing else of its work enters the conversation. Over 8,000 characters it is cut, and the whole is in a file in the bot's scratch that the notice names. A turn that ends without the word REPORT while something the copy started still runs isn't the end. What it wanted to send the person stands in its report.
+    * **[P] At most three at once.** `ListAgents` shows them, `SendMessage` tells a running one something more, `TaskStop` stops one.
+    * **[P] However it ends, the bot hears it once:** done, stopped, failed, or cut off by a restart or a crash; one delivery id stands for all of them. A task that was cut off isn't resumed; the bot starts it again if it is still needed. It keeps the model it began with. If the bot runs on another environment by then, the report goes there as the engine's notice. A bot that was let go is told nothing.
+    * **[P] Its environment is its own:** attaching to another moves the copy alone. Its cards are the bot's, name the task, and wait for the person as an agent's do.
+    * **[P] Its mark** is `backend: "fork"` on a side thread. The person sees it as they see an agent: a block in the chat where it began and a row among the bot's agents while it runs, by its title; there is nothing to open.
+    * **[P]** The small local model and one that takes no tools don't get it.
 
   The user's interrupt stops only the main conversation, never side threads or background agents, so a quick "hi" never cancels a deploy or a long delegation.
 
@@ -1087,7 +1095,8 @@ interface Ui {
 | `EditMessage`, `ReactToMessage` | core | Correct a message of the bot's own or take it back; react to one of the person's with an emoji |
 | `SearchConversation`, `ReadConversation` | core | Find messages in the bot's whole conversation with its person, and read what stands around one |
 | `Agent` | core | Starts a **background agent** (ACP or a vendor cloud agent), choosing agent, model, effort, computer and root folder. It returns at once; the final report arrives later as a task notification (§9.3) |
-| `TaskStop` | core | Stops a running background agent |
+| `Fork` | core | Gives a large one-time task to a copy of the bot that knows the conversation. It returns at once; only the copy's report comes back, as an agent's does (§6.4) |
+| `TaskStop` | core | Stops a running background agent, or a task given to `Fork` |
 | `ListAgents` | core | Lists every running session (bots, side threads, background agents, the user's own coding sessions) with its status |
 | `Routine` | core | Writes a new routine file on the computer the bot chooses, which then runs it. The bot changes a routine by editing its file. A routine gets the computer's approval level unless the user OKs a higher one (§7) |
 | `Glossary` | core | Finds and loads tools, skills, agent definitions and plugins (§6.8) |
