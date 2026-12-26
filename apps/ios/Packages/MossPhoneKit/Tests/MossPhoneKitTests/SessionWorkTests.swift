@@ -3,6 +3,32 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testStandardGroupsCompletedReadsAndKeepsFailuresDistinct() {
+        let rows = (1...3).flatMap { n -> [ChatMessage] in
+            var start = ChatMessage(id: "c3#\(n * 2)", role: .note, text: "", at: 2)
+            start.step = WorkStep(call: "read-\(n)", name: "Read")
+            var end = ChatMessage(id: "c3#\(n * 2 + 1)", role: .note, text: "", at: 3)
+            end.step = WorkStep(call: "read-\(n)", name: nil, failed: n == 3)
+            return [start, end]
+        }
+        XCTAssertEqual(workRows(rows).map(\.stepsTogether.count), [2, 0])
+        XCTAssertEqual(workRows(rows).last?.step?.failed, true)
+        XCTAssertEqual(workRows(rows, style: "all").count, 3)
+        XCTAssertEqual(workRows(rows, style: "short").map { $0.step?.call }, ["read-3"])
+    }
+
+    func testElapsedClockOnlyUsesALiveStartFromThisSession() {
+        let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        let chat = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .work))
+        chat.apply(.statusLine(subject: "c3", line: "Working"))
+        chat.apply(.turnClock(subject: "c2", at: 9))
+        XCTAssertNil(chat.turnClock)
+        chat.apply(.turnClock(subject: "c3", at: 10))
+        XCTAssertEqual(chat.turnClock, 10)
+        chat.apply(.statusLine(subject: "c3", line: nil))
+        XCTAssertNil(chat.turnClock)
+    }
+
     func testRetryNamesOnlyTheLatestIdleFailedSessionOnce() async {
         let client = FakeEngineClient(scenario: .work)
         let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)

@@ -143,13 +143,22 @@ struct SessionActivity: View {
     let changes: () -> Void
     @State private var seen: Int64?
     var body: some View {
+        if let model = board.conversation, model.isRunning, !model.reconnecting, let start = model.turnClock {
+            TimelineView(.periodic(from: .now, by: 1)) { time in
+                let elapsed = ThinkingBlock.duration(max(0, Int64(time.date.timeIntervalSince1970 * 1000) - start))
+                let count = row.turnTokens.map { "\($0) tokens" }
+                Text(["Working", elapsed, count].compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote.monospacedDigit()).foregroundStyle(Theme.subtle)
+            }
+        }
         if row.many == nil, let list = board.list, list.running > 0 {
             let commands = list.activeCommands
             Button { board.showing = .tasks } label: {
                 let words = commands == list.running ? (commands == 1 ? "1 background command" : "\(commands) background commands") :
                     (list.running == 1 ? "1 running task" : "\(list.running) running tasks")
                 let summary = commands > 0 && commands != list.running ? words + " · \(commands) commands" : words
-                Text(row.turnTokens.map { summary + " · \($0) tokens" } ?? summary).font(.footnote.monospacedDigit())
+                let total = board.conversation?.turnClock == nil ? row.turnTokens : nil
+                Text(total.map { summary + " · \($0) tokens" } ?? summary).font(.footnote.monospacedDigit())
                     .frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityHint("Show background tasks")
         }

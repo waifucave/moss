@@ -68,7 +68,7 @@ public enum LinkItem: Sendable, Equatable {
     /// The active tool's drawing and the step it updates. A matching result retires the drawing.
     case toolActivity(callId: String, icon: MossIcon?, row: ChatMessage? = nil)
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
-    case turnStarted(messages: [UInt64])
+    case turnStarted(messages: [UInt64], at: Int64? = nil)
     case turnEnded
     /// A failed turn is distinct from an interruption and an ordinary status update.
     case turnFailed(ChatMessage)

@@ -17,6 +17,10 @@ public struct WorkStep: Hashable, Sendable {
         ["read", "view_image", "viewimage", "open_image", "image"].contains(name?.components(separatedBy: "__").last?.lowercased() ?? "")
     }
     var command: Bool { ["bash", "powershell"].contains(name?.components(separatedBy: "__").last?.lowercased() ?? "") }
+    var group: String? {
+        guard failed == false, let name, mark == nil || mark == .longLabel else { return nil }
+        return command ? "commands" : name
+    }
     var started: String? { if case .started(let id) = mark { return id }; return nil }
     var words: String {
         switch mark {
@@ -63,6 +67,10 @@ struct FinishedStep: Hashable, Sendable, Identifiable {
 func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMessage] {
     guard style == "short" || messages.contains(where: { $0.step != nil || $0.proposal != nil }) else { return messages }
     var calls: [String: Int] = [:], offers: [String: Int] = [:], rows: [ChatMessage] = []
+    let completed = Set(messages.compactMap { m -> String? in
+        guard let step = m.step, step.name == nil, let failed = step.failed, style == "standard" || failed else { return nil }
+        return step.call
+    })
     var edits = [String](), turnStart = 0
     func finishTurn() {
         if !edits.isEmpty, rows.count > turnStart { rows[rows.count - 1].changedCalls = edits }
@@ -80,7 +88,7 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
                 }
                 continue
             }
-            guard style == "all" || step.starts || step.command || step.mark == .longLabel else { continue }
+            guard style == "all" || step.starts || step.command || step.mark == .longLabel || completed.contains(step.call) else { continue }
             calls[step.call] = rows.count
         } else if let proposal = m.proposal {
             if let index = offers[proposal.id] {
@@ -101,8 +109,8 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
     // The full list remains available by expanding the summary or choosing Every step.
     var folded = [ChatMessage]()
     for row in rows {
-        if let step = row.step, step.command, step.failed == false, let prior = folded.indices.last,
-           let previous = folded[prior].step, previous.command, previous.failed == false, folded[prior].changedCalls.isEmpty {
+        if let step = row.step, let group = step.group, let prior = folded.indices.last,
+           let previous = folded[prior].step, previous.group == group, folded[prior].changedCalls.isEmpty {
             if folded[prior].stepsTogether.isEmpty {
                 let first = FinishedStep(id: folded[prior].id, step: previous, at: folded[prior].at)
                 folded[prior].stepsTogether.append(first)

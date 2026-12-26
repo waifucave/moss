@@ -275,7 +275,9 @@ struct CommandSummary: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } label: {
-                Text("\(steps.count) commands").font(.subheadline).frame(minHeight: 44)
+                let action = steps.first?.step
+                Text(action?.command == true ? "\(steps.count) commands" : "\(Sealed.visible(action?.words ?? "Steps")) × \(steps.count)")
+                    .font(.subheadline).frame(minHeight: 44)
             }
             if !expanded {
                 ForEach(live) { row in
@@ -304,6 +306,9 @@ struct WorkLine: View {
                     WorkName(board: board, key: step.mark == .longLabel ? "call:" + step.call : nil, fallback: step.words)
                 } else { Text(verbatim: Sealed.visible(step.words)) }
                 if live == nil && step.mark == nil && step.failed == false { MossGlyph(.checkCircle, size: 15) }
+                if step.failed == true && !step.command && step.mark == nil {
+                    Label("Failed", moss: .warning).font(.footnote)
+                }
                 if step.failed == nil, let at, board.conversation?.isRunning == true {
                     TimelineView(.periodic(from: .now, by: 1)) { clock in
                         let time = fixed ?? Int64(clock.date.timeIntervalSince1970 * 1000)

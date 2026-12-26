@@ -53,6 +53,7 @@ public final class ConversationModel {
 
     /// The turn's own line ("Alpha is thinking"), as the computer says it.
     public private(set) var turnLine: String?
+    private(set) var turnClock: Int64?
     /// What the bot is doing, as the engine says it, until the turn ends: the words of its thinking bubble, and when they change.
     private var thinking = ThinkingLine()
     /// A step of this turn was heard: whatever comes now comes while the person is here.
@@ -464,7 +465,10 @@ public final class ConversationModel {
         case .toolActivity(let subject, let callId, let icon) where subject == sessionID && turnLine != nil:
             toolMarks.removeAll { $0.id == callId }
             if let icon { toolMarks.append((callId, icon)) }
+        case .turnClock(let subject, let at) where subject == sessionID && isRunning && kind == .codingSession:
+            turnClock = at > 0 ? at : nil
         case .statusLine(let subject, let line) where subject == sessionID:
+            if line == nil { turnClock = nil }
             if line == nil || turnLine == nil { toolMarks.removeAll() }
             turnLine = line
             if line == nil { think { $0.step(nil, at: $1) }; heard = false; comingEnded = true }
@@ -690,6 +694,7 @@ public final class ConversationModel {
         gone = true
         asks(nil)
         turnLine = nil
+        turnClock = nil
         toolMarks.removeAll()
         errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
     }

@@ -242,7 +242,7 @@ enum Records {
             }
             // Ended by the person's Stop: the "Interrupted" note.
             return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
-        case .turnStarted(let messages): return .turnStarted(messages: messages)
+        case .turnStarted(let messages): return .turnStarted(messages: messages, at: i.at)
         case .turnStep(let text): return .turnStep(text)
         case .replyBubble(let text, let first, let to): return .replyBubble(text, first: first, answers: to.map { link($0, i.session) })
         case .messageDelivery(let messages, let state, let why):

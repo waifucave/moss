@@ -536,8 +536,9 @@ public actor CoreEngineClient: EngineClient {
             out = withMark(out, seq: seq, session: session)
             emit(.message(subject: session, out))
             if m.role == .question { emit(.questionChanged(subject: session)) }
-        case .turnStarted(let seqs):
+        case .turnStarted(let seqs, let began):
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
+            if app == .code, bot == nil, let began, began > 0 { emit(.turnClock(subject: session, at: began)) }
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
         case .turnStep(let text):
             emit(.turnStep(subject: session, text: text))
@@ -621,7 +622,7 @@ public actor CoreEngineClient: EngineClient {
         for i in p.items {
             switch i.item {
             case .message(let m) where m.role == .user || botSession && m.role == .agent: marks.message(seq: i.seq, queued: m.delivery == .queued)
-            case .turnStarted(let seqs): _ = marks.turnStarted(seqs, at: i.seq)
+            case .turnStarted(let seqs, _): _ = marks.turnStarted(seqs, at: i.seq)
             case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
             default: break
             }
