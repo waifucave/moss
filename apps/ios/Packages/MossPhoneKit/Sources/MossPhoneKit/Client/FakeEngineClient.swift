@@ -1196,7 +1196,40 @@ public actor FakeEngineClient: EngineClient {
     private var privateChats: [String] = []
     public func phoneControls() async throws -> PhoneControls {
         guard scenario == .work else { throw SessionPanelUnavailable() }
-        return PhoneControls(features: ["private", "worktree", "archive", "outside"], privateChats: privateChats)
+        return PhoneControls(features: ["private", "worktree", "archive", "outside", "terminals"], privateChats: privateChats)
+    }
+    private var terminals: [String: String] = [:]
+    private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
+    public func openTerminal(_ id: String, on environment: String, cols: Int, rows: Int) async throws -> String {
+        guard scenario == .work, id == "c3", environment == "Studio" else { throw SessionPanelUnavailable() }
+        let tab = UUID().uuidString
+        terminals[tab] = "$ "
+        return tab
+    }
+    public func runCommand(_ id: String, command: ReplyCommand) async throws -> String {
+        let tab = try await openTerminal(id, on: "Studio", cols: 80, rows: 24)
+        terminals[tab] = "$ " + command.line + "\n"
+        return tab
+    }
+    public func watchTerminal(_ id: String, tab: String) async throws -> (TerminalText, AsyncStream<TerminalText>) {
+        guard id == "c3", let kept = terminals[tab] else { throw SessionPanelUnavailable() }
+        let (stream, reader) = AsyncStream<TerminalText>.makeStream()
+        readers[tab]?.finish()
+        readers[tab] = reader
+        return (TerminalText(kept), stream)
+    }
+    public func terminalAction(_ id: String, tab: String, _ action: TerminalAction) async throws {
+        guard id == "c3", terminals[tab] != nil else { throw SessionPanelUnavailable() }
+        switch action {
+        case .write(let data, _):
+            let part = data + "\n$ "
+            terminals[tab]?.append(part)
+            readers[tab]?.yield(TerminalText(part))
+        case .resize: break
+        case .close:
+            readers.removeValue(forKey: tab)?.finish()
+            terminals[tab] = nil
+        }
     }
     private var openedTab: ViewableTab?
     public func servers(_ id: String) async throws -> ServedPages {

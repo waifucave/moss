@@ -109,7 +109,7 @@ struct SlashCommand: Equatable, Identifiable, Sendable {
 /// the computer's own window (another folder, a file saved, the files taken back) is not in it.
 enum SlashCommands {
     /// `agent`: the session's, once it is known and a new session could be shown from here.
-    static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil, work: Bool = false) -> [SlashCommand] {
+    static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool, agent: AgentBackend? = nil, work: Bool = false, terminal: Bool = false) -> [SlashCommand] {
         var out: [SlashCommand] = []
         // In the desktop's order.
         if !offers.models.isEmpty { out.append(.init(name: "model", about: "Choose the model this session runs on", does: .model)) }
@@ -121,6 +121,7 @@ enum SlashCommands {
         if let agent, !sideChat { out.append(.init(name: "fork", about: "Go on from here in a session of its own", does: .branch, off: agent.branches == nil ? Branches.off(agent.name) : nil)) }
         if !sideChat { out.append(.init(name: "rename", about: "Give this session another name", takes: "the new name", does: .rename)) }
         if work, !sideChat {
+            if terminal { out.append(.init(name: "terminal", about: "Open the session’s terminal", does: .work("terminal"))) }
             out.append(.init(name: "tasks", about: "Show background tasks", does: .work("tasks")))
             out.append(.init(name: "agents", about: "Open the session overview", does: .work("agents")))
             if box.used != nil || box.work?.compactAt != nil { out.append(.init(name: "context", about: "Show context and compaction", does: .work("context"))) }

@@ -339,6 +339,9 @@ struct ConversationRows: View, Equatable {
                     #endif
                     .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
                 if let place = versions[m.id] { VersionsLine(place: place) { model.opens = .version($0, at: place.at, unsent: nil) } }
+                if m.role == .bot, !m.takenBack, let board, board.features.contains("terminals"), m.text.contains("~~~") || m.text.contains("\u{60}\u{60}\u{60}") {
+                    CommandChoices(message: m, board: board)
+                }
                 if m.id == lastAnswer, !m.text.isEmpty { CodeAnswerActions(message: m, model: model) }
             }
         }

@@ -100,6 +100,8 @@ public actor CoreEngineClient: EngineClient {
     private var storeLocked = false
     private var shelf: CardShelf
     private var subscribers: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
+    // Terminal bytes belong only to the open terminal, never to the chat's event stream.
+    private var terminalReaders: [String: [UUID: AsyncStream<TerminalText>.Continuation]] = [:]
     private var up = false
     private var lastUp: Int64?
     private var pairings: [String: PendingPairing] = [:]
@@ -267,6 +269,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// `keeping`: a core that goes on after this, with no link open.
     private func disconnectActiveCore(keeping: CoreLink? = nil) async {
+        finishTerminals()
         invalidatePrompts()
         conn?.disconnect()
         conn = nil
@@ -429,9 +432,11 @@ public actor CoreEngineClient: EngineClient {
             Task { await registerCurrent(); await learnEnvironments() }
             await afterReconnect()
         case .connecting, .down, .unpaired:
+            finishTerminals()
             invalidatePrompts()
             if up { up = false; emit(.connection(.unreachable(since: lastUp))) }
         case .revoked:
+            finishTerminals()
             invalidatePrompts()
             // The computer revoked this phone: nothing is dialled again. What that host's pairing kept goes; switch to another host or pair again.
             up = false
@@ -489,6 +494,7 @@ public actor CoreEngineClient: EngineClient {
             await afterReconnect()
             await cardsAgain()
         case .notification(let method, let json):
+            if app == .code, method == "core.event", !terminalReaders.isEmpty, receiveTerminal(json) { return }
             // The core forwards untyped session events as ConnEvent::Notification.
             if app == .code, method == "core.event", let pair = SessionConnection.live(json) {
                 emit(.sessionLink(pair))
@@ -734,6 +740,71 @@ public actor CoreEngineClient: EngineClient {
         return stream
     }
     private func drop(_ id: UUID) { subscribers[id] = nil }
+
+    private func receiveTerminal(_ json: String) -> Bool {
+        struct Header: Decodable { let type, terminalId: String }
+        let data = Data(json.utf8)
+        guard let header = try? JSONDecoder().decode(Header.self, from: data), header.type == "terminal_output" else { return false }
+        if let readers = terminalReaders[header.terminalId], let text = try? JSONDecoder().decode(TerminalText.self, from: data) {
+            for reader in readers.values {
+                if case .dropped = reader.yield(text) { reader.finish() }
+            }
+        }
+        return true
+    }
+
+    private func finishTerminals() {
+        for readers in terminalReaders.values { for reader in readers.values { reader.finish() } }
+        terminalReaders.removeAll()
+    }
+
+    private func stopReading(_ id: String, tab: String, key: UUID) async {
+        guard terminalReaders[tab]?.removeValue(forKey: key) != nil, terminalReaders[tab]?.isEmpty == true else { return }
+        terminalReaders[tab] = nil
+        if let conn { _ = try? await boxCall("terminal.join", ["session": id, "terminalId": tab, "watch": false], conn) }
+    }
+
+    public func watchTerminal(_ id: String, tab: String) async throws -> (TerminalText, AsyncStream<TerminalText>) {
+        let c = try await link(), key = UUID()
+        let (stream, reader) = AsyncStream<TerminalText>.makeStream(bufferingPolicy: .bufferingOldest(64))
+        reader.onTermination = { [weak self] _ in Task { await self?.stopReading(id, tab: tab, key: key) } }
+        terminalReaders[tab, default: [:]][key] = reader
+        do {
+            let kept = try await boxCall("terminal.join", ["session": id, "terminalId": tab], c)
+            try Task.checkCancellation()
+            return (try JSONDecoder().decode(TerminalText.self, from: kept), stream)
+        } catch { reader.finish(); throw error }
+    }
+
+    private struct OpenTab: Decodable { let terminalId: String }
+    public func openTerminal(_ id: String, on environment: String, cols: Int, rows: Int) async throws -> String {
+        let c = try await link()
+        let data = try await boxCall("terminal.open", ["session": id, "computer": environment, "cols": cols, "rows": rows], c)
+        let tab = try JSONDecoder().decode(OpenTab.self, from: data).terminalId
+        // Keep the new shell quiet until its view is on screen, even if the sheet closed during the request.
+        _ = try await boxCall("terminal.join", ["session": id, "terminalId": tab, "watch": false], c)
+        return tab
+    }
+    public func runCommand(_ id: String, command: ReplyCommand) async throws -> String {
+        let c = try await link()
+        let data = try await boxCall("terminal.runLine", ["session": id, "seq": command.seq, "at": command.at, "line": command.line], c)
+        return try JSONDecoder().decode(OpenTab.self, from: data).terminalId
+    }
+    public func terminalAction(_ id: String, tab: String, _ action: TerminalAction) async throws {
+        let c = try await link()
+        var p: [String: Any] = ["session": id, "terminalId": tab]
+        switch action {
+        case .write(let data, let paste):
+            p["data"] = data; p["paste"] = paste
+            _ = try await boxCall("terminal.write", p, c)
+        case .resize(let cols, let rows):
+            p["cols"] = cols; p["rows"] = rows
+            _ = try await boxCall("terminal.resize", p, c)
+        case .close:
+            _ = try await boxCall("terminal.close", p, c)
+            if let readers = terminalReaders.removeValue(forKey: tab) { for reader in readers.values { reader.finish() } }
+        }
+    }
 
     // MARK: Pairing and Hosts
 

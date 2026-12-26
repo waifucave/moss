@@ -3,6 +3,39 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testTerminalReadsOnlyItsOwnTabAndEndsOnClose() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let tab = try await client.openTerminal("c3", on: "Studio", cols: 80, rows: 24)
+        let (first, stream) = try await client.watchTerminal("c3", tab: tab)
+        XCTAssertEqual(first.data, "$ ")
+        try await client.terminalAction("c3", tab: tab, .resize(cols: 60, rows: 15))
+        try await client.terminalAction("c3", tab: tab, .write("hello", paste: false))
+        try await client.terminalAction("c3", tab: tab, .close)
+        var output = ""
+        for await part in stream { output += part.data }
+        XCTAssertEqual(output, "hello\n$ ")
+        do {
+            _ = try await client.watchTerminal("c3", tab: tab)
+            XCTFail("Closed terminal was still available")
+        } catch is SessionPanelUnavailable {}
+    }
+
+    func testTerminalShowsOnlyTextAndChecksTheExactFencedLine() {
+        var output = TerminalBuffer()
+        output.receive(TerminalText("\u{1B}[32mRunning\rDone\u{1B}[K\r\n\u{1B}]0;hidden"))
+        output.receive(TerminalText("title\u{7}reax\u{8}d"))
+        XCTAssertEqual(output.display, "Done\nread")
+        var message = ChatMessage(id: "c3#17", role: .bot, text: "🪴\n~~~sh\necho abc\n~~~\n", at: 0)
+        let found = ReplyCommand.choices(message)
+        XCTAssertEqual(found.map(\.at), [3])
+        XCTAssertEqual(found.map(\.seq), [17])
+        XCTAssertEqual(found.map(\.line), ["echo abc"])
+        for bad in ["echo\u{202e} abc", "echo a\necho b", "a\u{00AD}b", "   "] {
+            message.text = "~~~sh\n\(bad)\n~~~"
+            XCTAssertTrue(ReplyCommand.choices(message).isEmpty)
+        }
+    }
+
     func testSessionPageUsesTheRemoteTabAndOnlyWebAddresses() async throws {
         XCTAssertNil(SessionBrowser.webAddress("file:///example.html"))
         XCTAssertNil(SessionBrowser.webAddress("about:blank"))
@@ -51,6 +84,8 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertNil(old.work)
         let names = SlashCommands.all(box: old, offers: .init(), sideChat: false).map(\.name)
         XCTAssertFalse(names.contains("tasks"))
+        XCTAssertFalse(names.contains("terminal"))
+        XCTAssertTrue(SlashCommands.all(box: old, offers: .init(), sideChat: false, work: true, terminal: true).contains { $0.name == "terminal" })
         try await client.changeWork("c3", .many(true))
         try await client.changeWork("c3", .style("Brief"))
         try await client.changeWork("c3", .compactAt(64000))

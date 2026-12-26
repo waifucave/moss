@@ -55,6 +55,7 @@ struct CodeSessionHeader: View {
         if let board, board.list != nil {
             panels.append(Entry(title: "Overview", icon: .panel) { board.showing = .overview })
             panels.append(Entry(title: "Background tasks", icon: .terminal) { board.showing = .tasks })
+            if board.features.contains("terminals") { panels.append(Entry(title: "Terminal", icon: .terminal) { board.showing = .terminal }) }
             if !board.features.isEmpty { panels.append(Entry(title: "Browser", icon: .globe) { board.showing = .browser }) }
             if !board.features.isEmpty || board.conversation?.box?.work != nil || board.conversation?.box?.used != nil {
                 panels.append(Entry(title: "Session controls", icon: .list) { board.showing = .controls })

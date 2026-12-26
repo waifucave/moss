@@ -4,15 +4,17 @@ import SwiftUI
 @MainActor @Observable
 final class WorkBoard {
     enum Place: Identifiable {
-        case overview, tasks, controls, browser, detail(SessionWork.Row)
+        case overview, tasks, controls, browser, terminal, detail(SessionWork.Row)
         var id: String {
-            switch self { case .overview: "overview"; case .tasks: "tasks"; case .controls: "controls"; case .browser: "browser"; case .detail(let row): "job-" + row.id }
+            switch self { case .overview: "overview"; case .tasks: "tasks"; case .controls: "controls"; case .browser: "browser"; case .terminal: "terminal"; case .detail(let row): "job-" + row.id }
         }
     }
     let id: String
     let client: EngineClient
     weak var conversation: ConversationModel?
     var features: [String] = []
+    var ownTabs: [SessionTab] = []
+    var selectedTab: SessionTab?
     var list: SessionWork?
     var pins: [AnswerPins.Pin]?
     var showing: Place?
@@ -93,6 +95,7 @@ struct ShowsWork: ViewModifier {
                     model.workPanel = nil
                     switch panel {
                     case "tasks": here.showing = .tasks
+                    case "terminal": if here.features.contains("terminals") { here.showing = .terminal }
                     case "agents": here.showing = .overview
                     default: here.showing = .controls
                     }
@@ -114,7 +117,10 @@ struct ShowsWork: ViewModifier {
                 }
                 .task(id: scene == .active && !model.reconnecting ? here?.id : nil) {
                     guard let here, scene == .active, !model.reconnecting else { return }
-                    here.features = (try? await client.phoneControls())?.features ?? []
+                    let features = (try? await client.phoneControls())?.features ?? []
+                    guard !Task.isCancelled else { return }
+                    here.features = features
+                    model.offersTerminal = features.contains("terminals")
                 }
                 .task(id: scene == .active && !model.reconnecting ? here.map { "\($0.id)-\(row.pinsAt ?? 0)" } : nil) {
                     if scene == .active, !model.reconnecting { await here?.readPins() }
@@ -252,6 +258,7 @@ private struct WorkPanel: View {
                 case .overview: WorkOverview(board: board, controls: controls)
                 case .controls: WorkSettings(board: board, controls: controls)
                 case .browser: SessionBrowser(board: board, row: controls.row)
+                case .terminal: SessionTerminal(board: board, row: controls.row)
                 case .tasks: WorkList(board: board, controls: controls)
                 case .detail(let row): WorkDetail(board: board, controls: controls, initial: row)
                 }
