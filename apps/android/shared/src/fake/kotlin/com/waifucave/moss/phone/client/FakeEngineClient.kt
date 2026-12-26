@@ -1021,14 +1021,14 @@ class FakeEngineClient(
         val first = m.thread ?: m.id
         return MessagePage(session, conversations[session].orEmpty().filter { (it.thread ?: it.id) == first }, false)
     }
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?) {
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?) {
         maybeFail()
         if (scenario == Scenario.sendFails) throw Failure("send failed")
         // A resend with the same client id is not a second message.
         if (sent.any { it.third == clientMessageId }) return
         sent.add(Triple(session, text, clientMessageId))
         val to = replyTo?.let { at(session, it) }
-        val m = ChatMessage(clientMessageId, MessageRole.user, text, clock()).answers(to?.let { ReplyLink(it.id, it.thread ?: it.id, ReplyLink.Said(it.role == MessageRole.user, it.text)) })
+        val m = ChatMessage(clientMessageId, MessageRole.user, text, clock()).answers(to?.let { ReplyLink(it.id, it.thread ?: it.id, ReplyLink.Said(it.role == MessageRole.user, it.text), on) })
         conversations.getOrPut(session) { mutableListOf() }.add(m)
         emit(EngineEvent.Message(session, m))
         val bot = botList.firstOrNull { it.mainSession == session }

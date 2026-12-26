@@ -70,7 +70,9 @@ public final class ConversationModel {
     public private(set) var failedSend: (text: String, id: String, waits: Bool)?
     var reply: MessageQuote?
     /// The message the next one answers (its `id`), in a bot's conversation.
-    public var answering: String?
+    public var answering: String? { didSet { answeringOn = nil } }
+    /// And the bubble of it that was held.
+    private(set) var answeringOn: HeldBubble?
     public var draft = "" {
         didSet {
             if draft != oldValue {
@@ -89,13 +91,14 @@ public final class ConversationModel {
     /// The thread that is open, by its first message, and what of it isn't loaded here (the message that is being answered: `answering`; none: the thread's last).
     private(set) var openThread: String?
     private var elsewhere: [ChatMessage] = []
-    /// Opens the thread a message is in; `answer`: to write a reply to that message.
-    func open(threadOf id: String, answer: Bool = false, lifted: CGFloat = 0) {
+    /// Opens the thread a message is in; `answer`: to write a reply to that message, or to the one bubble `on` of it.
+    func open(threadOf id: String, answer: Bool = false, lifted: CGFloat = 0, on: HeldBubble? = nil) {
         threadCloses = false
         flight.lifted = (id, lifted)
         let root = RowBlocks.root(of: id, in: RowBlocks.read(messages).ups)
         openThread = root; elsewhere = []
         answering = answer ? id : nil
+        answeringOn = answer ? on : nil
         Task { if let all = await wholeThread(of: id), openThread == root { elsewhere = all } }
     }
     /// Asks it to close: its messages go back to their places first (`ThreadOver`), then it is gone.
@@ -116,6 +119,20 @@ public final class ConversationModel {
         let read = RowBlocks.read(messages), here = read.messages.filter { RowBlocks.root(of: $0.id, in: read.ups) == openThread }, known = Set(here.map(\.id))
         let more = elsewhere.filter { !known.contains($0.id) }
         return (more.isEmpty ? here : (more + here).sorted { $0.at < $1.at }, read.given)
+    }
+    /// Which bubbles of the thread's messages are answered in it: the one that is being answered alone, else each one a reply names.
+    var answered: [String: Set<String>] {
+        let messages = thread.messages
+        var all: [(to: String, piece: String)] = [], out: [String: Set<String>] = [:]
+        if let answering, let answeringOn { all = [(answering, answeringOn.piece)] } else {
+            for m in messages where !m.takenBack { if let to = m.replyTo, let on = m.repliedOn { all.append((to, on.piece)) } }
+        }
+        for (to, piece) in all {
+            // The files sent with it stand beside it, as a row of their own.
+            let named = messages.first { $0.id == to }?.message
+            for m in messages where m.id == to || named != nil && m.message == named { out[m.id, default: []].insert(piece) }
+        }
+        return out
     }
     /// What is attached, as it was picked here, by its staged path: a press on it shows it. Gone once it is sent or taken out.
     @ObservationIgnored private var copies: [String: URL] = [:]
@@ -676,7 +693,7 @@ public final class ConversationModel {
         }
         let sent = draft
         let inThread = openThread != nil ? thread.messages : []
-        let quoted = reply, to = answering ?? inThread.last { $0.message != nil && !$0.takenBack }?.id
+        let quoted = reply, on = answeringOn, to = answering ?? inThread.last { $0.message != nil && !$0.takenBack }?.id
         let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
         sending += 1
@@ -684,7 +701,7 @@ public final class ConversationModel {
             let images = staged.map(\.path), files = stagedFiles.map(\.path)
             if waits { try await client.sendWaiting(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
             else if let to, let answered = (held + inThread).first(where: { $0.id == to })?.message {
-                try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files, replyTo: answered)
+                try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files, replyTo: answered, on: on)
             } else { try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
             if reply == quoted { reply = nil }
             if answering == to { answering = nil }

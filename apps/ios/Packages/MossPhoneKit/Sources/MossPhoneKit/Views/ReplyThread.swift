@@ -9,6 +9,10 @@ extension ChatMessage {
         return said.isEmpty ? file?.name ?? files.first?.name ?? "A message" : said
     }
 }
+extension HeldBubble {
+    /// The line of a reply to this one bubble: its first line.
+    var line: String? { words?.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } }
+}
 extension ReplyLink.Said {
     /// The same for one that isn't loaded here, as the environment says how it begins.
     var inALine: String {
@@ -94,6 +98,12 @@ struct LeavesForThread: ViewModifier {
     func body(content: Content) -> some View { content.opacity((line ? flight.linesAway : flight.inThread).contains(id) ? 0 : 1) }
 }
 
+private struct AnsweredPiecesKey: EnvironmentKey { static let defaultValue: Set<String>? = nil }
+extension EnvironmentValues {
+    /// In the open thread: the bubbles of this message that are answered there. They stand as they are, its others are paler.
+    var answeredPieces: Set<String>? { get { self[AnsweredPiecesKey.self] } set { self[AnsweredPiecesKey.self] = newValue } }
+}
+
 /// One thread over the conversation, its messages back to back over the message box, which answers in it. As in the system's Messages they come from
 /// where they stand in the chat, the ones out of sight from beyond the edge, and go back there. A press beside them closes it, and so does a message
 /// of the bot's that isn't in it.
@@ -116,6 +126,7 @@ struct ThreadOver: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let answered = model.answered
         GeometryReader { g in
             ScrollView {
                 VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
@@ -131,6 +142,7 @@ struct ThreadOver: View {
                                 else { MessageRow(message: m, botName: speaker, mark: nil).equatable() }
                             }
                             .modifier(SeatOf(id: m.id, flight: seats))
+                            .environment(\.answeredPieces, ground ? answered[m.id] : nil)
                             if m.edited, !m.takenBack { EditedMark() }
                         }
                         // All its lines, whatever stands under it.

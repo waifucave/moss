@@ -9,8 +9,9 @@ final class MessageNoteMappingTests: XCTestCase {
     private func item(_ seq: UInt64, _ kind: ItemKind, _ note: MessageNote? = nil) -> LinkItem {
         Records.item(MossPhoneCore.SessionItem(id: "b#\(seq)", session: "b", seq: seq, at: 1_000, late: false, kind: kind, note: note))
     }
-    private let to = ReplyNote(message: "m3-aaaaa", thread: "m1-aaaaa", said: ReplySaid(byPerson: true, text: "at what time?", files: [], takenBack: false))
-    private var link: ReplyLink { ReplyLink(id: "b#3", thread: "b#1", said: .init(mine: true, text: "at what time?")) }
+    private let to = ReplyNote(message: "m3-aaaaa", thread: "m1-aaaaa", said: ReplySaid(byPerson: true, text: "at what time?", files: [], takenBack: false),
+                               on: .init(piece: "1", words: "At nine?"))
+    private var link: ReplyLink { ReplyLink(id: "b#3", thread: "b#1", said: .init(mine: true, text: "at what time?"), on: .init(piece: "1", words: "At nine?")) }
 
     func testWhatAMessageAnswersItsReactionsAndThatItWasCorrected() throws {
         let note = MessageNote(message: "m5-aaaaa", replyTo: to, person: [ReactionMark(piece: "1", emoji: "👍")], bot: "✅", edited: 9, withMessage: false)

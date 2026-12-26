@@ -20,12 +20,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.EngineEvent
+import com.waifucave.moss.phone.model.HeldBubble
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.model.ReplyLink
@@ -128,6 +130,34 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         compose.onNodeWithText("Reply").performClick()
         settle()
         compose.onNode(thumb and hasAnyAncestor(hasTestTag("reply-thread"))).assertIsDisplayed().assertHasNoClickAction()
+    }
+
+    /** The bubble that is held, or pulled to the left, is the one that is answered: the line says its words, and an older reply how the message begins. */
+    @Test fun theHeldBubbleIsTheOneThatIsAnswered() {
+        val report = basicMessages("report")
+        fake.setConversation("s_ember", report.filter { it.id != "report-4" && it.id != "report-5" })
+        open()
+        fun bubble(words: String) = compose.onAllNodes(hasText(words, substring = true), useUnmergedTree = true)[0]
+        bubble("Can you sign in there today?").performTouchInput { longClick() }
+        settle()
+        compose.onNodeWithText("Reply").performClick()
+        settle()
+        assertEquals(HeldBubble("3", "Can you sign in there today?"), model.answeringOn)
+        assertEquals(mapOf("report-2" to setOf("3")), model.answered)
+        runBlocking { model.draft = "Yes, tonight after eight."; assertTrue(model.send()) }
+        settle()
+        assertNull(model.answeringOn)
+        val answer = model.messages.last()
+        assertEquals(HeldBubble("3", "Can you sign in there today?"), answer.repliedOn)
+        assertEquals("Can you sign in there today?", readQuestions(model.messages).line(answer))
+        assertEquals("the thread shows which one", mapOf("report-2" to setOf("3")), model.answered)
+        runBlocking { model.closeThread() }
+        settle()
+        bubble("the guestbook").performTouchInput { swipeLeft() }
+        settle()
+        assertEquals("1", model.answeringOn?.piece)
+        val before = answer.copy(repliedOn = null)
+        assertEquals("Your site runs at the new place now. Two things didn't come along.", readQuestions(report.take(2) + before).line(before))
     }
 
     @Test fun replyInTheMenuOpensTheThreadWithThatMessage() {

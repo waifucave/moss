@@ -1,5 +1,6 @@
 // A bot side on the real bot driver over a runtime the test plays: what the model is given, what it writes and calls, frame by frame. No runtime is started
 // and no model asked.
+import type { MessageReplyOn } from "@waifucave/moss-protocol";
 import { botDriverFactory, type BotDriverDeps } from "../../../runtime-sdk/turn-loop/driver";
 import { TOOL_USE_ID_META } from "../../../runtime-sdk/turn-loop/servers";
 import { catalogPointDecl } from "../../../../../plugin-sdk/src/catalogs/index";
@@ -101,7 +102,7 @@ export class Model {
   ends(text = "", more: Record<string, unknown> = {}): void { this.frame({ type: "result", subtype: "success", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 }, ...more }); }
 }
 
-export interface Talk { home: string; clock: FakeClock; model: Model; side: BotSide; live: { type: string; [k: string]: unknown }[]; close(): Promise<void>; page(): WireEvent[]; ended(): number; tell(text: string, answers?: string): Promise<{ seq: number }>; turnOver(n: number): Promise<void> }
+export interface Talk { home: string; clock: FakeClock; model: Model; side: BotSide; live: { type: string; [k: string]: unknown }[]; close(): Promise<void>; page(): WireEvent[]; ended(): number; tell(text: string, answers?: string, on?: MessageReplyOn): Promise<{ seq: number }>; turnOver(n: number): Promise<void> }
 
 export async function talk(o: { home?: string; clock?: FakeClock; model?: Model; way?: "before"; deps?: Partial<BotDriverDeps>; follow?: boolean; botModel?: string } = {}): Promise<Talk> {
   const home = o.home ?? tempDir("own-thread-"), clock = o.clock ?? new FakeClock(), model = o.model ?? new Model();
@@ -126,7 +127,7 @@ export async function talk(o: { home?: string; clock?: FakeClock; model?: Model;
   return {
     home, clock, model, side: s, live, ended, close: () => s.close(),
     page: () => { const stands = s.host.standing(LUNA)!; return conversationPage(s.host, LUNA, { limit: 200 }, { kind: "bot", sealed: true, stands, answered: (m) => s.host.message(LUNA, m) }, 200).events; },
-    tell: (text, answers) => s.host.sendUser(LUNA, { text, device: "d_1", sentAt: clock.now(), clientMessageId: crypto.randomUUID(), ...(answers === undefined ? {} : { answers }) }),
+    tell: (text, answers, on) => s.host.sendUser(LUNA, { text, device: "d_1", sentAt: clock.now(), clientMessageId: crypto.randomUUID(), ...(answers === undefined ? {} : { answers }), ...(on === undefined ? {} : { answersOn: on }) }),
     turnOver: (n) => until(`turn ${n} to end`, () => ended() >= n),
   };
 }

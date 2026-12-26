@@ -212,7 +212,7 @@ function showReport(): void {
   say({ type: "user_message", text: "How is the move of the club's website going?", clientName: "MOSS" }, 1);
   say({ type: "assistant_message", text: report, reactions: { pieces: { "1": "\u{1F44D}" } } }, 2);
   say({ type: "assistant_message", text: "The old site stays up until Friday, so nobody notices anything." }, 3);
-  say({ type: "user_message", text: yes, clientName: "MOSS", replyTo: { message: id(2), thread: id(2), said: { by: "bot", text: report } } }, 4);
+  say({ type: "user_message", text: yes, clientName: "MOSS", replyTo: { message: id(2), thread: id(2), said: { by: "bot", text: report }, on: { piece: "3", words: "Can you sign in there today?" } } }, 4);
   say({ type: "assistant_message", text: "Good. I'll remind you at eight.", replyTo: { message: id(4), thread: id(2), said: { by: "person", text: yes } } }, 5);
 }
 /** Replies, reactions, a corrected message and one the bot took back: Cobalt's conversation while a scene shows them. */

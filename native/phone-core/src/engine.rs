@@ -596,6 +596,42 @@ pub struct ReplyNote {
     pub thread: String,
     /// How the message it answers begins, as it stands now, for when it isn't loaded; none from an older engine.
     pub said: Option<ReplySaid>,
+    /// Which bubble of it is answered; none: the message as a whole.
+    pub on: Option<HeldBubble>,
+}
+
+/// One bubble of a message, held to answer it (the protocol's `MessageReplyOn`): which piece (`ReactionMark.piece`), and what it says, its own name first
+/// where it isn't words.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct HeldBubble {
+    pub piece: String,
+    pub words: Option<String>,
+}
+
+impl HeldBubble {
+    /// As `session.send` takes it.
+    pub(crate) fn said(&self) -> Result<Value, CoreError> {
+        if !message_piece(&self.piece) {
+            return Err(CoreError::refused("that isn't a piece of a message"));
+        }
+        let mut on = json!({ "piece": self.piece });
+        if let Some(words) = self.words.as_deref().and_then(piece_words) {
+            on["words"] = json!(words);
+        }
+        Ok(on)
+    }
+}
+
+/// What a piece says, as long as the protocol takes it (300 units); none for nothing.
+fn piece_words(words: &str) -> Option<String> {
+    let mut said = String::new();
+    for c in words.trim().chars() {
+        if said.encode_utf16().count() + c.len_utf16() > 300 {
+            break;
+        }
+        said.push(c);
+    }
+    (!said.is_empty()).then_some(said)
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -626,7 +662,8 @@ fn reply_note(v: &Value) -> Option<ReplyNote> {
         let by_person = match raw_str(s, "by")? { "person" => true, "bot" => false, _ => return None };
         Some(ReplySaid { by_person, text: text(s, "text", 300).unwrap_or_default(), files: strings(s, "files", 260), taken_back: boolean(s, "takenBack").unwrap_or(false) })
     });
-    Some(ReplyNote { message: message_named(to, "message")?, thread: message_named(to, "thread")?, said })
+    let on = get(to, "on").and_then(|o| Some(HeldBubble { piece: raw_str(o, "piece").filter(|p| message_piece(p))?.to_string(), words: text(o, "words", 300) }));
+    Some(ReplyNote { message: message_named(to, "message")?, thread: message_named(to, "thread")?, said, on })
 }
 
 /// The person's reactions on a message; from an engine without pieces, the one there is stands on the first bubble.
@@ -1819,14 +1856,7 @@ pub async fn react(c: &impl Caller, session: &str, message: &str, piece: &str, e
         return Err(CoreError::refused("that isn't a piece of a message"));
     }
     let mut p = json!({ "id": session, "message": message, "piece": piece, "emoji": emoji });
-    let mut said = String::new();
-    for c in words.trim().chars() {
-        if said.encode_utf16().count() + c.len_utf16() > 300 {
-            break;
-        }
-        said.push(c);
-    }
-    if !said.is_empty() {
+    if let Some(said) = piece_words(words) {
         p["words"] = json!(said);
     }
     c.call_json("session.react", p).await.map(|_| ())
@@ -2769,7 +2799,8 @@ impl SessionStatus {
 }
 
 fn reply_size(r: &Option<ReplyNote>) -> usize {
-    r.as_ref().map_or(0, |r| r.message.len() + r.thread.len() + r.said.as_ref().map_or(0, |s| s.text.len() + s.files.iter().map(|f| f.len() + FIELD).sum::<usize>() + 2)) + FIELD
+    r.as_ref().map_or(0, |r| r.message.len() + r.thread.len() + r.said.as_ref().map_or(0, |s| s.text.len() + s.files.iter().map(|f| f.len() + FIELD).sum::<usize>() + 2)
+        + r.on.as_ref().map_or(0, |o| o.piece.len() + opt(&o.words)) + FIELD) + FIELD
 }
 
 fn opt(s: &Option<String>) -> usize {

@@ -321,6 +321,31 @@ describe("replies", () => {
     await t.close();
   });
 
+  test("a reply to one bubble keeps which one it is, and the bot reads that bubble's words", async () => {
+    const t = await talk();
+    const report = "Your site runs at the new place now.\n\nI need **your password** there.\n\nCan you sign in there today?";
+    await exchange(t, "how is the move going?", report);
+    const message = idOf(t, report), on = { piece: "2", words: "Can you sign in there today?" };
+    await t.tell("Yes, tonight after eight.", message, on);
+    await until("the bot to have it", () => t.model.seen.length === 2);
+    expect(t.model.seen[1]).toContain(`It answers this part of your message ${message}`);
+    expect(t.model.seen[1]).toContain("\"Can you sign in there today?\"");
+    expect(t.model.seen[1]).not.toContain("Your site runs");
+    const answered = () => t.page().find((e) => e["text"] === "Yes, tonight after eight.")!["replyTo"];
+    expect(answered()).toEqual({ message, thread: message, said: { by: "bot", text: report }, on });
+    expect((await t.model.call("ReadConversation", { message: idOf(t, "Yes, tonight after eight.") })).text).toContain(`answers "Can you sign in there today?" in ${message}`);
+    // Corrected elsewhere the bubble still stands; with other words in it, it doesn't.
+    await t.model.call("EditMessage", { message, text: report.replace("new place", "new host") });
+    expect(answered()).toMatchObject({ on });
+    await t.model.call("EditMessage", { message, text: "Your site runs at the new host now." });
+    expect(answered()).toEqual({ message, thread: message, said: { by: "bot", text: "Your site runs at the new host now." } });
+    await t.model.call("EditMessage", { message, take_back: true });
+    expect(answered()).toEqual({ message, thread: message, said: { by: "bot", text: "", takenBack: true } });
+    t.model.ends();
+    await t.turnOver(2);
+    await t.close();
+  });
+
   test("a reply to a message that isn't there still goes, as one of its own", async () => {
     const t = await talk();
     await t.tell("hello", "m999-abcde");

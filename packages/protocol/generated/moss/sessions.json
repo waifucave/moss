@@ -7303,6 +7303,22 @@
                 "type": "string",
                 "pattern": "^m\\d{1,15}-[0-9a-z]{5}$"
               },
+              "replyOn": {
+                "type": "object",
+                "properties": {
+                  "piece": {
+                    "type": "string",
+                    "pattern": "^(?:0|[1-9]\\d{0,2}|f[1-9]\\d?)$"
+                  },
+                  "words": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "piece"
+                ]
+              },
               "wait": {
                 "type": "boolean",
                 "const": true
@@ -15660,6 +15676,22 @@
                 "required": [
                   "by",
                   "text"
+                ]
+              },
+              "on": {
+                "type": "object",
+                "properties": {
+                  "piece": {
+                    "type": "string",
+                    "pattern": "^(?:0|[1-9]\\d{0,2}|f[1-9]\\d?)$"
+                  },
+                  "words": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "piece"
                 ]
               }
             },

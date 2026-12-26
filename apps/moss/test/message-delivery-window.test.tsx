@@ -135,6 +135,49 @@ describe("the window's delivery marks", () => {
     window.matchMedia = media;
   });
 
+  test("a held bubble is the one that is answered: the line says its words, and in the thread the others of its message are paler", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {}, sent: unknown[][] = [];
+    const report: Message = { id: "s:2", from: "bot", text: "It runs at the new place.\n\n| Leaves | Price |\n|---|---|\n| 8:05 | 24 |\n\nCan you sign in there today?", at: 1_002, seq: 2, message: "m2-aaaaa" };
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = ((q: string) => q.includes("reduced-motion") ? ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} }) : media(q)) as typeof window.matchMedia;
+    (window as unknown as { moss: MossBridge }).moss = { ...bridgeFor({ bot: "kite", hasMore: false, messages: [report] }, live),
+      replyThread: async () => undefined, react: async () => ({ ok: true }), send: async (...a: unknown[]) => { sent.push(a); return { ok: true }; },
+    } as unknown as MossBridge;
+    const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+    await settle();
+    const chat = (): Element[] => [...r.container.querySelectorAll(".messages:not(.thread__messages) .bubble--bot")];
+    const pale = (): boolean[] => [...r.container.querySelectorAll(".thread .bubble--bot")].map((e) => e.hasAttribute("data-beside"));
+    const answer = async (n: number, words: string): Promise<void> => {
+      await act(async () => { fireEvent.contextMenu(chat()[n]!); });
+      await act(async () => { fireEvent.click([...r.container.querySelectorAll(".held__menu button")].find((b) => b.textContent === "Reply")!); });
+      await settle();
+      expect(pale()).toEqual([0, 1, 2].map((i) => i !== n));
+      await act(async () => { fireEvent.change(r.container.querySelector("textarea")!, { target: { value: words } }); });
+      await act(async () => { fireEvent.keyDown(r.container.querySelector("textarea")!, { key: "Enter" }); });
+      await settle();
+    };
+    await answer(2, "Yes, tonight after eight.");
+    expect(sent.at(-1)).toEqual(["kite", "Yes, tonight after eight.", [], [], undefined, "s:2", { piece: "2", words: "Can you sign in there today?" }]);
+    const said = { from: "bot" as const, text: report.text };
+    await act(async () => { live.fn!("kite", { id: "s:3", from: "user", text: "Yes, tonight after eight.", at: 1_003, seq: 3, message: "m3-aaaaa", replyTo: "s:2", thread: "s:2", replied: said, replyOn: { message: "m2-aaaaa", piece: "2", words: "Can you sign in there today?" } }); });
+    await settle();
+    expect(pale()).toEqual([true, true, false]);
+    expect(r.container.querySelector(".said-quote")?.textContent).toBe("Can you sign in there today?");
+    await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); });
+    await settle();
+    // A table says what it is; both answered bubbles stand out then.
+    await answer(1, "The early one.");
+    expect((sent.at(-1)!.at(-1) as { words: string }).words).toStartWith("Table: Leaves, Price");
+    await act(async () => { live.fn!("kite", { id: "s:4", from: "user", text: "The early one.", at: 1_004, seq: 4, message: "m4-aaaaa", replyTo: "s:2", thread: "s:2", replied: said, replyOn: { message: "m2-aaaaa", piece: "1", words: "Table: Leaves, Price\n8:05, 24" } }); });
+    await settle();
+    expect(pale()).toEqual([true, false, false]);
+    expect([...r.container.querySelectorAll(".messages:not(.thread__messages) .said-quote")].map((e) => e.textContent)).toEqual(["Can you sign in there today?", "Table: Leaves, Price"]);
+    // One from before replies said which bubble goes on with how the message begins.
+    await act(async () => { live.fn!("kite", { id: "s:5", from: "user", text: "Good.", at: 1_005, seq: 5, message: "m5-aaaaa", replyTo: "s:2", thread: "s:2", replied: said }); });
+    expect([...r.container.querySelectorAll(".messages:not(.thread__messages) .said-quote")].at(-1)?.textContent).toBe("It runs at the new place.");
+    window.matchMedia = media;
+  });
+
   test("messages an older environment gives no id have no reactions and no thread", async () => {
     (window as unknown as { moss: MossBridge }).moss = { ...bridgeFor({ bot: "kite", hasMore: false, messages: [{ id: "s:1", from: "bot", text: "Hello.", at: 1_001, seq: 1 }] }, {}), react: async () => ({ ok: true }) } as unknown as MossBridge;
     const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));

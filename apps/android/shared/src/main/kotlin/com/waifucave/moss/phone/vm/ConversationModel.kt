@@ -108,6 +108,9 @@ class ConversationModel(
     }
     /** The message the next one answers (its [ChatMessage.id]), in a bot's conversation. */
     var answering by mutableStateOf<String?>(null)
+    /** And the bubble of it that was held. */
+    var answeringOn by mutableStateOf<HeldBubble?>(null)
+        private set
     /** The environment keeps reactions to this message and what answers it. Without that neither is offered: a reply is a message with the words it answers. */
     fun keepsReplies(id: String): Boolean = source is Source.OfBot && kept.lastOrNull { it.id == id }?.message != null
     private val read by derivedStateOf { com.waifucave.moss.phone.ui.readQuestions(messages) }
@@ -118,16 +121,16 @@ class ConversationModel(
     /** It was asked to close: its messages go back to their places first ([threadGone]). */
     var threadCloses by mutableStateOf(false)
         private set
-    /** Opens the thread a message is in; [answer]: to write a reply to that message. */
-    suspend fun openThread(id: String, answer: Boolean = false) {
+    /** Opens the thread a message is in; [answer]: to write a reply to that message, or to the one bubble [on] of it. */
+    suspend fun openThread(id: String, answer: Boolean = false, on: HeldBubble? = null) {
         threadCloses = false
         val root = read.root(id)
         openThread = root; elsewhere = emptyList()
-        answering = if (answer) id else null
+        answering = if (answer) id else null; answeringOn = on.takeIf { answer }
         wholeThread(id)?.let { if (openThread == root) elsewhere = it }
     }
-    fun closeThread() { if (openThread != null) threadCloses = true; answering = null }
-    fun threadGone() { openThread = null; elsewhere = emptyList(); threadCloses = false; answering = null }
+    fun closeThread() { if (openThread != null) threadCloses = true; answering = null; answeringOn = null }
+    fun threadGone() { openThread = null; elsewhere = emptyList(); threadCloses = false; answering = null; answeringOn = null }
     /** The newest message is the bot's and stands beside the open thread: the chat goes on. */
     val saidBeside: Boolean get() {
         val root = openThread ?: return false
@@ -142,6 +145,18 @@ class ConversationModel(
         val known = here.map { it.id }.toSet()
         val more = elsewhere.filter { it.id !in known }
         OpenThread(if (more.isEmpty()) here else (more + here).sortedBy { it.at }, read.given)
+    }
+    /** Which bubbles of the thread's messages are answered in it, by the messages' ids: the one that is being answered alone, else each one a reply names. */
+    val answered: Map<String, Set<String>> by derivedStateOf {
+        val messages = thread.messages; val to = answering; val on = answeringOn
+        val all = if (to != null && on != null) listOf(to to on.piece) else messages.filter { !it.takenBack }.mapNotNull { m -> m.replyTo?.let { a -> m.repliedOn?.let { a to it.piece } } }
+        val out = HashMap<String, Set<String>>()
+        for ((message, piece) in all) {
+            // The files sent with it stand beside it, as a row of their own.
+            val named = messages.firstOrNull { it.id == message }?.message
+            for (m in messages) if (m.id == message || named != null && m.message == named) out[m.id] = out[m.id].orEmpty() + piece
+        }
+        out
     }
     var quote by mutableStateOf(draftStore?.quote(hostID, draftSessionID))
         private set
@@ -672,6 +687,7 @@ class ConversationModel(
         val sent = draft
         val sentQuote = quote
         val inThread = thread.messages
+        val on = answeringOn
         val to = answering ?: inThread.lastOrNull { it.message != null && !it.takenBack }?.id
         val text = MessageQuote.compose(sentQuote, body)
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
@@ -681,8 +697,8 @@ class ConversationModel(
             val files = stagedFiles.map { it.path }
             val answered = to?.let { at -> (kept + inThread).firstOrNull { it.id == at }?.message }
             if (waits) client.sendWaiting(sessionID, text, id, images, files)
-            else if (answered != null) client.send(sessionID, text, id, images, files, answered) else client.send(sessionID, text, id, images, files)
-            if (answering == to) answering = null
+            else if (answered != null) client.send(sessionID, text, id, images, files, answered, on) else client.send(sessionID, text, id, images, files)
+            if (answering == to) { answering = null; answeringOn = null }
             sentRevision++
             if (draft.trim() == body) draft = ""
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.

@@ -1325,9 +1325,9 @@ class CoreEngineClient(
         c().sendMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
     }
 
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?): Unit = io {
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?): Unit = io {
         if (replyTo == null) send(session, text, clientMessageId, images, files)
-        else c().sendReply(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files, replyTo)
+        else c().sendReply(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files, replyTo, on?.let { com.waifucave.moss.phonecore.HeldBubble(it.piece, it.words) })
     }
     override suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String): Unit = io { offered { c().react(session, message, piece, emoji, words) } }
     override suspend fun thread(session: String, message: String): MessagePage = io {

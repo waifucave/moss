@@ -38,7 +38,7 @@
 import type { ProjectStore } from "../projects/store";
 import type { SessionIcons } from "../sessions/session-icons";
 import {
-  SENT_AT_WINDOW_MS, type CommandApprovalNote, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type SpokenWords, type TurnOrigin, type UserMessageInput,
+  SENT_AT_WINDOW_MS, type CommandApprovalNote, type MessageReplyOn, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type SpokenWords, type TurnOrigin, type UserMessageInput,
   userMessageHashInput, userMessageSigningInput,
 } from "@waifucave/moss-protocol";
 import { fromBase64, type Unsubscribe } from "./common";
@@ -59,7 +59,7 @@ export type UserInput = {
   /** The person said it aloud in a talk (`talks/service.ts`): told to the agent beside the message, by the engine (`talks/spoken-line.ts`). */
   spoken?: SpokenWords;
   /** To a bot: the message it answers (`bots/messages/`), with that one's words as they were then, for the bot. */
-  replyTo?: { message: string; thread: string; by: "person" | "bot"; at: number; text: string; files?: string[] };
+  replyTo?: { message: string; thread: string; by: "person" | "bot"; at: number; text: string; files?: string[]; /** The bubble of it they held, and what that says. */ on?: MessageReplyOn };
   /** To a bot: what the person reacted to since the bot heard from them last. */
   reactions?: { message: string; piece?: string; emoji: string | null; quoted: string }[];
   /** To a bot, set as it is handed to its driver and never recorded: its id. */

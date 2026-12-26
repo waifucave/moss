@@ -212,9 +212,9 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var sent: [(String, String, [String])] = []
     func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
     var waits: [String] = []
-    var replies: [(text: String, to: String)] = []
+    var replies: [(text: String, to: String, on: HeldBubble?)] = []
     var reactions: [String] = []
-    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String) async throws -> UInt64 { replies.append((text, message)); return 1 }
+    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String, on: HeldBubble?) async throws -> UInt64 { replies.append((text, message, on)); return 1 }
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { reactions.append("\(message) \(piece) \(emoji ?? "-") \(words)") }
     func thread(session: String, message: String) async throws -> LinkPage {
         LinkPage(session: session, items: [(5, .message(ChatMessage(id: "s1#5", role: .agent, text: "Shall I?", at: 1)))], hasMore: false)
@@ -594,9 +594,9 @@ final class ClientTests: XCTestCase {
         conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
         let (c, _) = client(conn)
         _ = try await c.bots()
-        try await c.send(session: "s1", text: "at what time?", clientMessageId: "c-1", images: [], files: ["bots/a/x"], replyTo: "m5-aaaaa")
-        try await c.send(session: "s1", text: "hello", clientMessageId: "c-2", images: [], files: [], replyTo: nil)
-        XCTAssertEqual(conn.replies.map { [$0.text, $0.to] }, [["at what time? [File #1]", "m5-aaaaa"]])
+        try await c.send(session: "s1", text: "at what time?", clientMessageId: "c-1", images: [], files: ["bots/a/x"], replyTo: "m5-aaaaa", on: HeldBubble(piece: "1", words: "Shall I?"))
+        try await c.send(session: "s1", text: "hello", clientMessageId: "c-2", images: [], files: [], replyTo: nil, on: nil)
+        XCTAssertEqual(conn.replies.map { [$0.text, $0.to, $0.on?.piece, $0.on?.words] }, [["at what time? [File #1]", "m5-aaaaa", "1", "Shall I?"]])
         XCTAssertEqual(conn.sent.map(\.1), ["hello"])
         try await c.react(session: "s1", message: "m5-aaaaa", piece: "1", emoji: "👍", words: "Shall I?")
         XCTAssertEqual(conn.reactions, ["m5-aaaaa 1 👍 Shall I?"])

@@ -11,7 +11,7 @@ import { z } from "zod";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ChangeResult, Empty, Ok, SessionId, Text, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
-import { MessageId } from "./messages";
+import { MessageId, MessageReplyOn } from "./messages";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { WindowProgram } from "./surfaces";
 
@@ -433,6 +433,8 @@ export const APP_METHODS = {
       wait: z.literal(true).optional(),
       /** To a bot: the message this one answers (`UserMessageInput.replyTo`). */
       replyTo: MessageId.optional(),
+      /** With `replyTo`: the bubble of it that was held (`UserMessageInput.replyOn`). */
+      replyOn: MessageReplyOn.optional(),
       /** Pictures the user made or chose (an annotated screenshot from the browser view's strip), base64. */
       images: z.array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]), data: utf16(10_000_000, 1) })).max(4).optional(),
       /** Files the user chose or dropped, for a BOT's conversation only (§6, §8.5 "other attachments are passed as folder-tree

@@ -83,8 +83,8 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.send` with a `UserMessageInput` (the client id makes a resend one message). Bots' conversations and
     /// coding sessions are both sessions, so one call serves both.
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
-    /// The same message, as an answer to a message of a bot's conversation (`ChatMessage.message`).
-    func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws
+    /// The same message, as an answer to a message of a bot's conversation (`ChatMessage.message`); `on`: the bubble of it that was held.
+    func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?, on: HeldBubble?) async throws
     /// `session.react`: the person's reaction to one piece of a message of a bot's conversation; `emoji` `nil` takes it back. `words`: what the piece says, so
     /// the bot is told what was meant.
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws
@@ -287,7 +287,7 @@ public extension EngineClient {
     func history(session: String, before: Int64?, limit: Int, from: Int64?, back: Int64?) async throws -> MessagePage { try await history(session: session, before: before, limit: limit) }
     var keepsReplies: Bool { false }
     func finishProject(session: String) async throws { throw SessionEditUnavailable() }
-    func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws {
+    func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?, on: HeldBubble?) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
     }
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { throw RepliesNotOffered() }

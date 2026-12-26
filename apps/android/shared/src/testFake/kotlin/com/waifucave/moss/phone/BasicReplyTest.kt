@@ -24,6 +24,7 @@ import com.waifucave.moss.phone.ui.Choices
 import com.waifucave.moss.phone.ui.MarkdownParser
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.ReplyPiece
+import com.waifucave.moss.phone.ui.inReply
 import com.waifucave.moss.phone.ui.replyPieces
 import com.waifucave.moss.phone.ui.said
 import com.waifucave.moss.phone.ui.basicPart
@@ -63,7 +64,7 @@ private val REPORT: List<ChatMessage> = run {
     listOf(ChatMessage("report-1", MessageRole.user, "How is the move of the club's website going?", SampleData.now - 400_000),
         ChatMessage("report-2", MessageRole.bot, report, SampleData.now - 320_000, reactions = mapOf("1" to "\uD83D\uDC4D")),
         ChatMessage("report-3", MessageRole.bot, "The old site stays up until Friday, so nobody notices anything.", SampleData.now - 300_000),
-        ChatMessage("report-4", MessageRole.user, yes, SampleData.now - 200_000).answers(ReplyLink("report-2", "report-2", ReplyLink.Said(false, report))),
+        ChatMessage("report-4", MessageRole.user, yes, SampleData.now - 200_000).answers(ReplyLink("report-2", "report-2", ReplyLink.Said(false, report), HeldBubble("3", "Can you sign in there today?"))),
         ChatMessage("report-5", MessageRole.bot, "Good. I'll remind you at eight.", SampleData.now - 100_000).answers(ReplyLink("report-4", "report-2", ReplyLink.Said(true, yes))))
 }
 
@@ -177,6 +178,13 @@ class BasicReplyTest {
     @Test fun aSingleLineBreakStaysInsideTheBubble() {
         assertEquals(listOf("Name: Luna\nPlace: Porto", "Shall I book it?"), replyPieces(MarkdownParser.segments("Name: **Luna**\nPlace: Porto\n\nShall I book it?"))?.map { it.said })
         assertNull("one bubble", replyPieces(MarkdownParser.segments("Name: Luna\nPlace: Porto")))
+    }
+
+    /** What a reply to one bubble names it by: its words, a table and a map with what they are first. */
+    @Test fun aBubbleNamesItselfInAReply() {
+        val map = fenced("""{"type":"map","items":[{"title":"Mercato Centrale","lat":43.7,"lon":11.2},{"title":"Borough Market","lat":51.5,"lon":-0.1}]}""")
+        assertEquals(listOf("Which train?", "Table: Leaves, Price\n8:05, 24", "Map: Mercato Centrale, Borough Market"),
+            replyPieces(MarkdownParser.segments("Which **train**?\n\n| Leaves | Price |\n|---|---|\n| 8:05 | 24 |\n\n$map"))?.map { it.inReply })
     }
 
     /** The table every surface keeps (bubble-cases.json): the same bubbles on the desktop, the iPhone and here. */

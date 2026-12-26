@@ -303,7 +303,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       // The client's own stamp on the shared clock orders the user's messages (§6.4); without one, when it arrived.
       sentAt: message.sentAt ?? deps.clock.now(),
       clientMessageId: message.clientMessageId,
-      ...(message.replyTo === undefined ? {} : { answers: message.replyTo }),
+      ...(message.replyTo === undefined ? {} : { answers: message.replyTo, ...(message.replyOn === undefined ? {} : { answersOn: message.replyOn }) }),
       ...(images === undefined ? {} : { images }),
       ...(attached.files === undefined ? {} : { files: attached.files }),
     };
@@ -1047,7 +1047,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
         device,
         sentAt: message.sentAt ?? sentAt,
         clientMessageId: message.clientMessageId,
-        ...(message.replyTo === undefined ? {} : { answers: message.replyTo }),
+        ...(message.replyTo === undefined ? {} : { answers: message.replyTo, ...(message.replyOn === undefined ? {} : { answersOn: message.replyOn }) }),
         ...(images === undefined ? {} : { images }),
         ...(message.files === undefined ? {} : { files: message.files }),
         // A signature is what counts where there is one; without, the engine that took it from the person themselves (`MethodContext.person`).

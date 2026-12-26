@@ -1231,7 +1231,7 @@ public actor FakeEngineClient: EngineClient {
     public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
 
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
-        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, replyTo: nil)
+        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, replyTo: nil, on: nil)
     }
     /// (The sample's messages are named by their own `id`.)
     private func at(_ message: String, in session: String) -> Int? { conversations[session]?.firstIndex { $0.message == message || $0.id == message } }
@@ -1250,7 +1250,7 @@ public actor FakeEngineClient: EngineClient {
         let first = root(i, in: all)
         return MessagePage(session: session, messages: all.indices.filter { root($0, in: all) == first }.map { named(all[$0], in: session) }, hasMore: false)
     }
-    public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws {
+    public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?, on: HeldBubble?) async throws {
         if holdsSend { await withCheckedContinuation { held = $0; awaited?.resume(); awaited = nil } }
         try await maybeFail()
         if scenario == .sendFails { throw Failure("send failed") }
@@ -1260,7 +1260,7 @@ public actor FakeEngineClient: EngineClient {
         filesThisMessage[session] = nil
         var m = ChatMessage(id: clientMessageId, role: .user, text: text, at: clock())
         if let to = replyTo, let i = at(to, in: session), let all = conversations[session] {
-            m.answers(ReplyLink(id: all[i].id, thread: root(i, in: all), said: .init(mine: all[i].role == .user, text: all[i].text)))
+            m.answers(ReplyLink(id: all[i].id, thread: root(i, in: all), said: .init(mine: all[i].role == .user, text: all[i].text), on: on))
         }
         conversations[session, default: []].append(m)
         emit(.message(subject: session, m))

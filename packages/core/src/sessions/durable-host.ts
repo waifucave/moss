@@ -74,6 +74,7 @@ import {
   FILE_EDIT_PATH_MAX, FILE_EDITS_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH,
   type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin, SESSION_LABEL_MAX, standsUnder,
   type MessageReply,
+  type MessageReplyOn,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -116,6 +117,8 @@ export type PersonsInput = Omit<UserInput, "from" | "replyTo" | "reactions" | "i
   wait?: true;
   /** To a bot: the message this one answers, by its id. */
   answers?: string;
+  /** The bubble of it they held. */
+  answersOn?: MessageReplyOn;
 };
 /** How long a reaction of the person's stands before the bot hears of it by itself: one changed or taken back at once isn't acted on. */
 export const REACTION_SETTLES_MS = 5_000;
@@ -1417,7 +1420,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** The user's message. Also returns the record's `seq` (`session.send`'s result); a resend with a `clientMessageId`
    *  already seen returns the first one's disposition and seq, and records nothing. */
-  async sendUser(id: string, { wait, answers, ...input }: PersonsInput): Promise<{ disposition: Disposition; seq: number }> {
+  async sendUser(id: string, { wait, answers, answersOn, ...input }: PersonsInput): Promise<{ disposition: Disposition; seq: number }> {
     // A message after a stop starts the agent's next turn in its saved conversation, the person's as another session's.
     const stopped = this.#sessions.get(id);
     if (stopped?.meta.handing !== undefined) throw handingRefusal(stopped.meta.handing);
@@ -1440,7 +1443,7 @@ export class DurableSessionHost implements SessionHost {
     if (!this.#runHere(s)) throw new ContractError("not_main", `this environment doesn't run ${s.meta.bot ?? id}'s conversation now; the message goes to the environment that does`);
     // The stamp is held to this computer's clock plus or minus the window before it orders or records anything, so a
     // skewed or hostile one can't jump the queue or backdate the transcript (review N5).
-    const full: UserInput = this.#withTalk(s, { from: "user", ...structuredClone(input), sentAt: clampSentAt(input.sentAt, this.#clock.now()) }, answers);
+    const full: UserInput = this.#withTalk(s, { from: "user", ...structuredClone(input), sentAt: clampSentAt(input.sentAt, this.#clock.now()) }, answers, answersOn);
     // The library keeps what the person attached; what a client says of it doesn't count.
     const attach = (full.images ?? full.files) === undefined ? undefined : this.#replyFiles?.(s.meta)?.attach;
     for (const ref of [...(full.images ?? []), ...(full.files ?? [])]) { delete ref.file; const file = attach?.(ref.path); if (file !== undefined) ref.file = file; }
@@ -4777,7 +4780,7 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** What the person's message to a bot takes with it: the message it answers, in its words, and the reactions the bot hasn't heard of. */
-  #withTalk(s: Hosted, input: UserInput, answers: string | undefined): UserInput {
+  #withTalk(s: Hosted, input: UserInput, answers: string | undefined, on: MessageReplyOn | undefined): UserInput {
     if (s.meta.kind !== "bot") return input;
     const reply = answers === undefined ? undefined : this.#replyTo(s, answers);
     if (answers !== undefined && reply === undefined) this.#warn(`session ${s.meta.id}: a message answers one that isn't in the conversation; it goes on as a message of its own`);
@@ -4785,7 +4788,7 @@ export class DurableSessionHost implements SessionHost {
     this.#unreact(s);
     return {
       ...input,
-      ...(reply === undefined ? {} : { replyTo: { message: reply.message, thread: reply.thread, by: reply.to.by, at: reply.to.at, text: reply.to.text.slice(0, QUOTED_MAX).toWellFormed(), ...(reply.to.files.length === 0 ? {} : { files: reply.to.files.slice(0, 10) }) } }),
+      ...(reply === undefined ? {} : { replyTo: { message: reply.message, thread: reply.thread, by: reply.to.by, at: reply.to.at, text: reply.to.text.slice(0, QUOTED_MAX).toWellFormed(), ...(reply.to.files.length === 0 ? {} : { files: reply.to.files.slice(0, 10) }), ...(on === undefined ? {} : { on }) } }),
       ...(reactions.length === 0 ? {} : { reactions }),
     };
   }

@@ -880,7 +880,7 @@ struct MessageRow: View, Equatable {
                     case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile, message: message.id).holds()
                     }
                     }
-                    .environment(\.heldPiece, HeldPiece(message, String(i), words: pieces[i].said))
+                    .environment(\.heldPiece, HeldPiece(message, String(i), words: pieces[i].said, inReply: pieces.count > 1 || pieces[i].inReply != pieces[i].said ? pieces[i].inReply : nil))
                 }
             }
             if filesStand {
@@ -1221,7 +1221,7 @@ struct ReplyFilesRow: View {
                     // Why it can't be opened stays readable: a press does nothing, and nothing is dimmed.
                     .disabled(f.state == "too_large" && shut).allowsHitTesting(!shut || coming != nil)
                     .accessibilityLabel((coming == nil ? "File: " : "Stop getting ") + said).accessibilityRemoveTraits(shut && f.state != "too_large" ? .isButton : [])
-                    .holds().environment(\.heldPiece, HeldPiece(message, "f\(f.n)", words: f.name))
+                    .holds().environment(\.heldPiece, HeldPiece(message, "f\(f.n)", words: f.name, inReply: f.name))
                     .layoutValue(key: FileStack.IsCard.self, value: true)
                 }
             }

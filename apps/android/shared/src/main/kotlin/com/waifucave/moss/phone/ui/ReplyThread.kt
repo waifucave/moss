@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.HeldBubble
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.QuestionAnswer
 import com.waifucave.moss.phone.model.ReplyLink
@@ -52,6 +53,8 @@ internal val ChatMessage.inALine: String
         val said = MarkdownParser.plainText(MarkdownParser.parse(text)).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
         return said ?: file?.name ?: files.firstOrNull()?.name ?: "A message"
     }
+/** The line of a reply to one bubble: its first line. */
+internal val HeldBubble.line: String? get() = words?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
 /** The same for one that isn't loaded here, as the environment says how it begins. */
 internal val ReplyLink.Said.inALine: String
     get() = if (text.isEmpty() && !takenBack && files.isNotEmpty()) files.first() else ChatMessage("", if (mine) MessageRole.user else MessageRole.bot, text, 0, takenBack = takenBack).inALine
@@ -119,6 +122,7 @@ internal fun ThreadOver(model: ConversationModel, flight: ThreadFlight, speaker:
     val still = LocalStill.current || animationsOff()
     val thread = model.thread
     val messages = thread.messages
+    val answered = model.answered
     val ids = messages.map { it.id }
     val t = remember { Animatable(if (still) 1f else 0f) }
     var ready by remember { mutableStateOf(false) }
@@ -173,7 +177,9 @@ internal fun ThreadOver(model: ConversationModel, flight: ThreadFlight, speaker:
                     messages.forEachIndexed { i, m ->
                         key(m.id) {
                             Column(Modifier.padding(top = if (i > 0 && (messages[i - 1].role == MessageRole.user) != (m.role == MessageRole.user)) 12.dp else 0.dp)
-                                .onGloballyPositioned { seats[m.id] = it }.graphicsLayer { translationY = (ways[m.id] ?: 0f) * (1f - t.value) }) { ConversationMessage(m, speaker, accent, thread.given) }
+                                .onGloballyPositioned { seats[m.id] = it }.graphicsLayer { translationY = (ways[m.id] ?: 0f) * (1f - t.value) }) {
+                                CompositionLocalProvider(LocalAnswered provides answered[m.id]?.let { on -> remember(on) { Answered(on) { t.value.coerceIn(0f, 1f) } } }) { ConversationMessage(m, speaker, accent, thread.given) }
+                            }
                         }
                     }
                 }

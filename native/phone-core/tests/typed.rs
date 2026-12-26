@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, ReactionMark, ReplyNote, ReplySaid, SessionKind, SessionStatus, VariantOf};
+use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, HeldBubble, ReactionMark, ReplyNote, ReplySaid, SessionKind, SessionStatus, VariantOf};
 use serde_json::{json, Value};
 
 fn fixture(name: &str) -> Value {
@@ -32,13 +32,16 @@ fn a_message_says_what_became_of_it() {
     assert_eq!(n.person, vec![mark("0", "\u{1F44D}")]);
     let n = said(json!({ "message": "m18-k3f9z", "replyTo": { "message": "m3-aaaaa", "thread": "m1-aaaaa" }, "reactions": { "bot": "\u{2705}", "pieces": { "1": "\u{1F44D}", "f1": "\u{2705}", "f0": "\u{2705}", "x": "\u{2705}" } } })).unwrap();
     assert_eq!((n.person, n.bot.as_deref(), n.reply_to.unwrap().said), (vec![mark("1", "\u{1F44D}"), mark("f1", "\u{2705}")], Some("\u{2705}"), None));
+    // The bubble that is answered; a piece no message has is none.
+    let on = |piece: &str| said(json!({ "message": "m18-k3f9z", "replyTo": { "message": "m3-aaaaa", "thread": "m1-aaaaa", "on": { "piece": piece, "words": "Can you sign in there today?" } } })).unwrap().reply_to.unwrap().on;
+    assert_eq!((on("3"), on("03")), (Some(HeldBubble { piece: "3".into(), words: Some("Can you sign in there today?".into()) }), None));
     let files = json!({ "type": "reply_files", "seq": 19, "sessionId": "s_alpha", "ts": 6, "message": "m18-k3f9z", "of": "m18-k3f9z", "files": [{ "n": 1, "name": "a.pdf", "kind": "file", "state": "ok" }] });
     assert!(engine::session_item(&files).unwrap().note.unwrap().with_message);
     let back = json!({ "type": "message_reaction", "seq": 20, "sessionId": "s_alpha", "ts": 7, "message": "m18-k3f9z", "of": 18, "by": "bot", "emoji": null });
     let one = json!({ "type": "message_reaction", "seq": 20, "sessionId": "s_alpha", "ts": 7, "message": "m18-k3f9z", "of": 19, "by": "person", "piece": "f1", "emoji": "\u{1F44D}" });
     assert_eq!(engine::session_item(&one).unwrap().kind, ItemKind::MessageReaction { message: "m18-k3f9z".into(), of: 19, by_person: true, piece: "f1".into(), emoji: Some("\u{1F44D}".into()) });
     let bubble = json!({ "type": "reply_bubble", "seq": 20, "sessionId": "s_alpha", "ts": 7, "text": "At nine.", "first": true, "replyTo": { "message": "m3-aaaaa", "thread": "m1-aaaaa" } });
-    assert_eq!(engine::session_item(&bubble).unwrap().kind, ItemKind::ReplyBubble { text: "At nine.".into(), first: true, reply_to: Some(ReplyNote { message: "m3-aaaaa".into(), thread: "m1-aaaaa".into(), said: None }) });
+    assert_eq!(engine::session_item(&bubble).unwrap().kind, ItemKind::ReplyBubble { text: "At nine.".into(), first: true, reply_to: Some(ReplyNote { message: "m3-aaaaa".into(), thread: "m1-aaaaa".into(), said: None, on: None }) });
     assert_eq!(engine::session_item(&back).unwrap().kind, ItemKind::MessageReaction { message: "m18-k3f9z".into(), of: 18, by_person: false, piece: "0".into(), emoji: None });
 }
 

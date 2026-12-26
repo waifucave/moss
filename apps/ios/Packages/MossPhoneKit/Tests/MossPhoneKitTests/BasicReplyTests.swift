@@ -50,6 +50,13 @@ final class BasicReplyTests: XCTestCase {
         XCTAssertEqual(pieces("Pick one.\n\n```moss-bot\n{\"type\":\"choices\",\"items\":[]}\n```").count, 1, "a malformed block is words in the bubble")
     }
 
+    /// What a reply to one bubble names it by: its words, a table and a map with what they are first.
+    func testABubbleNamesItselfInAReply() {
+        let map = "```moss-bot\n{\"type\":\"map\",\"items\":[{\"title\":\"Mercato Centrale\",\"lat\":43.7,\"lon\":11.2},{\"title\":\"Borough Market\",\"lat\":51.5,\"lon\":-0.1}]}\n```"
+        XCTAssertEqual(Markdown.pieces(Markdown.blocks("Which **train**?\n\n| Leaves | Price |\n|---|---|\n| 8:05 | 24 |\n\n" + map)).map(\.inReply),
+                       ["Which train?", "Table: Leaves, Price\n8:05, 24", "Map: Mercato Centrale, Borough Market"])
+    }
+
     /// A blank line begins a bubble; a single line break stays one inside it, a break Markdown makes itself (two spaces) isn't doubled, and code keeps its own.
     func testASingleLineBreakStaysInsideTheBubble() {
         func said(_ text: String) -> [String] { Markdown.pieces(Markdown.blocks(text)).map(\.said) }

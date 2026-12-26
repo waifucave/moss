@@ -19,9 +19,9 @@ import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/c
 import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Link";
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply, OpenedSessions } from "./BasicReply";
-import { MessageMenu, Reactions, useHeld } from "./MessageMenu";
+import { MessageMenu, piecesOf, Reactions, useHeld } from "./MessageMenu";
 import { ThreadMotion } from "./threadMotion";
-import { beginsWith, inALine, isKept, rootOf, threadOf, wholeThread } from "./threads";
+import { answeredIn, beginsWith, bubbleLine, inALine, isKept, rootOf, threadOf, wholeThread } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
 import { knownSite, knownSites } from "./knownSites";
 import { replyPieces } from "./replyPieces";
@@ -47,7 +47,7 @@ import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
 import { shortName } from "../fileName";
-import type { Attached, Attachment, ShownFile, BotRow, CardRow, Message, OpenedReplyFile, QuestionState, MossView } from "../../shared/view";
+import type { Attached, Attachment, ShownFile, BotRow, CardRow, HeldBubble, Message, OpenedReplyFile, QuestionState, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { lineChanged, play, shoot, type Shot } from "./motion";
@@ -251,7 +251,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
         const old = now.find((x) => x.id === m.id);
         if (old === undefined) return [...now, (m.from === "bot" || m.from === "user") && m.stood !== true ? { ...m, live: true, ...(sent ? { sent } : {}) } : m];
         // (Corrected, reacted to and taken back as well: the row stays the one it is.)
-        const stands = (x: Message): string => JSON.stringify([x.delivery, x.text, x.replyCaption, x.edited, x.takenBack, x.reaction, x.ownReactions, x.replyTo, x.replied]);
+        const stands = (x: Message): string => JSON.stringify([x.delivery, x.text, x.replyCaption, x.edited, x.takenBack, x.reaction, x.ownReactions, x.replyTo, x.replied, x.replyOn]);
         return m.from === "question" || stands(old) !== stands(m) ? now.map((x) => x.id === m.id ? { ...m, ...(x.key !== undefined ? { key: x.key } : {}), ...(x.live !== undefined ? { live: x.live } : {}) } : x) : now;
       });
     };
@@ -412,7 +412,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   const all = withReplies(withAnswers(oneFailureLine(messages)));
   const [thread, setThread] = useState<string>();
   // The message that is being answered: the held one, else the open thread's last.
-  const [answering, setAnswering] = useState<string>();
+  const [answering, setAnswering] = useState<{ id: string; on?: HeldBubble }>();
   useEffect(() => { setThread(undefined); setAnswering(undefined); }, [id]);
   const right = useHeld();
   // The person's reactions as the messages have them, and over them what was pressed and isn't in its message yet.
@@ -446,6 +446,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   }, [id, thread]);
   const loaded = thread === undefined || props.compact === true || props.away === true ? [] : threadOf(rootOf(thread, all), all);
   const inThread = loaded.length === 0 ? undefined : wholeThread(loaded, whole?.of === thread ? whole!.messages : []);
+  const held = answering?.on === undefined ? undefined : { message: all.find((m) => m.id === answering.id)?.message ?? "", piece: answering.on.piece };
   /** The environment keeps what answers what (an older one doesn't). */
   const inThreads = bridge().react !== undefined && messages.some(isKept);
   // A message of the bot's that isn't in the open thread closes it: the chat goes on.
@@ -536,11 +537,11 @@ export function Conversation(props: { /** Opens the page with the bot's look and
       {/* As on the iPad and the iPhone (the owner, 2026-12-23; it was gone since 2026-12-20). */}
       {!props.compact && <JumpToEnd key={`jump-${id}`} shown={far && !quiet && state === "ready"} kind={phrase !== undefined ? "thinking" : unseen ? "answer" : "arrow"} onPress={toEnd} />}
       {props.away === true ? <Beside since={props.about?.name} messages={shown} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} /> : null}
-      {inThread !== undefined ? <ThreadOver messages={inThread} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined && inThread.at(-1)?.from === "user" ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} {...(lift.current !== undefined ? { lift: lift.current } : {})} leave={threadGoes}
+      {inThread !== undefined ? <ThreadOver messages={inThread} {...(held !== undefined ? { held } : {})} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined && inThread.at(-1)?.from === "user" ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} {...(lift.current !== undefined ? { lift: lift.current } : {})} leave={threadGoes}
         onClose={() => { lift.current = undefined; setThread(undefined); setAnswering(undefined); setThreadGoes(false); }} /> : null}
       {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} kept={bridge().react !== undefined && messages.some((m) => m.id === right.held!.message && isKept(m))} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, reactions[right.held!.key] === e ? null : e, right.held!.says)}
-        onReply={(by) => { const { message } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering(message); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
-      <Composer {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={props.away === true} {...(inThread !== undefined ? { answers: answering ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id, onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+        onReply={(by) => { const { message, on } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
+      <Composer {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={props.away === true} {...(inThread !== undefined ? { answers: answering?.id ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id, ...(answering?.on !== undefined ? { on: answering.on } : {}), onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
       </OwnReactions.Provider>
     </main>
   );
@@ -615,7 +616,7 @@ function sameAs(m: Shown, now: Shown): Shown {
 function withReplies(messages: Shown[]): Shown[] {
   if (!messages.some((m) => m.replyTo !== undefined)) return messages;
   const by = new Map(messages.map((m) => [m.id, m]));
-  return messages.map((m) => { const to = m.replyTo === undefined ? undefined : by.get(m.replyTo); const quotes = to !== undefined ? inALine(to) : m.replied !== undefined ? beginsWith(m.replied) : undefined; return quotes === undefined ? m : sameAs(m, { ...m, quotes }); });
+  return messages.map((m) => { const to = m.replyTo === undefined ? undefined : by.get(m.replyTo); const held = to?.takenBack === true || m.replyOn?.words === undefined ? undefined : bubbleLine(m.replyOn.words); const quotes = held ?? (to !== undefined ? inALine(to) : m.replied !== undefined ? beginsWith(m.replied) : undefined); return quotes === undefined ? m : sameAs(m, { ...m, quotes }); });
 }
 /** The person's own reactions, by piece (`<message>/<piece>`). */
 const OwnReactions = createContext<{ all: Readonly<Record<string, string>>; remove: (key: string) => void }>({ all: {}, remove: () => {} });
@@ -629,7 +630,7 @@ function ReplyLine({ of, children }: { of: string; children: string }) {
 
 /** One thread over the conversation, its messages back to back over the message box, which answers in it. They come from where they stand in the
  *  chat and go back there (threadMotion.ts). A press beside them, Escape, or a message of the bot's outside the thread closes it. */
-function ThreadOver({ messages, asker, askerName, accent, line, lift, leave, onClose }: { messages: readonly Shown[]; asker: string; askerName: string; accent: ReplyAccent | undefined; /** What the bot does now, under them. */ line: ReactNode; /** The held message, and how far it was moved. */ lift?: { id: string; by: number }; leave: boolean; onClose: () => void }) {
+function ThreadOver({ messages, held, asker, askerName, accent, line, lift, leave, onClose }: { messages: readonly Shown[]; /** The bubble that is being answered. */ held?: { message: string; piece: string }; asker: string; askerName: string; accent: ReplyAccent | undefined; /** What the bot does now, under them. */ line: ReactNode; /** The held message, and how far it was moved. */ lift?: { id: string; by: number }; leave: boolean; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null), ground = useRef<HTMLDivElement>(null), motion = useRef<ThreadMotion>(undefined), done = useRef(onClose);
   done.current = onClose;
   const ids = messages.map((m) => m.id);
@@ -642,7 +643,20 @@ function ThreadOver({ messages, asker, askerName, accent, line, lift, leave, onC
   }, []);
   // Whatever it holds now: what was there moves up, what is new comes in.
   useLayoutEffect(() => { const el = box.current!; el.scrollTop = el.scrollHeight; motion.current?.settle(ids); });
-  const close = useCallback(() => motion.current?.close(() => done.current()), []);
+  // The bubble that is answered stands as it is, the others of its message pale. (Their words are laid out a moment after they are drawn.)
+  useLayoutEffect(() => {
+    const el = box.current!, answered = answeredIn(messages, held), of = new Map(messages.map((m) => [m.id, m.message ?? ""]));
+    const mark = (): void => {
+      const pieces = [...el.querySelectorAll<HTMLElement>("[data-message]")].flatMap((row) => { const message = of.get(row.dataset.message!) ?? ""; return [...piecesOf(row), ...[...row.querySelectorAll<HTMLElement>("[data-of]")].map((r) => [r.dataset.of!, r] as const)].map(([name, piece]) => ({ message, name, piece })); });
+      const there = new Set(pieces.flatMap((p) => (answered.get(p.message)?.has(p.name) === true ? [p.message] : [])));
+      for (const p of pieces) p.piece.toggleAttribute("data-beside", there.has(p.message) && answered.get(p.message)?.has(p.name) !== true);
+    };
+    mark();
+    const watch = new MutationObserver(mark);
+    watch.observe(el, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  });
+  const close = useCallback(() => { box.current?.closest(".thread")?.setAttribute("data-closing", ""); motion.current?.close(() => done.current()); }, []);
   useEffect(() => { if (leave) close(); }, [leave, close]);
   useEffect(() => {
     const key = (e: globalThis.KeyboardEvent): void => { if (e.key === "Escape" && !e.isComposing && document.querySelector(".held") === null) { e.preventDefault(); e.stopPropagation(); close(); } };
@@ -1036,7 +1050,7 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-function Composer(props: { /** A permission card that waits: the box becomes it, and is the message box again once it is answered. */ card?: CardRow; dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; /** A thread is open: the message what is written now answers. */ answers?: string; onAnswered?: () => void; about?: ShownFile; brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
+function Composer(props: { /** A permission card that waits: the box becomes it, and is the message box again once it is answered. */ card?: CardRow; dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; /** A thread is open: the message what is written now answers. */ answers?: string; /** And which bubble of it was held. */ on?: HeldBubble; onAnswered?: () => void; about?: ShownFile; brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
@@ -1117,7 +1131,7 @@ function Composer(props: { /** A permission card that waits: the box becomes it,
     // (Only where the app can hand a file of its own on.)
     const about = bridge().handFile !== undefined && props.about !== undefined && told.current !== props.about.name && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
     const plain = images.length === 0 && files.length === 0 && about === undefined && props.answers === undefined;
-    const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers] : about !== undefined ? [about] : []) as [ShownFile?, string?])))
+    const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers, ...(props.on !== undefined ? [props.on] : [])] : about !== undefined ? [about] : []) as [ShownFile?, string?, HeldBubble?])))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
     if (r.ok) { props.onAnswered?.(); told.current = props.about?.name; setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else { props.leaving.current--; if ("about" in r) told.current = props.about?.name; setWhy(r.why); }
   };

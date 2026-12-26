@@ -48,7 +48,7 @@ enum BasicReplySamples {
                        ChatMessage(id: "report-4", role: .user, text: "Yes, tonight after eight.", at: SampleData.ago(200)),
                        ChatMessage(id: "report-5", role: .bot, text: "Good. I'll remind you at eight.", at: SampleData.ago(100))]
             all[1].reactions = ["1": "👍"]
-            all[3].answers(ReplyLink(id: "report-2", thread: "report-2", said: .init(mine: false, text: report)))
+            all[3].answers(ReplyLink(id: "report-2", thread: "report-2", said: .init(mine: false, text: report), on: .init(piece: "3", words: "Can you sign in there today?")))
             all[4].answers(ReplyLink(id: "report-4", thread: "report-2", said: .init(mine: true, text: all[3].text)))
             return all
         case "basic-words-list":

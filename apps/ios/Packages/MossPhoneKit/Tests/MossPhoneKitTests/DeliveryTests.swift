@@ -242,6 +242,35 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual([told?.text, told?.replyTo, told?.thread], ["Good.", "t3", "t1"])
     }
 
+    /// The bubble that was held is the one that is answered: the line says its words, and in the thread it is the one that stands out. A reply from before
+    /// that says how the message begins, and so does one whose message was taken back.
+    @MainActor func testAReplyToOneBubble() async throws {
+        let c = FakeEngineClient(), s = "s_alpha", on = HeldBubble(piece: "1", words: "Can you sign in there today?\nIt takes a minute.")
+        var report = ChatMessage(id: "r1", role: .bot, text: "It runs at the new place.\n\nCan you sign in there today?\nIt takes a minute.", at: 1)
+        report.message = "r1"
+        await c.setConversation(s, [report])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        m.apply(.message(subject: s, report))
+        m.open(threadOf: "r1", answer: true, on: on)
+        XCTAssertEqual(m.answered, ["r1": ["1"]])
+        m.draft = "Yes, tonight."
+        let went = await m.send()
+        XCTAssertTrue(went)
+        XCTAssertNil(m.answeringOn)
+        var answer = try XCTUnwrap(try await c.thread(session: s, message: "r1").messages.last)
+        XCTAssertEqual(answer.repliedOn, on)
+        answer.message = answer.id
+        m.apply(.message(subject: s, answer))
+        XCTAssertEqual(m.answered, ["r1": ["1"]])
+        func line() -> String? { RowBlocks().of(m.messages, whole: false).last?.quotes[answer.id] }
+        XCTAssertEqual(line(), "Can you sign in there today?")
+        var before = answer
+        before.repliedOn = nil
+        XCTAssertEqual(RowBlocks().of([report, before], whole: false).last?.quotes[answer.id], "It runs at the new place.")
+        report.takeBack()
+        XCTAssertEqual(RowBlocks().of([report, answer], whole: false).last?.quotes[answer.id], "A message that was taken back")
+    }
+
     /// A thread about an older message has a newer one of the bot's beside it from the start; what the bot says beside it later is another one.
     @MainActor func testWhatTheBotSaysBesideAThreadIsSeenAsNew() async throws {
         let c = FakeEngineClient(), s = "s_alpha"

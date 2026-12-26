@@ -187,8 +187,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// Signs and sends the answer to the card the core issued (`answer_card`): `card.handle` goes back as it came.
     func answer(_ card: ShownCard, option: String, children: [String]) async throws -> (accepted: Bool, reason: String?)
     func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64
-    /// The same as an answer to a message of a bot's conversation.
-    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String) async throws -> UInt64
+    /// The same as an answer to a message of a bot's conversation, or to one bubble of it.
+    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String, on: HeldBubble?) async throws -> UInt64
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws
     func thread(session: String, message: String) async throws -> LinkPage
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String)

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -64,7 +65,8 @@ internal fun QuoteStrip(text: String, edits: Boolean = false, close: (() -> Unit
 internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, /** A message of a chat the person can write anew. */ edit: (() -> Unit)? = null,
     /** An answer a side chat can be begun about. */ ask: (() -> Unit)? = null,
     /** An answer a new session can go on from. */ branch: (() -> Unit)? = null,
-    /** Its pieces are held one by one ([Held]): here is only the pull to the left. */ holds: Boolean = false, content: @Composable () -> Unit) {
+    /** Its pieces are held one by one ([Held]): here is only the pull to the left. */ holds: Boolean = false,
+    /** And that pull answers the piece it began on. */ pull: (HeldPlace?) -> Unit = {}, content: @Composable () -> Unit) {
     if (message.takenBack || message.question != null || message.role !in setOf(MessageRole.bot, MessageRole.user, MessageRole.agent) || message.text.isBlank() && message.files.isEmpty() || message.opened != null) {
         content()
         return
@@ -73,6 +75,8 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
     var menu by remember(message.id) { mutableStateOf(false) }
     var offset by remember(message.id) { mutableFloatStateOf(0f) }
     val startReply by rememberUpdatedState(reply)
+    val pulled by rememberUpdatedState(pull)
+    val places = remember(message.id) { HeldPlaces() }
     val plain = remember(message.text) { MessageQuote.split(message.text).second }
     val context = androidx.compose.ui.platform.LocalContext.current
     fun copy() = copyMessage(context, plain, message.role == MessageRole.user)
@@ -89,6 +93,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
                 waitForUpOrCancellation()?.consume()
             }
         })
+        .onGloballyPositioned { places.message = it }
         .pointerInput(message.id, message.text) {
             val threshold = 60.dp.toPx()
             awaitEachGesture {
@@ -111,11 +116,11 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
                 try {
                     move(drag.position.x)
                     val ended = horizontalDrag(drag.id) { change -> move(change.position.x); change.consume() }
-                    if (ended && gone <= -threshold) startReply(message)
+                    if (ended && gone <= -threshold) { if (holds) pulled(places.at(down.position)) else startReply(message) }
                 } finally { offset = 0f }
             }
         }) {
-        Box(Modifier.graphicsLayer { translationX = offset }) { content() }
+        Box(Modifier.graphicsLayer { translationX = offset }) { CompositionLocalProvider(LocalHeldPlaces provides places) { content() } }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (edit != null) DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; edit() })
             DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; startReply(message) })

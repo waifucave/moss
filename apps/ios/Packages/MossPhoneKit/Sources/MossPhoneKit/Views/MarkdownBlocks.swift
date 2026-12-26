@@ -203,6 +203,17 @@ enum ReplyPiece {
         case .part: ""
         }
     }
+    /// The same for the line of a reply to it, and for the bot: a table and a map say what they are first.
+    var inReply: String {
+        switch self {
+        case .words(let blocks):
+            guard let table = BotTableWords(blocks) else { return said }
+            return "Table: " + ([table.head] + table.rows).map { $0.map(BotTableWords.words).joined(separator: ", ") }.joined(separator: "\n")
+        case .part(.links(let items)): return items.compactMap(\.title).joined(separator: "\n")
+        case .part(.map(let items)): return "Map: " + items.compactMap(\.title).joined(separator: ", ")
+        case .part: return said
+        }
+    }
 }
 
 extension Markdown {

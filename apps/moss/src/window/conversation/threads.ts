@@ -12,6 +12,16 @@ export function inALine(m: Pick<Message, "text" | "takenBack" | "question"> & { 
   return said ?? m.files?.[0]?.name ?? "A message";
 }
 
+/** The line for a bubble that was held, by what it says: its first line. */
+export const bubbleLine = (words: string): string | undefined => words.split("\n").map((l) => l.trim()).find((l) => l !== "");
+
+/** Which bubbles of a thread's messages are answered in it, by the engine's id of the message: the one held to be answered now alone, else each one a reply names. */
+export function answeredIn(messages: readonly Message[], now?: { message: string; piece: string }): ReadonlyMap<string, ReadonlySet<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const { message, piece } of now !== undefined ? [now] : messages.flatMap((m) => (m.replyOn !== undefined && m.takenBack !== true ? [m.replyOn] : []))) out.set(message, (out.get(message) ?? new Set()).add(piece));
+  return out;
+}
+
 /** The line for a message that isn't loaded here, as the environment says how it begins. */
 export const beginsWith = (said: NonNullable<Message["replied"]>): string => inALine({ text: said.text, ...(said.files !== undefined ? { files: said.files.map((name) => ({ name })) } : {}), ...(said.takenBack === true ? { takenBack: true } : {}) });
 

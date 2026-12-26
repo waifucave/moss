@@ -329,6 +329,8 @@ export interface Message {
    *  the corrected ones), or took it back: then nothing of it is here but its place. The same id again is the same message, changed. */
   replyTo?: string;
   replied?: { from: "user" | "bot"; text: string; files?: string[]; takenBack?: true };
+  /** The bubble of it that was held (`HeldBubble`), and the engine's id of that message. */
+  replyOn?: HeldBubble & { message: string };
   thread?: string;
   reaction?: string;
   ownReactions?: Record<string, string>;
@@ -337,6 +339,9 @@ export interface Message {
   /** It leaves the conversation without a trace: the files sent with a message that was taken back. Only ever heard live. */
   gone?: true;
 }
+
+/** One bubble of a message, held to answer it (the protocol's `MessageReplyOn`): which piece, and what it says, its own name first where it isn't words. */
+export interface HeldBubble { piece: string; words?: string }
 
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };
 
@@ -579,7 +584,7 @@ export interface MossBridge {
    *  ids, by kind); main takes it only right after their own key press or click. The engine's refusal of a file (too many,
    *  too big, a folder) comes back as its own plain sentence in `why`. */
   /** `about`: the file the person looks at while writing; it goes along as an attached one does. */
-  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], about?: ShownFile, /** The message this answers. */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string; /** It was `about` that couldn't go along. */ about?: false }>;
+  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], about?: ShownFile, /** The message this answers. */ replyTo?: string, /** The bubble of it that was held. */ on?: HeldBubble): Promise<{ ok: true } | { ok: false; why: string; /** It was `about` that couldn't go along. */ about?: false }>;
   /** The person reacts to a message, or takes the reaction back (`null`), by their own press. `message`: its `id`; `piece`: which piece of it (`MessagePiece`; left
    *  out: the first bubble); `words`: what the piece says, for the bot. The message comes again with it (`onMessage`). Absent on an older main process. */
   react?(bot: string, message: string, emoji: string | null, piece?: string, words?: string): Promise<{ ok: true } | { ok: false; why: string }>;

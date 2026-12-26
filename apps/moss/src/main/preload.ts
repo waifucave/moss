@@ -92,7 +92,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     onConversationReset: (fn) => listen<[string]>("moss:conversation-reset", fn),
     react: (bot, message, emoji, piece, words) => ipcRenderer.invoke("moss:react", { bot, message, emoji, ...(piece !== undefined ? { piece } : {}), ...(words !== undefined ? { words } : {}) }),
     replyThread: (bot, message) => ipcRenderer.invoke("moss:reply-thread", { bot, message }),
-    send: (bot, text, images, files, about, replyTo) => ipcRenderer.invoke("moss:send", { bot, text, ...(about !== undefined ? { about: named(about) } : {}), ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}), ...(replyTo !== undefined ? { replyTo } : {}) }),
+    send: (bot, text, images, files, about, replyTo, on) => ipcRenderer.invoke("moss:send", { bot, text, ...(about !== undefined ? { about: named(about) } : {}), ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}), ...(replyTo !== undefined ? { replyTo } : {}), ...(on !== undefined ? { on } : {}) }),
     handFile: (bot, file) => ipcRenderer.invoke("moss:hand-file", { bot, file: named(file) }),
     onHanded: (fn) => listen<[string, Attached[], string | undefined]>("moss:handed", fn),
     openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),

@@ -15,10 +15,10 @@ export const ONLY_SENT = "They read only what you send with MessagePerson; the r
 
 /** The person's message: its id and time, and the one it answers in its own words. */
 export function personLine(input: Omit<UserInput, "id"> & { id?: string | undefined }): string {
-  const r = input.replyTo;
+  const r = input.replyTo, part = r?.on?.words;
   return [
     ...(input.id === undefined ? [] : [`[Message ${input.id}, ${timeOf(input.sentAt)}.]`]),
-    ...(r === undefined ? [] : [`[It answers ${r.by === "bot" ? "your" : "their own"} message ${r.message}, ${timeOf(r.at)}: ${wordsIn(r, 1_000)} ${input.id === undefined ? "" : " They wrote it in a thread of replies: what you send now goes there by itself."}]`]),
+    ...(r === undefined ? [] : [`[It answers ${part === undefined ? "" : "this part of "}${r.by === "bot" ? "your" : "their own"} message ${r.message}, ${timeOf(r.at)}: ${part === undefined ? wordsIn(r, 1_000) : oneLine(part, 300)} ${input.id === undefined ? "" : " They wrote it in a thread of replies: what you send now goes there by itself."}]`]),
     ...(input.reactions ?? []).map((x) => `[${reactionWords(x)}]`),
   ].join("\n");
 }
@@ -44,7 +44,7 @@ export const NEW_WAY = "[Something changed in how you talk with the person. Unti
 /** One message as a search or a look around shows it. */
 export function messageLine(m: BotMessage, o: { most: number; seen?: boolean }): string {
   const more = [
-    ...(m.replyTo === undefined ? [] : [`answers ${m.replyTo.message}`]), ...(m.edited === undefined ? [] : ["corrected"]),
+    ...(m.replyTo === undefined ? [] : [`answers ${m.replyTo.on?.words === undefined ? "" : `${oneLine(m.replyTo.on.words, 80)} in `}${m.replyTo.message}`]), ...(m.edited === undefined ? [] : ["corrected"]),
     ...(m.reactions.person === undefined ? [] : [`they reacted ${m.reactions.person}`]), ...(m.reactions.bot === undefined ? [] : [`you reacted ${m.reactions.bot}`]),
     ...(m.by === "bot" && o.seen === false ? ["not seen yet"] : []),
   ];
