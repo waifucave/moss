@@ -4,8 +4,8 @@
   "fetch": {
     "all": [
       {
-        "url": "https://github.com/waifucave/Mochi-Maker/releases/download/v0.2.0/mochi-maker-web.zip",
-        "sha256": "7ce2b8c67c66a057c43aa34eefa17c9103b8a617398712eb2b845a8f71e4bf6c",
+        "url": "https://github.com/waifucave/Mochi-Maker/releases/download/v0.3.0/mochi-maker-web.zip",
+        "sha256": "cc7a70ddfc5aa4d2351163ad9ccaa1d496d0ea84fe282e3e5ec9ca8a5c3fe43e",
         "into": "editors/editor-web",
         "format": "zip",
         "strip": 0
