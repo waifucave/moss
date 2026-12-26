@@ -6,6 +6,8 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
@@ -48,6 +50,21 @@ class ConnectorPageTest {
     private fun at(text: String): Rect? = node(text)?.let { n -> Rect().also(n::getBoundsInScreen) }
     /** The view that has the keyboard. */
     private fun typesInto(): String? = compose.runOnIdle { compose.activity.currentFocus?.javaClass?.simpleName }
+    /** Each time the keyboard went from one view to another, and by what where it went to none. */
+    private val moves = mutableListOf<String>()
+    private fun watchKeys() = compose.runOnIdle {
+        compose.activity.window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            moves += "${old?.javaClass?.simpleName} > ${new?.javaClass?.simpleName}" + if (new != null) "" else " by " + Throwable().stackTrace.drop(1).take(24).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" }
+        }
+    }
+    private fun keysGoToPage() = try { compose.waitUntil("the page to have the keyboard", 5_000) { typesInto() == "PressedWebView" } } catch (e: ComposeTimeoutException) {
+        fun views(v: View): List<View> = listOf(v) + ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { views(g.getChildAt(it)) } } ?: emptyList())
+        throw AssertionError(compose.runOnIdle {
+            "the page doesn't have the keyboard, ${compose.activity.currentFocus?.javaClass?.simpleName} has; its moves: $moves; the page and what it is in: " +
+                generateSequence(views(compose.activity.window.decorView).firstOrNull { it.javaClass.simpleName == "PressedWebView" }) { it.parent as? View }
+                    .joinToString(" in ") { "${it.javaClass.simpleName}(${it.width}x${it.height} focused=${it.isFocused} has=${it.hasFocus()} may=${it.isFocusable} byTouch=${it.isFocusableInTouchMode} touch=${it.isInTouchMode} below=${(it as? ViewGroup)?.descendantFocusability})" }
+        }, e)
+    }
     private fun says(text: String): Rect {
         var found: Rect? = null
         compose.waitUntil("the page to say $text", 30_000) { found = at(text); found != null }
@@ -93,11 +110,12 @@ class ConnectorPageTest {
         compose.waitUntil("the conversation's end in sight", 5_000) { compose.onAllNodesWithText(if (code) "Saturday was the longest, with 8 km." else "Nice, more than last week").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(if (code) "Saturday was the longest, with 8 km." else "Nice, more than last week").assertIsDisplayed()
         shot("$name-open")
+        watchKeys()
         touch(says("Next week"))
         says("Walks, week 2")
         // By touch in the light, by keys in the dark: what the page tells the bot goes only after the person did it.
         // Touched, the page has the keyboard: from the button that was touched Tab goes to the next one, and Enter presses it.
-        compose.waitUntil("the page to have the keyboard, which ${typesInto()} has", 5_000) { typesInto() == "PressedWebView" }
+        keysGoToPage()
         if (dark) { key(KeyEvent.KEYCODE_TAB); SystemClock.sleep(300); key(KeyEvent.KEYCODE_ENTER) } else touch(says("Tell the bot"))
         says("Told")
         shot("$name-used")

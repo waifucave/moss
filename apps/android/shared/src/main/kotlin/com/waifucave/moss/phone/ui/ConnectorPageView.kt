@@ -18,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -163,10 +165,11 @@ internal class OpenPage(height: Int, private val grew: () -> Unit, private val s
 /** A web view that knows when the person touched it or pressed a key in it. One press pays for one message. */
 internal class PressedWebView(val base: MutableContextWrapper) : WebView(base) {
     private var pressedAt = 0L
+    /** Touched, it has the keyboard as well: what one types next is for the page. Asked of Compose, which keeps the focus of the views in it. */
+    var takesKeys: () -> Unit = {}
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_UP) pressedAt = SystemClock.uptimeMillis()
-        // Touched, it has the keyboard as well: what one types next is for the page.
-        if (e.actionMasked == MotionEvent.ACTION_UP && !hasFocus()) requestFocus()
+        if (e.actionMasked == MotionEvent.ACTION_UP) post { if (!isFocused || rootView.findFocus() !== this) takesKeys() }
         return super.dispatchTouchEvent(e)
     }
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
@@ -231,8 +234,10 @@ internal fun ConnectorPageRow(sent: SentPage, ask: suspend (String) -> Boolean) 
         } else Box(Modifier.fillMaxWidth().height(page.height.dp).clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim().testTag("connector-page")) {
             page.web?.let { web ->
                 key(web) {
+                    val keys = remember { FocusRequester() }
+                    DisposableEffect(Unit) { web.takesKeys = { keys.requestFocus() }; onDispose { web.takesKeys = {} } }
                     AndroidView(factory = { at -> FrameLayout(at).also { (web.parent as? ViewGroup)?.removeView(web); web.base.baseContext = at; it.addView(web) } },
-                        onRelease = { it.removeView(web); web.base.baseContext = it.context.applicationContext }, modifier = Modifier.fillMaxSize())
+                        onRelease = { it.removeView(web); web.base.baseContext = it.context.applicationContext }, modifier = Modifier.focusRequester(keys).fillMaxSize())
                 }
             }
         }
