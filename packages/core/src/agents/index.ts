@@ -257,7 +257,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   const socketPath = o.socketPath;
   // Each agent's models: its plugin's declared list, and what a session of it reported (lane MS).
   const lists = new BackendModelLists({ home: o.home, userHome: o.userHome ?? homedir(), ...(o.log ? { log: o.log } : {}) });
-  let backends: () => AgentBackend[] = () => [];
+  let backends: (forId?: string) => AgentBackend[] = () => [];
   const manager: AgentManager = new AgentManager({
     home: o.home, computer: o.computer, host: o.host, approvals: o.approvals, tree: o.tree, fence: o.fence, clock: o.clock, tokens,
     ...(o.environments === undefined ? {} : { environments: o.environments }),
@@ -265,7 +265,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.readRules ? { readRules: o.readRules } : {}),
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
     ...(o.memoryFolder ? { memoryFolder: o.memoryFolder } : {}),
-    backends: () => backends(),
+    backends: (id) => backends(id),
     bridge: { ...bridgeCommand(), socketPath },
     ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),
     ...(o.judgeHere === undefined ? {} : { judgeHere: o.judgeHere }),
@@ -353,7 +353,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     backends = () => fixed;
   } else {
     const registry = o.registry;
-    backends = () => [...(registry ? cache.backends(registry, o.log) : []), ...core];
+    backends = (id) => [...(registry ? cache.backends(registry, o.log, id) : []), ...core];
   }
   const moss = bridgeMossParts(tokens, manager.bridgeHandlers());
   const peers = o.peers

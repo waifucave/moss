@@ -193,6 +193,27 @@ describe("a slow or failing thread", () => {
     expect(lines.filter((l) => l.includes(`working out the project's keys for ${cwd}`)).length).toBeGreaterThanOrEqual(2);
   }, 30_000);
 
+  test("simultaneous starts fill each folder's roots once, and a fresh start still asks for its own keys", async () => {
+    const root = temp(), a = repo(join(root, "first")), b = repo(join(root, "second"));
+    const mark = join(root, "starts");
+    setProjectKeysWorkerEntryForTests(fixture(root, `
+      import { appendFileSync } from "node:fs";
+      appendFileSync(${JSON.stringify(mark)}, "x");
+      await import(${JSON.stringify(REAL_WORKER)});
+    `));
+    await Promise.all([a, b, a, b, a, a, a, a, a, a].map(projectRootsOffLoop));
+    expect(readFileSync(mark, "utf8")).toBe("xx");
+    expect(await gitRunIn(root, () => {
+      for (const dir of [a, b]) expect([repoRootFor(dir), gitRootFor(dir)]).toEqual([dir, dir]);
+    })).toBe(false);
+    await projectKeysForStart(a);
+    expect(readFileSync(mark, "utf8")).toBe("xxx");
+    _clearRepoRootCacheForTests();
+    _clearGitRootCacheForTests();
+    await projectRootsOffLoop(a);
+    expect(readFileSync(mark, "utf8")).toBe("xxxx");
+  }, 30_000);
+
   test("a thread that dies once: a fresh one gives the right keys", async () => {
     const root = temp();
     const cwd = repo(join(root, "r"));

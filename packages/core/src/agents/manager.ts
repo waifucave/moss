@@ -187,8 +187,8 @@ export interface AgentManagerOptions {
   approvals: ApprovalBroker;
   tree: Pick<Tree, "resolve">;
   fence: Pick<Fence, "checkAgentRoot" | "policy" | "touches">;
-  /** The backends the plugins contribute (`agentBackends`); read at each start. */
-  backends: () => readonly AgentBackend[];
+  /** Read live. When looking up a single id, the source can leave out impossible matches. */
+  backends: (forId?: string) => readonly AgentBackend[];
   tokens: BridgeTokens;
   /** How an agent starts the bridge (`bridgeCommand()`), and where it finds the daemon. */
   bridge: { command: string; args: readonly string[]; socketPath: string; serverName?: string };
@@ -479,6 +479,8 @@ interface Entry extends ReadState, Waits {
   bridgeLink?: { connId: number; notify(method: string, params: unknown): void };
   /** The list changed and this agent takes it only by being opened again before its next turn. */
   toolsRestart?: boolean;
+  /** This turn already waited for the plugins while opening its agent. */
+  settledFor?: AbortSignal;
   /** The list changed and this agent takes it at its next session only: the names it had when the person was last told. */
   toolsUntold?: string[] | undefined;
   /** The agent has produced something in this session (text, a thought, a tool call, usage): its history exists, so a new
@@ -918,7 +920,7 @@ export class AgentManager {
    *  installed, and its folder is one it may work in, the bot's own work folder when none is named. Starts nothing. */
   async #lookHere(q: StartLook): Promise<StartPlace> {
     const here = this.#o.computer;
-    const backend = this.#o.backends().find((b) => b.id === q.backend);
+    const backend = this.#backend(q.backend);
     if (backend === undefined) throw new ContractError("not_installed", `${here} has no agent ${q.backend}; use one of ${this.#o.backends().map((b) => b.id).join(", ") || "another environment's"}`);
     if (backend.quirks.placement !== "local") throw new ContractError("refused", `${q.backend} runs in its vendor's cloud, which MOSS doesn't start yet; use another agent`);
     const d = await backend.detect().catch(() => undefined);
@@ -1231,7 +1233,7 @@ export class AgentManager {
     const held = req.held ?? (req.definition === undefined ? undefined : this.#o.pluginParts?.heldOf?.(req.definition));
     checkHeldStart(held, { backend: req.backend, ...(computer === this.#o.computer ? {} : { elsewhere: computer }) });
     if (computer !== this.#o.computer) return this.#startRemote(req, computer);
-    const backend = this.#o.backends().find((b) => b.id === req.backend);
+    const backend = this.#backend(req.backend);
     if (!backend) throw new ContractError("not_installed", `no agent backend named ${req.backend}`);
     // Spec §9.3 "Cloud placement": whether the stdio bridge reaches a cloud session, and what the root folder means
     // there, are settled before a cloud backend ships, by the agent suite's live gates. Until then it is listed, never
@@ -1480,7 +1482,7 @@ export class AgentManager {
 
   /** A member brief names its folder by model text. Check the same folder and backend rules on the environment that holds it. */
   async checkPeerMember(root: string, backend: string): Promise<void> {
-    if (this.#o.backends().find((b) => b.id === backend)?.userStartable === false) throw new ContractError("refused", "Choose a coding agent.");
+    if (this.#backend(backend)?.userStartable === false) throw new ContractError("refused", "Choose a coding agent.");
     const why = await botRootRefusalOnDiskAsync(this.#rootAsAsked(root), this.#o.userHome, hostOsOf());
     if (why) throw new ContractError("refused", `A project member works in a folder inside your home. ${why}`);
   }
@@ -1497,7 +1499,7 @@ export class AgentManager {
       this.#openedFor(o.id, device);
       return { rebound: true, pluginId: have.backend.pluginId };
     }
-    const backend = this.#o.backends().find((b) => b.id === o.backend);
+    const backend = this.#backend(o.backend);
     if (!backend) throw new ContractError("not_installed", `no agent backend named ${o.backend} on ${this.#o.computer}`);
     // A re-open goes on only with the plugin whose backend ran it, never another that took the id since (#233).
     if (o.pluginId !== undefined && o.pluginId !== backend.pluginId) {
@@ -1531,7 +1533,7 @@ export class AgentManager {
     const view = this.#o.host.get(id);
     const read = view === undefined ? undefined : readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (view?.backend === undefined || read?.kind !== "ok") return undefined;
-    return { backend: view.backend, name: (this.#o.backends().find((b) => b.id === view.backend) as { name?: string } | undefined)?.name ?? view.backend, ...(read.record.held === undefined ? {} : { held: true as const }), ...(read.record.folders === undefined ? {} : { folders: read.record.folders }), ...(read.record.agentSessionId === undefined ? {} : { agentSession: read.record.agentSessionId }) };
+    return { backend: view.backend, name: (this.#backend(view.backend) as { name?: string } | undefined)?.name ?? view.backend, ...(read.record.held === undefined ? {} : { held: true as const }), ...(read.record.folders === undefined ? {} : { folders: read.record.folders }), ...(read.record.agentSessionId === undefined ? {} : { agentSession: read.record.agentSessionId }) };
   }
 
   /** The switch of a move (moves.ts), once everything lies on the other side: the idle session's agent is stopped where it runs,
@@ -1578,7 +1580,7 @@ export class AgentManager {
   /** A session comes to this computer to stay: its agent must be one this computer has, and its folder one it may work in. Then
    *  its record is written; without the session itself nothing reads it. Throws the reason. */
   async takeRecord(id: string, r: HandedRecord, root: string): Promise<void> {
-    const backend = this.#o.backends().find((b) => b.id === r.backend);
+    const backend = this.#backend(r.backend);
     const name = (backend as { name?: string } | undefined)?.name ?? r.backend;
     const ours = backend !== undefined && ((backend as { bundled?: boolean }).bundled === true || (backend as { inProcess?: boolean }).inProcess === true);
     if (backend === undefined || (r.pluginId !== undefined ? r.pluginId !== backend.pluginId : !ours) || !(await backend.detect()).installed) throw new ContractError("refused", `Its agent (${name}) isn't on ${this.#o.computer}.`);
@@ -1618,7 +1620,7 @@ export class AgentManager {
     try {
       const root = homeTreePath({ userHome: await realpath(userHome), computer: this.#o.computer, dir: folder });
       if (root === undefined) throw new ContractError("refused", "This environment has no place for a chat's folder.");
-      const pluginId = this.#o.backends().find((b) => b.id === backend)?.pluginId;
+      const pluginId = this.#backend(backend)?.pluginId;
       await this.takeRecord(as, { backend, startedAt: this.#o.clock.now(), visual: true, ...(pluginId === undefined ? {} : { pluginId }) }, root);
       this.firstWords(as, first(folder));
       return { root, drop };
@@ -1723,7 +1725,7 @@ export class AgentManager {
     const live = e?.driver.session?.state();
     // A stopped agent a message would start again is checked the same way.
     const here = this.#o.host.get(id)?.computer === this.#o.computer;
-    const backend = e !== undefined ? e.backend : here && this.canResume(id) ? this.#o.backends().find((b) => b.id === this.#o.host.get(id)?.backend) : undefined;
+    const backend = e !== undefined ? e.backend : here && this.canResume(id) ? this.#backend(this.#o.host.get(id)?.backend) : undefined;
     if (backend === undefined || e?.peer !== undefined || (live !== undefined && live !== "failed" && live !== "stopped")) return undefined;
     // A detection that hangs never holds a send: past a few seconds the program counts as there and the send goes on.
     let timer: ReturnType<Clock["setTimeout"]> | undefined;
@@ -1731,6 +1733,10 @@ export class AgentManager {
     const d = await Promise.race([Promise.resolve().then(() => backend.detect()).catch(() => undefined), late]);
     if (timer !== undefined) this.#o.clock.clearTimeout(timer);
     return d !== undefined && !d.installed ? backend.id : undefined;
+  }
+
+  #backend(id: string | undefined): AgentBackend | undefined {
+    return id === undefined ? undefined : this.#o.backends(id).find(b => b.id === id);
   }
 
   /** The backend id a dormant agent waits for: its reattach found no plugin backend of that id on this computer and is
@@ -1741,7 +1747,7 @@ export class AgentManager {
     if (view === undefined || this.#entries.has(id)) return undefined;
     const now = this.#o.host.get(id);
     if (now === undefined || now.status === "stopped" || now.status === "failed" || !view.backend) return undefined;
-    return this.#o.backends().some((b) => b.id === view.backend) ? undefined : view.backend;
+    return this.#backend(view.backend) !== undefined ? undefined : view.backend;
   }
 
   /** The backends may have changed (a plugin registered or removed one): each session that waits for its backend or its
@@ -1793,7 +1799,7 @@ export class AgentManager {
     // in the first turn) has no agent session id to resume: it reattaches all the same, and its next turn starts the
     // agent new, as that first turn would have.
     const resume = daemon.agentSessionId === undefined ? undefined : { agentSessionId: daemon.agentSessionId };
-    const backend = this.#o.backends().find((b) => b.id === view.backend);
+    const backend = this.#backend(view.backend);
     if (!backend) {
       // A plugin's backend may register after this pass: tried again when the backends change.
       this.#retryReattachLater(view);
@@ -2004,6 +2010,7 @@ export class AgentManager {
       },
       // A raise of the session's own level that waited for the running turn takes effect as it ends.
       turnEnded: () => {
+        delete entry.settledFor;
         if (entry.bot === undefined) void this.points?.settle(id, entry.rootPath);
         if (entry.heldBack === undefined) return;
         entry.heldBack = undefined;
@@ -2051,7 +2058,8 @@ export class AgentManager {
         await this.#hold(entry).catch(() => {});
         // The plugins as they are now: a change made a moment ago (an install the debounce has not reported yet, a server still
         // listing its tools) is in the list this turn starts with, whatever the watchers have said.
-        await (this.#o.pluginTools?.settled?.(MCP_SETTLE_WAIT_MS) ?? Promise.resolve()).catch(() => {});
+        if (entry.settledFor === undefined || entry.settledFor !== entry.driver.currentSignal()) await this.#settleTools();
+        delete entry.settledFor;
         await this.#refreshing.then(() => this.#syncTools(entry)).catch(() => {});
         // (What it has begun by itself is in the process that runs now: that one isn't replaced before it is done.)
         const goesOn = lateResultsOf(session)?.hasLate() === true;
@@ -2572,6 +2580,10 @@ export class AgentManager {
     }
   }
 
+  async #settleTools(): Promise<void> {
+    await this.#o.pluginTools?.settled?.(MCP_SETTLE_WAIT_MS).catch(() => {});
+  }
+
   async #startAgentTimed(e: Entry, reattach: { agentSessionId: string } | undefined, t: StepTimer, warm: boolean): Promise<AgentSession> {
     const { admitted, detected } = await this.#admit(e, t, warm);
     // It begins as a copy of another session (beside.ts), until it has one of its own.
@@ -2584,6 +2596,18 @@ export class AgentManager {
     // Each one left out is logged; the skills and agent definitions are placed as before.
     if (parts.hooks.length > 0) this.#o.log?.(`[agents] ${e.id}: ${parts.hooks.length} plugin command hook(s) not placed (${parts.hooks.map((h) => `${h.pluginId}/${h.id}`).join(", ")}): a hook runs only under its plugin's fence, which an agent backend can't give it yet`);
     e.parts = this.#partsFor(e, parts);
+    // At a cold start the tool list is still arriving. Waiting only after opening the
+    // runtime meant throwing it away and opening a second one for the very first prompt.
+    // Use this turn's wait while finding its memory folder. The live comparison just
+    // before the prompt still catches changes that arrive during the open.
+    const turn = e.driver.currentSignal();
+    const cold = !warm && e.session === undefined && e.bot === undefined && e.backend.id === MOSS_CODE_ID && turn !== undefined;
+    if (cold) {
+      await this.#hold(e, turn).catch(() => {});
+      [e.memory] = await Promise.all([this.#memoryOf(e), this.#settleTools()]);
+      e.settledFor = turn;
+      t.mark("memory and tools");
+    }
     // The same list `bridge.tools` answers, so a session started now holds what a running one is told of (`refreshBridgeTools`).
     e.personQuestions = this.#personQuestionsOf(e);
     const view = await this.#bridgeView(e);
@@ -2594,7 +2618,7 @@ export class AgentManager {
     e.toolsRestart = false;
     e.toolsUntold = undefined;
     const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
-    e.memory = await this.#memoryOf(e);
+    if (!cold) e.memory = await this.#memoryOf(e);
     const door = instructionDoorOf(e.backend.id, e.backend.quirks);
     const coordinating = projectLead(this.#o.host.get(e.id));
     const spec: AcpStartSpec = {
@@ -3187,7 +3211,7 @@ export class AgentManager {
    *  backend follows the level (`agentStartPolicy`). */
   async isContainedBackend(backend: string): Promise<boolean> {
     if (!RESERVED_BACKEND_IDS.has(backend)) return false;
-    const b = this.#o.backends().find((x) => x.id === backend);
+    const b = this.#backend(backend);
     if (b === undefined || b.quirks.placement !== "local") return false;
     const d = await b.detect().catch(() => undefined);
     return d !== undefined && d.installed && d.identityOk && d.versionOk && d.sandboxed;
@@ -3408,7 +3432,7 @@ export class AgentManager {
     const host = this.#o.host as SessionHost & Partial<Pick<DurableSessionHost, "canResume">>;
     const view = this.#remote.has(sessionId) ? undefined : host.get(sessionId);
     if (view === undefined || host.canResume?.(sessionId) !== true) return undefined;
-    const backend = this.#o.backends().find((b) => b.id === view.backend);
+    const backend = this.#backend(view.backend);
     const read = readAgentRecordFully(this.#o.home, sessionId, this.#o.readRecord);
     if (backend === undefined || read.kind !== "ok" || read.record.computer !== this.#o.computer) return undefined;
     return { id: sessionId, backend, daemon: read.record, ...(view.model === undefined ? {} : { model: view.model }), ...(view.bot === undefined ? {} : { bot: view.bot }) };
@@ -3450,7 +3474,7 @@ export class AgentManager {
     }
     const r = this.#remote.get(sessionId);
     // The same agent here has the same usual place.
-    const usual = r === undefined || r.bot !== undefined ? undefined : this.#o.backends().find((b) => b.id === r.backend)?.compactsAt;
+    const usual = r === undefined || r.bot !== undefined ? undefined : this.#backend(r.backend)?.compactsAt;
     const window = usual === undefined ? undefined : this.windowOf(sessionId);
     if (r === undefined || usual === undefined || window === undefined) return undefined;
     const size = r.daemon.compactSize ?? (r.daemon.compactAt === undefined ? undefined : sizeOfShare(window, r.daemon.compactAt));
