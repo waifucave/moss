@@ -19,6 +19,8 @@ const site = "http://127.0.0.1:4178/";
 const browser = await chromium.launch();
 const errors = [];
 const page = await browser.newPage({ viewport: { width: 1728, height: 1000 }, colorScheme: "light" });
+// A size that settles a frame later is a notice of the browser's, no error: the server's own error window would stand over the page for it.
+await page.addInitScript(() => window.addEventListener("error", (e) => { if (e.message.startsWith("ResizeObserver loop")) e.stopImmediatePropagation(); }, true));
 page.on("pageerror", (e) => errors.push(`${e.message}`));
 page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
 const mac = () => page.frames().find((f) => f.url().endsWith("/app"));
