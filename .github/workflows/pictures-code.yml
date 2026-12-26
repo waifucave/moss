@@ -67,7 +67,7 @@ on:
       workday:
         description: "With walk_only, check outcomes in the window and after restarts (off keeps the original walk)"
         type: choice
-        options: ["off", all, turns, workspace, organize, recovery]
+        options: ["off", all, turns, workspace, organize, recovery, restarts]
         default: "off"
       walk_on:
         description: "The walk's system"
@@ -327,7 +327,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.workday == 'all' && '["turns","workspace","organize","recovery"]' || inputs.workday && inputs.workday != 'off' && format('["{0}"]', inputs.workday) || '["morning","several","breaks"]') }}
+        part: ${{ fromJSON(inputs.workday == 'restarts' && '["app","engine"]' || inputs.workday == 'all' && '["turns","workspace","organize","recovery"]' || inputs.workday && inputs.workday != 'off' && format('["{0}"]', inputs.workday) || '["morning","several","breaks"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
@@ -402,7 +402,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.workday == 'all' && '["turns","workspace","organize","recovery"]' || inputs.workday && inputs.workday != 'off' && format('["{0}"]', inputs.workday) || '["morning","several","breaks"]') }}
+        part: ${{ fromJSON(inputs.workday == 'restarts' && '["app","engine"]' || inputs.workday == 'all' && '["turns","workspace","organize","recovery"]' || inputs.workday && inputs.workday != 'off' && format('["{0}"]', inputs.workday) || '["morning","several","breaks"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"

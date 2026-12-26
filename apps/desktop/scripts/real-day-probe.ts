@@ -59,6 +59,9 @@ export async function run(ctx: Day): Promise<void> {
   git("init", "-b", "main"); git("add", "."); git("commit", "-m", "Orchard");
   git("checkout", "-b", "fix/cart-total");
   git("remote", "add", "origin", "https://github.com/example-shop/web-app.git");
+  // The PR stand-in represents a pushed branch. Give the fixture its tracking refs locally, without a fetch or push.
+  git("update-ref", "refs/remotes/origin/main", "main");
+  git("update-ref", "refs/remotes/origin/fix/cart-total", "HEAD");
   const seam = (name: string, text: string) => {
     const path = JSON.parse(process.env.PROBE_APP_ENV!.replaceAll("@ROOT@", ctx.root.replaceAll("\\", "/")))[`MOSS_TEST_${name}`];
     if (!path) throw new Error(`Missing acceptance input ${name}`);
@@ -94,7 +97,10 @@ export async function run(ctx: Day): Promise<void> {
     catch (e) { if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e; }
   });
   let doc = "";
-  const page = async <T>(js: string) => await cdp.evaluate(doc, js) as T;
+  const page = async <T>(js: string) => {
+    if (!cdp.frames.has(doc)) await findWindow();
+    return await cdp.evaluate(doc, js) as T;
+  };
   const shown = (sel: string, text = "") => page<boolean>(`[...document.querySelectorAll(${J(sel)})].some(e=>e.getClientRects().length && e.getBoundingClientRect().width && (e.innerText || e.getAttribute('aria-label') || '').includes(${J(text)}))`).catch(() => false);
   const see = (sel: string, text = "", ms?: number) => until(`${sel} ${text}`, () => shown(sel, text), ms);
   const value = (sel: string) => page<string | undefined>(`document.querySelector(${J(sel)})?.value`);
@@ -102,6 +108,7 @@ export async function run(ctx: Day): Promise<void> {
   const press = async (sel: string, text?: string) => {
     // Buttons can trade places while a turn ends or a tab opens. One press, once the intended control is in place.
     const at = await until(`${sel} ${text ?? ""}`, async () => {
+      if (!cdp.frames.has(doc)) await findWindow();
       const a = await cdp.centerOf(doc, sel, text).catch(() => undefined);
       if (!a) return;
       await sleep(60);
@@ -131,13 +138,13 @@ export async function run(ctx: Day): Promise<void> {
     await until("window key", async () => count() > before, 10_000);
     await key(k, k === "Enter" ? 13 : k.toUpperCase().charCodeAt(0), mod ? process.platform === "darwin" ? 4 : 2 : 0, k === "Enter" ? "\r" : k);
   };
-  const findWindow = async () => {
+  const findWindow = async (): Promise<void> => {
     doc = await until("window", async () => {
       for (const d of await cdp.documents()) {
         const at = await cdp.centerOf(d.session, "[data-moss-welcome=skip]").catch(() => undefined);
         if (at) { await cdp.click(d.session, at.x, at.y); return undefined; }
       }
-      for (const d of await cdp.documents()) if (await cdp.evaluate(d.session, "!!document.querySelector('.cl-sidebar__action')").catch(() => false)) return d.session;
+      for (const d of await cdp.documents()) if (await cdp.evaluate(d.session, "!!document.querySelector('.cl-sidebar__action') && !window.__mossLeaving").catch(() => false)) return d.session;
     }, 90_000);
     const code = ".cl-sidebar__switch-option[aria-pressed=false][aria-label^=Code]";
     if (await shown(code)) await press(code);
@@ -231,6 +238,7 @@ export async function run(ctx: Day): Promise<void> {
     else if (part === "workspace") await workspace();
     else if (part === "organize") await organize();
     else if (part === "recovery") await recovery();
+    else if (part === "engine" || part === "app") await interruptions(part);
     else throw new Error("Unknown part");
     console.log(`DAY ${part}: ${passed}/${total} held`);
     if (passed !== total) throw new Error(`${total - passed} workday checks failed`);
@@ -455,6 +463,85 @@ export async function run(ctx: Day): Promise<void> {
     await row("pause", "Pause the routine", "The menu now offers Resume", async () => {
       await press(".cv-routine .cv-start__icon"); await press(menu, "Pause"); await see(".cv-routine", "Paused");
       await press(".cv-routine .cv-start__icon"); await see(menu, "Resume");
+    });
+  }
+
+  /** Each interruption uses its own conversation. Never let a question left open in one answer for another. */
+  async function interruptions(which: "app" | "engine") {
+    const resume = async (id: string) => {
+      await restart(which);
+      await until("same session after restart", async () => await current() === id, 60_000);
+      await see(box);
+    };
+    const prepare = async () => { const id = await start(first); await open(id); await done(firstReply); return id; };
+    const before = async (id: string, label: string) => {
+      await picture(id + "-before");
+      await resume(label);
+    };
+    await row("unsent", "Restart the " + which + " before sending a first message", "The chosen folder and words stay together", async () => {
+      await press(".cl-sidebar__action", "New session"); await press("[data-start=folder]"); await press(menu, "Open a folder");
+      await see("[data-start=folder]", "orchard"); await write(".cv-start__field", draft);
+      await restart(which); await see("[data-start=folder]", "orchard"); await holds(".cv-start__field", draft);
+    });
+    for (const [id, prompt, selector] of [
+      ["question", choose, ".cl-conv-ask__option"], ["plan", plan, ".cl-conv-plan__text"], ["approval", modify, ".cl-conv__unit[data-pending]"],
+    ] as const) {
+      await row(id, "Restart the " + which + " with a pending " + id, "No unapproved change, no stale decision, a usable conversation", async () => {
+        const session = await prepare(); await ask(prompt); await see(selector, "", 60_000);
+        await before(id, session); await see(".cl-conv-user", prompt);
+        if (existsSync(join(root, "count.txt"))) throw new Error("The unapproved file appeared");
+        const state = await rpc.request<{ session: { needsYou?: { cards: number; questions: number } } }>("session.get", { id: session });
+        const needs = state.session.needsYou;
+        if (needs && needs.cards + needs.questions > 0) {
+          await see(selector);
+          if (id === "approval") await allow();
+          else if (id === "plan") await press(".cl-conv-plan button", "Start");
+          else await press(selector, "Willow");
+          await done(id === "approval" ? report : id === "plan" ? "Starting with two boxes." : "One basket reserved.");
+        } else {
+          await until("no pending control", async () => !(await shown(selector)) && !(await shown(stop)));
+          await ask(again); await done("Ready for picking.");
+        }
+      });
+    }
+    await row("queue", "Restart the " + which + " with a queued message and another draft", "The draft is intact and the waiting message is accounted for once", async () => {
+      const session = await prepare(); await ask(job); await see(stop); await write(box, queued); await input("Enter", true);
+      await see(".cl-composer__waits", queued); await holds(box, ""); await write(box, draft);
+      await before("queue", session); await holds(box, draft);
+      await until("one queued or delivered message", async () => await page<number>(`[...document.querySelectorAll('.cl-composer__waits-text,.cl-conv-user__bubble')].filter(e => e.innerText.trim() === ${J(queued)}).length`) === 1);
+    });
+    await row("tasks", "Restart the " + which + " during background work", "The command stays in its history and the tasks view agrees with the engine", async () => {
+      const session = await prepare(); await ask("Run the timer");
+      await until("timer or approval", async () => await shown(".cl-conv-tools__live") || await shown(".cl-conv__unit[data-pending]"), 60_000);
+      if (await shown(".cl-conv__unit[data-pending]")) await allow();
+      await press(".cl-conv-tools__live"); await see(".cl-tasks__card[data-open]");
+      await before("tasks", session); await see(".cl-conv-user", "Run the timer");
+      const tasks = await rpc.request<{ running: number }>("session.tasks", { id: session });
+      await see(".cl-tasks");
+      await until("the live command count", async () => await page<number>("document.querySelectorAll('.cl-tasks__card[data-status=running]').length") === tasks.running);
+    });
+    await row("helper", "Restart the " + which + " while a helper works", "Its request stays in the conversation and the next instruction can run", async () => {
+      const session = await prepare(); await ask("Ask a helper");
+      await until("helper started", async () => model.asked().some((m) => m.kind === "turn" && m.said === "Check for windfalls"));
+      await before("helper", session); await see(".cl-conv-user", "Ask a helper");
+      await until("end of turn", async () => !(await shown(stop)), 60_000); await ask(again); await done("Ready for picking.");
+    });
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<title>Pear calendar</title>September", { headers: { "content-type": "text/html" } }) });
+    try {
+      await row("panels", "Restart the " + which + " with Files, Changes, Terminal and a local page open", "The tabs and browser title return, with the disk change intact", async () => {
+        const session = await prepare(); await panel("files"); await press(".cl-files__row", "crates.txt"); await see(".cl-files__viewer", "twelve");
+        writeFileSync(crate, "fifteen\n"); await panel("diff"); await see(".cl-diff", "fifteen");
+        await panel("terminal"); await see(".cl-term__screen"); await panel("browser");
+        await write(".cl-browser__address", `http://127.0.0.1:${server.port}/`); await key("Enter", 13, 0, "\r"); await see("[data-panel-tab]", "Pear calendar");
+        await before("panels", session); await see("[data-panel-tab]", "Pear calendar");
+        for (const name of ["Files", "Changes", "Terminal", "Browser"]) await see(`[data-panel-type="${name}"]`);
+        if (readFileSync(crate, "utf8") !== "fifteen\n") throw new Error("The disk edit changed");
+      });
+    } finally { void server.stop(true); }
+    await row("branch", "Restart the " + which + " after branching from an answer", "The new conversation still has the answer and its own draft", async () => {
+      const original = await prepare(); await press("[data-beside=branch]"); await press(".cl-branch__place[data-place=folder]");
+      const fork = await until("new branch", async () => { const id = await current(); return id && id !== original ? id : undefined; }, 60_000);
+      await see(answer, firstReply); await write(box, draft); await before("branch", fork); await see(answer, firstReply); await holds(box, draft);
     });
   }
 
