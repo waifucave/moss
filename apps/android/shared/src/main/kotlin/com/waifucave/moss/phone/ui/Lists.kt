@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.CodeEnvironment
+import com.waifucave.moss.phone.model.CodePage
 import com.waifucave.moss.phone.model.projectGroups
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -687,6 +688,7 @@ fun SessionsScreen(
     var restoreFailed by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
     var library by remember { mutableStateOf(false) }
+    var workspace by remember { mutableStateOf<CodePage?>(null) }
     if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         LibraryScreen(client) { library = false }
     }
@@ -715,6 +717,17 @@ fun SessionsScreen(
     val reconnecting = LocalReconnecting.current
 
     val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
+    workspace?.let { destination ->
+        BottomSheet(destination.title, "workspace-" + destination.name, { workspace = null }) {
+            WorkspacePage(destination, model, null, { id ->
+                model.rows.firstOrNull { it.id == id }?.let { row ->
+                    workspace = null
+                    scope.launch { drawer.close() }
+                    onOpen(row)
+                }
+            }, null) { workspace = null }
+        }
+    }
     LaunchedEffect(drawer.isOpen, client, model.connection) {
         if (drawer.isOpen && client != null) try { val directory = client.codeDirectory(); hosts = directory.environments; details = directory.details }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { hosts = emptyList() }
@@ -745,6 +758,10 @@ fun SessionsScreen(
                                     DropdownMenuItem({ Text("New session") }, { more = false; scope.launch { drawer.close() }; onNew() })
                                     if (onNewProject != null) DropdownMenuItem({ Text("New project") }, { more = false; onNewProject() })
                                     DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
+                                    HorizontalDivider()
+                                    listOf(CodePage.Projects, CodePage.Routines, CodePage.Memory).forEach { page ->
+                                        DropdownMenuItem({ Text(page.title) }, { more = false; workspace = page })
+                                    }
                                     HorizontalDivider()
                                     listOf("Priority", "By folder", "By label", "By time").forEach { sort ->
                                         DropdownMenuItem({ Text(sort) }, { more = false; order = sort },

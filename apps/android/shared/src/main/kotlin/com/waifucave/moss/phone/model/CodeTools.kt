@@ -29,6 +29,7 @@ data class DevServer(val title: String, val url: String, val inside: Boolean)
 data class DevServers(val servers: List<DevServer>, val notice: String?)
 
 enum class CodePage(val title: String) {
+    Projects("Projects"), MoveProject("Move to project"), Routines("Coding routines"), Memory("Instructions and memory"),
     Export("Export session"), Turns("Answers"), Transcript("Transcript"), Label("Session label"), Icon("Session icon"),
     Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
     Rewind("Restore files"), Browser("Browser"), Help("Commands"), Copy("Copy last answer"),
@@ -45,7 +46,37 @@ data class ChangeOverview(val repo: String?, val base: String?, val branch: Stri
 
 data class PhoneControls(val features: Set<String> = emptySet(), val privateChats: Set<String> = emptySet())
 
+data class ProjectInfo(val id: String, val name: String, val computer: String, val root: String, val pinned: Boolean = false,
+    val finished: Boolean = false, val offline: Boolean = false, val goal: String = "", val instructions: String = "",
+    val folders: List<String> = emptyList(), val icon: String? = null, val colour: String? = null, val last: Long = 0)
+data class ProjectMember(val id: String, val title: String, val status: String, val computer: String, val attention: Boolean)
+data class ProjectContent(val project: ProjectInfo, val members: List<ProjectMember>, val suggestions: List<Pair<String, String>>, val looking: Boolean)
+data class ProjectNote(val project: String, val name: String, val file: String?, val notes: List<String>)
+data class CodingRoutine(val id: String?, val computer: String, val name: String, val schedule: String, val root: String,
+    val backend: String, val model: String? = null, val effort: String? = null, val instructions: String = "",
+    val paused: Boolean = false, val running: String? = null, val offline: Boolean = false, val next: Long? = null, val needsYou: Boolean = false)
+data class CodingRoutines(val rows: List<CodingRoutine>, val away: List<String>)
+data class CodingRun(val id: String, val at: Long, val outcome: String, val summary: String?)
+data class CodingRuns(val routine: CodingRoutine, val runs: List<CodingRun>)
+
 interface CodeTools {
+    suspend fun projects(): List<ProjectInfo>
+    suspend fun project(id: String): ProjectContent
+    suspend fun saveProject(before: ProjectInfo, after: ProjectInfo)
+    suspend fun moveToProject(session: String, project: String?)
+    suspend fun openMember(project: String, session: String)
+    suspend fun tellProject(id: String, text: String, message: String): Pair<Long, List<String>>
+    suspend fun notes(): List<ProjectNote>
+    suspend fun note(project: String?, name: String?): String
+    suspend fun saveNote(project: String?, name: String?, text: String?)
+    suspend fun routines(): CodingRoutines
+    suspend fun routine(row: CodingRoutine): CodingRuns
+    suspend fun saveRoutine(row: CodingRoutine)
+    suspend fun pauseRoutine(row: CodingRoutine, paused: Boolean)
+    suspend fun runRoutine(row: CodingRoutine): String
+    suspend fun openRun(computer: String, session: String)
+    suspend fun stopRoutine(row: CodingRoutine)
+    suspend fun deleteRoutine(row: CodingRoutine)
     val controls: kotlinx.coroutines.flow.StateFlow<PhoneControls>
     suspend fun startPrivate(computer: String, model: String?, effort: String?): String
     suspend fun closePrivate(id: String)

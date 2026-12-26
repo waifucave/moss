@@ -250,6 +250,87 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         }, o["cursor"].str(), o["asking"].bool() == true)
     }
 
+    private fun projectOf(o: JsonElement?) = ProjectInfo(requireNotNull(o["id"].str()), clean(requireNotNull(o["name"].str())),
+        clean(o["computer"].str().orEmpty()), clean(o["root"].str().orEmpty()), o["pinned"].bool() == true,
+        o["finishedAt"].long() != null, o["offline"].bool() == true, clean(o["goal"].str().orEmpty()), clean(o["instructions"].str().orEmpty()),
+        o["folders"].arr().mapNotNull { it.str()?.let(clean) }, o["icon"].str(), o["colour"].str(), o["state"]["lastAt"].long() ?: o["updatedAt"].long() ?: 0)
+    override suspend fun projects() = call("projects.list", p())["projects"].arr().map(::projectOf)
+    override suspend fun project(id: String): ProjectContent {
+        val o = call("projects.get", p("id" to id))
+        return ProjectContent(projectOf(o["project"]), o["sessions"].arr().mapNotNull {
+            ProjectMember(it["id"].str() ?: return@mapNotNull null, clean(it["title"].str() ?: "Untitled"),
+                clean(it["status"].str().orEmpty()), clean(it["computer"].str().orEmpty()),
+                (it["needsYou"]["cards"].long() ?: 0) + (it["needsYou"]["questions"].long() ?: 0) > 0)
+        }, o["suggestions"].arr().mapNotNull { s -> clean(s["title"].str() ?: return@mapNotNull null) to clean(s["text"].str() ?: return@mapNotNull null) },
+            o["looking"].bool() == true)
+    }
+    override suspend fun saveProject(before: ProjectInfo, after: ProjectInfo) {
+        val patch = buildMap<String, JsonElement> {
+            if (before.name != after.name) put("name", JsonPrimitive(after.name))
+            if (before.goal != after.goal) put("goal", JsonPrimitive(after.goal.ifBlank { null }))
+            if (before.instructions != after.instructions) put("instructions", JsonPrimitive(after.instructions.ifBlank { null }))
+            if (before.colour != after.colour) put("colour", JsonPrimitive(after.colour))
+            if (before.icon != after.icon) put("icon", JsonPrimitive(after.icon))
+            if (before.folders != after.folders) put("folders", JsonArray(after.folders.map { JsonPrimitive(it) }))
+            if (before.pinned != after.pinned) put("pinned", JsonPrimitive(after.pinned))
+        }
+        check(call("projects.edit", p("id" to before.id, "patch" to JsonObject(patch)))["ok"].bool() == true)
+    }
+    override suspend fun moveToProject(session: String, project: String?) {
+        check(call("projects.moveSession", p("session" to session, "project" to JsonPrimitive(project)))["ok"].bool() == true)
+    }
+    override suspend fun openMember(project: String, session: String) {
+        check(call("projects.openSession", p("project" to project, "session" to session))["ok"].bool() == true)
+    }
+    override suspend fun tellProject(id: String, text: String, message: String): Pair<Long, List<String>> {
+        val o = call("projects.tell", p("id" to id, "text" to text, "clientMessageId" to message))
+        return requireNotNull(o["told"].long()) to o["missed"].arr().map { m ->
+            clean(listOfNotNull(m["title"].str(), m["environment"].str(), m["words"].str() ?: m["why"].str()).joinToString(" · "))
+        }
+    }
+    override suspend fun notes() = call("coding.list", p())["projects"].arr().mapNotNull { row ->
+        ProjectNote(row["project"].str() ?: return@mapNotNull null, clean(row["name"].str().orEmpty()), row["file"].str()?.let(clean),
+            row["notes"].arr().mapNotNull { it.str()?.let(clean) })
+    }
+    override suspend fun note(project: String?, name: String?) =
+        clean(requireNotNull(call("coding.get", p("project" to project, "note" to name))["text"].str()))
+    override suspend fun saveNote(project: String?, name: String?, text: String?) {
+        check(call("coding.set", p("project" to project, "note" to name, "text" to JsonPrimitive(text)))["ok"].bool() == true)
+    }
+    private fun routineOf(o: JsonElement?) = CodingRoutine(requireNotNull(o["id"].str()), clean(requireNotNull(o["computer"].str())),
+        clean(o["name"].str().orEmpty()), clean(o["schedule"].str().orEmpty()), clean(o["root"].str().orEmpty()),
+        clean(o["backend"].str().orEmpty()), o["model"].str()?.let(clean), o["effort"].str()?.let(clean), paused = o["state"].str() == "paused",
+        running = o["running"].str(), offline = o["offline"].bool() == true, next = o["nextRunAt"].long(), needsYou = o["needsYou"].bool() == true)
+    override suspend fun routines(): CodingRoutines {
+        val o = call("coderoutines.list", p())
+        return CodingRoutines(o["routines"].arr().map(::routineOf), o["away"].arr().mapNotNull { it.str()?.let(clean) })
+    }
+    private fun routineKey(row: CodingRoutine) = p("computer" to row.computer, "id" to requireNotNull(row.id))
+    override suspend fun routine(row: CodingRoutine): CodingRuns {
+        val o = call("coderoutines.get", routineKey(row))
+        return CodingRuns(routineOf(o["routine"]).copy(instructions = clean(requireNotNull(o["instructions"].str()))),
+            o["runs"].arr().mapNotNull { r -> CodingRun(r["session"].str() ?: return@mapNotNull null, r["startedAt"].long() ?: 0,
+                clean(r["outcome"].str().orEmpty()), r["summary"].str()?.let(clean)) })
+    }
+    override suspend fun saveRoutine(row: CodingRoutine) {
+        val details = p("name" to row.name, "schedule" to row.schedule, "instructions" to row.instructions, "root" to row.root,
+            "backend" to row.backend, "model" to if (row.id == null) row.model else JsonPrimitive(row.model),
+            "effort" to if (row.id == null) row.effort else JsonPrimitive(row.effort))
+        val answer = if (row.id == null) call("coderoutines.create", JsonObject(details + ("computer" to JsonPrimitive(row.computer))))
+            else call("coderoutines.edit", p("computer" to row.computer, "id" to row.id, "patch" to details))
+        check(answer["routine"]["id"].str() != null)
+    }
+    override suspend fun pauseRoutine(row: CodingRoutine, paused: Boolean) {
+        val answer = call("coderoutines.edit", p("computer" to row.computer, "id" to row.id, "patch" to p("paused" to paused)))
+        check(answer["routine"]["state"].str() == if (paused) "paused" else "active")
+    }
+    override suspend fun runRoutine(row: CodingRoutine) = requireNotNull(call("coderoutines.runNow", routineKey(row))["session"].str())
+    override suspend fun openRun(computer: String, session: String) {
+        check(call("coderoutines.openRun", p("computer" to computer, "session" to session))["ok"].bool() == true)
+    }
+    override suspend fun stopRoutine(row: CodingRoutine) { check(call("coderoutines.stop", routineKey(row))["ok"].bool() == true) }
+    override suspend fun deleteRoutine(row: CodingRoutine) { check(call("coderoutines.delete", routineKey(row))["ok"].bool() == true) }
+
     private fun folder(o: JsonElement?): CodeFolder? {
         val root = o["root"].str() ?: return null
         return CodeFolder(root, clean(o["name"].str() ?: root), o["branch"].str()?.let(clean))

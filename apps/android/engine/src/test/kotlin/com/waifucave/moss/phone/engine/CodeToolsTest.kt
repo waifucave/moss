@@ -52,6 +52,26 @@ class CodeToolsTest {
         calls.markSeen("s", file.sourcePath, requireNotNull(file.mark), true)
     }
 
+    @Test fun editsCarryOnlyChangedFieldsAndRunsStayOnTheNamedEnvironment() = runBlocking {
+        val calls = EngineCalls({ method, p ->
+            when (method) {
+                "projects.edit" -> {
+                    assertEquals("""{"goal":"Ship","pinned":true}""", p["patch"].toString())
+                    Decode.parse("""{"ok":true}""")
+                }
+                "coderoutines.runNow" -> {
+                    assertEquals("Laptop", p["computer"].str())
+                    assertEquals("r_morning", p["id"].str())
+                    Decode.parse("""{"session":"c9"}""")
+                }
+                else -> error(method)
+            }
+        }) { it }
+        val project = ProjectInfo("c1", "Notes", "Studio", "home/Studio/notes")
+        calls.saveProject(project, project.copy(goal = "Ship", pinned = true))
+        assertEquals("c9", calls.runRoutine(CodingRoutine("r_morning", "Laptop", "Morning", "0 9 * * *", "home/Laptop/notes", "moss-code")))
+    }
+
     @Test fun chooseAnEnvironmentAndStartOnABranchThere() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("Studio", p["computer"].str())

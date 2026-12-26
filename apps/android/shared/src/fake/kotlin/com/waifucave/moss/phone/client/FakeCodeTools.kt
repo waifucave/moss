@@ -3,6 +3,31 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.*
 
 class FakeCodeTools : CodeTools {
+    val projectRows = mutableMapOf("c1" to ProjectInfo("c1", "Garden", "Studio", "home/Studio/Garden"))
+    val memberships = mutableMapOf<String, String?>()
+    override suspend fun projects() = projectRows.values.toList()
+    override suspend fun project(id: String) = ProjectContent(projectRows.getValue(id), listOf(ProjectMember("c2", "Review", "ready", "Studio", false)),
+        listOf("Review the plan" to "Review the plan and list open questions."), false)
+    override suspend fun saveProject(before: ProjectInfo, after: ProjectInfo) { projectRows[before.id] = after }
+    override suspend fun moveToProject(session: String, project: String?) { memberships[session] = project }
+    override suspend fun openMember(project: String, session: String) { require(project in projectRows) }
+    override suspend fun tellProject(id: String, text: String, message: String) = 2L to emptyList<String>()
+    private val texts = mutableMapOf<Pair<String?, String?>, String>()
+    override suspend fun notes() = listOf(ProjectNote("Garden", "Garden", "MOSS.md", texts.keys.filter { it.first == "Garden" }.mapNotNull { it.second }))
+    override suspend fun note(project: String?, name: String?) = texts[project to name].orEmpty()
+    override suspend fun saveNote(project: String?, name: String?, text: String?) {
+        if (text == null) texts.remove(project to name) else texts[project to name] = text
+    }
+    private val schedules = mutableMapOf<String, CodingRoutine>()
+    override suspend fun routines() = CodingRoutines(schedules.values.toList(), emptyList())
+    override suspend fun routine(row: CodingRoutine) = CodingRuns(schedules.getValue(requireNotNull(row.id)), emptyList())
+    override suspend fun saveRoutine(row: CodingRoutine) { val id = row.id ?: java.util.UUID.randomUUID().toString(); schedules[id] = row.copy(id = id) }
+    override suspend fun pauseRoutine(row: CodingRoutine, paused: Boolean) = saveRoutine(row.copy(paused = paused))
+    override suspend fun runRoutine(row: CodingRoutine): String { saveRoutine(row.copy(running = "c1")); return "c1" }
+    override suspend fun openRun(computer: String, session: String) {}
+    override suspend fun stopRoutine(row: CodingRoutine) = saveRoutine(row.copy(running = null))
+    override suspend fun deleteRoutine(row: CodingRoutine) { schedules.remove(row.id) }
+
     override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview")))
     var privateStart: suspend (String, String?, String?) -> String = { _, _, _ -> error("No linked environment") }
     var privateClose: (String) -> Unit = {}
