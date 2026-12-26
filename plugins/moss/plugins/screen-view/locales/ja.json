@@ -1,0 +1,26 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.screen-view.ui.screen": "画面",
+    "moss.screen-view.ui.remoteScreensArenTAvailableHere": "ここでは他の環境の画面を見られません。",
+    "moss.screen-view.ui.itIsInTheSmallWindowNow": "現在、小窓に表示しています。",
+    "moss.screen-view.ui.readingYourEnvironments": "環境を読み込み中…",
+    "moss.screen-view.ui.youHaveNoOtherEnvironmentToWatch": "表示できる他の環境はありません。",
+    "moss.screen-view.ui.yourEnvironments": "自分の環境",
+    "moss.screen-view.ui.off": "オフ",
+    "moss.screen-view.ui.noDisplay": "ディスプレイなし",
+    "moss.screen-view.ui.opening": "開いています…",
+    "moss.screen-view.ui.tryAgain": "再試行",
+    "moss.screen-view.ui.waitingForTheFirstPicture": "最初の映像を待っています…",
+    "moss.screen-view.ui.connecting": "接続中…",
+    "moss.screen-view.ui.theScreenStopped": "画面共有が停止しました。",
+    "moss.screen-view.ui.takeOver": "操作を引き継ぐ",
+    "moss.screen-view.ui.onlyWatch": "見るだけ",
+    "moss.screen-view.ui.mute": "ミュート",
+    "moss.screen-view.ui.sound": "サウンド",
+    "moss.screen-view.ui.back": "戻る",
+    "moss.screen-view.ui.stopWatching": "画面共有を終了",
+    "moss.screen-view.ui.whenNoOneIsThere": "無人のとき"
+  }
+}
