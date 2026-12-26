@@ -532,7 +532,8 @@ async function ready(): Promise<void> {
   }
   powerMonitor.on("shutdown", () => {
     // macOS: an app with unsaved work holds a logout and asks (the quit the system then asks for goes through `requestQuit`, whose Keep
-    // open stops it, and the system says the app stopped the logout). The question is shown even with no window (the native dialog).
+    // open stops it: the system waits until 45 s after it asked, then says it hasn't logged out because the app failed to quit). The
+    // question is shown even with no window (the native dialog).
     // Linux: the system gives a delay lock of seconds, not time to answer, so no block there: it goes through as before.
     if (process.platform === "darwin" && heldPanels().length > 0) { systemEndsAt = Date.now(); return; }
     shuttingDown = true;
@@ -3060,9 +3061,9 @@ const unsavedPanels = (): string[] => [...heldPanels(), ...Array.from({ length: 
 /** One question for the whole app before it quits or restarts: it names every panel that holds unsaved work, in any window, and Keep open
  *  cancels. Nothing held: no question. A logout or a shutdown (`shuttingDown`, on macOS, Windows and Linux alike) never asks (the system would only kill the app waiting on
  *  a card), and a headless run answers from MOSS_TEST_QUIT_CHOICE (cancel keeps the app; anything else quits). True: go on. */
-async function unsavedAllowed(source: string): Promise<boolean> {
+async function unsavedAllowed(source: string, ends = false): Promise<boolean> {
   return mayLeave({
-    shuttingDown: shuttingDown || signalled, source, titles: source === "update" || source === "restart" ? unsavedPanels() : heldPanels(), log,
+    shuttingDown: shuttingDown || signalled, source, ends, titles: source === "update" || source === "restart" ? unsavedPanels() : heldPanels(), log,
     ask: async (q) => {
       if (preview) return "quit";
       if (testQuitAnswer !== undefined) return testQuitAnswer;
@@ -3076,7 +3077,7 @@ async function unsavedAllowed(source: string): Promise<boolean> {
 async function requestQuit(source: string): Promise<void> {
   if (leaving) return;
   const ends = source === "os" && systemEnds(systemEndsAt, Date.now());
-  if (!(await unsavedAllowed(source))) { systemEndsAt = 0; return; }
+  if (!(await unsavedAllowed(source, ends))) { systemEndsAt = 0; return; }
   // lane HS: the host never quits the pair: the OS's quit (a logout) is a leave on purpose, the menu's is "stop everything".
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
