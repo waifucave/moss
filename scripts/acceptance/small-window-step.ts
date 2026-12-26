@@ -20,7 +20,7 @@ export async function smallWindowStep(ctx: ExampleCtx): Promise<string> {
     const docs = await treeDocs(ctx.cdp);
     for (const d of docs) {
       const seen = await ctx.cdp.evaluate(d.session, `(() => { const w = document.querySelector(".cl-window"); if (!w) return null; const has = (s) => { const e = document.querySelector(s); return e !== null && e.getClientRects().length > 0; };
-        return { size: innerWidth + "x" + innerHeight, small: w.hasAttribute("data-small"), stop: has(".cl-small__stop"), list: has(".cl-window__sidebar"), tabs: has(".cl-tabs"), box: has(".cl-composer") }; })()`).catch(() => null) as { size: string; small: boolean; stop: boolean; list: boolean; tabs: boolean; box: boolean } | null;
+        return { size: innerWidth + "x" + innerHeight, small: w.hasAttribute("data-small"), stop: has(".cl-small__stop"), list: has(".cl-window__sidebar"), tabs: has(".cl-tabs"), box: has(".cl-composer"), end: (() => { const v = document.querySelector(".cl-conv__viewport"); return v === null || v.scrollHeight - v.clientHeight - v.scrollTop < 40; })() }; })()`).catch(() => null) as { size: string; small: boolean; stop: boolean; list: boolean; tabs: boolean; box: boolean; end: boolean } | null;
       if (seen !== null) return seen;
     }
     return undefined;
@@ -45,6 +45,7 @@ export async function smallWindowStep(ctx: ExampleCtx): Promise<string> {
     await during(8_000, async () => {
       const now = await small();
       was = now.size;
+      await until("the small window's conversation at its end", scaled(5_000), async () => ((await look())?.end === true ? true : undefined));
       if (now.size !== "380x520" || !now.stop || !now.box || now.list || now.tabs) fail(`small, the window is ${JSON.stringify(now)}`);
     });
     await back();

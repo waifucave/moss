@@ -861,7 +861,8 @@ export const SCENES: readonly Scene[] = [
   { name: "status-return-end", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "end" },
   { name: "status-return-busy", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "busy" },
   // The window small in a corner while the bot works with the screen: its size is the small one at every size of the round.
-  { name: "small-window", go: { bot: "juniper", panel: false, strip: false, calm: false } },
+  { name: "small-window", go: { bot: "maple", panel: false, strip: false, calm: false } },
+  { name: "small-window-card", go: { bot: "juniper", panel: false, strip: false, calm: false } },
   { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "answer" },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
@@ -1279,7 +1280,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
         for (const scene of scenes) {
           if (scene.name === "pair-card-short" && size.name === "narrow") win.setContentSize(size.width, 600);
-          const small = scene.name === "small-window";
+          const small = scene.name.startsWith("small-window");
           engine.setSmall(small);
           win.setMinimumSize(small ? SMALL_MIN.width : 640, small ? SMALL_MIN.height : 480);
           if (small) win.setContentSize(SMALL_SIZE.width, SMALL_SIZE.height); else if (win.getContentSize()[0] === SMALL_SIZE.width) win.setContentSize(size.width, size.height);
