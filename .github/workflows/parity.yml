@@ -123,6 +123,8 @@ jobs:
         shell: pwsh
     env:
       RUST_TOOLCHAIN: 1.99.1
+      # Part of the Rust cache's key: as rust-on-main.yml has it, or its entry isn't found.
+      CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -144,9 +146,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            native/link -> target
-            native/mount -> target
+          shared-key: on-main-link
+          workspaces: native/link -> target
+          save-if: false
 
       - name: Build the link sidecar and the mount helper
         run: |

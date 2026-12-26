@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 90
     env:
       # Dependency downloads are retried (bounded) when Maven Central answers 429; tests are never run twice. This job runs
-      # no Robolectric test (the engine client's JVM tests are plain JUnit), so it has no Robolectric cache.
+      # no Robolectric test (the engine client's JVM tests are plain JUnit), so it fetches no Android jar for it.
       GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
       # Only on a by-hand run that asks for it: every Gradle call below records the sha256 of what it resolves (and checks
       # nothing meanwhile); the file is uploaded for a person to commit. Otherwise empty, and Gradle verifies every
@@ -65,11 +65,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-linux-android,aarch64-linux-android,armv7-linux-androideabi
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
-            native/link -> target
-            native/phone-core -> target
+      # No Rust cache: in two days not one of 16 looks was a hit, and what this job wrote pushed main's entries out (rust-on-main.yml).
       # JDK 21, as android.yml uses; the code targets Java 17.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
