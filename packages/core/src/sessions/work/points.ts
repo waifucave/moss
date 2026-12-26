@@ -29,6 +29,8 @@ const FILES_MAX = 500;
 const KEEP_MS = 15_000;
 const LOOK_MS = 60_000;
 const MB = 1024 * 1024;
+const WHOLE_BYTES = 256 * MB;
+const WHOLE_SAFE_BYTES = WHOLE_BYTES - 4 * MB;
 /** The room a session's points take, as the notes above say it. */
 export interface PointsRoom { large: number; atOnce: number; total: number }
 export const POINTS_ROOM: PointsRoom = { large: 20 * MB, atOnce: 100 * MB, total: 500 * MB };
@@ -53,7 +55,7 @@ export function pointsDir(home: string, session: string): string {
   return join(home, "run", "points", session);
 }
 
-export interface FolderPointsDeps { home: string; userHome: string; now(): number; /** The files of a session went back. */ wentBack?(session: string): void; /** Tests shorten these. */ keepMs?: number; quietMs?: number; room?: PointsRoom; log?(line: string): void }
+export interface FolderPointsDeps { home: string; userHome: string; now(): number; /** The files of a session went back. */ wentBack?(session: string): void; /** Tests shorten these. */ keepMs?: number; quietMs?: number; parallelIndexBytes?: number; room?: PointsRoom; log?(line: string): void }
 
 export class FolderPoints {
   /** One reading or writing of a session's points at a time. */
@@ -230,11 +232,11 @@ export class FolderPoints {
   }
 
   async #git(place: Place, args: string[], ms: number, more: { env?: Record<string, string>; input?: string; /** All it says is needed: refused where it says more than is read. */ whole?: true } = {}): Promise<string> {
-    const { whole, ...rest } = more, maxBytes = (whole ? 256 : 64) * MB;
+    const { whole, ...rest } = more, maxBytes = whole ? WHOLE_BYTES : 64 * MB;
     const began = performance.now();
     const r = await personGit(place.top, [...SAFE, ...args], ms, { env: place.env, maxBytes, ...rest });
     if (performance.now() - began > 200) this.deps.log?.(`rewind: git ${args[0]} ${Math.round(performance.now() - began)} ms`);
-    if (whole && r.ok && r.out.length > maxBytes - 4 * MB) throw refuse("The folder has too many files.");
+    if (whole && r.ok && r.out.length > WHOLE_SAFE_BYTES) throw refuse("The folder has too many files.");
     if (!r.ok) throw refuse(/no space left/i.test(r.err) ? "The disk is full." : "The folder's files couldn't be read. Nothing was done.");
     return r.out;
   }
@@ -245,13 +247,31 @@ export class FolderPoints {
     const rest = () => Math.max(1, by - performance.now());
     // One of a reading that was stopped: this index is MOSS's own, and read one at a time.
     await rm(join(place.dir, "index.lock"), { force: true });
-    const changed = async (env: Record<string, string>) => [...new Set((await this.#git(place, ["ls-files", "-o", "-m", "--exclude-standard", "-z"], rest(), { env, whole: true })).split("\0"))].filter((p) => p !== "");
+    // On a large index, let Git preload the tracked paths in parallel while its
+    // directory walk finds the others. Both read the very same index, including
+    // staged files and deletions. Small checkouts keep a single invocation.
+    const parallel = await lstat(place.env.GIT_INDEX_FILE!).then(s => s.size >= (this.deps.parallelIndexBytes ?? MB), () => false);
+    const changed = async (env: Record<string, string>) => {
+      const read = (args: string[]) => this.#git(place, args, rest(), { env, whole: true });
+      let paths: string;
+      if (parallel) {
+        const [others, tracked] = await Promise.allSettled([
+          read(["ls-files", "-o", "--exclude-standard", "-z"]),
+          read(["diff-files", "--name-only", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none", "-z"]),
+        ]);
+        if (others.status === "rejected") throw others.reason;
+        if (tracked.status === "rejected") throw tracked.reason;
+        if (others.value.length + tracked.value.length > WHOLE_SAFE_BYTES) throw refuse("The folder has too many files.");
+        paths = others.value + tracked.value;
+      } else paths = await read(["ls-files", "-o", "-m", "--exclude-standard", "-z"]);
+      return [...new Set(paths.split("\0"))].filter(p => p !== "");
+    };
     const now = await changed(place.env);
     let left: Left[] = [];
     if (now.length > 0) {
       left = await tooLarge(place.top, now, this.#room, async () => new Set(await changed({ ...place.env, GIT_INDEX_FILE: place.own })));
       if (left.length > LEFT_MAX) throw refuse("Too much in the folder is new to be kept.");
-      // ls-files has already checked the whole index, including deletions. For a small
+      // Git has already checked the whole index, including deletions. For a small
       // change, give add those literal names instead of walking the entire tree again.
       // Keep the whole-tree form for exclusions, nested repositories and non-UTF8 names.
       const named = left.length === 0 && now.length <= 64 && now.every(p => !p.endsWith("/") && !p.includes("\ufffd"));
