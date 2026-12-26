@@ -106,7 +106,7 @@ internal fun PermissionBox(card: Card?, hold: BoxHold, cards: CardsModel, accent
                         onOpen = { f -> cards.open(drawn, f) }, onScrolled = { o, e -> cards.scrolled(drawn, o, e) }, refusal = cards.refusals[drawn.id],
                         ticked = { cards.isTicked(it, drawn) }, onTick = { cards.toggle(it, drawn) },
                         boxesSeen = cards.boxesSeen[drawn.id + "#" + drawn.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, drawn) },
-                        accent = accent, icons = cards.icons, onOpened = { scope.launch { scroll.animateScrollTo(scroll.maxValue) } }, boxed = true,
+                        accent = accent, model = cards, onOpened = { scope.launch { scroll.animateScrollTo(scroll.maxValue) } }, boxed = true,
                         modifier = Modifier.fingers(drawn.id, { hold.down(drawn) }, hold::up).testTag("box-card-" + drawn.id))
                 }
             }

@@ -25,6 +25,9 @@ const val END = "\u0000end"
 /** Milliseconds that only ever go on, for a wait. A type of its own, so the time of day (`now`) can't be passed in its place, nor it for that. */
 class SteadyClock(private val read: () -> Long) { operator fun invoke(): Long = read() }
 
+/** Only the drawing and the last reply belong to the card. The field itself lives in its view. */
+data class UnlockState(val about: UnlockAbout?, val said: String? = null)
+
 /** The cards waiting for the person. Which of them this app shows is the client's answer (`shows(card, app)`). */
 class CardsModel(
     private val client: EngineClient, private val app: PhoneApp, private val now: () -> Long = { System.currentTimeMillis() },
@@ -33,6 +36,17 @@ class CardsModel(
 ) {
     /** The icons of the apps its cards ask about. */
     val icons = AppIcons(client)
+
+    var unlocks by mutableStateOf<Map<Card, UnlockState>>(emptyMap())
+        private set
+
+    suspend fun readUnlock(card: Card) {
+        if (card.accessRow != UNLOCK_ROW || card !in cards || card.away != null || note(card) != null || unlocks[card]?.about != null) return
+        val about = try { client.unlockAbout(card.id) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+        if (card in cards && note(card) == null) unlocks = unlocks + (card to UnlockState(about))
+    }
 
     /** The cards in arrival order. Every change goes through [show], which arms the cards that moved. */
     var cards by mutableStateOf<List<Card>>(emptyList())
@@ -87,6 +101,7 @@ class CardsModel(
         val at = tick() + ARM_MS
         val moved = next.withIndex().filter { (i, c) -> before[c.id] != i || c.id in rearm }.map { it.value.id }
         armedAt = armedAt.filterKeys { id -> next.any { it.id == id } } + moved.associateWith { at }
+        unlocks = unlocks.filterKeys { it in next }
         cards = next
     }
     var answering by mutableStateOf<Set<String>>(emptySet())
@@ -192,7 +207,7 @@ class CardsModel(
     fun childrenFor(card: Card, option: CardOption): List<String> =
         if (option.kind == CardOption.Kind.deny) emptyList() else card.children.map { it.id }.filter { isTicked(it, card) }
 
-    suspend fun answer(card: Card, option: CardOption) {
+    suspend fun answer(card: Card, option: CardOption, password: String? = null, keep: Boolean = false) {
         if (card.id in answering || note(card) != null) return
         refusals = refusals - card.id
         fun refuse(why: String) { refusals = refusals + (card.id to why) }
@@ -211,6 +226,26 @@ class CardsModel(
         if (cards.none { it.id == card.id && it.hash == card.hash }) return
         answering = answering + card.id
         try {
+            if (card.accessRow == UNLOCK_ROW && option.kind == CardOption.Kind.approve) {
+                if (card !in cards || card.away != null || option !in card.options) return
+                val about = unlocks[card]?.about ?: return
+                if (about.field) {
+                    unlocks = unlocks + (card to UnlockState(about))
+                    val why = when {
+                        password.isNullOrEmpty() -> "Enter ${about.computer}'s password first."
+                        password.length > 1024 -> "Enter a password up to 1,024 characters."
+                        else -> try { client.unlockEnter(card.id, about, password, keep) }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { "The password couldn’t be sent. Try again." }
+                    }
+                    // This card may have gone, changed or been answered on another device while the Mac checked.
+                    if (card !in cards || note(card) != null || unlocks[card]?.about != about) return
+                    if (why != null) {
+                        unlocks = unlocks + (card to UnlockState(about, why))
+                        return
+                    }
+                }
+            }
             answeredHere.add(card.id)
             setUpAnswered = card.takeIf { option.kind != CardOption.Kind.deny && it.connector != null }
             client.answer(card, option, childrenFor(card, option))

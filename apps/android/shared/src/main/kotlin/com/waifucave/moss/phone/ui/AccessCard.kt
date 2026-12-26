@@ -22,10 +22,12 @@ import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.CardOption
 import com.waifucave.moss.phone.model.SealedValue
+import com.waifucave.moss.phone.model.UNLOCK_ROW
 import com.waifucave.moss.phone.vm.ARM_MS
-import com.waifucave.moss.phone.vm.AppIcons
+import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.CardNote
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * What a card that asks whether an app, or the person's mouse and keyboard, may be used says (`Card.access`): the engine's one question
@@ -44,11 +46,12 @@ data class AccessAbout(
     /** What the engine wants read before the answer (`Card.say.acts`): in view under the sentence. */
     val open: List<String> = emptyList(),
 )
-enum class AppMarkKind { App, Pointer, Browser }
+enum class AppMarkKind { App, Pointer, Browser, Lock }
 
 const val MOUSE_ROW = "opensky:foreground"
 const val OWN_BROWSER_ROW = "opensky:browser-extension"
 fun appMarkOf(row: String?, access: String? = null): AppMarkKind = when {
+    row == UNLOCK_ROW -> AppMarkKind.Lock
     access == "foreground" || row == MOUSE_ROW -> AppMarkKind.Pointer
     row == OWN_BROWSER_ROW -> AppMarkKind.Browser
     else -> AppMarkKind.App
@@ -91,6 +94,7 @@ fun AppMark(icon: ByteArray?, mark: AppMarkKind, letter: String, size: Dp = 40.d
             AppMarkKind.App -> if (letter.isEmpty()) BrowserMark(size) else Text(letter, style = MossType.title.copy(fontWeight = FontWeight.SemiBold), color = c.text)
             AppMarkKind.Pointer -> Icon(MossIcon.Pointer.vector, null, tint = c.text, modifier = Modifier.size(size * 0.56f))
             AppMarkKind.Browser -> BrowserMark(size)
+            AppMarkKind.Lock -> Icon(MossIcon.Lock.vector, null, tint = c.text, modifier = Modifier.size(size * 0.56f))
         }
     }
 }
@@ -101,15 +105,23 @@ private fun BrowserMark(size: Dp) = Icon(MossIcon.Window.vector, null, tint = Mo
 /** The small card: the icon, one question, "Always allow", and the other answers behind "More options". */
 @Composable
 internal fun AccessCard(
-    card: Card, about: AccessAbout, icons: AppIcons?, busy: Boolean, note: CardNote?, onAnswer: (CardOption) -> Unit, onSettle: () -> Unit, modifier: Modifier,
+    card: Card, about: AccessAbout, model: CardsModel?, busy: Boolean, note: CardNote?, onAnswer: (CardOption) -> Unit, onSettle: () -> Unit, modifier: Modifier,
     wait: Long, waitKey: Any?, onScrolled: (Boolean, Boolean) -> Unit, refusal: String?, accent: String?, onOpened: () -> Unit, boxed: Boolean = false, titled: Boolean = true,
 ) {
     val c = MossTheme.colors
+    val icons = model?.icons
+    val scope = rememberCoroutineScope()
+    val unlock = about.mark == AppMarkKind.Lock
+    val entry = if (unlock) model?.unlocks?.get(card) else null
+    val field = entry?.about?.takeIf { it.field }
+    val slot = remember(card, model) { FieldSlot() }
+    var keep by remember(card, model) { mutableStateOf(false) }
+    if (unlock && note == null) LaunchedEffect(model, card) { model?.readUnlock(card) }
     var more by remember(card.id, card.hash) { mutableStateOf(false) }
     // A card new to the screen takes no press for a moment, as any card; and one that moved as its other answers opened: the second tap
     // of two never lands on an answer.
     var armed by remember(card.id, card.hash) { mutableStateOf(false) }
-    LaunchedEffect(card.id, card.hash, waitKey, more) { armed = false; delay(maxOf(wait, ARM_MS)); armed = true }
+    LaunchedEffect(card.id, card.hash, waitKey, more, field, entry?.said) { armed = false; delay(maxOf(wait, ARM_MS)); armed = true }
     // All of it is on screen as it is drawn: nothing in it scrolls or is cut.
     LaunchedEffect(card.id, card.hash) { onScrolled(false, true) }
     LaunchedEffect(card.id) { if (about.mark == AppMarkKind.App) icons?.want(card.computer, card.accessRow) }
@@ -118,10 +130,23 @@ internal fun AccessCard(
 
     val button: @Composable (CardOption, Modifier) -> Unit = { option, m ->
         val quiet = option.kind == CardOption.Kind.deny
-        val press = { if (armed && card.away == null) onAnswer(option) }
-        val said = Modifier.semantics { contentDescription = option.label; stateDescription = if (quiet) "Refuses this request" else "Approves this request" }
-        val label = Sealed.visible(option.label)
-        FilledTonalButton(press, m.then(said), enabled = !busy && armed && card.away == null, colors = answerColours(accent, quiet)) { Text(label, style = MossType.chat) }
+        val yes = unlock && option.kind == CardOption.Kind.approve
+        val ready = !busy && armed && card.away == null && (!yes || entry?.about != null)
+        val press: () -> Unit = {
+            if (ready) {
+                if (yes && field != null && model != null) {
+                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        model.answer(card, option, slot.field?.take(), keep)
+                    }
+                } else {
+                    slot.field?.wipe()
+                    onAnswer(option)
+                }
+            }
+        }
+        val label = if (unlock && quiet && option.id == "no") "Don’t unlock" else Sealed.visible(option.label)
+        val said = Modifier.semantics { contentDescription = if (unlock) label else option.label; stateDescription = if (quiet) "Refuses this request" else "Approves this request" }
+        FilledTonalButton(press, m.then(said), enabled = ready, colors = answerColours(accent, quiet)) { Text(label, style = MossType.chat) }
     }
 
     Column(if (boxed) modifier.fillMaxWidth() else modifier.fillMaxWidth().cardSurface(c).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -144,6 +169,22 @@ internal fun AccessCard(
             return@Column
         }
         CardAway(card)
+        if (field != null && !LocalEntryCovered.current) key(slot) {
+            val name = Sealed.visible(field.computer)
+            val label = "Password for $name"
+            val save = "Keep it on $name for next time"
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(label, style = MossType.footnote, color = c.quiet)
+                PrivateKeyField(slot, label, "", Modifier.fillMaxWidth(), showPassword = true, enabled = !busy)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(save, Modifier.weight(1f), style = MossType.line, color = c.text)
+                    SettingsSwitch(keep, !busy, Modifier.testTag("unlock-keep").semantics { contentDescription = save }) { keep = it }
+                }
+                entry?.said?.let { Text(Sealed.visible(it), style = MossType.footnote, color = c.quiet, modifier = Modifier.testTag("unlock-said")) }
+            }
+        } else if (entry != null && entry.about == null && model != null) {
+            TextButton(onClick = { scope.launch { model.readUnlock(card) } }) { Text("Couldn’t load the request. Try again.") }
+        }
         val toggle: @Composable () -> Unit = {
             if (rest.isNotEmpty() || (about.does != null && about.lines.isNotEmpty())) TextButton(onClick = { more = !more }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("more-options").semantics { stateDescription = if (more) "Shown" else "Hidden" }) {
                 Text(if (rest.isEmpty()) "Details" else "More options", style = MossType.line, color = c.quiet)

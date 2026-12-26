@@ -511,6 +511,10 @@ data class CardOption(val id: String, val kind: Kind, val label: String, val rem
     enum class Kind { approve, deny, other }
 }
 
+/** The screen named on an unlock card and the public details the phone core seals its entry to. */
+data class UnlockAbout(val computer: String, val field: Boolean, val ask: String, val key: String)
+const val UNLOCK_ROW = "opensky:unlock-screen"
+
 /** A pending card (`Card`). `hash` is what the answer is signed over; the client keeps it with the card. */
 data class Card(
     val id: String,

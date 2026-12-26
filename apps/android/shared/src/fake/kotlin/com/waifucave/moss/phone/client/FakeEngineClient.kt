@@ -85,6 +85,7 @@ class FakeEngineClient(
         /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
         appAccess,
         appAccessAll,
+        unlockScreen, unlockKept, unlockWrong,
         /** What a bot proposes to connect: one in its conversation, and all of them. */
         connect,
         connectAll,
@@ -328,6 +329,11 @@ class FakeEngineClient(
             Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
             Scenario.editBot -> cardList = mutableListOf(SampleData.editBotCard)
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
+            Scenario.unlockScreen, Scenario.unlockKept, Scenario.unlockWrong -> {
+                val card = SampleData.unlockCard
+                cardList = mutableListOf(if (scenario == Scenario.unlockWrong)
+                    card.copy(fields = card.fields + ("reason" to SealedValue.Text(SampleData.wrongPassword))) else card)
+            }
             Scenario.connect -> cardList = mutableListOf(SampleData.connectCards[0])
             Scenario.connectThere -> {
                 cardList = mutableListOf(SampleData.setUpThereCard)
@@ -1405,6 +1411,17 @@ class FakeEngineClient(
     // Cards
 
     override suspend fun cards(): List<Card> { maybeFail(); return cardList.toList() }
+    override suspend fun unlockAbout(card: String): UnlockAbout? =
+        if (card == SampleData.unlockCard.id) SampleData.unlockAbout.copy(field = scenario != Scenario.unlockKept) else null
+
+    /** Record only the request and its switch. No typed value is retained. */
+    val unlockEntries = mutableListOf<Pair<String, Boolean>>()
+    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String? {
+        check(about == unlockAbout(card) && about.field)
+        unlockEntries.add(card to keep)
+        return if (password == "made up for a test") null else SampleData.wrongPassword
+    }
+
     /** Runs while an answer is in flight (a test re-issues the card then). */
     var beforeAnswer: suspend () -> Unit = {}
 
