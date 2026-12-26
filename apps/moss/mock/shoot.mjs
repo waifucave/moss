@@ -89,15 +89,15 @@ try {
 
   // A style and a part, saved while the mockup stands open: both are drawn at once, and the page is still the same one.
   await mac().evaluate(() => { window.sameOne = true; });
-  const style = join(here, "../src/window/window.css"), part = join(here, "../src/window/list/Finder.tsx");
+  const style = join(here, "../src/window/window.css"), part = join(here, "../src/window/Bell.tsx");
   const styleWas = readFileSync(style, "utf8"), partWas = readFileSync(part, "utf8");
-  writeFileSync(style, `${styleWas}\n.list { width: 90px; }\n`);
+  writeFileSync(style, `${styleWas}\n.window { --saved: now; }\n`);
   let drawn = false;
-  for (let i = 0; i < 50 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().evaluate(() => getComputedStyle(document.querySelector(".list")).width === "90px"); }
+  for (let i = 0; i < 50 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().evaluate(() => getComputedStyle(document.querySelector(".window")).getPropertyValue("--saved").trim() === "now"); }
   check("a saved style is drawn at once", drawn);
-  writeFileSync(part, partWas.replace('placeholder="Search"', 'placeholder="Find a bot"'));
+  writeFileSync(part, partWas.replace('title="Notifications"', 'title="What is new"'));
   drawn = false;
-  for (let i = 0; i < 80 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().locator('.finder input[placeholder="Find a bot"]').count().catch(() => 0) > 0; }
+  for (let i = 0; i < 80 && !drawn; i++) { await page.waitForTimeout(100); drawn = await mac().locator('.round-button[title="What is new"]').count().catch(() => 0) > 0; }
   check("a saved part is drawn at once", drawn);
   check("neither starts the page again", await mac().evaluate(() => window.sameOne === true));
   writeFileSync(style, styleWas);
