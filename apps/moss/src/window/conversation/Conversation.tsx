@@ -20,6 +20,7 @@ import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Li
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply, RepeatedSessions, repeatedSessions } from "./BasicReply";
 import { MessageMenu, piecesOf, Reactions, useHeld } from "./MessageMenu";
+import { McpPage } from "./McpPage";
 import { ThreadMotion } from "./threadMotion";
 import { answeredIn, beginsWith, bubbleLine, inALine, isKept, rootOf, threadOf, wholeThread } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
@@ -889,6 +890,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
         ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from} data-reaction={m.reaction}>{m.from === "user" ? <OwnWords text={m.text} /> : m.text}{m.reaction !== undefined ? <BotReaction name={props.askerName} emoji={m.reaction} /> : null}</div> : null}
+      {m.from === "bot" && m.page !== undefined ? <McpPage bot={props.asker} callId={m.page.callId} from={m.page.from} message={m.id} /> : null}
       {m.edited === true ? <small className="bubble-edited">Edited</small> : null}
       {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
       <DeliveryMark delivery={m.delivery} />

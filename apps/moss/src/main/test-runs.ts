@@ -261,6 +261,8 @@ export interface Scene {
   /** A real press (the window's own input events, as a person's click) on this element once `run` has run, then `after` runs: a page that only a person's own press may act on. */
   press?: string;
   after?: string;
+  /** A person's press on this element inside the connector's page that stands in the conversation, and what the page says after it. */
+  inPage?: { press: string; says: string };
   /** The rows the press opens, each with a face and a name: every frame the window paints is looked at, and the first that has a row has its face. */
   opens?: { row: string; name: string };
   /** Another screen's bright picture fills the page: the window's own ground is looked for in its top bar alone. */
@@ -1130,6 +1132,14 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: "environment-screen-large", go, run: steps(list), press: laptop, after: steps(`${control} (await find('.side__head button[aria-label="Fill the window"]')).click(); await new Promise((r) => setTimeout(r, 500)); if (!document.querySelector(".window[data-side-full]")) throw new Error("the panel did not fill the window");`) },
     ];
   }
+  // A connector's page in a bot's message (MCP Apps): as it opens, after a person's press in it, scrolled away and back, and one that is gone.
+  if (only === "bot-page") return [
+    { name: "bot-page-open", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
+    { name: "bot-page-pressed", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", inPage: { press: "#n", says: "Walks, week 2" } },
+    { name: "bot-page-told", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", inPage: { press: "#t", says: "Told" } },
+    { name: "bot-page-again", go: { bot: "fern", panel: false, strip: false }, run: "(async () => { const m = document.querySelector('.messages'), w = (ms) => new Promise((r) => setTimeout(r, ms)); await w(1500); m.scrollTop = 0; await w(400); m.scrollTop = m.scrollHeight; await w(400); })()" },
+    { name: "bot-page-gone", go: { bot: "cobalt", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1000))" },
+  ];
   if (only === "bot-blocks") return [...([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"], ["choices", "brook"], ["choices", "juniper"], ["map", "ada"]] as const).map(([part, bot]) => ({
     name: `bot-blocks-${({ brook: "choices-long", juniper: "words-choices", ada: "words-all" } as Record<string, string>)[bot] ?? part}`, go: { bot, panel: false, strip: false },
     run: `(async () => {
@@ -1351,6 +1361,25 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       if (!input.isAttached()) input.attach("1.3");
       await input.sendCommand("Input.dispatchMouseEvent", { type, ...point, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
     };
+    // A connector's page is in a process of its own: its press goes through that frame's own session, as a card's in the acceptance run. The latest frame's.
+    let pageSession: string | undefined, listens = false;
+    const pressInPage = async (at: { x: number; y: number }): Promise<boolean> => {
+      if (app.isPackaged || !win.webContents.isOffscreen()) throw new Error("A page's press needs the offscreen fixture");
+      const input = win.webContents.debugger;
+      if (!input.isAttached()) input.attach("1.3");
+      if (!listens) {
+        listens = true;
+        input.on("message", (_e, method, params: { sessionId?: string; targetInfo?: { url?: string } }) => { if (method === "Target.attachedToTarget" && params.targetInfo?.url?.startsWith("moss-page://") === true) pageSession = params.sessionId; else if (method === "Target.detachedFromTarget" && params.sessionId === pageSession) pageSession = undefined; });
+      }
+      // Asked anew each time: a frame that came with a reload isn't told of by itself.
+      pageSession = undefined;
+      for (const autoAttach of [false, true]) await Promise.race([input.sendCommand("Target.setAutoAttach", { autoAttach, waitForDebuggerOnStart: false, flatten: true }), sleep(2_000)]);
+      for (let i = 0; i < 30 && pageSession === undefined; i++) await sleep(100);
+      if (pageSession === undefined) return false;
+      const session = pageSession;
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) { await Promise.race([input.sendCommand("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 }, session).catch((err: unknown) => { o.log(`render: a page's press: ${String(err)}`); }), sleep(2_000)]); await sleep(80); }
+      return true;
+    };
     const pressOn = async (selector: string): Promise<boolean> => {
       const at = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => null) as { x: number; y: number } | null;
       if (at === null) return false;
@@ -1560,6 +1589,18 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (scene.press !== undefined) {
             if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
             else if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
+          }
+          if (scene.inPage !== undefined) {
+            const page = win.webContents.mainFrame.framesInSubtree.find((f) => !f.detached && f.url.startsWith("moss-page://"));
+            const mid = (selector: string) => `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`;
+            const on = await page?.executeJavaScript(mid(scene.inPage.press)) as { x: number; y: number; w: number; h: number } | undefined;
+            const pressed = on !== undefined && await pressInPage({ x: Math.round(on.x + on.w / 2), y: Math.round(on.y + on.h / 2) });
+            let says = "";
+            for (let i = 0; i < 30 && !says.includes(scene.inPage.says); i++) { await sleep(100); says = String(await page?.executeJavaScript("document.body.innerText").catch(() => "")); }
+            if (!says.includes(scene.inPage.says)) { scriptFailed = true; o.log(`render: ${scene.name}: the page doesn't say "${scene.inPage.says}" after the press, but: ${says.slice(0, 200).replaceAll("\n", " | ")} (${pressed ? "pressed" : "no page to press"})`); }
+            // As high as it said it is: nothing of it is cut off, and it has no bar of its own.
+            const high = await page?.executeJavaScript("[innerHeight, document.documentElement.scrollHeight]").catch(() => undefined) as [number, number] | undefined;
+            if (high === undefined || high[1] > high[0]) { scriptFailed = true; o.log(`render: ${scene.name}: the page is ${high?.[1]} high in a frame of ${high?.[0]}`); }
           }
           if (scene.opens !== undefined) {
             // A slow machine paints the open list late: looked for until a painted frame has it as the picture does.

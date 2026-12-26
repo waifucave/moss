@@ -122,7 +122,7 @@ object Typed {
     private fun said(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
         if (!bot) i.action?.let { action ->
             return ChatMessage(i.id, MessageRole.note, "", i.at,
-                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed))
+                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed, page = action.page))
         }
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
@@ -137,7 +137,7 @@ object Typed {
             is ItemKind.Assistant -> {
                 val files = k.files.map { replyFile(it) }
                 if (k.text.isEmpty() && files.isEmpty()) null
-                else ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, k.text, i.at, files = files)
+                else ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, k.text, i.at, files = files, page = k.page?.let { SentPage(it.call, it.from) })
             }
             is ItemKind.ReplyFiles -> k.files.takeIf { it.isNotEmpty() }?.let {
                 ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, "", i.at, files = it.map { f -> replyFile(f) }, replyCaption = k.caption)

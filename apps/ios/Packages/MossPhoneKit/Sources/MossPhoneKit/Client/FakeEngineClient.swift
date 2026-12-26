@@ -364,6 +364,8 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
+            if replyPage == "connector-page" { conversations["s_alpha"] = ConnectorPageSample.chat; conversations["c2"] = ConnectorPageSample.session }
+            if replyPage == "connector-page-gone" { conversations["s_alpha"] = ConnectorPageSample.gone }
             if let replyPage, replyPage.hasPrefix("widgets-") {
                 let key = String(replyPage.dropFirst("widgets-".count))
                 if let example = CodeReplySamples.pages[key] {

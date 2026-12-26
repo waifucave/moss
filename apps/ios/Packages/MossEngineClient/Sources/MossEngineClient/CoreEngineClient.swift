@@ -513,6 +513,9 @@ public actor CoreEngineClient: EngineClient {
         switch item {
         case .toolActivity(let callId, let icon):
             emit(.toolActivity(subject: session, callId: callId, icon: icon))
+        case .drew(let m):
+            emit(.toolActivity(subject: session, callId: m.page?.call ?? "", icon: nil))
+            if bot == nil { emit(.message(subject: session, m)) }
         case .message(let m) where m.role == .thinking:
             // A bot's conversation has no reasoning rows; a coding session's live ones are told only when they change.
             guard bot == nil, let t = m.thinking, thinkingChanged(m.id, t) else { return }
@@ -616,6 +619,7 @@ public actor CoreEngineClient: EngineClient {
             let note: ChatMessage
             switch item.item {
             case .message(let m), .turnAborted(let m): note = m
+            case .drew(let m) where !botSession: note = m
             default: return nil
             }
             // A bot's conversation has no reasoning rows.
@@ -1322,7 +1326,7 @@ public actor CoreEngineClient: EngineClient {
         if botSession { return isSaid(item, botSession: true) }
         switch item {
         case .message(let m): return !m.takenBack
-        case .turnAborted: return true
+        case .turnAborted, .drew: return true
         default: return false
         }
     }
@@ -1491,6 +1495,8 @@ public actor CoreEngineClient: EngineClient {
         let c = try await link()
         do { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) } catch let e as LinkError where e.isNotOffered { throw RepliesNotOffered() }
     }
+    public func openPage(session: String, call: String) async throws -> ConnectorPage { try await link().openPage(session: session, call: call) }
+    public func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply { try await link().pageMessage(session: session, call: call, message: message, pressed: pressed) }
     public func thread(session: String, message: String) async throws -> MessagePage {
         let c = try await link()
         let p: LinkPage

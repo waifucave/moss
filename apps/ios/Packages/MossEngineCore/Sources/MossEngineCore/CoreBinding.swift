@@ -178,6 +178,11 @@ enum Records {
     }
     private static func kind(_ i: MossPhoneCore.SessionItem) -> LinkItem {
         if let action = i.action {
+            if action.page {
+                var m = ChatMessage(id: i.id, role: .agent, text: "", at: i.at)
+                m.page = MossPhoneKit.SentPage(call: action.callId, from: "")
+                return .drew(m)
+            }
             return .toolActivity(callId: action.callId, icon: action.name.map { MossIcon.tool(named: $0) })
         }
         func m(_ role: MessageRole, _ text: String) -> LinkItem {
@@ -188,10 +193,12 @@ enum Records {
             guard !text.isEmpty || !files.isEmpty else { return .other }
             // A message that arrived `queued` waits for the next turn; later events change that (the client's `DeliveryTracker`).
             return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers, delivery: disposition == .queued ? .queued : nil, files: files.map(replyFile)))
-        case .assistant(let text, let files):
+        case .assistant(let text, let files, let page):
             let mapped = files.map(replyFile)
-            if text.isEmpty && mapped.isEmpty { return .other }
-            return .message(ChatMessage(id: i.id, role: .agent, text: text, at: i.at, files: mapped))
+            if text.isEmpty && mapped.isEmpty && page == nil { return .other }
+            var message = ChatMessage(id: i.id, role: .agent, text: text, at: i.at, files: mapped)
+            message.page = page.map { MossPhoneKit.SentPage(call: $0.call, from: $0.from) }
+            return .message(message)
         case .replyFiles(let files, let caption):
             let mapped = files.map(replyFile)
             guard !mapped.isEmpty else { return .other }
@@ -453,6 +460,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws {
         try await mapped { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) }
+    }
+    func openPage(session: String, call: String) async throws -> ConnectorPage {
+        try await mapped { let p = try await c.openPage(session: session, call: call); return ConnectorPage(html: p.html, csp: p.csp, maxHeight: CGFloat(p.maxHeight), from: p.from) }
+    }
+    func pageMessage(session: String, call: String, message: String, pressed: Bool) async throws -> ConnectorPageReply {
+        try await mapped { let r = try await c.pageMessage(session: session, call: call, message: message, pressed: pressed); return ConnectorPageReply(messages: r.messages, height: r.height.map { CGFloat($0) }, openLink: r.openLink.flatMap(URL.init(string:))) }
     }
     func thread(session: String, message: String) async throws -> LinkPage { try await mapped { Records.page(try await c.thread(session: session, message: message)) } }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) {

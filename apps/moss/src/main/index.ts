@@ -42,6 +42,7 @@ import { MossEngine, routineEditOf, routineNewOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
+import { PAGE_SCHEME, PageFrames } from "./page-frames";
 import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { canShow, DragsOut, fileNameOf, lookAt } from "./shown-files";
@@ -194,7 +195,9 @@ if (headless) {
 
 const APP_SCHEME = "moss-app";
 const SEALED_SCHEME = "moss-sealed";
-protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } })));
+/** The connectors' pages open in the window (MCP Apps). */
+const pageFrames = new PageFrames();
+protocol.registerSchemesAsPrivileged([APP_SCHEME, SEALED_SCHEME, PAGE_SCHEME].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } })));
 
 const logLines: string[] = [];
 // MOSS's own file under the home's logs (`<home>/logs/moss-app.log`, the shared writer MOSS Code's `app.log` uses): a refused
@@ -571,7 +574,7 @@ const COMMON_HEADERS = {
 /** MOSS's own page: its own scripts and styles, pictures as data URLs (faces, live pictures), sealed card frames only. */
 const WINDOW_CSP = [
   "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'",
-  `frame-src ${SEALED_SCHEME}:`, "connect-src 'none'", "form-action 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
+  `frame-src ${SEALED_SCHEME}: ${PAGE_SCHEME}:`, "connect-src 'none'", "form-action 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
 ].join("; ");
 const SEALED_CSP = [
   "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", "img-src 'self' data:", "connect-src 'none'",
@@ -592,7 +595,7 @@ async function hardenSession(ses: Session): Promise<void> {
   ses.on("will-download", (e) => e.preventDefault());
   await ses.setProxy({ mode: "direct" });
   ses.webRequest.onBeforeRequest((details, callback) => {
-    const ok = details.url.startsWith(`${APP_SCHEME}://`) || details.url.startsWith(`${SEALED_SCHEME}://`) || details.url.startsWith("data:") || details.url.startsWith("devtools:");
+    const ok = details.url.startsWith(`${APP_SCHEME}://`) || details.url.startsWith(`${SEALED_SCHEME}://`) || details.url.startsWith("data:") || details.url.startsWith("devtools:") || pageFrames.has(details.url) || pageFrames.allows(details.url, details.frame);
     if (!ok) log(`window: refused a request off MOSS's own schemes (${details.url.split(":")[0]})`);
     callback({ cancel: !ok });
   });
@@ -606,6 +609,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const type = TYPES[extname(file)] ?? "application/octet-stream";
     return new Response(readFileSync(file), { headers: { ...COMMON_HEADERS, "Content-Type": type, ...(type.startsWith("text/html") ? { "Content-Security-Policy": WINDOW_CSP } : {}) } });
   });
+  ses.protocol.handle(PAGE_SCHEME, (request) => pageFrames.serve(request.url));
   ses.protocol.handle(SEALED_SCHEME, async (request) => {
     const url = new URL(request.url);
     const token = url.searchParams.get("token");
@@ -716,7 +720,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.on("will-frame-navigate", (e) => {
-    if (!e.url.startsWith(`${APP_SCHEME}://app/`) && !e.url.startsWith(`${SEALED_SCHEME}://card/`)) e.preventDefault();
+    if (!e.url.startsWith(`${APP_SCHEME}://app/`) && !e.url.startsWith(`${SEALED_SCHEME}://card/`) && !pageFrames.has(e.url)) e.preventDefault();
   });
   // The press record: what MOSS's main process saw come to its window (§5.5), never a page's word.
   win.webContents.on("before-mouse-event", (_event, mouse) => {
@@ -948,6 +952,13 @@ function on(channel: string, fn: (w: BrowserWindow, a: Record<string, unknown>) 
   });
 }
 
+/** Whether the person just pressed in the page at `src` (a click, or a key while it had the focus): main's own press record of that very frame, never the
+ *  page's word. One press pays for one message (MCP Apps' press rule, packages/core/src/mcp-apps/bridge.ts). */
+function pressedInPage(w: BrowserWindow, src: string): boolean {
+  const frame = w.webContents.mainFrame.framesInSubtree.find((f) => f.url === src), key = frameKey(frame);
+  return key !== undefined && record.takeWrite(w.id, key).ok;
+}
+
 /** A write the person makes in the window (a send, a new bot, holding the microphone): only right after their own press in
  *  MOSS's page (main's press record, the page's own frame), one write per press. The press's age is counted without the time
  *  this process itself was not running (press.ts `takeWrite`). A refusal leaves one line saying which check refused and by
@@ -1130,6 +1141,18 @@ function wireBridge(): void {
   handle("moss:reply-thread", (_w, a) => {
     const bot = str(a.bot, 64), message = str(a.message, 200);
     return bot === undefined || message === undefined ? undefined : engine.replyThread(bot, message);
+  });
+  // A connector's page (MCP Apps) a bot attached to its message: opened, and one JSON-RPC message of its at a time (`conversation/McpPage.tsx`).
+  handle("moss:page-open", async (_w, a) => {
+    const bot = str(a.bot, 64), callId = str(a.callId, 256);
+    const page = bot === undefined || callId === undefined ? undefined : await engine.openPage(bot, callId);
+    return page === undefined ? undefined : { src: pageFrames.add(page), maxHeight: page.maxHeight };
+  });
+  on("moss:page-close", (_w, a) => { const src = str(a.src, 128); if (src !== undefined) pageFrames.drop(src); });
+  handle("moss:page-request", (w, a) => {
+    const bot = str(a.bot, 64), callId = str(a.callId, 256), src = str(a.src, 128), method = (a.message as { method?: unknown } | null | undefined)?.method;
+    if (bot === undefined || callId === undefined || src === undefined || !pageFrames.has(src)) return undefined;
+    return engine.requestPage(bot, callId, a.message, (method === "ui/message" || method === "ui/open-link") && pressedInPage(w, src));
   });
   // A file the window shows, for the message to a bot: got here if it lies elsewhere, then kept as a picked one is.
   handle("moss:hand-file", async (_w, a) => {

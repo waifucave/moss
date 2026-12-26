@@ -732,6 +732,8 @@ class ConversationModel(
         return sessionConversation(id, client, hostID, draftStore)?.also { it.link = link }
     }
 
+    suspend fun openPage(call: String): ConnectorPage = client.openPage(sessionID, call)
+    suspend fun pageMessage(call: String, message: String, pressed: Boolean): ConnectorPageReply = client.pageMessage(sessionID, call, message, pressed)
     suspend fun sendPress(text: String): Boolean {
         if (gone) return false
         val words = text.trim()

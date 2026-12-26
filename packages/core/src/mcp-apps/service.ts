@@ -47,6 +47,8 @@ export interface AppSite {
 
 export interface McpAppsDeps {
   version: string;
+  /** A connector's name as the person knows it (its plugin's); undefined: the server's own is said. */
+  name?(pluginId: string): string | undefined;
   /** `ui/message`: the page's words, delivered to the session as its plugin's message (`from: "plugin"`, with the call that
    *  drew the page), which is never the user's. */
   deliver(sessionId: string, message: { pluginId: string; callId: string; text: string }): Promise<void>;
@@ -110,6 +112,28 @@ export class McpAppsService {
       mine.delete(oldest);
     }
     return { resourceUri: site.resourceUri };
+  }
+
+  /** A bot sends the page of `callId` with a message: whose it is, or undefined where this session has no such page. It is kept from now on, not only once
+   *  somebody saw it: MOSS may start again before they do. */
+  async sent(sessionId: string, callId: string): Promise<string | undefined> {
+    const b = await this.#binding(sessionId, callId).catch(() => undefined);
+    if (b !== undefined) await this.#keep(sessionId, callId, b);
+    return b === undefined ? undefined : this.#from(b.site);
+  }
+
+  /** Whose page it is, in words: plain, on one line, no longer than its field. */
+  #from(site: AppSite): string {
+    const name = (this.deps.name?.(site.pluginId) ?? "").replace(/[\p{C}\p{Z}\s]+/gu, " ").trim();
+    return (name === "" ? site.server : name).slice(0, 255);
+  }
+
+  /** What can't be kept of it (a private chat, a secret in it, too much) is said to the page and to nobody else. */
+  #keep(sessionId: string, callId: string, b: Binding): Promise<boolean> {
+    return b.kept ??= this.#write(sessionId, callId, b).then(() => true, (err: unknown) => {
+      if (this.deps.kept?.may(sessionId) === true) this.deps.log?.(`a page of ${b.site.pluginId} isn't kept (${err instanceof McpAppRefusal ? err.code : "error"})`);
+      return false;
+    });
   }
 
   /** The session ended: its pages' calls stop. */
@@ -186,15 +210,11 @@ export class McpAppsService {
     // ONE BRIDGE PER BINDING, for the binding's life: a second open (an ordinary event here: a far frame sleeps and wakes, the
     // conversation re-mounts, the shell reloads) attaches another view to it, so a call waiting for its card is never cut off.
     // Only the binding's end (`detach`, `bind` of the same call again, the cap) closes it.
-    // Shown now, so kept from now on; what can't be kept of it (a private chat, a secret in it, too much) is said to the page and to nobody else.
-    b.kept ??= this.#write(sessionId, callId, b).then(() => true, (err: unknown) => {
-      if (this.deps.kept?.may(sessionId) === true) this.deps.log?.(`a page of ${site.pluginId} isn't kept (${err instanceof McpAppRefusal ? err.code : "error"})`);
-      return false;
-    });
-    const kept = await b.kept;
+    // Shown now, so kept from now on.
+    const kept = await this.#keep(sessionId, callId, b);
     b.bridge ??= new AppBridge(this.#hostFor(sessionId, callId, b, tool, kept));
     b.opens++;
-    return { csp: uiCspHeader(page.csp), html: page.html, ...(page.prefersBorder !== undefined ? { prefersBorder: page.prefersBorder } : {}), ...(page.modes === undefined ? {} : { modes: page.modes }), maxHeight: MCP_APP_HEIGHT_MAX };
+    return { from: this.#from(site), csp: uiCspHeader(page.csp), html: page.html, ...(page.prefersBorder !== undefined ? { prefersBorder: page.prefersBorder } : {}), ...(page.modes === undefined ? {} : { modes: page.modes }), maxHeight: MCP_APP_HEIGHT_MAX };
   }
 
   /** `mcpApp.request`: one message from the page's frame. */
@@ -228,7 +248,7 @@ export class McpAppsService {
       }
     };
     return {
-      hostInfo: { name: "MOSS Code", version: this.deps.version },
+      hostInfo: { name: site.hears === true ? "MOSS" : "MOSS Code", version: this.deps.version },
       tool, input: site.input, result: site.result,
       listTools: () => site.listTools(),
       callTool: (name, args, signal, ticket) => site.callTool(name, args, signal, ticket),

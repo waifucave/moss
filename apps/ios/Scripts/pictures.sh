@@ -858,6 +858,9 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
   cp "$container/tmp/moss-icon-home.png" "$OUT/moss-icon-home.png" || picture_failure=1
 fi
 
+# A connector's page, drawn and used by touch.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *connector-page* ]]; then Scripts/connector-page-pictures.sh "$SIM" "$DD" "$OUT" || picture_failure=1; fi
+
 # Print every PNG in the log, in the format decode-pictures.py reads.
 N=0
 for F in "$OUT"/*.png "$OUT"/*.mp4; do

@@ -273,6 +273,8 @@ data class ChatMessage(
     /** The bot corrected it; its sender took it back: then nothing of it is here but its place. */
     val edited: Boolean = false,
     val takenBack: Boolean = false,
+    /** The page of a connector a bot sent with it. */
+    val page: SentPage? = null,
 ) {
     val rowId: String get() = row ?: id
 
