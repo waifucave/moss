@@ -252,11 +252,16 @@ async function boxAnew(s: Ctx, old: string, line: string, field: string, remove:
   }, 400).catch((err: unknown) => s.x.fail(`${err instanceof Error ? err.message : String(err)}: the box has ${last}, not ${wanted}`));
 }
 
+/** Said by a row that didn't type through the change. */
+const NOT_TYPED = " (nobody typed on meanwhile: a window that isn't shown can't keep the keyboard here)";
+
 /** Whether somebody can type in the window here as a person does (types-on.ts), in the box that has a selection from `from` to `to`: it is really shown on CI's
- *  Linux. Elsewhere no run shows it, and it is given the focus through DevTools; a key to the window that the box then hears says whether that is enough. */
+ *  Linux. On Windows no run shows it, and it is given the focus through DevTools; a key to the window that the box then hears says whether that is enough. On a
+ *  Mac it isn't, though the box hears that key: a window nobody sees loses the box's focus as soon as a frame with a new process comes, the plugin's line here
+ *  (bare Electron 45, nothing of MOSS in it: 12 rounds in 12, none without such a frame). There apps/desktop/test/typed-swap.ts alone types through the change. */
 async function typesHere(s: Ctx, page: Doc, field: string, from: number, to: number): Promise<boolean> {
   if (process.platform === "linux") return process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1";
-  if (process.env.GITHUB_ACTIONS !== "true") return false;
+  if (process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true") return false;
   const box = `document.querySelector(${JSON.stringify(field)})`, main = s.cdp.mainPage()!;
   await s.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, main).catch(() => undefined);
   await page.eval(`(() => { window.__heard = false; ${box}.addEventListener("keydown", () => { window.__heard = true; }, { once: true }); ${box}.focus(); return true; })()`);
@@ -330,7 +335,7 @@ async function startPageKeeps(s: Ctx): Promise<string> {
   await emptyBox(s, anew, FIELD, REMOVE);
   // Taking them out loads no window anew: their frames go, and the page stands.
   for (const line of ["acceptance-line-start", "acceptance-line-typed"]) { await s.x.removeFixture(s.c, s.cdp, log, line); await withoutLine(line); }
-  return typed === "" ? "words, selection and attached file were there again in a window that loaded anew" : `words, selection and attached file were there again in a window that loaded anew, and ${typed.length} characters typed while the next one loaded all arrived in order (${whole})`;
+  return typed === "" ? `words, selection and attached file were there again in a window that loaded anew${NOT_TYPED}` : `words, selection and attached file were there again in a window that loaded anew, and ${typed.length} characters typed while the next one loaded all arrived in order (${whole})`;
 }
 
 /** The same in a session's message box, in the tab that shows. */
@@ -348,7 +353,7 @@ async function messageBoxKeeps(s: Ctx): Promise<string> {
   await emptyBox(s, anew, FIELD, REMOVE);
   await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, line);
   await s.x.until(`the session without ${line}`, 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="${line}"]`)) === undefined ? true : undefined, 400);
-  return typed === "" ? "the message box's words, selection and file were there again in a window that loaded anew" : `${typed.length} characters typed into the message box while the window loaded anew all arrived in order, with the file (${whole})`;
+  return typed === "" ? `the message box's words, selection and file were there again in a window that loaded anew${NOT_TYPED}` : `${typed.length} characters typed into the message box while the window loaded anew all arrived in order, with the file (${whole})`;
 }
 
 /** A window that is to load anew waits while somebody types, so all in it works on: the search keeps its words, a letter half put together is finished, Return
