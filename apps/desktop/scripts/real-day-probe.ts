@@ -2,7 +2,7 @@
 // Each check ends on something observable (the reply, the file, the selected row), including after the engine or the app comes back.
 // The folder picker, keyboard and Quit use the acceptance build's own seams. Nothing reads a clipboard or reaches a real repository.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Cdp } from "../../../scripts/acceptance/cdp";
 import type { MossClient } from "../../../scripts/acceptance/client";
@@ -68,8 +68,10 @@ export async function run(ctx: Day): Promise<void> {
     if (!path) throw new Error(`Missing acceptance input ${name}`);
     writeFileSync(path, text);
   };
-  seam("PICK", root + "\n");
-  seam("WINDOW_SIZE_FILE", "1512x949");
+  if (part !== "session-permission") {
+    seam("PICK", root + "\n");
+    seam("WINDOW_SIZE_FILE", "1512x949");
+  }
   let refuse = true;
   const turns: Turn[] = [
     { phrase: first, title: "Pear trees", rounds: [{ text: firstReply }] },
@@ -90,6 +92,10 @@ export async function run(ctx: Day): Promise<void> {
     { phrase: "Run the timer", rounds: [{ calls: [{ tool: "Bash", input: { command: "echo Packing && sleep 30 && echo Packed", description: "Time the packing", run_in_background: true } }] }, { text: "Timing the packing." }] },
     { phrase: note, rounds: () => refuse ? { refuse: { status: 400, type: "invalid_request_error", message: "The harvest list is unavailable" } } : { text: "The green pears are ripe." } },
     { phrase: again, rounds: [{ text: "Ready for picking." }] },
+    { phrase: "Have another session check these numbers", rounds: [
+      { calls: [{ tool: "Glossary", input: { load: "Sessions" } }] },
+      { calls: [{ tool: "Sessions", input: { do: "start", begin_with: "conversation", title: "Check the count", task: "Check our count against the harvest notes.", model: "anthropic/claude-opus-5-5" } }] },
+    ] },
     { phrase: "Check the storehouse", rounds: [{ text: "The door is open." }] },
   ];
   ctx.fake.close();
@@ -203,10 +209,11 @@ export async function run(ctx: Day): Promise<void> {
     if (await shown(".cl-panel-tabs__new")) { await press(".cl-panel-tabs__new"); await press(`[data-panel-option="${kind}"]`); }
     else await press(`[data-shortcut="${kind}"]`);
   };
-  const restart = async (which: "app" | "engine") => {
+  const restart = async (which: "app" | "engine", closed?: () => void) => {
     if (which === "app") {
       const quit = await ctx.again.closeApp(() => seam("QUIT_FILE", "quit"));
       seam("QUIT_FILE", "");
+      if (quit) closed?.();
       ({ cdp, rpc } = await ctx.again.openApp());
       await findWindow();
       seam("WINDOW_SIZE_FILE", "1512x949 ");
@@ -242,7 +249,9 @@ export async function run(ctx: Day): Promise<void> {
     const auth = await until("provider", () => rpc.request<{ auth: { method: string; index: number }[] }>("plugin.auth.list", { id }).catch(() => undefined), 90_000);
     await rpc.request("plugin.auth.signIn", { id, index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
     await findWindow();
-    if (part === "labels") await labels();
+    if (part === "session-permission") return await sessionPermission();
+    if (part === "folders") await draftFolders();
+    else if (part === "labels") await labels();
     else if (part === "turns") await messages();
     else if (part === "workspace") await workspace();
     else if (part === "organize") await organize();
@@ -252,6 +261,46 @@ export async function run(ctx: Day): Promise<void> {
     console.log(`DAY ${part}: ${passed}/${total} held`);
     if (passed !== total) throw new Error(`${total - passed} workday checks failed`);
   } finally { model.stop(); }
+
+  async function draftFolders() {
+    const field = ".cv-start__field", folder = "[data-start=folder]", where = "[data-start=environment]";
+    const choose = async (path: string, name: string) => {
+      seam("PICK", path + "\n");
+      await press(folder); await press(menu, "Open a folder"); await see(folder, name);
+    };
+    const user = join(ctx.root, "user");
+    // Neither the first folder's name alone nor the first recent folder identifies the person's selection.
+    mkdirSync(join(user, "orchard"), { recursive: true });
+    const gone = join(user, "work", "nursery");
+    mkdirSync(gone, { recursive: true }); mkdirSync(join(user, "nursery"), { recursive: true });
+    await row("local", "Quit with the first draft in work/orchard", "The chosen repository, Alpha and the words come back together", async () => {
+      await press(".cl-sidebar__action", "New session"); await choose(root, "orchard");
+      await see("[data-start=where]", "fix/cart-total"); await write(field, first);
+      await picture("local-before"); await restart("app");
+      await holds(field, first); await see(where, "Alpha"); await see(folder, "orchard"); await see("[data-start=where]", "fix/cart-total");
+      await see(".cv-start__send:not(:disabled)");
+    });
+    await row("start", "Send the restored message", "The session starts in that exact repository", async () => {
+      await press(".cv-start__send:not(:disabled)"); await done(firstReply);
+      const state = await rpc.request<{ session: { root?: string } }>("session.get", { id: await current() });
+      if (state.session.root !== "home/Alpha/work/orchard") throw new Error("The new session did not start in the chosen folder");
+    });
+    await row("gone", "Move the selected nursery folder while the app is closed", "The words return with no folder, even with a namesake and a recent folder", async () => {
+      await press(".cl-sidebar__action", "New session"); await choose(gone, "nursery"); await write(field, draft);
+      await picture("gone-before"); await restart("app", () => renameSync(gone, gone + "-moved"));
+      await holds(field, draft); await see(where, "Alpha");
+      await press(folder); await see(menu, "orchard"); await key("Escape", 27);
+      await see(folder, "Choose a folder"); await see(".cv-start__send:disabled");
+    });
+    await row("remote", "Choose pressroom on Beta and quit before sending", "Beta, pressroom and the draft return with the paired environment online", async () => {
+      await press(where); await press(menu, "=Beta"); await see(where, "Beta");
+      await press(folder); await press(menu, "=Folders"); await press(menu, "=pressroom");
+      await see(folder, "pressroom"); await press(field); await holds(field, draft);
+      await picture("remote-before"); await restart("app");
+      await until("Beta back online", async () => (await rpc.request<{ computers: { name: string; state: string }[] }>("computer.list")).computers.some(c => c.name === "Beta" && c.state === "online"), 60_000);
+      await holds(field, draft); await see(where, "Beta"); await see(folder, "pressroom");
+    });
+  }
 
   async function labels() {
     const connector = mcpAppFixture({ name: "Orchard", tools: "labels" });
@@ -309,6 +358,96 @@ export async function run(ctx: Day): Promise<void> {
     } finally { connector.stop(); }
   }
 
+  // pictures-code's full window on the runner. Ask for a second session the way the model does, leave the question unanswered,
+  // and measure the actual text in the source field after the person opens the details, including after a resize.
+  async function sessionPermission() {
+    if (process.env.PROBE_REAL_WINDOW !== "1" || process.env.RUNNER_ENVIRONMENT !== "github-hosted" || process.platform !== "darwin") throw new Error("The pictures runner on a Mac only");
+    const id = await start(first);
+    await open(id);
+    await done(firstReply);
+    await rpc.request("session.setLevel", { id, level: "ask" });
+    await ask("Have another session check these numbers");
+    const card = ".cl-conv-approval[data-state=pending]:not([data-arriving])";
+    await see(card, "", 60_000);
+    const field = card + " [data-slot=source]";
+    const measures = async () => {
+      for (const d of await cdp.documents()) {
+        if (!d.url.startsWith("moss-sealed://card/")) continue;
+        const got = await cdp.evaluate(d.session, `(() => {
+          const labels = [...document.querySelectorAll("dl.rows dt")];
+          if (!labels.some(e => e.textContent === "Begins with")) return;
+          const line = e => {
+            const range = document.createRange();
+            range.selectNodeContents(e.querySelector('bdi') ?? e);
+            const rects = [...range.getClientRects()];
+            const box = e.getBoundingClientRect();
+            const one = new Set(rects.map(r => Math.round(r.top))).size === 1;
+            return { y: Math.round(box.top), one, fits: rects.length > 0 && rects.every(r => r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1) };
+          };
+          return labels.map(e => ({ name: e.textContent, whole: e.nextElementSibling.textContent === "This whole conversation", label: line(e), value: line(e.nextElementSibling) }));
+        })()`).catch(() => undefined) as { name: string; whole: boolean; label: Line; value: Line }[] | undefined;
+        if (got?.length) return got;
+      }
+    };
+    interface Line { y: number; one: boolean; fits: boolean }
+    let bad = 0;
+    for (const width of [1512, 640]) {
+      execFileSync("osascript", ["-e", `tell application "System Events" to tell (first process whose name is "Electron")
+        set frontmost to true
+        set position of window 1 to {0, 33}
+        set size of window 1 to {${width}, 949}
+      end tell`], { timeout: 30_000 });
+      const at = await until("the window at scale two", async () => {
+        const p = await page<{ x: number; y: number; w: number; h: number; s: number }>("({ x: screenX, y: screenY, w: innerWidth, h: innerHeight, s: devicePixelRatio })");
+        return p.w === width && p.h === 949 && p.s === 2 ? p : undefined;
+      });
+      const shot = (name: string) => {
+        const path = join(output, `${name}-${width}.png`);
+        execFileSync("screencapture", ["-x", "-t", "png", `-R${at.x},${at.y},${width},949`, path]);
+        const png = readFileSync(path);
+        if (png.readUInt32BE(16) !== width * 2 || png.readUInt32BE(20) !== 1898) throw new Error("The picture isn't at scale two");
+      };
+      for (const scheme of ["light", "dark"]) {
+        await rpc.request("ui.set", { patch: { appearance: scheme } });
+        await until(scheme, () => page<boolean>(`matchMedia("(prefers-color-scheme: dark)").matches === ${scheme === "dark"}`));
+        await see(card);
+        if (!await shown(field)) {
+          await until("the card's actions", async () => await shown(card + " .cl-conv-approval__show-all") || await shown(card + " .cl-answer-split__arrow"));
+          shot("session-first-" + scheme);
+          if (await shown(card + " .cl-conv-approval__show-all")) await press(card + " .cl-conv-approval__show-all");
+          else {
+            await press(card + " .cl-answer-split__arrow");
+            await press(".cl-answers__choice", "Show everything");
+          }
+        }
+        await see(field);
+        await page("document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))");
+        // The sealed frame reports its height to the surrounding card. Measure when its size has settled.
+        // A stable clipped row is still a failure, and all four pictures are kept for inspection.
+        let last = "";
+        const rows = await until("the whole conversation row", async () => {
+          const current = await measures();
+          const bounds = await page<string>(`JSON.stringify(document.querySelector(${J(field)})?.getBoundingClientRect())`);
+          const reading = J([current, bounds]);
+          const ready = last === reading;
+          last = reading;
+          return ready ? current : undefined;
+        }).catch((error: unknown) => { shot("session-missing-" + scheme); throw error; });
+        const visible = await page<boolean>(`(() => {
+          const el = document.querySelector(${J(field)}), view = el.closest(".cl-conv-approval__body");
+          const a = el.getBoundingClientRect(), b = view.getBoundingClientRect();
+          return a.width > 0 && a.height > 0 && a.left >= 0 && a.right <= innerWidth + 1 && a.top >= Math.max(0, b.top) - 1 && a.bottom <= Math.min(innerHeight, b.bottom) + 1;
+        })()`);
+        shot("session-permission-" + scheme);
+        const ok = visible && rows.map(r => r.name).join("/") === "Agent/Model/Begins with" && rows[2]!.whole
+          && rows.every(r => r.label.one && r.value.one && r.label.fits && r.value.fits && r.label.y === r.value.y);
+        console.log("Session permission", J({ scheme, width, visible, rows, ok }));
+        if (!ok) bad++;
+      }
+    }
+    if (bad) throw new Error(`${bad} views of the permission card need attention`);
+  }
+
   async function messages() {
     await row("new", "Open a folder in New session", "Orchard is selected", async () => {
       await press(".cl-sidebar__action", "New session");
@@ -357,9 +496,9 @@ export async function run(ctx: Day): Promise<void> {
     await row("question", "Choose Willow on a question card", "The answer is recorded and the agent continues", async () => {
       await ask(choose); await press(".cl-conv-ask__option", "Willow"); await see(".cl-conv-answered", "Willow"); await done("One basket reserved.");
     });
-    await row("folded", "Ask for both notes at once", "The folded line names the files and counts both steps", async () => {
+    await row("folded", "Ask for both notes at once", "The line reads Read 2 files, with both names in the tooltip and accessible description", async () => {
       await ask("Read both notes"); await done("Both notes read.");
-      await see(".cl-conv-tools__sentence", "crates.txt · harvest.md · Read 2 files");
+      await until("count with details on hover and for a screen reader", () => page<boolean>(`[...document.querySelectorAll(".cl-conv-tools__sentence")].some(e => e.innerText.trim() === "Read 2 files" && e.title.includes("crates.txt · harvest.md") && e.closest("button")?.getAttribute("aria-description") === "crates.txt · harvest.md")`));
     });
     await row("permission", "Allow one write", "The requested file appears with the exact contents", async () => {
       await ask(modify);

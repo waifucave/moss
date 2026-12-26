@@ -67,7 +67,7 @@ on:
       workday:
         description: "With walk_only, check outcomes in the window and after restarts (off keeps the original walk)"
         type: choice
-        options: ["off", all, turns, workspace, organize, recovery, restarts, app, engine, labels]
+        options: ["off", all, turns, workspace, organize, recovery, restarts, app, engine, labels, folders]
         default: "off"
       walk_on:
         description: "The walk's system"
@@ -85,6 +85,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
   # Prints every PNG under a folder whose path (relative to it) matches a pattern: `bash -c "$PRINT_PICTURES" _ <dir> <label> [regex]`.
   PRINT_PICTURES: |
     set -u
@@ -231,6 +233,9 @@ jobs:
             probe=scripts/large-home/run.ts
           elif [ "$FULL_WINDOW_SCENES" = new-session ]; then
             probe=scripts/large-home/new-session.ts
+          elif [ "$FULL_WINDOW_SCENES" = session-permission ]; then
+            export WALK_PART=session-permission
+            probe=apps/desktop/scripts/real-day-probe.ts
           fi
           code=0; bun scripts/acceptance/ui-probe.ts "$probe" || code=$?
           kill "$screen" || true
@@ -366,6 +371,19 @@ jobs:
           pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
           test -f "$pkg/path.txt"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        if: matrix.part == 'folders'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: matrix.part == 'folders'
+        with:
+          shared-key: on-main-link
+          workspaces: native/link -> target
+          save-if: false
+      - name: The two engines’ link on loopback
+        if: matrix.part == 'folders'
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
       - name: The day
         id: day
         timeout-minutes: 50
@@ -380,7 +398,7 @@ jobs:
           mkdir -p "$TMPDIR"
           bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
       - name: The engine's and the app's last log lines
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part != 'folders' }}
         run: |
           # (The tail below is short: what the engine said of sessions that ended by themselves, from the whole of its log.)
           grep -E "\[git\]|embedded session|thread hasn't loaded|unexpected process death|didn't start|no memory folder|start took|first turn took|its thread" "$RUNNER_TEMP/walk-logs/daemon.log" 2>/dev/null | tail -n 150 | cut -c1-400 || true
@@ -459,6 +477,19 @@ jobs:
           pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
           test -f "$pkg/path.txt"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        if: matrix.part == 'folders'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: matrix.part == 'folders'
+        with:
+          shared-key: on-main-link
+          workspaces: native/link -> target
+          save-if: false
+      - name: The two engines’ link on loopback
+        if: matrix.part == 'folders'
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
       - name: The day
         timeout-minutes: 50
         env:
@@ -484,7 +515,7 @@ jobs:
             xvfb-run -a -s "-screen 0 2400x1400x24" scripts/with-private-secret-service.sh bun scripts/acceptance/ui-probe.ts "apps/desktop/scripts/$WALK_SCRIPT.ts"
           fi
       - name: The engine's and the app's last log lines
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part != 'folders' }}
         run: |
           # (The tail below is short: what the engine said of sessions that ended by themselves, from the whole of its log.)
           grep -E "\[git\]|embedded session|thread hasn't loaded|unexpected process death|didn't start|no memory folder|start took|first turn took|its thread" "$RUNNER_TEMP/walk-logs/daemon.log" 2>/dev/null | tail -n 150 | cut -c1-400 || true
