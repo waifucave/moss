@@ -14,11 +14,21 @@ enum LockedRun {
         Watchdog.enter("locked: the apps", seconds: 90)
         guard let used = Pair(), let idle = Pair(), let idle2 = Pair() else { row("result", "can't run: the apps didn't open"); exit(1) }
         try_("open_used", used)
+        used.keep()
+        // The same sent to an app in front, where the row above shows it isn't taken behind.
+        NSRunningApplication(processIdentifier: used.calculator)?.activate()
+        usleep(1_000_000)
+        row("open_in_front_click_sent", click(used))
+        NSRunningApplication(processIdentifier: used.text)?.activate()
+        usleep(1_000_000)
+        row("open_in_front_wheel_sent", wheel(used))
         guard Unlocker.lock() else { row("result", "can't run: the screen didn't lock"); exit(1) }
         usleep(3_000_000)
         let awake = Awake(name: "Used by MOSS")
         awake.ensureAwake()
         row("on_is", state())
+        said("on", used)
+        held("on", used)
         try_("on_used_before", used)
         try_("on_first_looked_at_now", idle)
         Watchdog.enter("locked: an app opened now", seconds: 60)
@@ -29,6 +39,8 @@ enum LockedRun {
         shell("/usr/bin/pmset", ["displaysleepnow"])
         usleep(4_000_000)
         row("off_is", state())
+        said("off", used)
+        held("off", used)
         try_("off_used_before", used)
         try_("off_first_looked_at_now", idle2)
         Watchdog.enter("locked: an app opened with the display asleep", seconds: 60)
@@ -43,8 +55,10 @@ enum LockedRun {
     }
 
     /// A calculator to press and click, and a text of many lines to write in and scroll: an own copy of each.
-    private struct Pair {
+    private final class Pair {
         let calculator: pid_t, text: pid_t
+        /// Elements read while the screen was open.
+        var button: AXUIElement?, area: AXUIElement?, shown: AXUIElement?, bar: AXUIElement?
         init?() {
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("moss-\(UUID().uuidString.prefix(6)).txt")
             try? (1...400).map { "line \($0)" }.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
@@ -52,6 +66,13 @@ enum LockedRun {
             calculator = c; text = t
             for p in [c, t] { _ = waitFor(15) { window(p) != nil } }
             usleep(800_000)
+        }
+        func keep() {
+            let all = elements(calculator)
+            button = digit("7", all)
+            shown = all.first { string($0, kAXRoleAttribute) == kAXStaticTextRole as String }
+            area = elements(text).first { string($0, kAXRoleAttribute) == kAXTextAreaRole as String }
+            bar = scrollBar(text)
         }
         static func open(_ id: String, _ file: URL?) -> pid_t? {
             guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
@@ -66,6 +87,96 @@ enum LockedRun {
             guard done.wait(timeout: .now() + 20) == .success else { row("open_\(id)", "no answer in 20 s"); return nil }
             switch box.r { case .success(let p)?: return p; case .failure(let e)?: row("open_\(id)", "\(e)"); return nil; case nil: return nil }
         }
+    }
+
+    /// How an app answers for itself behind the lock.
+    private static func said(_ name: String, _ p: Pair) {
+        for (what, pid) in [("calculator", p.calculator), ("text", p.text)] {
+            let app = root(pid)
+            func roles(_ a: String) -> String {
+                guard let v = value(app, a) else { return "nothing" }
+                let all = (v as? [AXUIElement]) ?? (CFGetTypeID(v) == AXUIElementGetTypeID() ? [v as! AXUIElement] : [])
+                return all.prefix(4).map { (string($0, kAXRoleAttribute) ?? "?") + (CFEqual($0, app) ? " (the app itself)" : "") }.joined(separator: ", ")
+            }
+            row("\(name)_\(what)_says", "windows: \(roles(kAXWindowsAttribute)); focused window: \(roles(kAXFocusedWindowAttribute)); main window: \(roles(kAXMainWindowAttribute)); children: \(roles(kAXChildrenAttribute)); menu bar: \(roles(kAXMenuBarAttribute)); focused element: \(roles(kAXFocusedUIElementAttribute))")
+            guard let f = windowFrame(pid) else { continue }
+            var at: AXUIElement?
+            let e = AXUIElementCopyElementAtPosition(app, Float(f.midX), Float(f.midY), &at)
+            row("\(name)_\(what)_at_its_middle", "\(name1(e)): \(at.flatMap { string($0, kAXRoleAttribute) } ?? "nothing")")
+        }
+    }
+    /// With the elements read before the lock, as an app that was being used has them.
+    private static func held(_ name: String, _ p: Pair) {
+        guard let button = p.button, let area = p.area else { row("\(name)_held", "none"); return }
+        row("\(name)_held_roles", "\(string(button, kAXRoleAttribute) ?? "nothing"), \(string(area, kAXRoleAttribute) ?? "nothing"), \(p.shown.flatMap { string($0, kAXRoleAttribute) } ?? "nothing")")
+        // Nothing done in between: whether two pictures are the same by themselves.
+        let (c0, t0) = (picture(p.calculator).hash, picture(p.text).hash)
+        usleep(800_000)
+        row("\(name)_still_the_same_with_nothing_done", "calculator \(c0 != nil && c0 == picture(p.calculator).hash), text \(t0 != nil && t0 == picture(p.text).hash)")
+        let before = picture(p.calculator).hash
+        row("\(name)_held_press", name1(AXUIElementPerformAction(button, kAXPressAction as CFString)))
+        usleep(500_000)
+        let after = picture(p.calculator).hash
+        row("\(name)_held_press_seen_in_the_picture", before != nil && after != nil && before != after)
+        let words = "held \(name)\n" + (string(area, kAXValueAttribute) ?? "nothing read")
+        let seen = picture(p.text).hash
+        row("\(name)_held_value", "\(name1(AXUIElementSetAttributeValue(area, kAXValueAttribute as CFString, words as CFString))), it reads back \(string(area, kAXValueAttribute) == words)")
+        usleep(500_000)
+        let now = picture(p.text).hash
+        row("\(name)_held_value_seen_in_the_picture", seen != nil && now != nil && seen != now)
+        if let bar = p.bar { row("\(name)_held_scroll_bar", "\(name1(AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0.4 as CFNumber))), at \(String(format: "%.2f", number(bar)))") }
+        let clicked = picture(p.calculator).hash
+        send(.zero, p.calculator)
+        usleep(800_000)
+        let then = picture(p.calculator).hash
+        row("\(name)_click_sent_seen_in_the_picture", clicked != nil && then != nil && clicked != then)
+        let still = picture(p.text).hash
+        key(p.text)
+        usleep(800_000)
+        let wrote = picture(p.text).hash
+        row("\(name)_key_sent_seen_in_the_picture", still != nil && wrote != nil && still != wrote)
+        turn(p.text)
+        usleep(800_000)
+        let turned = picture(p.text).hash
+        row("\(name)_wheel_sent_seen_in_the_picture", wrote != nil && turned != nil && wrote != turned)
+    }
+
+    /// The point of the "8" while it could be read: the calculator's window stays where it is.
+    nonisolated(unsafe) private static var eight = CGPoint.zero
+    private static func send(_ at: CGPoint, _ pid: pid_t) {
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at == .zero ? eight : at, mouseButton: .left)
+            e?.setIntegerValueField(.mouseEventClickState, value: 1)
+            address(e, pid); e?.postToPid(pid); usleep(60_000)
+        }
+    }
+    private static func key(_ pid: pid_t) {
+        for down in [true, false] {
+            let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+            e?.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array("Q".utf16))
+            e?.postToPid(pid); usleep(20_000)
+        }
+    }
+    private static func turn(_ pid: pid_t) {
+        guard let f = windowFrame(pid) else { return }
+        let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: -400, wheel2: 0, wheel3: 0)
+        e?.location = CGPoint(x: f.midX, y: f.midY)
+        address(e, pid); e?.postToPid(pid)
+    }
+    private static func click(_ p: Pair) -> String {
+        guard let b = digit("8", elements(p.calculator)), let f = frame(b) else { return "no button found" }
+        let was = calculatorShows(p)
+        eight = CGPoint(x: f.midX, y: f.midY)
+        send(eight, p.calculator)
+        return "it shows \(changed(1.5) { calculatorShows(p) } from: { was })"
+    }
+    private static func wheel(_ p: Pair) -> String {
+        guard let bar = scrollBar(p.text) else { return "no scroll bar" }
+        AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0.1 as CFNumber)
+        usleep(300_000)
+        let at = "\(number(bar))"
+        turn(p.text)
+        return "it stands \(changed(1.5) { "\(number(bar))" } from: { at })"
     }
 
     private static func try_(_ name: String, _ p: Pair) {
@@ -85,33 +196,16 @@ enum LockedRun {
         usleep(300_000)
         row("\(name)_value", "\(name1(set)), it reads back \(string(area, kAXValueAttribute) == words)")
         row("\(name)_focus", name1(AXUIElementSetAttributeValue(area, kAXFocusedAttribute as CFString, kCFBooleanTrue)))
-        for down in [true, false] {
-            let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
-            e?.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array("Q".utf16))
-            e?.postToPid(p.text); usleep(20_000)
-        }
+        key(p.text)
         row("\(name)_keys_sent", "it reads another text: \(changed(1.5) { string(area, kAXValueAttribute) ?? "" } from: { words })")
 
-        let now = calculatorShows(p)
-        if let button = digit("8", elements(p.calculator)), let f = frame(button) {
-            for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-                let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: CGPoint(x: f.midX, y: f.midY), mouseButton: .left)
-                e?.setIntegerValueField(.mouseEventClickState, value: 1)
-                address(e, p.calculator); e?.postToPid(p.calculator); usleep(60_000)
-            }
-            row("\(name)_click_sent", "it shows \(changed(1.5) { calculatorShows(p) } from: { now })")
-        } else { row("\(name)_click_sent", "no button found") }
-
-        if let w = window(p.text), let f = frame(w), let bar = scrollBar(p.text) {
-            let at = number(bar)
-            let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: -400, wheel2: 0, wheel3: 0)
-            e?.location = CGPoint(x: f.midX, y: f.midY)
-            address(e, p.text); e?.postToPid(p.text)
-            row("\(name)_wheel_sent", "it stands \(changed(1.5) { "\(number(bar))" } from: { "\(at)" })")
+        row("\(name)_click_sent", click(p))
+        row("\(name)_wheel_sent", wheel(p))
+        if let bar = scrollBar(p.text) {
             let r = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, 0.7 as CFNumber)
             usleep(300_000)
             row("\(name)_scroll_bar_set", "\(name1(r)), at \(String(format: "%.2f", number(bar)))")
-        } else { row("\(name)_wheel_sent", "no window or scroll bar") }
+        }
     }
 
     // MARK: the ways
@@ -158,6 +252,10 @@ enum LockedRun {
         let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
         return all.filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 }
             .max { area($0) < area($1) }.flatMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
+    }
+    private static func windowFrame(_ pid: pid_t) -> CGRect? {
+        guard let id = windowNumber(pid), let all = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]], let b = all.first?[kCGWindowBounds as String] as? [String: Any] else { return nil }
+        return CGRect(dictionaryRepresentation: b as CFDictionary)
     }
     private static func area(_ w: [String: Any]) -> Double {
         let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
