@@ -119,6 +119,7 @@ import type { HolderNoticeAbout } from "./computers/fenced-executor";
 import type { EngineNoticeStore } from "./engine-notices/store";
 import { appTerminals } from "./computers/app-terminals";
 import { AgentTerminals } from "./computers/agent-terminals";
+import { watchTranscripts } from "./agents/transcript-retention";
 import { SharedTerminals } from "./computers/shared-terminals";
 import { TerminalTabs } from "./computers/terminal-tabs";
 import type { ApprovalBroker } from "./contracts/approval-broker";
@@ -1066,6 +1067,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             log: (line) => log(`[agents] ${line}`),
           });
           agents = made;
+          closers.push(watchTranscripts(input.mossHome, d.host));
           return { sessionHooks: () => made.manager.sessionHooks(), close: () => made.close() };
         };
       } else if (a) {
