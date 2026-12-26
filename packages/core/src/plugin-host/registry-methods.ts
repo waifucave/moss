@@ -34,7 +34,7 @@ import { readReviewTree, REVIEW_CHANGED, type PluginReviews, type ReviewTree } f
 import { folderTreeHash } from "../registry/tree";
 import { manifestPathIn } from "../old-names";
 import { homedir } from "node:os";
-import { connectorAt, connectorList, partList, setUpList } from "../registry/connector-list";
+import { connectorAt, connectorList, macPart, partList, setUpList } from "../registry/connector-list";
 import { installWrapped } from "../registry/wrap";
 import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, removingMarkIsBound, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
@@ -58,6 +58,16 @@ export function pluginLogTail(home: string, pluginId: string, n: number): string
   return lines.slice(Math.max(0, lines.length - n)).map((l) => l.slice(0, 4000));
 }
 
+/** What the person does by hand first, as its manifest's `guide` says it, and whether macOS asks. */
+function setUpOf(r: PluginRecord): Pick<PluginSummary, "setUp" | "macAsks"> {
+  if (macPart(r.id) !== undefined) return process.platform === "darwin" ? { macAsks: true } : {};
+  const connector = setUpList([r])[0]?.id;
+  const m = (r.manifest ?? {}) as { guide?: NonNullable<PluginSummary["setUp"]>["steps"]; contributes?: { mcpServers?: Record<string, { oauth?: unknown }> } };
+  if (connector === undefined || m.guide === undefined) return {};
+  const signIn = Object.values(m.contributes?.mcpServers ?? {}).some((s) => s.oauth !== undefined);
+  return { setUp: { steps: m.guide, connector, ...(signIn ? { signIn: true as const } : {}) } };
+}
+
 /** A listed description's length, per language. */
 const DESCRIPTION_MAX = 500;
 
@@ -76,7 +86,7 @@ export function summaryOf(r: PluginRecord, kept?: string): PluginSummary {
   // Its own icon (a top plugin's, from its manifest, a path inside its folder): the app serves it as a picture only.
   // One with none has the one its server gave, once it is connected (`connector-icons.ts`).
   const icon = r.parent === undefined ? manifestIconOf(r.manifest) ?? kept : undefined;
-  return PluginSummary.parse({ ...r, ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
+  return PluginSummary.parse({ ...r, ...setUpOf(r), ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
 }
 
 function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string): PluginDetail {
@@ -448,10 +458,11 @@ export function pluginRegistryMethods(o: {
     return s?.state === "stopped" && isCrashStop(s.reason) ? { ...r, state: "stopped", reason: s.reason! } : r;
   };
   return {
-    [M.pluginList.name]: handler(M.pluginList, () => {
+    [M.pluginList.name]: handler(M.pluginList, ({ computer }) => {
+      namedHere(computer, o.self);
       const all = registry.list().map(asItIs);
       const partly = partlyRemovedIds(o.home, all);
-      return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed };
+      return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed, ...(computer !== undefined && o.self !== undefined ? { computer: o.self() } : {}) };
     }),
     [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = [...partList(registry.list()).map(({ finds: _, ...p }) => { const picture = o.partPicture?.(p.plugin); return picture === undefined ? p : { ...p, picture }; }), ...setUpList(registry.list())]; return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
@@ -459,7 +470,8 @@ export function pluginRegistryMethods(o: {
       const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
-    [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part }, ctx) => {
+    [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part, computer }, ctx) => {
+      namedHere(computer, o.self);
       requireUser(ctx, "switch a plugin on or off");
       if (bots !== undefined) notServed("choosing the bots a plugin dresses", "a plugin's `when.bot` override isn't kept yet");
       const held = must(id);

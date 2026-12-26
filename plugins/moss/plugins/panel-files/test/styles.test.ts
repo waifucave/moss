@@ -24,6 +24,10 @@ describe("the panel-files stylesheet", () => {
     expect(decl(".cl-files-title__name", "min-width")).toBe("40px");
   });
 
+  test("in a narrow panel with nothing open the tree has the whole width", () => {
+    expect(css).toMatch(/@container \(max-width: 420px\) \{\s*\.cl-files__viewer:has\(> \.cl-files__empty\) \{ display: none; \}\s*\.cl-files__viewer:has\(> \.cl-files__empty\) \+ \.cl-files__side \{ flex: 1 1 auto; width: auto;/);
+  });
+
   test("uses exactly the tokens tokens.ts names", () => {
     const used = new Set([...css.matchAll(/var\((--moss-[a-z0-9_-]+)/g)].map((m) => m[1]));
     const listed = new Set(TOKENS.map(cssVariable));

@@ -1,7 +1,8 @@
 // What the person reads for a failed turn: one plain sentence with what they can do, and the provider's own message only where it is a sentence.
 import { describe, expect, test } from "bun:test";
 import { AGENT_ERROR_CODES, classifyResult } from "../../src/projector/errors";
-import { agentFailureWords, failureWords, providerSaid, PROVIDER_SAID_MAX } from "../../src/projector/failure-words";
+import { setAccountProvidersSource } from "../../src/runtime-sdk/account-use";
+import { agentFailureWords, failureWords, providerSaid, PROVIDER_SAID_MAX, reportWords } from "../../src/projector/failure-words";
 
 const body = (message: string, type = "invalid_request_error") => JSON.stringify({ type: "error", error: { type, message } });
 /** A result as the runtime ends a turn on a provider's failure. */
@@ -100,5 +101,42 @@ describe("an agent of another maker, which names no class", () => {
     expect(agentFailureWords("expected <string> but got a number")).toBe("expected <string> but got a number");
     expect(agentFailureWords(`unexpected status 401: ${JSON.stringify({ error: { message: "Your sign-in has run out." } })}`)).toBe("The agent couldn't go on. It was told: Your sign-in has run out.");
     expect(agentFailureWords('stream error: {"code":-32603}')).toBe("The agent couldn't go on. Try again.");
+  });
+});
+
+describe("a provider that isn't known, and one that has no plan", () => {
+  test("no name is said in the middle of the sentence either", () => {
+    expect(failureWords("billing")).toBe("Your account with the provider has no credit left or has reached its spending limit. Add credit there, or choose another model.");
+    expect(failureWords("server")).toBe("The provider is busy or not working right now. Try again in a moment.");
+  });
+
+  test("a free allowance that is used up is said as such, never as a refused message or a plan", () => {
+    setAccountProvidersSource(() => new Set(["moss-cloud"]));
+    try {
+      const w = words("rate_limit", 429, "usage limit reached — resets in 90 min", "moss-cloud");
+      expect(w).toEndWith(" is used up for now. Try again later, or choose another model.");
+      expect(w).not.toMatch(/refused|plan/);
+    } finally {
+      setAccountProvidersSource(undefined);
+    }
+  });
+});
+
+describe("a failed report that came as text alone", () => {
+  const raw = (cls: string, rest: string) => `provider request failed (${cls}): ${rest}`;
+
+  test("a provider's failure becomes the sentence, a run's after how it ended", () => {
+    expect(reportWords(raw("bad_request", `HTTP 400 — ${body("The value is out of range here.")}`))).toBe("The provider refused this message. Try again, or choose another model. It said: The value is out of range here.");
+    expect(reportWords(raw("billing", "HTTP 400 — {}"))).toStartWith("Your account with the provider has no credit left");
+    expect(reportWords(raw("network", "fetch failed"))).toBe("The provider can't be reached. Check your internet connection, then try again.");
+    expect(reportWords(`After its last turn it said:\nAll good.\n\nThis turn:\n${raw("server", "HTTP 529 — {}")}`)).toBe("The provider is busy or not working right now. Try again in a moment.");
+    expect(reportWords(`The run failed (error): ${raw("server", "HTTP 529 — {}")}`)).toBe("The run failed. The provider is busy or not working right now. Try again in a moment.");
+    expect(reportWords(`Internal error: ${body("The model is not there any more.")}`)).toBe("The agent couldn't go on. It was told: The model is not there any more.");
+  });
+
+  test("words that read well stay: an agent's own, MOSS Cloud's line, an answer with code in it", () => {
+    for (const text of ["", "The run was stopped.", "The run failed (error).", "The run failed (error): the disk is full",
+      "The run failed (error): MOSS Cloud is used up for today. This run was skipped; the routine runs again at its next time.",
+      'I wrote the settings:\n{"theme": "dark"}', "The page answers HTTP 404 — not found."]) expect([text, reportWords(text)]).toEqual([text, undefined]);
   });
 });

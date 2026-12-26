@@ -42,7 +42,7 @@ const DOING = ["start", "propose", "list", "read", "search", "rename", "pin", "u
 export const SESSIONS: BridgeToolDef = {
   name: "Sessions",
   description: [
-    "The user's coding sessions, on every environment of theirs: `list` them (`archived` for the ones in the archive), `read` what was said in one, `search` all of them by words;",
+    "Start a new session (a nested session of its own, to run something separately from this conversation, in parallel), or look into the user's coding sessions, on every environment of theirs: `list` them (`archived` for the ones in the archive), `read` what was said in one, `search` all of them by words;",
     "`rename`, `pin`, `unpin`, `group` (a label; an empty one takes it off), `archive` or `unarchive` one, or set its `model` and effort.",
     "`watch` one that works, whoever started it: you get one message when it is done, so don't wait or ask meanwhile; `unwatch` ends that. One you started yourself tells you anyway.",
     "`start` a session of its own for a `task` that stands apart from yours: it begins at once, the user sees it under yours in their list, and its answer comes back to you when it is done. Write the task whole: it knows nothing of this conversation.",
@@ -73,6 +73,15 @@ export const SESSIONS: BridgeToolDef = {
   },
 };
 
+/** Said to a session a bot started that begins, proposes or changes one before the person has written into it (`SessionHost.personWrote`). */
+export const NOT_BEFORE_THE_PERSON = "This session was started by a bot, so it starts, proposes and changes sessions only once the user has written in it themselves.";
+/** Said to an agent that a session sent off. */
+export const NOT_FOR_A_HELPER = "Only the session itself starts or proposes sessions, not an agent it sent off. Say in your answer what should run in one of its own.";
+/** Whether a call of the tool begins a session or proposes one. */
+export const beginsSession = (input: unknown): boolean => ["start", "propose"].includes((input as { do?: unknown } | null | undefined)?.do as string);
+/** What it does for a session a bot started from the beginning on. */
+const LOOKS: ReadonlySet<string> = new Set(["list", "read", "search", "watch", "unwatch"]);
+
 interface View { id: string; kind: string; status: string; title?: string; computer?: string; root?: string; model?: string; effort?: string; updatedAt: number; archived?: boolean; pinned?: boolean; label?: string; sideOf?: string; chat?: unknown }
 
 const quoted = (text: string, max = 200) => JSON.stringify(text.length > max ? `${text.slice(0, max)} (cut)` : text);
@@ -92,6 +101,8 @@ export async function sessionsCall(raw: unknown, o: {
   self: string;
   /** The session is at read only. */
   readOnly: boolean;
+  /** A bot started the session, and the person hasn't written into it: it looks into the others, and no more. */
+  looksOnly?: boolean;
   /** One of `SESSIONS_CALLS`, done as the person's own call. */
   ask(call: SessionsCall, params: Record<string, unknown>): Promise<unknown>;
   /** Starts one with `task` as its first message. `unsaid`: it is there, and the task didn't reach it. `silent`: its answer won't come back by itself.
@@ -110,6 +121,7 @@ export async function sessionsCall(raw: unknown, o: {
   const doing = DOING.find((d) => d === input.do);
   if (doing === undefined) return no(`Sessions takes do: ${DOING.join(", ")}.`);
   const words = (key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : "");
+  if (o.looksOnly === true && !LOOKS.has(doing)) return no(NOT_BEFORE_THE_PERSON);
   try {
     if (doing === "start" || doing === "propose") {
       if (doing === "start" && o.readOnly) return no("This session is set to read only, so it starts no session.");

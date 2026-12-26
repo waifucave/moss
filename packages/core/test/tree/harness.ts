@@ -66,6 +66,8 @@ export function realTreeHarness(opts: ConstructorParameters<typeof FakeTree>[0])
     const state: TreeComputer = { name, aliases: c.aliases ?? [], online: c.online ?? true, level: c.level ?? DEFAULT_LEVEL, home, botsRoot, os: hostOs() };
     computers.set(name, state);
     holders.set(name, new LocalHolder({
+      // The contract's rows are about the fence and the judging, so on a system whose levels open nothing (`fence/open-level.ts`).
+      opensOn: () => "none",
       clock: opts.clock,
       name: () => name,
       aliases: () => state.aliases,

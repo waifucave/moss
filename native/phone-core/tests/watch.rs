@@ -638,6 +638,50 @@ async fn the_computers_browser_stream_is_served_and_what_is_not_a_request_ends_o
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_moss_folder_is_served_to_the_computer_and_only_when_the_app_serves_one() {
+    if !on_github() {
+        return;
+    }
+    let c = Computer::start().await;
+    // An app that serves none: the stream is reset, the link stays.
+    {
+        let (_core, conn) = connect(&c).await;
+        conn.watchable(None).await.unwrap();
+        let live = c.conn.lock().unwrap().clone().expect("the phone is connected");
+        let (mut send, mut recv) = live.open_bi().await.unwrap();
+        write_frame(&mut send, &header("files.phone", Cbor::Null)).await.unwrap();
+        let none = tokio::time::timeout(Duration::from_secs(20), read_frame(&mut recv, 1 << 20)).await.expect("an end in time");
+        assert!(!matches!(none, Ok(Some(_))), "nothing is said on a stream nobody serves");
+        assert_eq!(conn.state(), LinkState::Up);
+    }
+    let top = std::env::temp_dir().join(format!("moss-phone-served-{}", std::process::id()));
+    std::fs::create_dir_all(top.join("MOSS")).unwrap();
+    std::fs::write(top.join("MOSS/a.txt"), "hello").unwrap();
+    let storage = Arc::new(MemStorage::default());
+    let core = PhoneCore::new(storage.clone(), config()).unwrap();
+    let dyn_storage: Arc<dyn SecretStorage> = storage.clone();
+    computers::put(&dyn_storage, c.paired()).unwrap();
+    core.serve_folder(moss_phone_core::folder::PhoneFolder { root: top.join("MOSS").to_string_lossy().into(), uploads: top.join("arriving").to_string_lossy().into(), hidden: vec![] });
+    let conn = core.clone().connect(c.id.clone(), ConnectOptions { client_name: "folder test".into(), areas: vec![], call_timeout_ms: 10_000 }).await.unwrap();
+    conn.watchable(None).await.unwrap();
+    let live = c.conn.lock().unwrap().clone().expect("the phone is connected");
+    let (mut send, mut recv) = live.open_bi().await.unwrap();
+    write_frame(&mut send, &header("files.phone", Cbor::Null)).await.unwrap();
+    let mut said = Vec::new();
+    write_frame(&mut send, br#"{"id":1,"method":"files.read","params":{"path":"a.txt","offset":0,"length":9}}"#).await.unwrap();
+    write_frame(&mut send, br#"{"id":2,"method":"files.read","params":{"path":"../a.txt","offset":0,"length":9}}"#).await.unwrap();
+    for _ in 0..3 {
+        let f = tokio::time::timeout(Duration::from_secs(20), read_frame(&mut recv, 1 << 20)).await.expect("an answer in time").unwrap().unwrap();
+        said.push(serde_json::from_slice::<Value>(&f).unwrap());
+    }
+    assert_eq!(said[0], json!({ "ev": "ready", "v": 1 }));
+    assert_eq!(said[1], json!({ "id": 1, "ok": true, "value": { "data": "aGVsbG8=", "size": 5 } }));
+    assert_eq!((said[2]["id"].clone(), said[2]["error"]["code"].clone()), (json!(2), json!("outside")));
+    assert_eq!(conn.state(), LinkState::Up);
+    let _ = std::fs::remove_dir_all(&top);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_input_error_line_from_the_computer_reaches_the_app_and_a_too_long_reply_is_refused() {
     if !on_github() {
         return;

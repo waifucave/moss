@@ -11,6 +11,8 @@
     }
   },
   "linuxSkips": {
+    "test/runtime-sdk/harmless-at-once.test.ts": "the row of a Windows whose sandbox was never set up runs in windows-fence.yml's unit job, on such a machine",
+    "test/approvals/harmless-powershell.test.ts": "the rows about this computer's own places and Windows PowerShell's own short names run on Windows, in windows-fence.yml's unit jobs",
     "src/agents/tests/bridge-proof.e2e.test.ts": "runs only with MOSS_BRIDGE_PROOF=1, in the bridge-proof job",
     "test/cli-path/handler.test.ts": "the Windows row (moss.cmd and the user's Path, written with Windows paths) runs in ci.yml | core · Use moss in the terminal on Windows; the zsh row on macOS runs in the macOS job (the darwin-only helper); zsh and fish rows on Linux run only where the runner has them",
     "test/cli-path/user-registry.test.ts": "the registry rows (scratch keys under HKEY_CURRENT_USER\\Software) run in ci.yml | core · Use moss in the terminal on Windows",
@@ -89,6 +91,12 @@
     "test/parity/linux/": "lead L13's Linux rows: no core · linux shard runs it (those shards lift the AppArmor restriction): parity.yml's own Linux job does (runs in parity.yml | Parity rows)"
   },
   "darwinGateAllowed": {
+    "test/exec-tools/exec-tools.test.ts": "its rows with no sandbox are for macOS and Linux and run on both; \"darwin\" is a platform another row hands the tools",
+    "src/agents/tests/agent-tool.test.ts": "names the host's system for the fence; its one gate skips Windows, whose levels keep the sandbox",
+    "src/bots/tests/approved-run.test.ts": "names the host's system; its one gate skips Windows, whose levels keep the sandbox",
+    "test/computers/peer-open.test.ts": "names the host's system; its gates skip Windows, whose levels keep the sandbox",
+    "src/agents/tests/bot-agent-start.test.ts": "names the host's system for the fence; its one gate skips Windows",
+    "src/agents/tests/units.test.ts": "\"darwin\" is spawnPlan's platform argument, not a gate; its one gate skips on win32 only",
     "src/registry/tests/remove-busy.test.ts": "\"darwin\" is the platform argument of the retry and removal functions (which errno codes count as busy per OS), not a gate; its gates skip on win32 only",
     "src/agents/tests/sandbox-writers.test.ts": "\"darwin\" picks the OS each rendering is written for (`OS`), not a gate; its gates skip on win32 only",
     "test/lock.test.ts": "\"darwin\" is classifyLockFailure's platform argument (the errno table per OS), not a gate",

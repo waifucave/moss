@@ -34,6 +34,12 @@ final class CodeLookTests: XCTestCase {
         XCTAssertTrue(plain.runs.allSatisfy { $0.uiKit.underlineStyle == nil && $0.swiftUI.underlineStyle == nil })
     }
 
+    func testACommandInsideASentenceIsQuieterThanItsWords() {
+        let text = MarkdownBlockView.quietCode(Markdown.blocks("Run `bun test` and read [`notes`](https://example.com/notes).")[0].text)
+        let quiet = text.runs.filter { $0.swiftUI.foregroundColor == Theme.subtle }.map { String(text[$0.range].characters) }
+        XCTAssertEqual(quiet, ["bun test"], "the words around it and a link keep their colours")
+    }
+
     /// The drawing's own box in points, in a picture of its square.
     private func ink(_ image: UIImage) throws -> CGRect {
         let cg = try XCTUnwrap(image.cgImage), w = cg.width, h = cg.height

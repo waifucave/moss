@@ -51,7 +51,7 @@ describe("a bot's beginning", () => {
     const { id } = await w.make("Nova", { greeting: "Hi, I'm Nova." });
     expect(w.said(id)).toEqual([]);
     const turn = w.main(id).turns[0]!;
-    // Nobody's word: an automated turn, which raises no level and whose cards lapse.
+    // Nobody's word: an automated turn, which raises no level and shows no card.
     expect(turn.origin).toBe("routine");
     expect(turn.input).toMatchObject({ from: "routine", own: "begin", notify: true });
     expect((turn.input as Own).text).toContain("who you are");
@@ -446,7 +446,7 @@ describe("a bot's looks", () => {
     const given = (w.main(id).turns.at(-1)!.input as Own).text;
     expect(given).toContain("nearly used up for: claude-code. Start no agent on it");
     // What needs the person is asked in words, never by a card nobody may see.
-    expect(given).toContain("no call that needs their yes on a card");
+    expect(given).toContain("nothing in this moment shows them a card");
     expect(spendsPlan("codex-oauth/gpt-6.2-sol", "codex")).toBe(true);
     expect(spendsPlan("anthropic/claude-opus-5-5", "claude-code")).toBe(false);
     await w.answers(id, "Tidied.");
@@ -514,6 +514,33 @@ describe("a bot's looks", () => {
     expect(rows).toEqual([[id, undefined], [id, "own"], [id, "own"]]);
     expect(ledger.summary({ from: 0, to: Number.MAX_SAFE_INTEGER, groupBy: "kind", bot: id }).map((g) => [g.key, g.inputTokens])).toEqual([["-", 100], ["own", 200]]);
     counter.stop();
+    await w.b.shutdown();
+  });
+
+  test("which turns nobody asked for: its first words, a look, what the look found and what those set going; never one the person wrote in", async () => {
+    const w = await world();
+    const { id } = await w.make(), main = `b_${id}`, un = (s = main) => w.b.side.unasked(s);
+    const ends = async (text: string) => { await w.b.host.deliver(main, { from: "task", task: "t1", status: "completed", text }); await w.settle(); };
+    expect(un()).toBe(true);
+    await w.answers(id, "Hi.");
+    // A command its first turn started ends later: still nobody's wish.
+    await ends("The download is there.");
+    expect(un()).toBe(true);
+    w.main(id).end({ text: "" }); await w.settle();
+    await w.tells(id, "hello");
+    expect(un()).toBe(false);
+    await w.answers(id, "hi");
+    await ends("The command you were told to run is done.");
+    expect(un()).toBe(false);
+    w.main(id).end({ text: "" }); await w.settle();
+    const look = await w.look(id);
+    expect(un(w.sides(id).at(-1)!.id)).toBe(true);
+    look.end({ text: "Tidy the notes." });
+    await w.settle();
+    expect(un()).toBe(true);
+    // The person writes while it works: the turn is theirs.
+    await w.tells(id, "what are you doing?");
+    expect(un()).toBe(false);
     await w.b.shutdown();
   });
 

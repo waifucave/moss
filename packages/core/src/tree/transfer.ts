@@ -29,7 +29,7 @@ import { constants as FS, promises as fsp } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import { z } from "zod";
-import { FencingToken, Level, SessionId, SignedCardAnswer, TreePath, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
+import { COMPUTERS_METHODS, FencingToken, Level, SessionId, SignedCardAnswer, TreePath, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
 import { transferChange, transferEndsHold } from "../contracts/tree";
@@ -39,7 +39,7 @@ import { atOps } from "./at";
 import { answerNeeded, askWithNotice, type AnswerAsker, type CardNotice, type NeedsAnswer } from "./judge";
 import type { HereJudge } from "./here-judge";
 import type { BulkSlots } from "./service";
-import { offlineAs } from "./remote";
+import { askedParam, type AskedOf, offlineAs } from "./remote";
 
 /** Bytes per frame of file data. */
 const CHUNK = 256 * 1024;
@@ -83,7 +83,7 @@ async function judgeEnd(
   await holder.judge(call, transferChange(move, from, to, source, destination), role === "source" || move ? "move" : "edit", [role === "source" ? from : to], role !== "source");
 }
 
-interface Entry {
+export interface Entry {
   kind: "dir" | "file" | "link";
   /** Inside what moves, with `/`; "" is the folder (or file) itself. */
   rel: string;
@@ -99,12 +99,12 @@ interface Sent extends Entry {
 
 // ---- framing: 1 byte type, 4 bytes length, payload ------------------------------------------------------------------
 
-const T_START = 0x53; // 'S': { sendId }
-const T_ENTRY = 0x48; // 'H': an Entry
-const T_DATA = 0x44; // 'D': file bytes
-const T_ERROR = 0x58; // 'X': a ContractError, as JSON
+export const T_START = 0x53; // 'S': { sendId }
+export const T_ENTRY = 0x48; // 'H': an Entry
+export const T_DATA = 0x44; // 'D': file bytes
+export const T_ERROR = 0x58; // 'X': a ContractError, as JSON
 
-function frame(type: number, payload: Uint8Array): Uint8Array {
+export function frame(type: number, payload: Uint8Array): Uint8Array {
   const out = new Uint8Array(5 + payload.length);
   out[0] = type;
   new DataView(out.buffer).setUint32(1, payload.length);
@@ -129,7 +129,7 @@ class Frames {
   }
 }
 
-const json = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
+export const json = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
 const unjson = (b: Uint8Array) => JSON.parse(new TextDecoder().decode(b)) as unknown;
 const at = (root: string, rel: string) => (rel === "" ? root : join(root, ...rel.split("/")));
 
@@ -233,6 +233,41 @@ async function removeSent(root: string, entries: readonly Sent[], may?: (path: s
     await fsp.rmdir(at(root, e.rel)).catch((err: NodeJS.ErrnoException) => { if (err.code !== "ENOENT") kept++; });
   }
   return { kept, ...(stopped === undefined ? {} : { stopped }) };
+}
+
+/** What a session sends from this computer to a place that isn't a computer (the phone): the same walk of what the caller may
+ *  read (and, for a move, remove), each file read from the very one that was walked, and for a move the removal of what was sent
+ *  and is unchanged since. The call was judged before (`TreeTools`' transfer). */
+export async function sourceHere(holder: LocalHolder, call: HolderCall, from: string, move: boolean): Promise<{
+  entries: readonly (Entry & { mtimeMs: number })[];
+  read(e: Entry, offset: number, length: number): Promise<Uint8Array>;
+  letGo(): Promise<{ kept: number; stopped?: string }>;
+}> {
+  const src = await holder.realEntry(from, call, move ? "delete" : "read");
+  if (!src.exists) throw new ContractError("not_found", `${from} doesn't exist`);
+  const entries = await walk(holder, src.real, call, move);
+  const byRel = new Map(entries.map((e) => [e.rel, e]));
+  return {
+    entries,
+    async read(e, offset, length) {
+      const sent = byRel.get(e.rel);
+      if (sent === undefined) throw new ContractError("invalid", `${e.rel} isn't one of what is sent`);
+      const fh = await fsp.open(at(src.real, e.rel), FS.O_RDONLY | (process.platform === "win32" ? 0 : FS.O_NOFOLLOW ?? 0));
+      try {
+        if ((await fh.stat({ bigint: true })).ino !== sent.ino) throw new ContractError("conflict", `${e.rel || basename(src.real)} changed while it was being sent`);
+        const buf = new Uint8Array(length);
+        const { bytesRead } = await fh.read(buf, 0, length, offset);
+        return buf.subarray(0, bytesRead);
+      } finally {
+        await fh.close();
+      }
+    },
+    async letGo() {
+      const r = await removeSent(src.real, entries, call.here === undefined ? undefined : removalCheck(call.here));
+      holder.changedAt(src.real);
+      return r;
+    },
+  };
 }
 
 // ---- the destination ----------------------------------------------------------------------------------------------
@@ -541,13 +576,16 @@ export interface TransferOptions {
   deviceFor: (path: string) => { computer: string; device: string | null };
   /** Whether `device` may call at all: a paired computer, not revoked. */
   mayCall: (device: string) => boolean;
+  /** A source that isn't a computer (the MOSS folder on the person's phone, `phone-holder.ts`): what stands for the link to it,
+   *  speaking the same frames, so what lands here is staged and judged in the one way. */
+  sourceOf?: (p: ReceiveParams) => Pick<Link, "openStream" | "request"> | undefined;
   /** The per-computer bulk slots this computer's tree service uses: another computer's transfers here count in them,
    *  as its writes do (the controller's call on check 2's N3). */
   bulk: BulkSlots;
 }
 
 const SentParams = z.object({ sendId: z.string().min(1).max(128), fence: FencingToken.optional() });
-const JudgeParams = z.object({ from: TreePath, to: TreePath, move: z.boolean(), role: z.enum(["source", "destination"]), session: SessionId.optional(), level: Level, fence: FencingToken.optional() });
+const JudgeParams = z.object({ from: TreePath, to: TreePath, move: z.boolean(), role: z.enum(["source", "destination"]), session: SessionId.optional(), level: Level, fence: FencingToken.optional(), asked: COMPUTERS_METHODS.treeJudge.params.shape.asked });
 
 /** Ends a `tree.send` stream with the error, so the destination answers with its code. */
 async function refuseStream(stream: LinkStream, e: unknown): Promise<void> {
@@ -589,9 +627,10 @@ export function serveTransfer(o: TransferOptions): {
     const above = await existingAbove(dst.real);
     await o.holder.makeParents(dst, p.to);
     const staging = join(dirname(dst.real), `.moss-receiving-${randomUUID()}`);
-    let link: Link;
+    const other = o.sourceOf?.(p);
+    let link: Pick<Link, "openStream" | "request">;
     try {
-      link = await t.connect(src.device);
+      link = other ?? await t.connect(src.device);
     } catch (e) {
       await cleanUp(staging, above);
       throw offlineAs(src.computer, e);
@@ -618,7 +657,7 @@ export function serveTransfer(o: TransferOptions): {
       o.holder.changedAt(dst.real);
     } catch (e) {
       await cleanUp(staging, above);
-      throw isContractError(e, "fenced") ? e : offlineAs(src.computer, e);
+      throw isContractError(e, "fenced") || other !== undefined ? e : offlineAs(src.computer, e);
     }
     // In place: the source may let go of what it sent. A source that doesn't hear this keeps it (two copies, never none).
     let kept = 0;
@@ -681,7 +720,7 @@ export function serveTransfer(o: TransferOptions): {
     const as: Caller = { kind: "peer", device: from, ...(p.data.session ? { sessionId: p.data.session } : {}) };
     // No answer goes with it, so none is spent: allowed, refused, or a refusal that names this computer's card.
     const d = p.data;
-    await judgeEnd(o.holder, { as, level: d.level, ahead: true }, d.role, d.move, d.from, d.to, o.deviceFor(d.from).computer, o.deviceFor(d.to).computer, ends);
+    await judgeEnd(o.holder, { as, level: d.level, ahead: true, ...(d.asked === undefined ? {} : { asked: d.asked }) }, d.role, d.move, d.from, d.to, o.deviceFor(d.from).computer, o.deviceFor(d.to).computer, ends);
     return { ok: true };
   }));
 
@@ -765,6 +804,8 @@ export async function transferAsking(o: {
   ask?: AnswerAsker;
   /** This computer's fencing token, on the `tree.judge` and `tree.receive` it asks. */
   fence?: ActFence;
+  /** What the session's turn was asked, for each end's reviewer. */
+  asked?: AskedOf;
   /** In-process only: this computer's judgement of a session's call (`here-judge.ts`). */
   here?: HereJudge;
   /** `serveTransfer`'s, for a session's move out of this computer. */
@@ -824,11 +865,11 @@ async function transferAskingOnce(o: Parameters<typeof transferAsking>[0]): Prom
 }
 
 /** One holder's answer to `tree.judge`, here or over the link. */
-async function judgeAt(o: { transport: LinkTransport; holder: LocalHolder; source: End; destination: End }, role: "source" | "destination", end: End, p: ReceiveParams): Promise<void> {
+async function judgeAt(o: { transport: LinkTransport; holder: LocalHolder; source: End; destination: End; as: Caller; asked?: AskedOf }, role: "source" | "destination", end: End, p: ReceiveParams): Promise<void> {
   if (end.device === null) {
     // This computer as the source: it will judge the destination's stream as that computer's peer call.
     const as: Caller = { kind: "peer", device: o.destination.device ?? "", ...(p.session ? { sessionId: p.session } : {}) };
-    await judgeEnd(o.holder, { as, level: p.level, ahead: true }, role, p.move, p.from, p.to, o.source.computer, o.destination.computer, heldBy([o.holder], o.destination.computer));
+    await judgeEnd(o.holder, { as, level: p.level, ahead: true, ...askedParam(o.asked, o.as) }, role, p.move, p.from, p.to, o.source.computer, o.destination.computer, heldBy([o.holder], o.destination.computer));
     return;
   }
   let link: Link;
@@ -838,7 +879,7 @@ async function judgeAt(o: { transport: LinkTransport; holder: LocalHolder; sourc
     throw offlineAs(end.computer, e);
   }
   try {
-    await link.request("tree.judge", { from: p.from, to: p.to, move: p.move, role, level: p.level, ...(p.session ? { session: p.session } : {}), ...(p.fence ? { fence: p.fence } : {}) });
+    await link.request("tree.judge", { from: p.from, to: p.to, move: p.move, role, level: p.level, ...(p.session ? { session: p.session } : {}), ...(p.fence ? { fence: p.fence } : {}), ...askedParam(o.asked, o.as) });
   } catch (e) {
     throw offlineAs(end.computer, e);
   }

@@ -8,12 +8,14 @@ final class OutsideDoorsCodeUITests: XCTestCase {
         app.launch()
         return app
     }
-    private func top(_ app: XCUIApplication, says title: String, line: UInt = #line) {
-        let named = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'session-title' AND label BEGINSWITH %@", title)).firstMatch
-        XCTAssertTrue(named.waitForExistence(timeout: 30), title, line: line)
+    private func title(_ app: XCUIApplication, _ words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'session-title' AND label BEGINSWITH %@", words)).firstMatch
     }
-    /// Puts the app away, presses long on its icon and chooses a row.
-    private func choose(_ label: String, for app: XCUIApplication, line: UInt = #line) {
+    private func top(_ app: XCUIApplication, says words: String, line: UInt = #line) {
+        XCTAssertTrue(title(app, words).waitForExistence(timeout: 30), words, line: line)
+    }
+    /// Puts the app away, presses long on its icon and chooses a row, which brings the app to the front with its page.
+    private func choose(_ label: String, for app: XCUIApplication, opens page: XCUIElement, within seconds: TimeInterval, line: UInt = #line) {
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let icon = springboard.icons["MOSS Code"].firstMatch
@@ -22,16 +24,16 @@ final class OutsideDoorsCodeUITests: XCTestCase {
         let row = springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), label, line: line)
         row.tap()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), line: line)
+        // One wait for both, as long as the two were one after the other: the app needed 35 s to come back on a Mac that stood almost still, and its page was there.
+        let there = NSPredicate { _, _ in app.state == .runningForeground && page.exists }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: there, object: nil)], timeout: seconds), .completed, "\(label): the app is \(app.state.rawValue)", line: line)
     }
 
     func testALongPressOnTheIconOpensTheStartPageAndASession() {
         let app = launch(["-screen", "session", "-scenario", "quiet", "-open", "c3"])
         top(app, says: "Read the failing CI log")
-        choose("New session", for: app)
-        XCTAssertTrue(app.staticTexts["What shall we work on?"].waitForExistence(timeout: 20))
-        choose("Move the settings page", for: app)
-        top(app, says: "Move the settings page to the new form")
+        choose("New session", for: app, opens: app.staticTexts["What shall we work on?"], within: 40)
+        choose("Move the settings page", for: app, opens: title(app, "Move the settings page to the new form"), within: 50)
     }
 
     func testAFileFromAnotherAppGoesToTheNewestSessionAndOnToAnother() {

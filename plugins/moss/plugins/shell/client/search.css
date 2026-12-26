@@ -517,6 +517,13 @@ button.cl-search__key:hover {
   text-align: center;
 }
 
+/* Return drawn as a sign (Windows): as wide as a letter, level with the words beside it. */
+.cl-search__caps .cl-search__sign {
+  width: 9px;
+  height: 9px;
+  vertical-align: -1px;
+}
+
 @container (max-width: 420px) {
   .cl-search__top {
     padding-left: 16px;

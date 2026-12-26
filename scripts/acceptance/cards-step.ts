@@ -199,7 +199,7 @@ async function run(ctx: ExampleCtx): Promise<string> {
   await clickTree(cdp, "the Settings window's Tools section", "button.cl-settings__section", "Tools");
   // The plugin's own tools open under its row.
   await clickTree(cdp, "the plugin's tools, unfolded", `section[data-item="${A}"] button[aria-expanded=false]`, undefined, 30_000);
-  const radio = (value: string) => `section[data-item="${A}"] [role=radiogroup][aria-label$="ask_card may do"] button[data-value=${value}]`;
+  const radio = (value: string) => `section[data-item="${A}"] [data-tool="ask_card"] [data-setting=permission] button[data-value=${value}]`;
   const pickTool = async (value: string) => {
     await clickTree(cdp, `the tool's ${value} control`, radio(value), undefined, 30_000);
     await until(`the tool's ${value} control marked`, 20_000, async () => {

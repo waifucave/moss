@@ -373,6 +373,8 @@ final class CardGateUITests: XCTestCase {
         let found = fourth.waitForExistence(timeout: 30)
         print("IW switch: first question found \(found) \(at()) s after the launch call (the fake swaps it 45 s after it is first asked for)")
         XCTAssertTrue(found, "the first question, with four options")
+        // The waiting card comes up below it and the chat goes with it: pressed on its way, the finger comes down on the option above (run 51758603183).
+        AuditRunner.settle(app, name: "question", size: nil)
         fourth.tap()
         let ticked = XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: fourth)], timeout: 10) == .completed
         print("IW switch: Thursday picked \(ticked) at \(at()) s")

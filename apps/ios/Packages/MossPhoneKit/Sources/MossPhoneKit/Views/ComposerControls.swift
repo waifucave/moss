@@ -7,11 +7,13 @@ import SwiftUI
 
 /// MOSS's approval levels, most careful first (the Mac's own words: plugins/moss/plugins/composer/client/levels.ts and strings.ts).
 enum PermissionLevel: String, CaseIterable, Identifiable {
-    case readOnly = "read-only", ask, askRisky = "ask-risky", acceptEdits = "accept-edits", automatic
+    /// The session reads and writes a plan, and changes nothing until the person starts it. Its level is then `plan:` and the one it goes on with.
+    case plan, readOnly = "read-only", ask, askRisky = "ask-risky", acceptEdits = "accept-edits", automatic
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .plan: "Plan"
         case .readOnly: "Read only"
         case .ask: "Ask before every action"
         case .askRisky: "Ask before risky actions"
@@ -21,11 +23,12 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
+        case .plan: "Looks around and writes a plan; nothing changes until you start it"
         case .readOnly: "Looks around, never changes anything"
         case .ask: "Asks before it does anything"
         case .askRisky: "Asks only before actions that could do harm"
-        case .acceptEdits: "Edits files freely, asks for the rest"
-        case .automatic: "Works without asking. MOSS's own agent can't open your secrets."
+        case .acceptEdits: "Edits files freely, asks before other risky actions"
+        case .automatic: "Works without asking, as you would yourself."
         }
     }
     /// The same levels in a chat, whose commands and changes stay in its own folder: they decide over its tools outside it
@@ -33,26 +36,31 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
     func title(chat: Bool) -> String {
         guard chat else { return title }
         switch self {
-        case .readOnly, .automatic: return title
+        case .plan, .readOnly, .automatic: return title
         case .ask: return "Ask before every tool"
         case .askRisky, .acceptEdits: return "Ask when needed"
         }
     }
+    /// The level's line for one session: the engine's own for its agent, else the level's.
+    func detail(chat: Bool, notes: [String: String]) -> String { notes[rawValue] ?? detail(chat: chat) }
     func detail(chat: Bool) -> String {
         guard chat else { return detail }
         switch self {
         case .readOnly: return "Reads what you send, never changes anything"
         case .ask: return "Connectors, plugins and other apps ask each time"
         case .askRisky, .acceptEdits: return "Connectors, plugins and other apps ask before anything risky"
+        case .plan: return detail
         case .automatic: return "Works without asking. Your secrets stay closed."
         }
     }
     /// The levels to choose from. "Edits allowed" is nothing of its own in a chat: it stands there only where it is the level.
-    static func choices(chat: Bool, current: PermissionLevel?) -> [PermissionLevel] {
-        chat ? allCases.filter { $0 != (current == .acceptEdits ? .askRisky : .acceptEdits) } : allCases
+    /// `plans`: the session's agent has a plan mode.
+    static func choices(chat: Bool, current: PermissionLevel?, plans: Bool = false) -> [PermissionLevel] {
+        allCases.filter { ($0 != .plan || !chat && (plans || current == .plan)) && !(chat && $0 == (current == .acceptEdits ? .askRisky : .acceptEdits)) }
     }
     var symbol: MossIcon {
         switch self {
+        case .plan: .route
         case .readOnly: .eye
         case .ask: .hand
         case .askRisky: .shield
@@ -63,6 +71,7 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
     /// The level id `session.setLevel` takes and `SessionView.level` carries for this level (the desktop's own ids).
     var level: String {
         switch self {
+        case .plan: "plan"
         case .readOnly: "read-only"
         case .ask: "ask"
         case .askRisky: "ask-risky"
@@ -77,7 +86,12 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
 
     /// The level a session's `level` names; `nil` when it is absent or a value this phone does not know (a newer engine's): the
     /// session then follows its computer's level, shown read only.
-    static func of(level: String?) -> PermissionLevel? { allCases.first { $0.level == level } }
+    static func of(level: String?) -> PermissionLevel? { let own = level?.prefix { $0 != ":" }; return allCases.first { $0.level == own.map(String.init) } }
+    /// The level a session that plans goes on with once its plan is started; `nil` when it doesn't plan.
+    static func then(level: String?) -> PermissionLevel? {
+        guard of(level: level) == .plan, let colon = level?.firstIndex(of: ":"), let level else { return nil }
+        return of(level: String(level[level.index(after: colon)...])).flatMap { $0 == .plan ? nil : $0 }
+    }
 }
 
 enum ComposerControls {
@@ -88,8 +102,10 @@ enum ComposerControls {
     }
     /// The approval sheet's question, and what its "Learn more" opens in place.
     static func permissionQuestion(chat: Bool = false) -> String { "What may this \(chat ? "chat" : "session") do without asking?" }
+    /// What fully automatic comes to for an agent of another maker.
+    static let ownModeLine = "At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone."
     static func permissionMore(chat: Bool = false) -> String {
-        "This is for this \(chat ? "chat" : "session") alone: your other \(chat ? "chats and " : "")sessions keep theirs. You still get a card for whatever it asks about."
+        "This is for this \(chat ? "chat" : "session") alone: your other \(chat ? "chats and " : "")sessions keep theirs. You still get a card for whatever it asks about.\(chat ? "" : " \(ownModeLine)")"
     }
     /// The model and effort sheet's title (the desktop's own words for that menu).
     static let modelSheetTitle = "Advanced"
@@ -520,6 +536,10 @@ private struct SheetRow: ViewModifier {
 struct PermissionSheet: View {
     let current: PermissionLevel?
     var chat = false
+    /// The session's agent has a plan mode.
+    var plans = false
+    /// The levels that mean something else for the session's agent (`ComposerOffers.levelNotes`).
+    var notes: [String: String] = [:]
     /// The level picked; `confirmed` is true only for fully automatic, after its confirmation.
     var onPick: (PermissionLevel, _ confirmed: Bool) -> Void = { _, _ in }
     /// The computer that runs the session, named where the session follows its level.
@@ -552,12 +572,12 @@ struct PermissionSheet: View {
                 }
                 .padding(.top, 22).padding(.horizontal, 12).padding(.bottom, 6)
                 VStack(spacing: 0) {
-                    let levels = PermissionLevel.choices(chat: chat, current: current)
+                    let levels = PermissionLevel.choices(chat: chat, current: current, plans: plans)
                     ForEach(Array(levels.enumerated()), id: \.element.id) { i, level in
                         Button { pick(level) } label: { row(level) }
                             .buttonStyle(.plain)
                             .accessibilityLabel(level.title(chat: chat))
-                            .accessibilityHint(level.detail(chat: chat))
+                            .accessibilityHint(level.detail(chat: chat, notes: notes))
                             .accessibilityAddTraits(level == current ? .isSelected : [])
                             .accessibilityIdentifier("permission-\(level.rawValue)")
                         if i < levels.count - 1 { Divider().padding(.leading, 56) }
@@ -600,7 +620,7 @@ struct PermissionSheet: View {
             MossGlyph(level.symbol, size: 23, relativeTo: .title3).foregroundStyle(ink).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(level.title(chat: chat)).font(.body).foregroundStyle(ink).multilineTextAlignment(.leading)
-                Text(level.detail(chat: chat)).font(.subheadline).foregroundStyle(level.isWidest ? Theme.waitingText : Theme.subtle).multilineTextAlignment(.leading)
+                Text(level.detail(chat: chat, notes: notes)).font(.subheadline).foregroundStyle(level.isWidest ? Theme.waitingText : Theme.subtle).multilineTextAlignment(.leading)
             }
             Spacer(minLength: 8)
             if level == current { MossGlyph(.check, size: 18).foregroundStyle(.primary) }
@@ -622,7 +642,7 @@ struct AutomaticConfirmation: View {
             MossGlyph(.shieldAlert, size: 40, relativeTo: .title).foregroundStyle(Theme.waitingText).padding(.top, 24)
             Text("Switch to fully automatic?").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             Text(chat ? "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it."
-                 : "This session will run commands and change files without asking. MOSS's own agent can't open your secrets or private files; another maker's agent may.")
+                 : "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to.")
                 .font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.horizontal, 8)
             VStack(spacing: 10) {
                 Button(action: onConfirm) {

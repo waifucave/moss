@@ -3,7 +3,7 @@
 // another id draws and acts the same. (Before this lived in the app's own layer, beside the app's wiring.)
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
-import { Card as SdkCard, CardApprove, CardDeny, CardField, CardReadiness, Spot, useApprovals, useMountContext, usePluginApi, useSurface, useSpotEntries, useSurfaceEnvironment, useT, type EntryProps } from "@waifucave/moss-plugin-sdk/ui";
+import { Card as SdkCard, CardApprove, CardDeny, CardField, CardReadiness, Spot, useApprovals, useMountContext, useCore, usePluginApi, useSurface, useSpotEntries, useSurfaceEnvironment, useT, type EntryProps } from "@waifucave/moss-plugin-sdk/ui";
 import type { CardFacePins } from "../model/cards";
 import { IslandApp as IslandView, IslandHostContext } from "./host";
 import type { IslandHost } from "./host";
@@ -67,6 +67,11 @@ export const APP_KIT: SealedCardKit = {
   Deny: ({ option, look, size }) => <CardDeny option={option} look={look} size={size} />,
 };
 
+/** Brings MOSS Code forward at a session; the app names the program, so the call names the place alone. */
+export async function openSessionWith(core: { call(method: string, params?: unknown): Promise<unknown> } | undefined, session: string): Promise<boolean> {
+  return ((await core?.call("app.openIn", { what: { kind: "session", session } })) as { opened?: boolean } | undefined)?.opened === true;
+}
+
 export function IslandHosted({ props, tokens }: EntryProps<Record<string, unknown>>): ReactElement | null {
   const ctx = useMountContext();
   const t = useT();
@@ -88,6 +93,7 @@ export function IslandHosted({ props, tokens }: EntryProps<Record<string, unknow
   // The plugins' lines (`island.line`, the island's own point): its entries and a call of an entry's handler, off the plugin
   // API the island's frame holds; the island asks only while its Needs you tab is open, and decides everything it draws.
   const api = usePluginApi();
+  const core = useCore();
   const lines = useMemo((): LineSource | undefined => {
     const points = api.points;
     if (points === undefined) return undefined;
@@ -144,6 +150,7 @@ export function IslandHosted({ props, tokens }: EntryProps<Record<string, unknow
     botName: (id) => bots.find((b) => b.id === id)?.name,
     botFace: (id) => bots.find((b) => b.id === id)?.face,
     botMood: (id) => botMoods.get(id),
+    openSession: (session) => openSessionWith(core, session),
     t,
   };
   if (host === undefined) return null;

@@ -100,6 +100,9 @@ export interface AgentQuirks {
     neverAsks: readonly string[];
     /** Where an MCP request names its server and tool, in the tool call's structured input. */
     mcpNames: { server: string; tool: string } | null;
+    /** How it marks a permission request that is really a question of its own (`agents/agent-questions.ts`): its answers' ids match
+     *  `optionIds`, or the call's `_meta` holds `meta` (with `value`, where given). Left out: it never sends one. */
+    questions?: { optionIds?: string; meta?: string; value?: string };
   };
   config: {
     /** `session/set_config_option` ids for model and effort (categories `model` and `thought_level`). */
@@ -182,6 +185,11 @@ export interface AgentStartSpec {
   folders?: readonly string[];
   /** Where it makes the conversation short by itself, for a backend with `compactsAt`; none: its own. */
   compactAt?: number;
+  /** It splits a big task among many agents at once, for a backend with `manyAgents`. */
+  manyAgents?: true;
+  /** The tool that asks the person, in a session a bot started: `none` until they have written into it themselves (`SessionHost.personWrote`), then
+   *  `on-demand`, held back until `Glossary` loads it. Absent (a session of the person's): there from the start. */
+  personQuestions?: "none" | "on-demand";
   model?: string;
   effort?: string;
   /** The bridge's essentials, for `systemPromptChannel` or the first prompt (S5 edit 3). */
@@ -245,6 +253,8 @@ export interface AgentTurnEnd {
   text: string;
   /** With `error`: what the person reads in its place (`projector/failure-words.ts`). `text` stays what the agent said, for whoever goes on with it. */
   said?: string;
+  /** With `error`, where `text` is what the agent had written before it: the failure as it came. */
+  error?: string;
   usage?: { inputTokens: number; outputTokens: number };
   /** How much of its context window the agent says it uses after the turn, in tokens (ACP's `usage_update` `used`, its
    *  last in the turn): what the session's context reads. Absent when the agent reports none. */
@@ -316,6 +326,8 @@ export interface AgentBackend {
   readonly compacts?: true;
   /** Where in the context's window it makes the conversation short by itself; it takes another place for a session (`AgentStartSpec.compactAt`). */
   readonly compactsAt?: number;
+  /** It can split a big task among many agents at once (`AgentStartSpec.manyAgents`), on the model a session runs on: how many work at the same time; `helpers`: with its ordinary helpers. Undefined: not on that model. */
+  manyAgents?(model: string | undefined): { atOnce: number; helpers?: true } | undefined;
   /** The model a session with none of its own runs on now. */
   defaultModel?(): string;
   detect(): Promise<AgentDetection>;

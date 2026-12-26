@@ -4,42 +4,58 @@ The model MOSS offers by itself: somebody with no key and no subscription signs 
 
 ## The steps
 
-About ten minutes, where the account service is set up already (`docs/services-deploy.md`; its sign-in with Discord or Google is what people use here). `~/moss-services.env` is the env file of all the services: mode 600, outside the repository.
+About ten minutes, where the account service is deployed already ([docs/services-deploy.md](../../docs/services-deploy.md); its sign-in with Discord or Google is what people use here). `~/moss-services.env` is the env file of all the services: mode 600, outside the repository. Every command is typed at the top of a checkout that has this folder and its packages installed; a block can be pasted whole.
 
-1. **At Anthropic** (platform.claude.com): make a workspace only for this, set its **spend limit to 190 dollars**, make a key in it, and turn **auto-reload off**. Note the day of the month your credit is new.
-2. **The two secrets this service makes up**, into a new file:
+1. **At Anthropic** ([platform.claude.com](https://platform.claude.com)):
+   - Settings, Workspaces, **Create workspace**: one only for this.
+   - Spend limits, Workspace limits: choose that workspace, **Set limit**, 190 dollars.
+   - API keys: make a key **in that workspace**. It is shown once.
+   - Billing: **auto-reload off**. Note the day of the month your credit is new.
+
+2. **Your account's id**, at Supabase: the sign-in project, Authentication, Users, your row, **User UID**. It is the account MOSS shows under Settings, Account. With both Discord and Google used there can be two rows.
+
+3. **The env file.** The first command makes the two secrets this service needs and says `wrote 2 value(s)`. The second adds them and the other lines to the env file, and takes the first file away:
 
    ```sh
    scripts/pinned-bun scripts/services/deploy.ts --generate MOSS_CLOUD_PERSON_KEY,MOSS_CLOUD_STATUS_KEY --out ~/moss-cloud.env
    ```
 
-3. **In `~/moss-services.env`**, those two lines and:
-
    ```sh
-   MOSS_CLOUD_UPSTREAM_URL=https://api.anthropic.com
-   MOSS_CLOUD_UPSTREAM_MODEL=claude-haiku-5-5
-   # The key from step 1. Nowhere else.
-   MOSS_CLOUD_UPSTREAM_KEY=
-   # The day from step 1, 1 to 28.
-   MOSS_CLOUD_MONTH_STARTS_ON=
-   # Your account's id, from the sign-in project's list of users: only you are served.
-   MOSS_CLOUD_ACCOUNTS=
-   # The same id: your MOSS also shows everybody's month.
-   MOSS_CLOUD_OWNERS=
-   # If it isn't there yet: the sign-in project's settings, API. It deletes an account's sign-in.
-   MOSS_SUPABASE_SERVICE_ROLE_KEY=
+   printf '%s\n' '' "$(cat ~/moss-cloud.env)" MOSS_CLOUD_UPSTREAM_URL=https://api.anthropic.com \
+     MOSS_CLOUD_UPSTREAM_MODEL=claude-haiku-5-5 MOSS_CLOUD_UPSTREAM_KEY= MOSS_CLOUD_MONTH_STARTS_ON= \
+     MOSS_CLOUD_ACCOUNTS= MOSS_CLOUD_OWNERS= >> ~/moss-services.env && rm ~/moss-cloud.env
+   nano ~/moss-services.env
    ```
 
-4. **The dry run**, which names what is missing, then the deploy, which shows its plan and asks you to type the confirmation:
+   At the end of the file, fill in the four empty lines, nothing behind the values: the key from step 1, the day from step 1 (1 to 28), and the id from step 2 twice. `ACCOUNTS` is who is served, `OWNERS` whose MOSS also shows everybody's month. Control-O and Return save, Control-X leaves.
+
+4. **The dry run.** It touches nothing. It should end with `every required name is set`, and show `set` beside all eight `MOSS_CLOUD_` names above:
 
    ```sh
    scripts/pinned-bun scripts/services/deploy.ts --env-file ~/moss-services.env --only accounts,cloud
-   scripts/pinned-bun scripts/services/deploy.ts --env-file ~/moss-services.env --only accounts,cloud --deploy
    ```
 
-5. **Try it** with the dev copy of MOSS (`bun run dev:copy`), which has MOSS Cloud already: Settings, Keys and sign-ins, Use MOSS Cloud. Then the first test below.
+5. **The deploy**, with this machine's own `wrangler login`:
 
-A release shows MOSS Cloud only once the `availability` lines are out of `plugins/moss/plugins/model-moss-cloud/moss.json`, so that nobody meets a button that leads nowhere. An ordinary deploy without `--only` never includes this service.
+   ```sh
+   scripts/pinned-bun scripts/services/deploy.ts --env-file ~/moss-services.env --only accounts,cloud --deploy --wrangler-login
+   ```
+
+   It shows its plan, two services, and asks for `deploy` and the last four signs of the Cloudflare account. Then `deployed accounts`, `deployed cloud (secrets put: UPSTREAM_KEY, PERSON_KEY, STATUS_KEY)` and `done.` If it can't read a secret list, nothing was deployed: the login has run out (`services/cloud/node_modules/.bin/wrangler login`, then the same command again). With an API token in the env file instead of the login, leave `--wrangler-login` out.
+
+6. **Is it there?** This asks the status. A new address can take some minutes; until then curl says it can't resolve the host or that there is no secure connection.
+
+   ```sh
+   curl -s -H @- https://cloud.waifucave.com/v1/status <<<"authorization: Bearer $(sed -n 's/^MOSS_CLOUD_STATUS_KEY=//p' ~/moss-services.env | tail -1)"
+   ```
+
+   It answers with amounts, all of them still 0.
+
+7. **Try it** in MOSS Dev (`bun run dev:copy`), which has MOSS Cloud already: Settings, Keys and sign-ins, Add a provider, MOSS Cloud, **Use MOSS Cloud** (signed out: **Sign in with** what you used in step 2). The row then shows your name and what is left of today. With other providers your default model stays as it is, so choose **Claude Haiku 5.5** of MOSS Cloud under one bot's Model and write to it. Then the first test below.
+
+An ordinary deploy without `--only` never includes this service.
+
+`MOSS_SUPABASE_SERVICE_ROLE_KEY` isn't needed for this: it switches on the deletion of an account, which comes with the opening below. Without it a deletion is refused before anything is deleted.
 
 ## What has to stay so
 
@@ -53,12 +69,7 @@ A release shows MOSS Cloud only once the `availability` lines are out of `plugin
 Most of a message's cost is reading the conversation again. The upstream charges a tenth for what it kept; without that a message costs two to four times as much. So look at this first:
 
 1. Write ten or so messages to a bot on MOSS Cloud, some of them a quarter of an hour apart.
-2. Look at the status:
-
-   ```sh
-   read -rs KEY; curl -s -H @- https://cloud.<domain>/v1/status <<<"authorization: Bearer $KEY"
-   ```
-
+2. Look at the status again (step 6 above).
 3. `lastRequests.inputCachedPercent` is the part of the input it had read already. The first request of a conversation has none; from the second on it should be high. **80 or more:** it works, and the numbers below hold. **Much less:** something at the beginning of MOSS's requests changes from one to the next; `lastRequests.each` shows which ones were kept anew (`keptTokens`).
 4. `lastRequests.longest` stays below 97,000, and `withoutUsage` at 0 for answers that ended whole.
 
@@ -102,7 +113,11 @@ So MOSS asks for the hour everywhere: it costs a seventh more where somebody wor
 
 ## Opening it to everybody
 
-Set `MOSS_CLOUD_ACCESS=everyone`, empty `MOSS_CLOUD_ACCOUNTS`, and deploy `--only cloud` again. The word has to be exactly that; anything else keeps the list. To close it again, take the line out and deploy.
+In this order, so that nobody meets a button that leads nowhere:
+
+1. The deletion of an account works, since the privacy page says that what this service counted goes with it: `MOSS_SUPABASE_SERVICE_ROLE_KEY` in the env file (Supabase, the project's settings, API keys), and the deploy of step 5 again. Its plan says for which services a deletion then waits: exactly those that run. `hooks.` and `push.` need not run for it. When one of them comes later it is deployed together with accounts (`--only accounts,forwarder`; the deploy refuses it alone), and deletions reach it from then on; of an account deleted before it holds nothing, since that account can't use any service any more. Try it once with an account made for that.
+2. `MOSS_CLOUD_ACCESS=everyone`, `MOSS_CLOUD_ACCOUNTS=` empty, and the deploy with `--only cloud`. The word has to be exactly that; anything else keeps the list. To close it again, take the line out and deploy.
+3. A release without the `availability` block in `plugins/moss/plugins/model-moss-cloud/moss.json`: from then on every MOSS shows it. The rows that name what is parked go with it (`PARKED_PLUGINS` in `scripts/services/manifest.ts`, the list in `packages/core/src/registry/tests/bundled-stage.test.ts`).
 
 ## Changing the upstream
 

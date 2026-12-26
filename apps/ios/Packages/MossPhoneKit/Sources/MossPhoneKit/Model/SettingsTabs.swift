@@ -99,7 +99,7 @@ extension SettingsModel {
     }
 
     /// The fields on one plugin's page.
-    public func fields(ofPlugin id: String) -> [SettingsEntry] { tabs.first { $0.id == "plugins" }?.entries.filter { $0.section == "plugin:" + id } ?? [] }
+    public func fields(ofPlugin id: String) -> [SettingsEntry] { there != nil ? sections.first { $0.id == "plugin:" + id }?.entries ?? [] : tabs.first { $0.id == "plugins" }?.entries.filter { $0.section == "plugin:" + id } ?? [] }
     /// Whether a plugin's row opens a page: everything but one this build can't run yet.
     public func opens(_ plugin: HostPlugin) -> Bool { !plugin.notYet }
 
@@ -131,7 +131,7 @@ extension SettingsModel {
     /// A setting's current value as plain words (never a secret).
     public func valueText(_ entry: SettingsEntry) -> String {
         switch entry.knownKind {
-        case .secret: return entry.set == true ? "Set" : "Not set"
+        case .secret: return entry.set == true ? "Saved" : "Not set"
         case .choice: return displayTitle(forChoice: entry)
         default: return entry.value?.displayText ?? "—"
         }

@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { MOVED, SAME_PATHS } from "./export-release-repo";
-import { ROOT } from "./prepare";
+import { readPins, ROOT } from "./prepare";
 
 interface Step { name?: string; uses?: string; run?: string; with?: Record<string, unknown>; "working-directory"?: string }
 interface Workflow { env: Record<string, string>; jobs: Record<string, { steps: Step[]; "runs-on": string }>; permissions: Record<string, string> }
@@ -38,6 +38,13 @@ describe("the release workflow builds as craft-build does", () => {
       expect(uses(release)).toEqual(uses(build));
     });
   }
+
+  test("web: every pinned editor is built, each with the toolchain craft-build gives it", () => {
+    const web = release.jobs.web as unknown as { strategy: { matrix: { editor: string[] } } };
+    expect([...web.strategy.matrix.editor].sort()).toEqual(Object.keys(readPins().editors).sort());
+    const toolchain = (w: Workflow) => w.jobs.web!.steps.find((s) => s.uses?.startsWith("dtolnay/rust-toolchain@"))?.with;
+    expect(toolchain(release)).toEqual(toolchain(build)!);
+  });
 
   test("only the tag's publish job may write, and it attests every file", () => {
     expect(release.permissions).toEqual({ contents: "read" });

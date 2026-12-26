@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sessionTmpDir } from "../../src/agent/session-tmp";
 
-afterEach(() => { delete process.env.MOSS_TMPDIR; });
+const own = process.env.MOSS_TMPDIR;
+afterEach(() => { if (own === undefined) delete process.env.MOSS_TMPDIR; else process.env.MOSS_TMPDIR = own; });
 
 describe("sessionTmpDir", () => {
   test("creates a stable realpath'd dir per session id", () => {
@@ -35,6 +36,7 @@ describe("sessionTmpDir MOSS_TMPDIR override", () => {
     expect(sessionTmpDir("s2")).toBe(join(realpathSync(tmpdir()), "moss-session-s2"));
   });
   test("unset → os.tmpdir()", () => {
+    delete process.env.MOSS_TMPDIR;
     expect(sessionTmpDir("s3")).toBe(join(realpathSync(tmpdir()), "moss-session-s3"));
   });
   test("fix-wave D: whitespace-only MOSS_TMPDIR falls back to os.tmpdir() (blank is treated as unset, not used verbatim)", () => {

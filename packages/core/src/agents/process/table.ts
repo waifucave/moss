@@ -7,6 +7,7 @@
 // PowerShell; that path is untested here (the core suite runs on macOS), and on Windows the bridge's check is job
 // membership instead (S5 edit 4), which lane C's native caller check provides.
 import { spawn } from "node:child_process";
+import { afterLastWords } from "../../platform/program-answer";
 
 export interface ProcessRow {
   pid: number;
@@ -54,7 +55,7 @@ function run(cmd: string, args: string[], timeoutMs: number): Promise<string> {
       clearTimeout(timer);
       reject(err);
     });
-    child.on("close", (code, signal) => {
+    afterLastWords(child, "the process list", (code, signal) => {
       clearTimeout(timer);
       // A reader that died or exited non-zero gave a table of unknown length: it says nothing, and callers treat it as unreadable.
       if (code !== 0) reject(new Error(`${cmd} ended with ${signal ?? `exit ${code}`}`));

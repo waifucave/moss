@@ -58,6 +58,22 @@ class ComposerControlsLogicTest {
         assertEquals("ask-risky", m.level)
     }
 
+    /** While it plans the level names the one it goes on with; the plan's box changes that, and fully automatic only once confirmed. */
+    @Test fun aSessionThatPlansKeepsTheLevelItGoesOnWith() = runTest {
+        val c = FakeEngineClient(Scenario.composerControls)
+        val m = model(c)
+        m.loadComposer()
+        m.setPermission(PermissionLevel.Ask)
+        m.setPermission(PermissionLevel.Plan)
+        assertEquals(PermissionLevel.Plan to PermissionLevel.Ask, PermissionLevel.of(m.level) to PermissionLevel.then(m.level))
+        m.setPlanThen(PermissionLevel.Automatic)
+        assertEquals(PermissionLevel.Ask, PermissionLevel.then(m.level))
+        m.setPlanThen(PermissionLevel.Automatic, confirmed = true)
+        assertEquals(PermissionLevel.Automatic, PermissionLevel.then(m.level))
+        assertEquals(listOf("ask" to false, "plan" to false, "plan:automatic" to true), c.levelCalls.map { it.second to it.third })
+        assertNull(PermissionLevel.then("ask"))
+    }
+
     @Test fun retryPreservesSessionChoicesAndMessageIdentity() = runTest {
         val c = FakeEngineClient(Scenario.composerControls)
         val m = model(c)
@@ -79,7 +95,7 @@ class ComposerControlsLogicTest {
     }
 
     @Test fun theFiveLevelsAreInTheDesktopsOrderAndOnlyFullyAutomaticAsksFirst() {
-        assertEquals(listOf("read-only", "ask", "ask-risky", "accept-edits", "automatic"), PermissionLevel.values().map { it.id })
+        assertEquals(listOf("plan", "read-only", "ask", "ask-risky", "accept-edits", "automatic"), PermissionLevel.values().map { it.id })
         assertEquals(listOf(PermissionLevel.Automatic), PermissionLevel.values().filter { it.needsConfirmation })
         for (l in PermissionLevel.values()) assertEquals(l, PermissionLevel.of(l.id))
     }

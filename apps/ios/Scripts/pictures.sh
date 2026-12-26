@@ -81,12 +81,17 @@ shoot() { # appearance, prefix, bundle, name, args...
       chats-move) test=testMove ;;
       chats-move-ready) test=testMove ;;
       chats-folders) test=testFolders ;;
+      branch-list|branch-slash|branch-slash-off) ;;
+      branch-*) test=testBranch ;;
+      nest-menu|nest-under|nest-put) test=testNest ;;
+      nest-menu-largest|nest-under-largest) test=testMenuLargest ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
       model-menu|model-menu-other) test=testModelMenu ;;
+      screen-watch-more|screen-watch-clipboard|screen-watch-pasted) test=testScreenButtons ;;
       screen-watch-*) test=testScreen ;;
     esac
     if [ -n "$test" ]; then
@@ -266,6 +271,7 @@ for AP in light dark; do
   shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
   shoot $AP code $CODE shard-places -screen settings -settingsTab shard -scrollTo shard-places
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
+  shoot $AP code $CODE words-in-a-sentence -screen session -open c3 -scenario codeLayout
   shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
   shoot $AP code $CODE layout-projects -screen sessions -scenario codeLayout
   if [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
@@ -310,9 +316,25 @@ for AP in light dark; do
   if [ "$LABEL" = after ] || grep -q 'func testFolders(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     shoot $AP code $CODE chats-folders
   fi
+  if [ "$LABEL" = after ] || grep -q 'func testBranch(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    for part in answer menu where made held refused; do shoot $AP code $CODE branch-$part; done
+    shoot $AP code $CODE branch-slash -screen session -open c2 -scenario branches -draft /fo -focus
+    shoot $AP code $CODE branch-slash-off -screen session -open c5 -scenario branches -draft /fo -focus
+  fi
+  shoot $AP code $CODE nest-list -screen session -open c1 -scenario nested -sidebar
+  if [ "$LABEL" = after ] || grep -q 'func testNest(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    shoot $AP code $CODE nest-menu
+    shoot $AP code $CODE nest-menu-largest
+    shoot $AP code $CODE nest-under-largest
+    shoot $AP code $CODE nest-under
+    shoot $AP code $CODE nest-put
+  fi
   shoot $AP code $CODE chats-environments -screen environments -scenario chats
   shoot $AP code $CODE chats-versions -screen session -open chat1b -scenario chatVersions
   shoot $AP code $CODE chats-versions-list -screen sessions -scenario chatVersions
+  shoot $AP code $CODE questions-over -screen session -open c1 -scenario codeQuestionsOver -scrollTo 'c1#1'
+  shoot $AP code $CODE plan -screen session -open c1 -scenario codePlan
+  shoot $AP code $CODE questions-over-end -screen session -open c1 -scenario codeQuestionsOver
   shoot $AP code $CODE new-replies-line -screen session -open c1 -scenario newRepliesDone
   shoot $AP code $CODE new-replies-count -screen session -open c1 -scenario newReplies -scrollTo 'c1#2'
   shoot $AP code $CODE new-replies-done -screen session -open c1 -scenario newRepliesDone -scrollTo 'c1#2'
@@ -329,6 +351,9 @@ for AP in light dark; do
   # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
   shoot $AP code $CODE environment-screen-row -screen environments -scenario codeLayout -open Studio
   for n in upright zoomed keys side side-keys; do shoot $AP code $CODE screen-watch-$n; done
+  if [ "$LABEL" = after ] || grep -q 'func testScreenButtons(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    for n in more clipboard pasted; do shoot $AP code $CODE screen-watch-$n; done
+  fi
   shoot $AP code $CODE environment-screen-unpaired -screen environments -scenario codeLayout -environmentScreen Notebook
   shoot $AP moss $MOSS environment-screen-row -screen conversation -scenario quiet -open alpha -settingsTab files
   shoot $AP moss $MOSS environment-screen-which -screen conversation -scenario multiHost -open alpha -settingsTab files -environmentScreen '?'
@@ -413,6 +438,24 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
   shoot $AP moss $MOSS host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
   shoot $AP moss $MOSS host-plugin-remove-card -screen settings -scenario quiet -settingsTab 'plugins|weather|remove'
+  # A connector of 25 tools on its own page, from the start and at what can change things; one that isn't connected yet; and on the Tools tab.
+  for APP in "moss $MOSS" "code $CODE"; do
+    shoot $AP $APP host-connector -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes'
+    shoot $AP $APP host-connector-changes -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -scrollTo create_page
+    shoot $AP $APP host-connector-end -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -scrollTo update_row
+  done
+  shoot $AP moss $MOSS set-up-empty -screen settings -scenario connectToken -settingsTab 'plugins|moss/github'
+  shoot $AP moss $MOSS set-up-empty-field -screen settings -scenario connectToken -settingsTab 'plugins|moss/github' -scrollTo plugin:moss/github.token
+  shoot $AP moss $MOSS set-up-saved -screen settings -scenario connectTokenKept -settingsTab 'plugins|moss/github' -scrollTo plugin:moss/github.token
+  shoot $AP moss $MOSS set-up-sign-in -screen settings -scenario connectToken -settingsTab 'plugins|moss/slack' -scrollTo sign-in
+  shoot $AP moss $MOSS set-up-mac-asks -screen settings -scenario connectToken -settingsTab 'plugins|moss/mac-calendar'
+  shoot $AP moss $MOSS set-up-there -screen conversation -scenario connectThere -open alpha -settingsTab 'there|Laptop|moss/github'
+  shoot $AP moss $MOSS settings-loading -screen settings -scenario settingsWait
+  shoot $AP moss $MOSS settings-off -screen settings -scenario settingsOff
+  shoot $AP moss $MOSS host-connector-unmarked -screen settings -scenario quiet -settingsTab 'plugins|mcp-billing'
+  shoot $AP moss $MOSS host-connector-waiting -screen settings -scenario quiet -settingsTab 'plugins|moss/slack'
+  shoot $AP moss $MOSS host-connector-largest -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS host-connector-tools -screen settings -scenario quiet -settingsTab 'tools|notes'
   shoot $AP moss $MOSS host-model-plugins -screen settings -scenario quiet -settingsTab 'plugins|models'
   shoot $AP moss $MOSS host-tools -screen settings -scenario quiet -settingsTab 'tools'
   shoot $AP moss $MOSS host-tools-plugin -screen settings -scenario quiet -settingsTab 'tools|web'
@@ -752,6 +795,19 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
     -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/wide.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL wide copy"; }
+fi
+
+# MOSS Code on an iPad (the same way).
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; then
+  PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  xcrun simctl boot "$PAD" 2>/dev/null || true
+  xcrun simctl bootstatus "$PAD" -b >/dev/null
+  xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$PAD" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSCodeUITests/CodePadPictures > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
+  grep -E "Test Case|error:" "$DD/code-ipad.log" | cut -c1-300 | tail -20
+  container="$(xcrun simctl get_app_container "$PAD" "$CODE.uitests.xctrunner" data)" && cp "$container"/tmp/code-ipad-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code's iPad copy"; }
 fi
 
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *tall-* ]]; then

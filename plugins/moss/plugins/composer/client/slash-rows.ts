@@ -82,12 +82,18 @@ export function slashGroups(i: SlashMenuInput): { groups: SlashGroup[]; armed?: 
   const count = new Map<string, number>();
   for (const n of [...i.entries.map((e) => e.name), ...i.commands.map((c) => shortName(c.name))]) count.set(n.toLowerCase(), (count.get(n.toLowerCase()) ?? 0) + 1);
   const twice = (name: string) => count.get(name.toLowerCase())! > 1;
+  // A plugin's skill goes by its own name, without the plugin's id before it: in a row's width three of one plugin's read the same. Two that share a
+  // name keep the whole of it, as what is written in the box always does.
+  const own = (name: string) => name.slice(name.lastIndexOf(":") + 1);
+  const owns = new Map<string, number>();
+  for (const n of [...i.entries.map((e) => own(e.name)), ...i.commands.map((c) => shortName(c.name))]) owns.set(n.toLowerCase(), (owns.get(n.toLowerCase()) ?? 0) + 1);
+  const called = (e: SlashEntry) => (e.skill && own(e.name) !== "" && owns.get(own(e.name).toLowerCase()) === 1 ? own(e.name) : e.name);
 
   const entryRow = (e: SlashEntry, asSetting = false): SlashRow => {
     const whose = e.agent || twice(e.name) ? e.whose ?? "MOSS" : undefined;
     const about = e.unavailable ?? e.about;
     return {
-      key: e.id, label: asSetting ? e.title ?? e.name : e.name,
+      key: e.id, label: asSetting ? e.title ?? e.name : called(e),
       ...(asSetting && e.value !== undefined ? { value: e.value } : {}),
       ...(whose !== undefined && !asSetting ? { whose } : {}),
       ...(about ? { about } : {}),

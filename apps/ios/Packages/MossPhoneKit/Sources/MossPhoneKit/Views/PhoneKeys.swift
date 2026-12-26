@@ -10,6 +10,8 @@ public final class AttachedKeyboard {
     private(set) var screenKeys = false
     /// Only the attached keys are in use: the page stands as it does with no keyboard at all.
     var alone: Bool { here && !screenKeys }
+    /// The conversation whose thread was opened last: while it is open Escape closes it (`PhoneKeys.close`), wherever the cursor is.
+    weak var threads: ConversationModel?
 
     /// With keys attached the system still announces a keyboard, whose frame holds at most its row of suggestions.
     static func bringsKeys(_ note: Notification) -> Bool {

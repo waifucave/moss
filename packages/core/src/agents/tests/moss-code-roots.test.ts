@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
 import { FakeFence } from "../../contracts/fakes/fence";
+import { setGitAskForTests } from "../../platform/git-ask";
 import { projectScopeRootFor } from "../../runtime-sdk/run-home-input";
 import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 
@@ -40,13 +41,8 @@ describe("a coding agent's start", () => {
       query: idleQuery(),
       // Where the engine serves the shell (Windows), its project deny rules are found from this folder's project root.
       windowsShell: (s) => {
-        const real = Bun.spawnSync;
-        (Bun as { spawnSync: unknown }).spawnSync = ((cmd: unknown, ...rest: unknown[]) => {
-          const argv = (Array.isArray(cmd) ? cmd : []).map(String);
-          if (String(argv[0]).endsWith("git")) git.push(argv.join(" "));
-          return (real as (...a: unknown[]) => unknown)(cmd, ...rest);
-        }) as typeof Bun.spawnSync;
-        try { projectRoot = projectScopeRootFor(s.root); } finally { (Bun as { spawnSync: unknown }).spawnSync = real; }
+        setGitAskForTests({ asked: (args) => { git.push(args.join(" ")); } });
+        try { projectRoot = projectScopeRootFor(s.root); } finally { setGitAskForTests(); }
         return [];
       },
     });

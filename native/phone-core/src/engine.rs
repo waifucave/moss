@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use crate::cards::{is_bot_id, is_session_id};
 use crate::error::CoreError;
+use crate::names::computers_words;
 use crate::visible::{sealed_escape, unshown};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -296,7 +297,8 @@ pub struct SessionRow {
     pub icon: Option<String>,
     /// The coding session's own approval level (`SessionView.level`: one of `SESSION_LEVELS`). `None`: not given, or a value this
     /// core does not know (a newer engine's, an older one's absence): the session then follows its computer's level and the phone
-    /// shows it read only. Set by `set_session_level`.
+    /// shows it read only. Set by `set_session_level`. While it plans (`SessionView.planning`, which the engine
+    /// keeps at read-only): `plan:` and the level it goes on with once the person starts its plan.
     #[uniffi(default = None)]
     pub level: Option<String>,
     #[uniffi(default = false)]
@@ -311,7 +313,7 @@ pub struct SessionRow {
     #[uniffi(default = None)]
     pub side_of: Option<String>,
     /// The person put it somewhere in their list (`SessionView.under`): under the session `under` names, or at the top level with none. `false`: it stands
-    /// where it came from (`parent`).
+    /// where it came from (`parent`, `started_by`).
     #[uniffi(default = false)]
     pub placed: bool,
     #[uniffi(default = None)]
@@ -326,6 +328,13 @@ pub struct SessionRow {
     /// Another version of a chat (`SessionView.chat.version`): a message of the person's was written anew, and this one goes on from there.
     #[uniffi(default = None)]
     pub version: Option<ChatVersion>,
+    /// The session it goes on from (`SessionView.branchOf`): it stands under that one until the person puts it elsewhere.
+    #[uniffi(default = None)]
+    pub branch_of: Option<String>,
+    /// The session whose agent started this one (`SessionView.startedBy`), of the person's own sessions: it stands under that one until they put it
+    /// elsewhere. `None`: nobody's, or a member of a project, which stands in its project.
+    #[uniffi(default = None)]
+    pub started_by: Option<String>,
 }
 
 /// All versions of a chat are one chat to the person: they have `root` in common, the first one.
@@ -375,10 +384,14 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         Some((lead.to_owned(), name))
     });
     let (project_id, project_name) = project.unzip();
+    let started_by = get(v, "startedBy").filter(|b| project_id.is_none() && raw_str(b, "kind") == Some("session"))
+        .and_then(|b| raw_str(b, "session")).filter(|s| is_session_id(s) && *s != id).map(str::to_string);
     Some(SessionRow {
+        started_by,
         project_id,
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
+        branch_of: raw_str(v, "branchOf").filter(|id| is_session_id(id)).map(str::to_string),
         placed: v.get("under").is_some_and(|u| u.is_null() || u.as_str().is_some_and(is_session_id)),
         under: raw_str(v, "under").filter(|id| is_session_id(id)).map(str::to_string),
         seen: int(v, "seen").filter(|n| *n >= 0),
@@ -408,7 +421,10 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         archived: boolean(v, "archived").unwrap_or(false),
         pinned: boolean(v, "pinned").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
-        level: value(v, "level", 16).filter(|l| SESSION_LEVELS.contains(&l.as_str())),
+        level: known(v, "level").map(|own| match get(v, "planning") {
+            Some(p) => known(p, "then").map_or_else(|| PLAN_LEVEL.to_string(), |then| format!("{PLAN_LEVEL}:{then}")),
+            None => own,
+        }),
         id,
     })
 }
@@ -435,6 +451,10 @@ pub struct Question {
     pub options: Vec<QuestionOption>,
     pub multi_select: bool,
     pub placeholder: Option<String>,
+    /// The finished plan the question asks about (a coding session that plans): its markdown, drawn in the conversation; the answers start it
+    /// or keep the session planning. `None`: an ordinary question.
+    #[uniffi(default = None)]
+    pub plan: Option<String>,
 }
 
 /// A question waiting in a conversation (`question_asked`), answered by `answer_question`.
@@ -1081,6 +1101,9 @@ pub struct SessionItem {
 
 const MESSAGE_MAX: usize = 1_000_000;
 
+/// A finished plan's longest text, in bytes (the engine cuts one at 100,000 units).
+const PLAN_MAX: usize = 400_000;
+
 /// The questions of an `AskUserQuestion` (`question_asked`, or one of `session.openQuestions`' `open`).
 fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
     let call_id = raw_str(v, "callId").filter(|c| !c.is_empty() && c.len() <= 128 && !c.chars().any(unshown))?.to_string();
@@ -1101,6 +1124,7 @@ fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
                     .collect(),
                 multi_select: boolean(q, "multiSelect").unwrap_or(false),
                 placeholder: text(q, "placeholder", 80),
+                plan: raw_str(q, "plan").filter(|p| !p.trim().is_empty() && p.len() <= PLAN_MAX).map(str::to_string),
             })
         })
         .collect();
@@ -1295,6 +1319,10 @@ pub struct AgentBackend {
     pub computers: Vec<BackendComputer>,
     #[uniffi(default = false)]
     pub can_orchestrate: bool,
+    /// Where a new session can go on from (`AgentBackendView.branches`): `answer`, any finished one; `end`, the last one only. `None`: it can't
+    /// copy its conversation, or this core doesn't know the value.
+    #[uniffi(default = None)]
+    pub branches: Option<String>,
 }
 
 pub fn backend(v: &Value) -> Option<AgentBackend> {
@@ -1306,6 +1334,7 @@ pub fn backend(v: &Value) -> Option<AgentBackend> {
         placement: raw_str(v, "placement").map(other).unwrap_or_default(),
         user_startable: boolean(v, "userStartable").unwrap_or(false),
         can_orchestrate: boolean(v, "canOrchestrate") == Some(true) && boolean(v, "userStartable") == Some(true),
+        branches: raw_str(v, "branches").filter(|b| matches!(*b, "answer" | "end")).map(str::to_string),
         computers: arr(v, "computers")
             .iter()
             .filter_map(|c| {
@@ -1531,6 +1560,19 @@ pub struct ComposerOffers {
     pub model: Option<String>,
     pub efforts: Vec<String>,
     pub effort: Option<String>,
+    /// The session's agent has a plan mode: `PLAN_LEVEL` may be chosen.
+    #[uniffi(default = false)]
+    pub plans: bool,
+    /// The levels that mean something else for its agent, each with the line shown in place of the level's own.
+    #[uniffi(default = [])]
+    pub level_notes: Vec<LevelNote>,
+}
+
+/// A level's own line for one session (`session.composerOffers`' `levelNotes`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LevelNote {
+    pub level: String,
+    pub note: String,
 }
 
 fn commands_of(r: &Value) -> Vec<PluginCommand> {
@@ -1565,6 +1607,9 @@ pub fn composer_offers(r: &Value) -> Result<ComposerOffers, CoreError> {
         model: value(r, "model", 200),
         efforts: strings(r, "efforts", 32),
         effort: value(r, "effort", 32),
+        plans: boolean(r, "plans").unwrap_or(false),
+        level_notes: get(r, "levelNotes").map(|n| SESSION_LEVELS.iter()
+            .filter_map(|l| Some(LevelNote { level: l.to_string(), note: value(n, l, 200)? })).collect()).unwrap_or_default(),
     })
 }
 
@@ -1835,27 +1880,49 @@ pub struct LevelOutcome {
 /// The levels a coding session has, in the order the sheet lists them (`SessionView.level`, `session.setLevel`).
 pub const SESSION_LEVELS: [&str; 5] = ["read-only", "ask", "ask-risky", "accept-edits", "automatic"];
 
+/// The phone's word for a session that plans, alone or as `plan:<level>` with the level it goes on with once its plan is started. No level of
+/// the engine's, which keeps such a session at read-only with `planning` beside it.
+pub const PLAN_LEVEL: &str = "plan";
+
 /// The engine's call for a coding session's own approval level (per session, never a bot's).
 pub const SET_LEVEL_METHOD: &str = "session.setLevel";
 
-/// Its params: the session, the level, and `confirmed: true` for "automatic" only.
+/// A level this core knows, by its key.
+fn known(v: &Value, key: &str) -> Option<String> {
+    value(v, key, 16).filter(|l| SESSION_LEVELS.contains(&l.as_str()))
+}
+
+/// `Some` for a level that plans, with the one it goes on with when it names one.
+fn plans(level: &str) -> Option<Option<&str>> {
+    let rest = level.strip_prefix(PLAN_LEVEL)?;
+    if rest.is_empty() { Some(None) } else { rest.strip_prefix(':').map(Some) }
+}
+
+/// Its params: the session, the level, and `confirmed: true` where fully automatic is what it comes to.
 pub fn level_params(session: &str, level: &str, confirmed: bool) -> Value {
-    let mut params = json!({ "id": session, "level": level });
-    if level == "automatic" && confirmed {
+    let then = plans(level);
+    let mut params = match then {
+        Some(None) => json!({ "id": session, "level": "read-only", "planning": {} }),
+        Some(Some(then)) => json!({ "id": session, "level": "read-only", "planning": { "then": then } }),
+        None => json!({ "id": session, "level": level }),
+    };
+    if then.flatten().unwrap_or(level) == "automatic" && confirmed {
         params["confirmed"] = json!(true);
     }
     params
 }
 
-/// Sets a coding session's approval level. "automatic" goes only after the person confirmed it on the phone, and then carries
-/// `confirmed: true`; no other level carries it. An engine that doesn't have the method answers -32601 (the caller shows the
-/// update line).
+/// Sets a coding session's approval level, or has it plan (`PLAN_LEVEL`). "automatic", now or after its plan, goes only after the person confirmed
+/// it on the phone, and then carries `confirmed: true`; no other level carries it. An engine that doesn't have the method answers -32601 (the
+/// caller shows the update line).
 pub async fn set_session_level(c: &impl Caller, session: &str, level: &str, confirmed: bool) -> Result<LevelOutcome, CoreError> {
     need_session(session)?;
-    if !SESSION_LEVELS.contains(&level) {
+    let then = plans(level);
+    let comes_to = then.flatten().unwrap_or(level);
+    if then != Some(None) && !SESSION_LEVELS.contains(&comes_to) {
         return Err(CoreError::invalid("not an approval level"));
     }
-    if level == "automatic" && !confirmed {
+    if comes_to == "automatic" && !confirmed {
         return Err(CoreError::invalid("fully automatic needs the person's confirmation"));
     }
     let v = c.call_json(SET_LEVEL_METHOD, level_params(session, level, confirmed)).await?;
@@ -2188,6 +2255,8 @@ pub struct ScreenDisplays {
     pub computers_reason: Option<String>,
     /// The kind of computer ("macos", "windows" or "linux"): the viewer names the modifier keys by it. None: the computer didn't say (a Mac).
     pub os: Option<String>,
+    /// What can't be done from elsewhere while no one is at that computer, one plain sentence each: the computer's words.
+    pub away: Vec<String>,
 }
 
 /// `os` of a `screen.displays` answer: one of the three kinds the protocol names, or None (anything else is not read).
@@ -2222,6 +2291,7 @@ pub async fn screen_displays(c: &impl Caller, on: Option<&str>) -> Result<Screen
         displays: arr(&r, "displays").iter().filter_map(screen_display).take(64).collect(),
         computers_reason: text(&r, "reason", 256),
         os: screen_os(&r),
+        away: arr(&r, "away").iter().filter_map(Value::as_str).map(|l| computers_words(l, 256)).filter(|l| !l.trim().is_empty()).take(8).collect(),
     })
 }
 
@@ -2741,7 +2811,9 @@ impl SessionRow {
             + opt(&self.project_id)
             + opt(&self.project_name)
             + opt(&self.side_of)
+            + opt(&self.branch_of)
             + opt(&self.under)
+            + opt(&self.started_by)
             + 64
     }
 }
@@ -2754,7 +2826,7 @@ impl AskQuestion {
                 .questions
                 .iter()
                 .map(|q| {
-                    q.question.len() + opt(&q.header) + opt(&q.placeholder) + FIELD + q.options.iter().map(|o| o.label.len() + opt(&o.description) + opt(&o.preview)).sum::<usize>()
+                    q.question.len() + opt(&q.header) + opt(&q.placeholder) + opt(&q.plan) + FIELD + q.options.iter().map(|o| o.label.len() + opt(&o.description) + opt(&o.preview)).sum::<usize>()
                 })
                 .sum::<usize>()
     }
@@ -2852,6 +2924,24 @@ pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Res
 /// The calls that carry a value the person typed for the environment's secret store: sent once on the live link (never held for a dial or
 /// tried again), the value cleared once framed, never through the plain `call`, and answered with a fixed sentence when they fail.
 pub const PRIVATE_CALLS: [&str; 3] = ["secret.submit", "secret.save", "plugin.auth.signIn"];
+
+/// Whether this call is one of those: `settings.set` is where it fills a setting that is a key (`secretOnly`).
+pub fn is_private(method: &str, params: &Value) -> bool {
+    PRIVATE_CALLS.contains(&method) || (method == "settings.set" && params.get("secretOnly") == Some(&Value::Bool(true)))
+}
+
+/// A setting that is a key, filled in or, with None, removed: the environment keeps it in its secret store and never sends it back.
+pub async fn settings_secret(c: &impl Caller, computer: &str, id: &str, value: Option<String>) -> Result<SettingsEntry, CoreError> {
+    need_computer(computer)?;
+    need_setting_id(id)?;
+    if value.as_ref().is_some_and(|v| v.trim().is_empty() || v.encode_utf16().count() > 8192) {
+        return Err(CoreError::invalid("invalid key"));
+    }
+    let mut params = json!({ "computer": computer, "id": id, "secretOnly": true });
+    params["value"] = value.map_or(Value::Null, Value::String);
+    let r = c.call_json("settings.set", params).await.map_err(|_| CoreError::refused("key not confirmed"))?;
+    settings_set_of(&r)
+}
 
 fn secret_name(s: &str) -> bool {
     (1..=96).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))

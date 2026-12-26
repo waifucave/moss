@@ -1,0 +1,40 @@
+// What a window had open, through the real handlers (`installIpc`): a window that asks as it starts is told what is kept. Electron sends the first value a
+// handler sets as `returnValue` and no later one, so the event here takes one answer and no more.
+import { expect, mock, test } from "bun:test";
+
+const heard = new Map<string, (event: unknown, arg: unknown) => unknown>();
+mock.module("electron", () => ({
+  app: {}, protocol: {}, webFrameMain: { fromId: () => undefined },
+  ipcMain: { handle: () => {}, on: (c: string, fn: never) => heard.set(c, fn), removeHandler: () => {}, removeAllListeners: () => {} },
+  BrowserWindow: { fromWebContents: () => ({ id: 7 }) },
+}));
+
+const frame = { processId: 1, routingId: 2, detached: false, url: "moss-plugin://moss/", osProcessId: 9, parent: null };
+function asking() {
+  const answers: unknown[] = [];
+  const event = { senderFrame: frame, sender: {} };
+  Object.defineProperty(event, "returnValue", { set: (v) => answers.push(v) });
+  return { event, answers };
+}
+async function setup(own: () => { windowId: number } | undefined) {
+  const { installIpc } = await import("../src/main/ui/electron");
+  const kept = { boxes: { new: { words: "Words I had not sent", files: 0 } }, window: { tabs: ["s_a"] } };
+  installIpc({ ownDocument: own, send: () => {} } as never, { kept: { here: (id: number) => ({ ...kept, id }) } } as never, () => {});
+  return kept;
+}
+
+test("a window of the app's own is told what is kept, in the one answer it waits for", async () => {
+  const kept = await setup(() => ({ windowId: 7 }));
+  const a = asking();
+  heard.get("moss:kept")!(a.event, { mount: "m1" });
+  expect(a.answers).toEqual([{ ...kept, id: 7 }]);
+});
+
+test("any other document is answered with nothing, and never left waiting", async () => {
+  for (const own of [() => undefined, () => { throw new Error("no such document"); }]) {
+    await setup(own);
+    const a = asking();
+    heard.get("moss:kept")!(a.event, { mount: "m1" });
+    expect(a.answers).toEqual([undefined]);
+  }
+});

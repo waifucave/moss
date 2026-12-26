@@ -86,7 +86,7 @@ public protocol EngineClient: AnyObject, Sendable {
     func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
     /// `session.offers`: what a coding session's message box can do now. Throws `MessageBoxNotOffered` on an older MOSS.
     func messageBox(session: String) async throws -> MessageBox
-    /// `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`: the words taken back, or the side chat's id.
+    /// `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`, `session.branch`: the words taken back, or the id of what was made.
     @discardableResult
     func act(session: String, _ act: BoxAct) async throws -> String?
     /// `session.interrupt`: Stop.
@@ -171,6 +171,9 @@ public protocol EngineClient: AnyObject, Sendable {
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
     /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
+    /// `settings.set` for a setting that is a key: the value goes once over the live link to the environment's secret store, or nil removes it. Throws
+    /// `KeyNeedsUpdate`, having sent nothing, for an environment whose MOSS is older, and `NotSaved` for anything else.
+    func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry
     /// What Settings does on the paired environment beside the list (`HostRequest`). Throws `HostSettingsNotOffered` on an older
     /// MOSS and `SettingsRefused` with the engine's words when it says no.
     func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A
@@ -225,6 +228,8 @@ public struct SessionEditUnavailable: Error, Sendable { public init() {} }
 
 public enum SessionEdit: Sendable, Encodable {
     case title(String), pinned(Bool), archived(Bool)
+    /// Under another session in the list, or at the top level.
+    case under(String?)
 
     public func encode(to encoder: Encoder) throws {
         var value = encoder.singleValueContainer()
@@ -232,6 +237,7 @@ public enum SessionEdit: Sendable, Encodable {
         case .title(let title): try value.encode(["title": title])
         case .pinned(let pinned): try value.encode(["pinned": pinned])
         case .archived(let archived): try value.encode(["archived": archived])
+        case .under(let session): try value.encode(["under": session])
         }
     }
 }
@@ -342,6 +348,7 @@ public extension EngineClient {
     func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A { throw HostSettingsNotOffered() }
     func saveSecret(name: String, purpose: String, value: String) async throws { throw NotSaved() }
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
+    func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
     func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }

@@ -33,7 +33,6 @@
 // Here the project file is the trusted root's, and a cwd below it would move a `Read(/secrets)` deny
 // off the path its author meant. The runtime's own schema text says project paths are "relative to
 // the settings file root (project root for project settings)".
-import { execFile } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -44,6 +43,7 @@ import type { RunHomeBuildContext } from "./build";
 import { escapeRulePath, fsRootAnchored, type RunHomeBrand } from "./types";
 import { isHomeOrAbove, isWithin, projectWalk, readAdmittedFile } from "./walk";
 import { gitProgram } from "../../../platform/git-program";
+import { programAnswerLater } from "../../../platform/program-answer";
 
 const PRIVATE_FILE = 0o600;
 
@@ -370,27 +370,15 @@ export async function localTierShippedByRepository(root: string, dirName: string
   }
   const wantFile = `${dirName}/${LOCAL_SETTINGS_FILE}`.toLowerCase();
   const wantDir = dirName.toLowerCase();
-  return new Promise((resolveShipped) => {
-    try {
-      execFile(
-        git,
-        ["-C", root, "-c", "core.fsmonitor=false", "ls-files", "-z", "-s", "--", `:(literal,icase)${dirName}`, `:(literal,icase)${dirName}/${LOCAL_SETTINGS_FILE}`],
-        { timeout: GIT_PROBE_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: gitProbeEnv() },
-        (error, stdout) => {
-          if (error !== null) return resolveShipped(true);
-          // Each entry: `<mode> <object> <stage>\t<path>`, NUL-terminated.
-          for (const entry of String(stdout).split("\0")) {
-            const tab = entry.indexOf("\t");
-            if (tab < 0) continue;
-            const path = entry.slice(tab + 1).toLowerCase();
-            if (path === wantFile || path === wantDir) return resolveShipped(true);
-          }
-          resolveShipped(false);
-        },
-      );
-    } catch {
-      resolveShipped(true);
-    }
+  // (Its answer goes to a file, `program-answer.ts`: read through a pipe, a start waited for good for whatever else held that open.)
+  const { code, stdout } = await programAnswerLater(git, ["-C", root, "-c", "core.fsmonitor=false", "ls-files", "-z", "-s", "--", `:(literal,icase)${dirName}`, `:(literal,icase)${dirName}/${LOCAL_SETTINGS_FILE}`], { limitMs: GIT_PROBE_TIMEOUT_MS, env: gitProbeEnv() });
+  if (code !== 0) return true;
+  // Each entry: `<mode> <object> <stage>\t<path>`, NUL-terminated.
+  return stdout.split("\0").some((entry) => {
+    const tab = entry.indexOf("\t");
+    if (tab < 0) return false;
+    const path = entry.slice(tab + 1).toLowerCase();
+    return path === wantFile || path === wantDir;
   });
 }
 

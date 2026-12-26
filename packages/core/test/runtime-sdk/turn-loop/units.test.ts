@@ -11,7 +11,7 @@ import type { InvokeRequest } from "../../../src/contracts/plugin-host";
 import type { FencedRun, FencedRunResult, FencedSpawner } from "../../../src/fence/spawn";
 import type { Contribution } from "../../../src/contracts/plugin-registry";
 import {
-  cappedInstructions, defuseTags, devicesBlock, harnessPrompt, MCP_INSTRUCTIONS_MAX_CHARS, mcpBlock, mcpChangesSince, mcpFingerprint,
+  cappedInstructions, defuseTags, devicesBlock, harnessPrompt, MCP_INSTRUCTIONS_MAX_CHARS, mcpBlock, mcpChangesSince, mcpFingerprint, PROPOSE_LINE,
 } from "../../../src/runtime-sdk/turn-loop/prompt";
 import { COMMAND_HOOK_STDIN_MAX, commandHookEnv, pluginHooks, turnOutcomeOf, type HookSession } from "../../../src/runtime-sdk/turn-loop/hooks";
 import { glossaryIndex, glossaryTool, parseFrontmatter, searchGlossary } from "../../../src/runtime-sdk/turn-loop/glossary";
@@ -44,6 +44,9 @@ describe("the harness prompt", () => {
   test("a side thread names its routine", () => {
     const p = harnessPrompt({ bot: { id: "luna", name: "Luna", instructions: "" }, kind: "side-thread", routine: "morning news", computer: "Studio" });
     expect(p).toContain("side thread");
+    // Only a bot that has Suggest is told to propose a connector.
+    expect(p).not.toContain(PROPOSE_LINE);
+    expect(harnessPrompt({ bot: { id: "luna", name: "Luna", instructions: "" }, kind: "bot", computer: "Studio", proposes: true })).toContain(PROPOSE_LINE);
     expect(p).toContain("Your memory lives at home/memory");
     expect(p).toContain("home/memory/MEMORY.md");
     expect(p).toContain("\"morning news\"");

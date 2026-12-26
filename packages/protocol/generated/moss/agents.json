@@ -472,6 +472,10 @@
             "type": "boolean",
             "const": true
           },
+          "private": {
+            "type": "boolean",
+            "const": true
+          },
           "model": {
             "type": "string",
             "maxLength": 200
@@ -1680,9 +1684,31 @@
                   },
                   "additionalProperties": false
                 },
+                "private": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "level": {
                   "type": "string",
                   "maxLength": 32
+                },
+                "planning": {
+                  "type": "object",
+                  "properties": {
+                    "then": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "follows": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "then"
+                  ],
+                  "additionalProperties": false
                 },
                 "definition": {
                   "type": "string",
@@ -1889,6 +1915,37 @@
                   "required": [
                     "tasks",
                     "children"
+                  ],
+                  "additionalProperties": false
+                },
+                "manyAgents": {
+                  "type": "object",
+                  "properties": {
+                    "call": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "running": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "finished": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "tokens": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "call",
+                    "running",
+                    "finished"
                   ],
                   "additionalProperties": false
                 },

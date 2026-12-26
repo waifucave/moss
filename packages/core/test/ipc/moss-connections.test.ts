@@ -487,6 +487,24 @@ describe("MOSS connections (C-M1)", () => {
     for (const c of [a, older, newer]) c.close();
   });
 
+  test("a place the engine leads to opens in the newest window that says it opens places, not in an older copy still leaving or a connection with no window", async () => {
+    const b = await boot();
+    const shown: string[] = [];
+    const windowOf = async (name: string, extra: Record<string, unknown>) => {
+      const c = await Client.connect(b.socketPath);
+      c.answers["app.show"] = (p) => { shown.push(`${name} ${p.what.section}`); return { ok: true }; };
+      expect((await c.hello("app", b.appToken, { surface: "moss", ...extra })).error).toBeUndefined();
+      return c;
+    };
+    const plain = await windowOf("no window", { features: ["app.quit"] });
+    const older = await windowOf("older", { features: ["app.quit", "app.show"], release: "1.111.1" });
+    const newer = await windowOf("newer", { features: ["app.quit", "app.show"], release: "1.111.2" });
+    const later = await windowOf("no window, later", { features: ["app.quit"] });
+    await b.moss.openPlace("moss", { kind: "settings", section: "plugins", item: "plugin:moss/google." });
+    expect(shown).toEqual(["newer plugins"]);
+    for (const c of [plain, older, newer, later]) c.close();
+  });
+
   // The peer-image check over a real socket (macOS): the server's default checks the connection's audit token against
   // the profile's MOSS app, and this test's own process (bun) isn't it. A check against bun's own signature (the
   // requirement alone: bun's entitlements open it, so the hardened check refuses it too) lets the same hello in, so

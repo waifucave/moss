@@ -25,7 +25,7 @@ function fakeHost(): { host: FrameHost; ops: string[]; win: FrameWindow & Record
 }
 
 describe("the editor's page", () => {
-  test("the editor's entry scripts are imported into the editor frame through downloads.import, in order, after the file layer is on its window", async () => {
+  test("the editor's entry scripts are imported into the editor frame, in order, after the file layer is on its window", async () => {
     const { host, ops, win } = fakeHost();
     const desktop = { marker: true };
     const imports: [string, unknown][] = [];
@@ -43,6 +43,14 @@ describe("the editor's page", () => {
     expect(imports).toEqual([["assets/index-AbC123.js", { tag: "iframe" }], ["assets/second.js", { tag: "iframe" }]]);
     expect(ops.some((o) => o.startsWith("add script"))).toBe(false);
     expect(booted.mochi()).toEqual({ ok: true });
+  });
+
+  test("the panel's host is on the editor's window before its scripts, made for the editor's own frame", async () => {
+    const { host, ops, win } = fakeHost();
+    await bootEditor(host, {}, {}, { base: BASE, scripts: ["a.js"], styles: [] }, async (path) => { ops.push(`import ${path}`); }, (frame) => ({ of: frame }));
+    expect(win.mochiPanel).toEqual({ of: { tag: "iframe" } });
+    expect(ops.indexOf("set mochiPanel")).toBeGreaterThan(-1);
+    expect(ops.indexOf("set mochiPanel")).toBeLessThan(ops.indexOf("import a.js"));
   });
 
   test("a failed import shows a plain error and leaves no frame; the scripts after it are not run", async () => {

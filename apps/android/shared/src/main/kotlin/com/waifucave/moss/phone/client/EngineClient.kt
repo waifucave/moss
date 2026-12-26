@@ -108,7 +108,7 @@ interface EngineClient {
     suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList()) { throw MessageBoxNotOffered() }
     /** `session.offers`: what a coding session's message box can do now. Throws [MessageBoxNotOffered] on an older MOSS. */
     suspend fun messageBox(session: String): MessageBox = throw MessageBoxNotOffered()
-    /** `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`: the words taken back, or the side chat's id. */
+    /** `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`, `session.branch`: the words taken back, or the id of what was made. */
     suspend fun act(session: String, act: BoxAct): String? = throw MessageBoxNotOffered()
     /** `session.interrupt`: Stop. */
     suspend fun stop(session: String)
@@ -210,6 +210,9 @@ interface EngineClient {
     suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean = false): SettingsEntry { throw SettingsNotOffered() }
     /** What Settings does on the paired environment beside the list ([HostCalls]). Throws [HostSettingsNotOffered] on an older MOSS. */
     suspend fun <T> host(request: HostRequest<T>): T { throw HostSettingsNotOffered() }
+    /** `settings.set` for a setting that is a key: the value goes once over the live link to the environment's secret store, or null removes it. Throws
+     *  [KeyNeedsUpdate], having sent nothing, for an environment whose MOSS is older, and [NotSaved] for anything else. */
+    suspend fun saveSettingKey(computer: String, id: String, value: String?): SettingsEntry { throw NotSaved() }
     /** `secret.save`: the value goes once over the live link to the environment's secret store. Throws [NotSaved] for anything else. */
     suspend fun saveSecret(name: String, purpose: String, value: String) { throw NotSaved() }
     /** `plugin.auth.signIn` with a provider's key, once over the live link: whether the key was taken. */

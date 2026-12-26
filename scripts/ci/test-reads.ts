@@ -75,6 +75,9 @@ export function readsOf(src: string, t: Tracked): Set<string> {
   const add = (raw: string): void => {
     let p = raw.replace(/^(\.\.?\/)+/, "").replace(/\$\{[^}]*\}.*$/, "").replace(/\*.*$/, "").replace(/\/+$/, "");
     if (p === "" || !t.top.has(p.split("/")[0]!)) return;
+    // An import names its file without the ending: that file is read, not the folder it lies in.
+    const source = [".ts", ".tsx"].map((e) => p + e).find((f) => t.files.has(f));
+    if (source !== undefined && !exists(p)) { out.add(source); return; }
     const seg = p.split("/");
     while (seg.length > 0 && !exists(seg.join("/"))) seg.pop();
     const q = seg.join("/");

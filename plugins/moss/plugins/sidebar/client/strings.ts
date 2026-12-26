@@ -25,6 +25,7 @@ export const S = {
   takeOffLists: "Take off the lists",
   toEnvironment: "To an environment",
   toProject: "Into a project",
+  newProject: "New project",
   refusedSeen: "OK",
   notMoved: "The session wasn't moved.",
   move: "Move",
@@ -43,6 +44,7 @@ export const S = {
   openIn: "Open in",
   openInFolder: "Its folder",
   permissions: "Permission mode",
+  inWorktree: (branch: string | undefined) => (branch === undefined ? "In a worktree of its own" : `In a worktree of its own, on ${branch}`),
   branchOff: "Branch off",
   transcript: "Transcript",
   transcriptViews: { short: "Short", standard: "Standard", all: "Every step" } as const,
@@ -118,6 +120,13 @@ export const S = {
     stalled: END_LABEL.stalled,
     idle: "",
   } satisfies Record<AgentStatus | "idle", string>,
+  relaunch: "Relaunch to update",
+  relaunching: "Relaunching",
+  /** Pressed while something runs: what it waits for. */
+  relaunchWaits: (w: { agents: number; bots: number; for?: "answer" | "unsaved" | "engine" }) => {
+    const work = [w.agents > 0 ? n(w.agents, "1 agent", "# agents") : "", w.bots > 0 ? n(w.bots, "1 bot", "# bots") : ""].filter((x) => x !== "");
+    return `Waiting for ${work.length > 0 ? work.join(" and ") : w.for === "answer" ? "your answer" : w.for === "unsaved" ? "unsaved work" : "MOSS"}`;
+  },
   safeMode: "Safe mode: only MOSS's own plugins are running.",
   pluginManager: "Open the plugin manager",
   paused: "Every bot and routine is paused.",

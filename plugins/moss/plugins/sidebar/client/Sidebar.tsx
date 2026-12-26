@@ -7,8 +7,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { HelpMark, MossIcon, ProjectMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import {
+  IconRelaunch,
   IconArchive,
   IconArrow,
+  IconBranch,
   IconPullRequest,
   IconChart,
   IconChevronDown,
@@ -41,7 +43,7 @@ import { OutsideList } from "./OutsideList";
 import { SessionMenu } from "./SessionMenu";
 import { S } from "./strings";
 import { needsYouCount } from "./types";
-import type { AgentStatus, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession, TranscriptView } from "./types";
+import type { AgentStatus, AppUpdate, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession, TranscriptView } from "./types";
 
 const ARCHIVED = "moss:archived";
 /** The one group of the chats (`SessionView.chat`), each of which has a folder of its own that says nothing to a person. */
@@ -217,9 +219,14 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
             <IconOwnWindow />
           </span>
         )}
+        {/* A worktree of its own: the branch's sign, its name in words only where a row beside it has the same title. */}
+        {session.tree && !session.prs?.length && <span className="cl-sidebar__branch cl-sidebar__tree" role="img" aria-label={S.inWorktree(session.branch)} title={S.inWorktree(session.branch)}>
+          <IconBranch />
+          {session.twin && session.branch !== undefined && <Fade className="cl-sidebar__tree-name">{session.branch.split("/").pop()!}</Fade>}
+        </span>}
         {/* Its pull requests only (the look reference of 2026-12-22): the branch and its lines are in the tooltip, under the box and in the overview. */}
         {session.prs?.length ? <PullRequests prs={session.prs} /> : null}
-        <span className="cl-sidebar__end" data-empty={(!marked && fold === undefined && !session.prs?.length) || undefined}>
+        <span className="cl-sidebar__end" data-empty={(!marked && fold === undefined && !session.prs?.length && !session.tree) || undefined}>
           {talks ? <span className="cl-sidebar__talks" role="img" aria-label={S.talks} title={S.talks}><IconTalks /></span> : offline
             ? <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>
             : waitsFor !== undefined ? <span className="cl-sidebar__waits" role="img" aria-label={S.waitsForApp(waitsFor)} title={S.waitsForApp(waitsFor)}><IconWaits /></span>
@@ -256,6 +263,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
           {...(does.onNest && does.placesFor && session.nests && !session.archived ? { nest: { places: () => does.placesFor!(session.id), ...session.nests, onPick: (under: string | null) => does.onNest!(session.id, under) } } : {})}
           {...(does.onProject && session.joins && does.projects?.length ? { projects: does.projects, onProject: (to: string) => does.onProject!(session.id, to) } : {})}
+          {...(does.onNewProject && session.joins && !session.archived ? { onNewProject: () => does.onNewProject!(session.id) } : {})}
           {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {
             ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming("title"), labels: {
@@ -382,6 +390,17 @@ function banners(props: SidebarProps): Banner[] {
     });
   }
   return out;
+}
+
+/** A downloaded update: pressed, MOSS Code installs it and opens again, or says what it waits for first. */
+function UpdateRow({ update, onPress }: { update: AppUpdate; onPress?: () => void }) {
+  const ready = update.state === "ready";
+  return (
+    <button type="button" className="cl-sidebar__update" data-state={update.state} aria-disabled={ready ? undefined : true} onClick={ready ? onPress : undefined}>
+      <span className="cl-sidebar__update-words" role="status"><Fade className="cl-sidebar__title">{ready ? S.relaunch : update.state === "waiting" ? S.relaunchWaits(update) : S.relaunching}</Fade></span>
+      {ready && <IconRelaunch />}
+    </button>
+  );
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -544,6 +563,8 @@ export function Sidebar(props: SidebarProps) {
           ))}
         </div>
       )}
+
+      {props.update !== undefined && <UpdateRow update={props.update} {...(props.onUpdate !== undefined ? { onPress: props.onUpdate } : {})} />}
 
       <div className="cl-sidebar__footer">
         <button

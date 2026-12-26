@@ -17,13 +17,14 @@ import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
-import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { answerOf, callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 import { renamesInLibrary, showsInLibrary } from "./library-step";
 import { pressSaveKey, savedByKey } from "./save-key";
 
 export const CREATIVE_PDF_STEP = "creative: the PDF panel's bundled editor starts with no press and no download; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
 export const CREATIVE_VECTOR_STEP = "creative: the Vector panel's bundled editor starts with no press and no download (its API appearing is its start); an .svg opened by the bot, a rectangle added (CreativeExecute), saved as an .svg at a path of its own (CreativeSave): the original is unchanged, the new file is an .svg holding the added shape, and the panel's unsaved dot is gone; CreativeScreenshot answers a picture";
+export const CREATIVE_VECTOR_FIT_STEP = "creative: Vector shows a drawing's whole artboard when it opens beside the conversation, fits it again when the panel fills the window and when it goes back, and leaves a zoom chosen since then as it is";
 export const CREATIVE_REFUSAL_STEP = "creative: an .ai, an .eps and a .pdf opened in Vector are never saved in place: the bot's CreativeSave to the file's own path is refused and the file on disk is byte-identical, while a Save as .svg beside it is written";
 export const CREATIVE_SVG_STEP = "creative: an .svg opened in Vector: the panel's Save as… shows the sheet \"The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change\", and on Continue writes over the same file; the bot's CreativeSave to the same path overwrites it too";
 export const CREATIVE_DISCARD_STEP = "creative: in each panel, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true, and the editor's own list holds B and not A";
@@ -37,19 +38,26 @@ export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is ne
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
 export const CREATIVE_DESIGN_KEY_STEP = "creative: the person's own Cmd+S (macOS, a real Meta key press) or Ctrl+S (Linux) in the Design editor saves the open .figcraft through the managed save: the file on disk changes and the panel shows no unsaved dot";
 export const CREATIVE_DESIGN_DISCARD_STEP = "creative: in Design, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true";
-export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel (there is none), a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
-export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave change a PNG on disk: its pixels are really inverted, it is still a PNG, no PhotoCraft application is running and no panel opened";
+export const CREATIVE_LARGE_PDF_STEP = "creative: a .pdf of more than 8 MB opens in PDF, is changed by the bot and saved in place: whole on disk, still a PDF, and it opens again; a save over it after another program changed it is refused, and written with replace: true";
+export const CREATIVE_LARGE_VECTOR_STEP = "creative: an .svg of more than 8 MB opens in Vector and is saved as an .svg beside it with a shape added: whole on disk, the first file unchanged, and it opens again";
+export const CREATIVE_LARGE_DESIGN_STEP = "creative: a design with a large picture in it is saved as a .figcraft of more than 8 MB, opens again, a shape is added and saved in place: whole on disk, and it opens again with the shape";
+export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel open, a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
+export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave leave the PNG that was opened as it is and write a .psd beside it, whose copy as a PNG has every pixel really inverted; no PhotoCraft application is running and no panel opened";
 export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
+export const CREATIVE_PHOTO_LOWER_STEP = "creative: PhotoExecute with `layer` works on that layer, by the real command-line program: of two new layers the stroke is on the lower one in the .psd and not on the top one; a layer that isn't there is refused with the names of those that are";
+export const CREATIVE_PHOTO_LAYERS_STEP = "creative: two PhotoExecute calls on a .png build on one another, by the real command-line program: the first makes a layer, the second paints on it; the .psd PhotoSave writes holds both layers, the stroke on the new one; an export as .png is one flat picture with the stroke in it, and the picture that was opened is unchanged";
+export const CREATIVE_PHOTO_OWN_STEP = "creative: two coding sessions with a picture each: each one's PhotoExecute and PhotoSave land in its own .psd, by the real command-line program; a save over the other's file, and over a .psd the other saved since, is refused; with one session's picture open and changed in the Photo panel, the other's CreativeOpen makes a copy of its own, is refused with show: true while that work isn't saved, and shows its picture there after";
 export const CREATIVE_LIBRARY_ADD_STEP = "creative: the Photo library panel's bundled editor starts with no press and no download, empty, and the once-only sentence about where the photos live is shown; a JPEG and a PNG added by the bot (LibraryAdd), an exposure edit (LibraryExecute): the originals on disk are byte-identical";
 export const CREATIVE_LIBRARY_CLOSE_STEP = "creative: the library survives a close: the Photo library panel closed and opened again still holds both photos (found by name) and the edit, and shows the sentence no more";
 export const CREATIVE_LIBRARY_EXPORT_STEP = "creative: each export the Photo library offers (.jpg, .png, .tif, .webp) is written to a new path and sniffed by its magic bytes; an export over the source photo's own path is refused with a plain sentence and the photo is byte-identical; an .avif is refused";
 export const CREATIVE_LIBRARY_OPEN_STEP = "creative: the Files panel offers \"Open in Photo library\" for an image while the stock image preview is still shown (no preview of the plugin's for an image); pressing it adds the photo to the library";
 export const CREATIVE_LIBRARY_BACKUP_STEP = "creative: a bot's LibraryBackup writes the library to a new .zip through MOSS's files (its magic bytes), the library's own backup is kept in the plugin's data folder and LibraryStatus says so; the sentence about where the photos live was shown once and is not shown again after a reopen";
+export const CREATIVE_LIBRARY_WAITING_STEP = "creative: exported photos that wait for a place are unsaved work: Quit asks first, and after Keep open the panel still has them and its Save them… writes them into the folder picked; when MOSS is ended with no question, the library says which photo wasn't saved when it opens again, until OK is pressed";
 export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an app restart: the backup is kept in the plugin's data folder, the app is quit and started again, the backup file is still there, and the Photo library panel opened holds the photos added by name and the edit again";
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
 export const CREATIVE_LIBRARY_NAME_STEP = "creative: a .pdf of the person's own, open beside the library's list with a change that isn't saved, gets another name in its editor: the page, the list, the disk and a later opening go by it, the change stays and is saved there; a name that is taken is said and changes nothing";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_VECTOR_FIT_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_LAYERS_STEP, CREATIVE_PHOTO_LOWER_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_WAITING_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -61,6 +69,8 @@ export const SKIPPED_NO_APP = "creative: this run does not own its app (no resta
 export const SKIPPED_OFF_GITHUB = "creative: runs on GitHub's runners only (the bundled editors are staged there)";
 /** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
 export const UNIT_FILE_PICKS = "unit-files.pick";
+/** The file the unit's app reads one Quit's answer from (`cancel` or `quit`), in the run's folder (run.ts sets MOSS_TEST_QUIT_FILE). */
+const UNIT_QUIT_FILE = "unit-quit-answer";
 
 export function onRunner(env: Record<string, string | undefined> = process.env): boolean {
   return env.GITHUB_ACTIONS === "true";
@@ -140,6 +150,49 @@ export function smallEps(): Uint8Array {
 /** The count of drawn shapes in an .svg's text. */
 export const shapeCount = (svg: string): number => (svg.match(/<(rect|path|polygon|circle|ellipse)\b/g) ?? []).length;
 
+/** From here a panel reads and writes a file itself, past its channel (the plugin's `LARGE`). */
+export const LARGE_FILE = 8 * 1024 * 1024;
+
+/** Bytes that don't get smaller when packed, the same ones each time. */
+function noise(length: number): Buffer {
+  const out = Buffer.alloc(length);
+  let x = 0x2545f491;
+  for (let i = 0; i < length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; out[i] = x & 255; }
+  return out;
+}
+
+/** A page with a picture of about 10 MB on it. */
+export function largePdf(): Uint8Array {
+  const w = 2000, h = 1700, picture = noise(w * h * 3), content = "q 200 0 0 140 10 10 cm /P Do Q";
+  const objs = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 220 160]/Contents 4 0 R/Resources<</XObject<</P 5 0 R>>>>>>",
+    `<</Length ${content.length}>>\nstream\n${content}\nendstream`,
+  ].map((o) => Buffer.from(o, "latin1"));
+  objs.push(Buffer.concat([
+    Buffer.from(`<</Type/XObject/Subtype/Image/Width ${w}/Height ${h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Length ${picture.length}>>\nstream\n`, "latin1"),
+    picture, Buffer.from("\nendstream", "latin1"),
+  ]));
+  const parts: Buffer[] = [Buffer.from("%PDF-1.4\n", "latin1")];
+  let at = parts[0]!.length;
+  const offsets = objs.map((o, i) => {
+    const here = at, part = Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`, "latin1"), o, Buffer.from("\nendobj\n", "latin1")]);
+    parts.push(part);
+    at += part.length;
+    return here;
+  });
+  parts.push(Buffer.from(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${at}\n%%EOF\n`, "latin1"));
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+/** A rectangle and a picture of about 9 MB in the file itself. */
+export function largeSvg(): Uint8Array {
+  const w = 1800, h = 1700, n = noise(w * h * 3);
+  const png = Buffer.from(paintedPng(w, h, (x, y) => { const i = (y * w + x) * 3; return [n[i]!, n[i + 1]!, n[i + 2]!]; })).toString("base64");
+  return new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160"><rect id="r1" x="10" y="10" width="60" height="40" fill="#cc3344"/><image x="80" y="10" width="150" height="140" href="data:image/png;base64,${png}"/></svg>\n`);
+}
+
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
 const bytesOf = (file: string): Uint8Array => new Uint8Array(readFileSync(file));
 const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && sha(a) === sha(b);
@@ -190,11 +243,12 @@ const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
 
 const inLayerHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => (await inLayer<boolean>(ctx, `!!document.querySelector(${JSON.stringify(sel)})`)) !== undefined;
 
-interface PanelSel { title: string; key: "vector" | "pdf" | "design" | "photos"; app: string; button: string; view: string; root: string }
-const panelOf = (title: string, key: "vector" | "pdf" | "design" | "photos", app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"], [data-view^="${PLUGIN_ID}#${key}:"]`, root: `[data-creative-panel=${app}]` });
+interface PanelSel { title: string; key: "vector" | "pdf" | "design" | "photo" | "photos"; app: string; button: string; view: string; root: string }
+const panelOf = (title: string, key: "vector" | "pdf" | "design" | "photo" | "photos", app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"], [data-view^="${PLUGIN_ID}#${key}:"]`, root: `[data-creative-panel=${app}]` });
 const VECTOR = panelOf("Vector", "vector", "vectorcraft");
 const PDF = panelOf("PDF", "pdf", "pdfcraft");
 const DESIGN = panelOf("Design", "design", "figcraft");
+const PHOTO = panelOf("Photo", "photo", "photocraft");
 const PHOTOS = panelOf("Photo library", "photos", "lightcraft");
 const stateOf = (ctx: ExampleCtx, p: PanelSel) => inLayer<string>(ctx, `(document.querySelector(${JSON.stringify(p.root)}) || {}).getAttribute?.('data-creative-state') || ''`);
 const isOpen = (ctx: ExampleCtx, p: PanelSel) => inTreeHas(ctx, p.view);
@@ -244,7 +298,7 @@ async function settledState(ctx: ExampleCtx, p: PanelSel, first: string): Promis
 /** The editor of a panel fetched (on "Get the editor", if it isn't there) and started: how long it took. */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   // Two panels show at most (with the Files panel): the other editors' panels go.
-  for (const other of [VECTOR, PDF, DESIGN, PHOTOS]) if (other !== p && (await isOpen(ctx, other))) await closePanel(ctx, other);
+  for (const other of [VECTOR, PDF, DESIGN, PHOTO, PHOTOS]) if (other !== p && (await isOpen(ctx, other))) await closePanel(ctx, other);
   const opened = await openPanel(ctx, p);
   out(`${p.key} panel_state_at_open=${opened}`);
   const first = await settledState(ctx, p, opened);
@@ -433,6 +487,11 @@ export async function creativeVectorStep(ctx: ExampleCtx): Promise<string> {
     await named(ctx, VECTOR, LOGO);
     const inspected = await tool(ctx, "CreativeInspect", { app: "vector" });
     out(`inspect_title_named=${inspected.text.includes(LOGO)}`);
+    // The control methods CreativeRequest names for Vector.
+    for (const [method, params] of [["engine.commands", {}], ["ui.inspect", {}], ["ui.menu.list", {}], ["ui.tool.list", {}], ["ui.tool.select", { tool: "selection" }]] as const) {
+      const r = await tool(ctx, "CreativeRequest", { app: "vector", method, params }, true);
+      if (r.isError || !r.text.startsWith(`In ${LOGO} (the Vector panel):`)) fail(`CreativeRequest ${method}: ${r.text.slice(0, 200)}`);
+    }
     await tool(ctx, "CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 20, y: 20, width: 60, height: 40 } });
     await until("the unsaved dot after the edit", 30_000, async () => ((await dirtyDot(ctx, VECTOR)) ? true : undefined));
     out("dirty_after_edit=true");
@@ -458,6 +517,56 @@ export async function creativeVectorStep(ctx: ExampleCtx): Promise<string> {
     out(`screenshot ${picture}`);
     if (picture.startsWith("none")) fail(`CreativeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
     return `creative ${osName()}: the Vector panel's editor fetched through the engine and started (ready in ${ms} ms); ${LOGO} opened by the bot, a rectangle added, CreativeSave to Logo-out.svg said "${saved.text.slice(0, 60)}": the new file is an .svg with ${now} shapes (${was} before), ${LOGO} on disk unchanged, no unsaved dot after; a picture (${picture})`;
+  })();
+}
+
+/** How the drawing's first artboard lies in Vector's canvas, in the panel's points, as the editor itself says. */
+async function artboardIn(ctx: ExampleCtx): Promise<{ zoom: number; room: { w: number; h: number }; left: number; top: number; w: number; h: number } | undefined> {
+  const got = await inLayer<string>(ctx, `(async () => {
+    const [ui, doc] = [await window.vectorcraft.inspect(), await window.vectorcraft.docInspect()], a = doc.artboards[0], [, , w, h] = ui.canvasRect, z = ui.view.zoom;
+    return JSON.stringify({ zoom: z, room: { w, h }, left: w / 2 + (a.x - ui.view.center.x) * z, top: h / 2 + (a.y - ui.view.center.y) * z, w: a.width * z, h: a.height * z });
+  })()`);
+  return got === undefined ? undefined : JSON.parse(got.value);
+}
+
+/** Vector: the whole artboard fits until the person zooms. */
+export async function creativeVectorFitStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("vector-fit", async () => {
+    const folder = need();
+    writeFileSync(join(folder, "Fit.svg"), smallSvg("Fit"));
+    await editorUp(ctx, VECTOR);
+    const opened = await tool(ctx, "CreativeOpen", { path: await treePath(ctx, "Fit.svg"), app: "vector", discard: true });
+    if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
+    await named(ctx, VECTOR, "Fit.svg");
+    let last = "";
+    /** The whole artboard in sight, and as large as its room lets it be. */
+    const whole = async (where: string, asked: (at: NonNullable<Awaited<ReturnType<typeof artboardIn>>>) => boolean) => {
+      const at = await until(`the whole artboard ${where}`, 20_000, async () => {
+        const at = await artboardIn(ctx);
+        last = JSON.stringify(at) ?? "Vector doesn't say how its drawing lies";
+        if (at === undefined) return undefined;
+        const inside = at.left >= 0 && at.top >= 0 && at.left + at.w <= at.room.w && at.top + at.h <= at.room.h;
+        return asked(at) && inside && (at.w > 0.85 * at.room.w || at.h > 0.7 * at.room.h) ? at : undefined;
+      }, async () => last);
+      out(`fit ${where}: ${last}`);
+      return at;
+    };
+    const beside = await whole("beside the conversation", () => true);
+    await fillWindow(ctx, true);
+    const full = await whole("over the whole window", (at) => at.room.w > beside.room.w + 50);
+    await fillWindow(ctx, false);
+    await whole("beside the conversation again", (at) => Math.abs(at.room.w - beside.room.w) < 2);
+    if (full.zoom <= beside.zoom) fail(`the drawing is no larger over the whole window (${full.zoom}) than beside the conversation (${beside.zoom})`);
+    // Two stops: the first can be a hair above the fitted size.
+    for (let i = 0; i < 2; i++) await tool(ctx, "CreativeExecute", { app: "vector", command: "view.zoomIn" });
+    const chosen = await until("the chosen zoom", 10_000, async () => { const at = await artboardIn(ctx); return at !== undefined && at.zoom > beside.zoom * 1.1 ? at.zoom : undefined; });
+    await fillWindow(ctx, true);
+    const kept = await until("the wider canvas", 20_000, async () => { const at = await artboardIn(ctx); return at !== undefined && at.room.w > beside.room.w + 50 ? at : undefined; });
+    await fillWindow(ctx, false);
+    out(`fit chosen=${chosen} kept=${kept.zoom}`);
+    if (Math.abs(kept.zoom / chosen - 1) > 0.001) fail(`the chosen zoom ${chosen} became ${kept.zoom} when the panel changed`);
+    return `creative ${osName()}: Vector showed the whole artboard beside the conversation (${Math.round(beside.room.w)} px, zoom ${beside.zoom.toFixed(2)}) and over the window (${Math.round(full.room.w)} px, ${full.zoom.toFixed(2)}); a zoom of ${chosen.toFixed(2)} chosen then stayed`;
   })();
 }
 
@@ -566,7 +675,7 @@ export async function creativeDiscardStep(ctx: ExampleCtx): Promise<string> {
       await named(ctx, p, b);
       const ui = await tool(ctx, "CreativeInspect", { app, what: "ui" });
       let docs = ui.text;
-      try { const j = JSON.parse(ui.text) as { documents?: unknown }; if (j.documents !== undefined) docs = JSON.stringify(j.documents); } catch { /* the whole text is read */ }
+      try { const j = JSON.parse(answerOf(ui.text)) as { documents?: unknown }; if (j.documents !== undefined) docs = JSON.stringify(j.documents); } catch { /* the whole text is read */ }
       out(`${p.key} editor_documents=${docs.slice(0, 300)}`);
       if (!docs.includes(b)) fail(`the editor's list doesn't hold ${b}: ${docs.slice(0, 200)}`);
       if (docs.includes(a)) fail(`the editor's list still holds ${a}: ${docs.slice(0, 200)}`);
@@ -1015,7 +1124,7 @@ export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
   })();
 }
 
-async function addBox(ctx: ExampleCtx, name: string): Promise<void> {
+async function addBox(ctx: ExampleCtx, name: string): Promise<number> {
   const rect = { x: 20, y: 20, width: 60, height: 40 };
   let made = await tool(ctx, "CreativeExecute", { app: "design", command: "shape.rectangle", params: rect }, true);
   if (made.isError) {
@@ -1025,6 +1134,7 @@ async function addBox(ctx: ExampleCtx, name: string): Promise<void> {
   }
   const id = /"id":\s*(\d+)/.exec(made.text)?.[1] ?? fail(`shape.rectangle answered no id: ${made.text.slice(0, 160)}`);
   await tool(ctx, "CreativeExecute", { app: "design", command: "node.set", params: { ids: [Number(id)], props: { name } } });
+  return Number(id);
 }
 
 /** Row 8: Design: get the editor, open a .json, Save as .figcraft, add a shape, save in place, open again. */
@@ -1255,10 +1365,13 @@ const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (const x of b
 
 /** A true RGB PNG of one colour, `w` x `h`. */
 export function solidPng(w: number, h: number, rgb: [number, number, number]): Uint8Array {
-  const row = new Uint8Array(1 + w * 3);
-  for (let x = 0; x < w; x++) row.set(rgb, 1 + x * 3);
-  const raw = new Uint8Array(row.length * h);
-  for (let y = 0; y < h; y++) raw.set(row, y * row.length);
+  return paintedPng(w, h, () => rgb);
+}
+
+/** A true RGB PNG, `w` x `h`, whose pixel at (x, y) is `pixel(x, y)`. */
+export function paintedPng(w: number, h: number, pixel: (x: number, y: number) => readonly [number, number, number]): Uint8Array {
+  const raw = new Uint8Array((1 + w * 3) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set(pixel(x, y), y * (1 + w * 3) + 1 + x * 3);
   const chunk = (type: string, data: Uint8Array): Uint8Array => {
     const out = new Uint8Array(12 + data.length);
     const v = new DataView(out.buffer);
@@ -1289,6 +1402,95 @@ function photoProcesses(): string[] {
 const photoPlaced = (ctx: ExampleCtx): boolean => existsSync(downloadNameFolder(ctx.home, PLUGIN_ID, `photocraft-cli-${thisPlatform()}`));
 const PHOTO_PNG = "Photo-source.png";
 const PHOTO_RGB: [number, number, number] = [200, 40, 10];
+
+/** One large file's way: opened, changed, saved to `to` (none: in place), whole on disk, opened again. Every time is printed. */
+async function largeFile(ctx: ExampleCtx, p: PanelSel, app: string, file: string, to: string | undefined, edit: () => Promise<unknown>): Promise<{ after: Uint8Array; said: string }> {
+  const folder = need(), before = bytesOf(join(folder, file)), target = to ?? file;
+  if (before.length < LARGE_FILE) fail(`${file} is only ${before.length} bytes`);
+  const timed = async (name: string, input: Record<string, unknown>, starts: string): Promise<number> => {
+    const t = Date.now(), r = await tool(ctx, name, input);
+    if (!r.text.startsWith(starts)) fail(`${name} ${target}: ${r.text.slice(0, 200)}`);
+    return Date.now() - t;
+  };
+  await editorUp(ctx, p);
+  const opened = await timed("CreativeOpen", { path: await treePath(ctx, file), app, discard: true }, "Opened");
+  await named(ctx, p, file);
+  await edit();
+  await until("the unsaved dot after the edit", 60_000, async () => ((await dirtyDot(ctx, p)) ? true : undefined));
+  const saved = await timed("CreativeSave", { app, ...(to === undefined ? {} : { path: await treePath(ctx, to) }) }, "Saved");
+  await until("the unsaved dot gone after the save", 60_000, async () => ((await dirtyDot(ctx, p)) ? undefined : true));
+  const after = bytesOf(join(folder, target));
+  if (after.length < LARGE_FILE) fail(`${target} is ${after.length} bytes after the save, less than what it holds`);
+  if (to === undefined ? same(before, after) : !same(before, bytesOf(join(folder, file)))) fail(to === undefined ? `${file} on disk didn't change` : `${file} on disk changed`);
+  const again = await timed("CreativeOpen", { path: await treePath(ctx, target), app, discard: true }, "Opened");
+  await named(ctx, p, target);
+  const mb = (n: number) => (n / 1024 / 1024).toFixed(1);
+  const said = `${file} (${mb(before.length)} MB) opened in ${opened} ms, saved${to === undefined ? "" : ` as ${to}`} (${mb(after.length)} MB) in ${saved} ms, opened again in ${again} ms`;
+  out(`large ${said}`);
+  return { after, said };
+}
+
+const putLarge = (name: string, make: () => Uint8Array): void => { const at = join(need(), name); if (!existsSync(at)) writeFileSync(at, make()); };
+
+/** A large .pdf, saved in place. */
+export async function creativeLargePdfStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("large pdf", async () => {
+    putLarge("Large.pdf", largePdf);
+    const { after, said } = await largeFile(ctx, PDF, "pdf", "Large.pdf", undefined, () => editPdf(ctx));
+    // Another program's save to it meanwhile is not undone unasked: the panel writes a file of this size itself.
+    const path = await treePath(ctx, "Large.pdf"), other = largePdf();
+    await editPdf(ctx);
+    writeFileSync(join(need(), "Large.pdf"), other);
+    const refused = await tool(ctx, "CreativeSave", { app: "pdf" }, true);
+    if (!refused.isError || !refused.text.includes("Large.pdf was changed on disk by something other than Creative") || !same(other, bytesOf(join(need(), "Large.pdf")))) fail(`a save over a changed Large.pdf: ${refused.text.slice(0, 240)}`);
+    const wanted = await tool(ctx, "CreativeSave", { app: "pdf", path, replace: true });
+    if (!wanted.text.startsWith("Saved") || same(other, bytesOf(join(need(), "Large.pdf")))) fail(`a save with replace: true: ${wanted.text.slice(0, 200)}`);
+    if (new TextDecoder().decode(after.subarray(0, 5)) !== "%PDF-" || !new TextDecoder("latin1").decode(after.subarray(-64)).includes("%%EOF")) fail("the saved file isn't a whole PDF");
+    return `creative ${osName()}: ${said}; changed by another program meanwhile, the next save was refused and the file left as it was, and written with replace: true`;
+  })();
+}
+
+/** A large .svg, saved beside it. */
+export async function creativeLargeVectorStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("large vector", async () => {
+    putLarge("Large.svg", largeSvg);
+    const { after, said } = await largeFile(ctx, VECTOR, "vector", "Large.svg", "Large-out.svg", () => tool(ctx, "CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 20, y: 70, width: 40, height: 40 } }));
+    const text = new TextDecoder().decode(after), shapes = shapeCount(text);
+    if (!text.trimEnd().endsWith("</svg>") || shapes < 2) fail(`the saved .svg isn't whole, or the added shape is missing (${shapes} shapes)`);
+    return `creative ${osName()}: ${said}; it holds ${shapes} shapes`;
+  })();
+}
+
+/** A large design: a picture of about 9 MB put into a shape as a person's paste is, saved as a .figcraft, then that file changed and saved in place. */
+export async function creativeLargeDesignStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("large design", async () => {
+    await editorUp(ctx, DESIGN);
+    await tool(ctx, "CreativeOpen", { path: await treePath(ctx, DESIGN_JSON), app: "design", discard: true });
+    await named(ctx, DESIGN, DESIGN_JSON);
+    const id = await addBox(ctx, "First box");
+    const put = await inLayer<string>(ctx, `(async () => {
+      if (window.figcraft === undefined) return "";
+      const w = 1800, h = 1700, c = new OffscreenCanvas(w, h), g = c.getContext("2d"), px = g.createImageData(w, h);
+      for (let i = 0, x = 0x2545f491; i < px.data.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; px.data[i] = i % 4 === 3 ? 255 : x & 255; }
+      g.putImageData(px, 0, 0);
+      const url = await new Promise(async (done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(await c.convertToBlob({ type: "image/png" })); });
+      const said = await window.figcraft.execute("image.replace", { ids: [${id}], index: 0, data: url.slice(url.indexOf(",") + 1) });
+      return "put " + url.length + " " + JSON.stringify(said ?? null).slice(0, 200);
+    })().catch((e) => "failed " + e)`);
+    out(`large design ${put?.value}`);
+    if (put?.value.startsWith("put ") !== true) fail(`the picture wasn't put in the shape: ${put?.value}`);
+    const t = Date.now(), first = await tool(ctx, "CreativeSave", { app: "design", path: await treePath(ctx, "Large.figcraft") }), ms = Date.now() - t;
+    if (!first.text.startsWith("Saved")) fail(`CreativeSave Large.figcraft: ${first.text.slice(0, 200)}`);
+    const { after, said } = await largeFile(ctx, DESIGN, "design", "Large.figcraft", undefined, () => addBox(ctx, "Second box"));
+    if (new TextDecoder("latin1").decode(after.subarray(0, 2)) !== "PK") fail("the saved .figcraft isn't a ZIP archive");
+    const outline = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true } });
+    for (const name of ["First box", "Second box"]) if (!outline.text.includes(`"${name}"`)) fail(`${name} is missing after opening again: ${outline.text.slice(0, 200)}`);
+    return `creative ${osName()}: saved as Large.figcraft in ${ms} ms; ${said}; both added shapes are in it`;
+  })();
+}
 
 /** Row 205: read-only tools never ask; the first PhotoOpen asks and a no downloads nothing. */
 export async function creativePhotoAskStep(ctx: ExampleCtx): Promise<string> {
@@ -1334,10 +1536,15 @@ export async function creativePhotoInvertStep(ctx: ExampleCtx): Promise<string> 
     const program = /\(([^;)]*cli[^;)]*);/.exec(opened.result.text)?.[1] ?? "(not named)";
     out(`program=${program}`);
     await tool(ctx, "PhotoExecute", { command: "image.adjustments.invert" });
-    if (!same(bytesOf(file), before)) fail("the PNG on disk changed before PhotoSave");
     const saved = await tool(ctx, "PhotoSave", {});
-    if (!saved.text.startsWith("Saved")) fail(`PhotoSave: ${saved.text.slice(0, 200)}`);
-    const after = bytesOf(file);
+    if (!saved.text.startsWith("Saved Photo-source.psd")) fail(`PhotoSave: ${saved.text.slice(0, 200)}`);
+    if (!same(bytesOf(file), before)) fail("the PNG that was opened changed on disk");
+    const over = await tool(ctx, "PhotoSave", { path, replace: true }, true);
+    if (!over.isError || !over.text.includes("is the picture that was opened, and it stays as it is") || !same(bytesOf(file), before)) fail(`a save over the PNG that was opened: ${over.text.slice(0, 200)}`);
+    const layers = new TextDecoder("latin1").decode(bytesOf(join(folder, "Photo-source.psd")).subarray(0, 4));
+    if (layers !== "8BPS") fail(`the file beside it isn't a .psd (it starts ${JSON.stringify(layers)})`);
+    await tool(ctx, "PhotoSave", { path: await treePath(ctx, "Photo-inverted.png") });
+    const after = bytesOf(join(folder, "Photo-inverted.png"));
     const head = Array.from(after.subarray(0, 4));
     if (head.join(",") !== "137,80,78,71") fail(`the saved file isn't a PNG (it starts ${head.join(",")})`);
     const img = readPng(Buffer.from(after));
@@ -1352,7 +1559,7 @@ export async function creativePhotoInvertStep(ctx: ExampleCtx): Promise<string> 
     const apps = photoProcesses();
     out(`photocraft_processes=${apps.join(",") || "none"}`);
     if (apps.length > 0) fail(`a PhotoCraft application is running: ${apps.join(", ")}`);
-    return `creative ${osName()}: the confirm card answered yes, the engine placed PhotoCraft's command-line program (${program}); PhotoExecute image.adjustments.invert and PhotoSave made ${PHOTO_PNG} a PNG whose every pixel is the inverse of (${PHOTO_RGB.join(",")}), (${want.join(",")}); no PhotoCraft application was running`;
+    return `creative ${osName()}: the confirm card answered yes, the engine placed PhotoCraft's command-line program (${program}); PhotoExecute image.adjustments.invert and PhotoSave wrote Photo-source.psd and left ${PHOTO_PNG} as it was; its copy as a PNG has every pixel the inverse of (${PHOTO_RGB.join(",")}), (${want.join(",")}); no PhotoCraft application was running`;
   })();
 }
 
@@ -1376,9 +1583,152 @@ export async function creativePhotoConvertStep(ctx: ExampleCtx): Promise<string>
   })();
 }
 
+/** A .psd's layers as its own bytes say them, bottom to top: each one's name, and how much of the canvas it covers. */
+export function psdLayers(b: Uint8Array): { name: string; width: number; height: number }[] {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (new TextDecoder("latin1").decode(b.subarray(0, 4)) !== "8BPS") fail("not a .psd");
+  let at = 26;
+  at += 4 + v.getUint32(at); // the colour mode's data
+  at += 4 + v.getUint32(at); // the image resources
+  if (v.getUint32(at) === 0 || v.getUint32(at + 4) === 0) return [];
+  const count = Math.abs(v.getInt16(at + 8));
+  at += 10;
+  const out: { name: string; width: number; height: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const [top, left, bottom, right] = [v.getInt32(at), v.getInt32(at + 4), v.getInt32(at + 8), v.getInt32(at + 12)];
+    at += 18 + 6 * v.getUint16(at + 16) + 12; // the channels, then the blend mode, opacity and flags
+    const next = at + 4 + v.getUint32(at);
+    let p = at + 4;
+    p += 4 + v.getUint32(p); // the mask
+    p += 4 + v.getUint32(p); // the blending ranges
+    out.push({ name: new TextDecoder("latin1").decode(b.subarray(p + 1, p + 1 + b[p]!)), width: right! - left!, height: bottom! - top! });
+    at = next;
+  }
+  return out;
+}
+
+/** Two commands, one on the other's layer: what the program keeps between them. */
+export async function creativePhotoLayersStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("photo-layers", async () => {
+    const folder = need(), at = (name: string) => join(folder, name);
+    if (!photoPlaced(ctx)) fail("needs the rows before (PhotoCraft's command-line program isn't placed)");
+    const base = solidPng(40, 30, PHOTO_RGB);
+    writeFileSync(at("Layers.png"), base);
+    const path = await treePath(ctx, "Layers.png");
+    const made = await tool(ctx, "PhotoExecute", { command: "layer.new.layer", params: { name: "Ink" }, path });
+    const id = /"layer":\s*(\d+)/.exec(made.text)?.[1] ?? fail(`layer.new.layer answered no layer: ${made.text.slice(0, 200)}`);
+    await tool(ctx, "PhotoExecute", { command: "paint.stroke", params: { points: [[4, 15, 1], [30, 15, 1]], size: 6, hardness: 1, color: "#00ff00" } });
+    const seen = await tool(ctx, "PhotoInspect", {});
+    // The layer the first call made is there in a later one, and is the one it works on (the answer's first words: the test's model keeps no more).
+    if (!new RegExp(`^In Layers\\.png \\(without the panel\\):\\s*\\{\\s*"activeLayer":\\s*${id},`).test(seen.text)) fail(`PhotoInspect after both commands doesn't have layer ${id} active: ${seen.text.slice(0, 240)}`);
+    await tool(ctx, "PhotoSave", { path: await treePath(ctx, "Layers-flat.png") });
+    const saved = await tool(ctx, "PhotoSave", {});
+    if (!saved.text.startsWith("Saved Layers.psd")) fail(`PhotoSave: ${saved.text.slice(0, 200)}`);
+    const layers = psdLayers(bytesOf(at("Layers.psd"))), said = layers.map((l) => `${l.name} ${l.width}x${l.height}`).join(", ");
+    out(`layers_in_the_psd=${said}`);
+    const ink = layers[1];
+    if (layers.length !== 2 || ink?.name !== "Ink") fail(`Layers.psd holds ${layers.length} layer(s) (${said}), not the picture and Ink above it`);
+    if (ink!.width < 20 || ink!.height < 4 || (ink!.width === 40 && ink!.height === 30)) fail(`the stroke isn't alone on the layer Ink (${said})`);
+    const flat = readPng(Buffer.from(bytesOf(at("Layers-flat.png")))), rgb = (x: number, y: number) => Array.from(flat.rows[y]!.subarray(x * flat.bpp, x * flat.bpp + 3));
+    out(`flat stroke=${rgb(16, 15).join(",")} beside=${rgb(20, 2).join(",")}`);
+    const near = (a: number[], b: readonly number[]) => a.every((n, i) => Math.abs(n - b[i]!) <= 2);
+    if (!near(rgb(16, 15), [0, 255, 0]) || !near(rgb(20, 2), PHOTO_RGB)) fail(`the flat export shows ${rgb(16, 15).join(",")} in the stroke and ${rgb(20, 2).join(",")} beside it`);
+    if (!same(bytesOf(at("Layers.png")), base)) fail("the picture that was opened changed on disk");
+    return `creative ${osName()}: layer.new.layer and then paint.stroke in two PhotoExecute calls on Layers.png: Layers.psd holds ${said}; the flat export has the stroke (${rgb(16, 15).join(",")}) on the picture's own colour (${rgb(20, 2).join(",")}); Layers.png is byte-identical`;
+  })();
+}
+
+/** The layer a command names is the one it works on, though it isn't the top one. */
+export async function creativePhotoLowerStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("photo-lower", async () => {
+    const folder = need();
+    if (!photoPlaced(ctx)) fail("needs the rows before (PhotoCraft's command-line program isn't placed)");
+    writeFileSync(join(folder, "Lower.png"), solidPng(40, 30, PHOTO_RGB));
+    const path = await treePath(ctx, "Lower.png");
+    for (const name of ["Low", "High"]) await tool(ctx, "PhotoExecute", { command: "layer.new.layer", params: { name }, path });
+    const stroke = { command: "paint.stroke", params: { points: [[4, 15, 1], [30, 15, 1]], size: 6, hardness: 1, color: "#00ff00" } };
+    const none = await tool(ctx, "PhotoExecute", { ...stroke, layer: "Middle" }, true);
+    if (!none.isError || !/Lower\.png has no layer "Middle", so nothing was changed\. Its layers, top first: \d+ "High", \d+ "Low", /.test(none.text)) fail(`a layer that isn't there answered: ${none.text.slice(0, 300)}`);
+    const by = await tool(ctx, "PhotoExecute", { ...stroke, layer: "Low" });
+    if (by.text.includes("layer.select") || !by.text.includes("paint.stroke")) fail(`the answer isn't the stroke's own: ${by.text.slice(0, 300)}`);
+    const saved = await tool(ctx, "PhotoSave", {});
+    if (!saved.text.startsWith("Saved Lower.psd")) fail(`PhotoSave: ${saved.text.slice(0, 200)}`);
+    const layers = psdLayers(bytesOf(join(folder, "Lower.psd"))), said = layers.map((l) => `${l.name} ${l.width}x${l.height}`).join(", ");
+    out(`lower layers_in_the_psd=${said}`);
+    const [, low, high] = layers;
+    if (layers.length !== 3 || low?.name !== "Low" || high?.name !== "High") fail(`Lower.psd holds ${said}, not the picture, Low and High`);
+    if (low!.width < 20 || low!.height < 4 || (low!.width === 40 && low!.height === 30) || high!.width * high!.height !== 0) fail(`the stroke isn't on Low alone (${said})`);
+    return `creative ${osName()}: paint.stroke with layer "Low" under an empty layer High: Lower.psd holds ${said}; layer "Middle" was refused with the names of the layers there are`;
+  })();
+}
+
+/** Whose copy, which file: two sessions at once with the real program, then the Photo panel with unsaved work. */
+export async function creativePhotoOwnStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("photo-own", async () => {
+    const folder = need(), one = run.session ?? fail("no coding session");
+    if (!photoPlaced(ctx)) fail("needs the rows before (PhotoCraft's command-line program isn't placed)");
+    const red: [number, number, number] = [200, 40, 10], blue: [number, number, number] = [10, 60, 220];
+    writeFileSync(join(folder, "Own-a.png"), solidPng(16, 12, red));
+    writeFileSync(join(folder, "Own-b.png"), solidPng(16, 12, blue));
+    const [a, b] = [await treePath(ctx, "Own-a.png"), await treePath(ctx, "Own-b.png")], at = (name: string) => a.replace("Own-a.png", name);
+    const two = (await ctx.rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: a.split("/")[1]!, root: a.slice(0, a.lastIndexOf("/")) }, 60_000)).session;
+    const call = async (session: string, name: string, input: Record<string, unknown>, says: string, refused = false): Promise<string> => {
+      const r = (await callTurn(ctx, session, name, input)).result, who = session === one ? "one" : "two";
+      out(`own_picture ${who} ${name} ${JSON.stringify(input).slice(0, 160)} isError=${r.isError} text=${r.text.slice(0, 300)}`);
+      if (r.isError !== refused || !r.text.includes(says)) fail(`session ${who}'s ${name} answered ${r.text.slice(0, 240)}; expected ${refused ? "a refusal" : "an answer"} with "${says}"`);
+      return r.text;
+    };
+    /** The one colour of a picture on disk, as a PNG the program itself makes of it. */
+    const colourOf = async (session: string, psd: string, copy: string): Promise<string> => {
+      await call(session, "PhotoOpen", { path: at(psd) }, `Opened ${psd}`);
+      await call(session, "PhotoSave", { path: at(copy) }, `Saved ${copy}`);
+      return Array.from(readPng(Buffer.from(bytesOf(join(folder, copy)))).rows[0]!.subarray(0, 3)).join(",");
+    };
+    const inverse = (c: readonly number[]) => c.map((x) => 255 - x).join(",");
+    const near = (x: string, y: string) => x.split(",").every((n, i) => Math.abs(Number(n) - Number(y.split(",")[i])) <= 1);
+    const invert = { command: "image.adjustments.invert" };
+    await call(one, "PhotoOpen", { path: a }, "Opened Own-a.png");
+    await call(two, "PhotoOpen", { path: b }, "Opened Own-b.png");
+    await call(one, "PhotoExecute", invert, "In Own-a.png (without the panel):");
+    await call(two, "PhotoExecute", invert, "In Own-b.png (without the panel):");
+    await call(one, "PhotoSave", {}, "Saved Own-a.psd");
+    await call(two, "PhotoSave", {}, "Saved Own-b.psd");
+    await call(one, "PhotoSave", { path: b }, "Own-b.png is already there and isn't the open picture. Pass replace: true", true);
+    const [ca, cb] = [await colourOf(one, "Own-a.psd", "Own-a-out.png"), await colourOf(two, "Own-b.psd", "Own-b-out.png")];
+    out(`own_picture on_disk a=${ca} b=${cb}`);
+    if (!near(ca, inverse(red)) || !near(cb, inverse(blue))) fail(`after both saved, Own-a.psd is ${ca} and Own-b.psd ${cb}, not ${inverse(red)} and ${inverse(blue)}`);
+    // Both on one .psd: the second save would undo the first.
+    await call(one, "PhotoExecute", { ...invert, path: at("Own-a.psd") }, "In Own-a.psd (without the panel):");
+    await call(two, "PhotoExecute", { ...invert, path: at("Own-a.psd") }, "In Own-a.psd (without the panel):");
+    await call(two, "PhotoSave", { path: at("Own-a.psd") }, "Saved Own-a.psd");
+    const theirs = bytesOf(join(folder, "Own-a.psd"));
+    await call(one, "PhotoSave", { path: at("Own-a.psd") }, `Own-a.psd was saved by session ${two} after it was opened or last saved here`, true);
+    if (!same(theirs, bytesOf(join(folder, "Own-a.psd")))) fail("a refused save changed Own-a.psd");
+    // The first session's own panel, with a picture changed and not saved.
+    await editorUp(ctx, PHOTO);
+    await call(one, "CreativeOpen", { path: a, app: "photo" }, "Opened Own-a.png in Photo.");
+    await call(one, "CreativeExecute", { app: "photo", ...invert }, "In Own-a.png (the Photo panel):");
+    await until("the unsaved dot after the edit", 60_000, async () => ((await dirtyDot(ctx, PHOTO)) ? true : undefined));
+    await call(two, "CreativeOpen", { path: b }, "Opened Own-b.png with PhotoCraft's command-line program");
+    await call(two, "PhotoExecute", invert, "In Own-b.png (without the panel):");
+    await call(two, "PhotoSave", { path: a, replace: true }, `Own-a.png is open in the Photo panel of session ${one}`, true);
+    await call(two, "CreativeOpen", { path: b, show: true }, "Own-a.png has unsaved changes", true);
+    if (!(await dirtyDot(ctx, PHOTO))) fail("the panel's unsaved work is gone after the refused open");
+    await call(one, "CreativeSave", { app: "photo", path: at("Own-a-panel.psd") }, "Saved Own-a-panel.psd");
+    await call(two, "CreativeOpen", { path: b, show: true }, `Opened Own-b.png in the Photo panel of session ${one}`);
+    await named(ctx, PHOTO, "Own-b.png");
+    for (const [name, colour] of [["Own-a.png", red], ["Own-b.png", blue]] as const) if (!same(bytesOf(join(folder, name)), solidPng(16, 12, colour))) fail(`${name}, which was only opened, changed on disk`);
+    await closePanel(ctx, PHOTO);
+    return `creative ${osName()}: two sessions with a picture each, PhotoCraft's command-line program: Own-a.psd is ${ca}, Own-b.psd ${cb}, each the inverse of its own; a save over the other's picture and over a .psd the other had saved since was refused; with Own-a.png changed and unsaved in the Photo panel the second session's Own-b.png opened as its own copy, was refused in the panel, and was shown there with show: true once that work was saved; both pictures are byte-identical`;
+  })();
+}
+
 
 // ---- the Photo library: LightCraft's web build in its own panel (plugins/creative/client/library.ts, host/library.ts) ----
-// A fresh library holds the editor's own sample photos, so counts are relative and the photos added are found by NAME.
+// A fresh library is empty; counts are relative all the same, and the photos added are found by NAME.
 
 const LIB_JPG = "Library-cat.jpg";
 const LIB_PNG = "Library-dog.png";
@@ -1458,6 +1808,15 @@ export async function creativeLibraryAddStep(ctx: ExampleCtx): Promise<string> {
     }
     lib.jpgId = await libId(ctx, LIB_JPG);
     lib.pngId = await libId(ctx, LIB_PNG);
+    // What the tool's own words name: every setting, and all of one photo's, as they come.
+    for (const [command, params, starts] of [["develop.controls", {}, /^\[\s*\{[^}]*"section":/], ["develop.get", { id: lib.jpgId }, /^\{\s*"bw_mix":/]] as const) {
+      const r = await tool(ctx, "LibraryExecute", { command, params }, true);
+      if (r.isError || !starts.test(r.text)) fail(`LibraryExecute ${command}: ${r.text.slice(0, 200)}`);
+    }
+    // The editor's own list of commands, with what each takes.
+    const rate = await tool(ctx, "LibraryCommands", { search: "photo.rate" }, true);
+    out(`library commands=${rate.text.replace(/\n/g, " | ").slice(0, 300)}`);
+    if (rate.isError || !/^\d+ of \d{3,} commands matching "photo\.rate":\n(?:.*\n)*photo\.rate {2}\S.*rating/.test(rate.text)) fail(`LibraryCommands photo.rate: ${rate.text.slice(0, 300)}`);
     const edit = await tool(ctx, "LibraryExecute", { command: "develop.set", params: { values: { "light.exposure": 0.8 }, ids: [lib.jpgId] } });
     out(`library edit=${edit.text.slice(0, 100)}`);
     const seen = (await tool(ctx, "LibraryInspect", { id: lib.jpgId })).text;
@@ -1584,7 +1943,64 @@ export async function creativeLibraryBackupStep(ctx: ExampleCtx): Promise<string
   })();
 }
 
-/** Row 6: an app restart, the library comes back from its kept backup. */
+/** What the panel's own card over the library says (`made`: exported files that wait; `lost`: ones that went with MOSS). */
+const libCard = async (ctx: ExampleCtx, card: "made" | "lost"): Promise<string> => (await inLayer<string>(ctx, `(document.querySelector('[data-library-${card}] p') || {}).textContent || ''`))?.value ?? "";
+
+/** The editor's own export of a photo to a file, as its export window makes it: the panel then asks where it goes. */
+async function exportInEditor(ctx: ExampleCtx, id: number, name: string): Promise<void> {
+  const did = await inLayer<string>(ctx, `window.lightcraft === undefined ? '' : window.lightcraft.command('app.export', JSON.stringify({ path: ${JSON.stringify(name)}, ids: [${id}] })).then(() => 'exported')`);
+  if (did === undefined) fail(`the editor didn't export ${name}`);
+}
+
+/** Row 6: exported photos that wait, and MOSS quits. */
+export async function creativeLibraryWaitingStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
+  return guard("library-waiting", async () => {
+    need();
+    const session = run.session ?? fail("no coding session"), restart = ctx.restartApp ?? fail("this run's app can't be restarted");
+    await editorUp(ctx, PHOTOS);
+    const cat = await libId(ctx, LIB_JPG), dog = await libId(ctx, LIB_PNG);
+    await exportInEditor(ctx, cat, "Quit-cat.jpg");
+    await exportInEditor(ctx, dog, "Quit-dog.jpg");
+    const waits = async (what: string, card: "made" | "lost", text: string) => await until(what, 60_000, async () => ((await libCard(ctx, card)) === text ? true : undefined), async () => `the card: ${JSON.stringify(await libCard(ctx, card))}`);
+    await waits("the panel's question for the two photos", "made", "2 photos are ready.");
+    const logged = ctx.appLog().length;
+    writeFileSync(join(ctx.root, UNIT_QUIT_FILE), "cancel");
+    await until("the quit question, answered Keep open", 30_000, async () => (/unsaved work in 1 panel\(s\), kept open/.test(ctx.appLog().slice(logged)) ? true : undefined));
+    await sleep(2_000);
+    if ((await libCard(ctx, "made")) !== "2 photos are ready.") fail(`after Keep open the panel says ${JSON.stringify(await libCard(ctx, "made"))}`);
+    const folder = join(ctx.userHome, "photos-kept-open"), picks = join(ctx.root, UNIT_FILE_PICKS);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(picks, `folder=${folder}\n`);
+    try {
+      await pressInLayer(ctx, "Save them…", "[data-library-made] button", "Save them…");
+      await waits("the question answered", "made", "");
+    } finally { writeFileSync(picks, ""); }
+    const saved = ["Quit-cat.jpg", "Quit-dog.jpg"].map((n) => { const f = join(folder, n); return existsSync(f) ? magic(bytesOf(f)) : "missing"; });
+    out(`library quit_asked_and_kept_open=true saved_after=${saved.join(",")}`);
+    if (saved.some((m) => m !== "jpg")) fail(`after Keep open, Save them… wrote ${saved.join(" and ")}`);
+    // MOSS ended as a logout on Linux or a crash ends it: nobody is asked.
+    await until("the kept backup to settle", 120_000, async () => {
+      const t = await libStatus(ctx);
+      return /backed up: yes, \d+ bytes/.test(t) && !/backup: being written/.test(t) ? t : undefined;
+    });
+    await exportInEditor(ctx, dog, "Quit-dog.jpg");
+    await waits("the panel's question for the one photo", "made", "Quit-dog.jpg is ready.");
+    await sleep(1_000);
+    await restart();
+    await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    await editorUp(ctx, PHOTOS);
+    const lost = "Quit-dog.jpg wasn't saved last time. Export it again if you want it.";
+    await waits("the library's word on the photo that wasn't saved", "lost", lost);
+    await pressInLayer(ctx, "OK", "[data-library-lost] button", "OK");
+    await waits("the word gone", "lost", "");
+    await libId(ctx, LIB_PNG);
+    return `creative ${osName()}: with two exported photos waiting, Quit asked first and Keep open left both there: Save them… wrote them as .jpg files into the folder picked; MOSS ended with no question while one more waited, and the library said "${lost}" when it opened again, until OK; the photo itself was still in the library`;
+  })();
+}
+
+/** Row 7: an app restart, the library comes back from its kept backup. */
 export async function creativeLibraryRestartStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
@@ -1617,7 +2033,7 @@ export async function creativeLibraryRestartStep(ctx: ExampleCtx): Promise<strin
     out(`library after_restart ready_ms=${ms} ids=${idJpg},${idPng} inspect=${seen.replace(/\n/g, " | ")}`);
     // The editor's own active library: a restored one (`library-restored-<ms>`) proves the restore at open ran, not only that the photos are listed.
     const stats = (await tool(ctx, "LibraryExecute", { command: "web.stats" })).text;
-    const active = /"library":"([^"]+)"/.exec(stats)?.[1] ?? "unknown";
+    const active = /"library":\s*"([^"]+)"/.exec(stats)?.[1] ?? "unknown";
     out(`library active_library=${active} photo=${LIB_JPG} found_again=${idJpg}`);
     if (!/^library-restored-\d+$/.test(active)) fail(`the editor's active library is ${active}, not a restored one`);
     if (!/exposure 0\.8/.test(seen)) fail(`the edit didn't come back: ${seen}`);
@@ -1627,7 +2043,7 @@ export async function creativeLibraryRestartStep(ctx: ExampleCtx): Promise<strin
   })();
 }
 
-/** Row 7: a kept backup that is not a zip: said plainly, the file untouched. */
+/** Row 8: a kept backup that is not a zip: said plainly, the file untouched. */
 export async function creativeLibraryBrokenStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }

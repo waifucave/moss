@@ -78,7 +78,8 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** One picture: which app, what it was launched to show, and the text scale. `waitFor` is a text the screen shows once its work off the main thread is done. */
-data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null, val scroll: String? = null, val path: List<String> = emptyList())
+data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null, val scroll: String? = null, val path: List<String> = emptyList(),
+                   /** The last of `path` is only brought into view. */ val show: Boolean = false)
 
 private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null, waitFor: String? = null, path: List<String> = emptyList()) = Picture("moss-$name", false, launch.still(), fontScale, press, waitFor, path = path)
 private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFor: String? = null) = Picture("code-$name", true, launch.still(), fontScale, waitFor = waitFor)
@@ -87,11 +88,28 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 private fun host(name: String, vararg path: String, code: Boolean = false) =
     Picture("${if (code) "code" else "moss"}-host-$name", code, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), path = path.map { "settings-$it" })
 
+private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenario.connectToken) =
+    Picture("moss-set-up-$name", false, FakeLaunch.of(Screen.settings, scenario = scenario).still(), path = listOf("settings-tab-plugins") + path.map { "settings-$it" })
+
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
     host("settings"),
     host("plugins", "tab-plugins"),
     host("plugin", "tab-plugins", "plugin-weather"),
+    // A connector of 25 tools on its own page, from the start and at what can change things; one that isn't connected yet; and on the Tools tab.
+    host("connector", "tab-plugins", "plugin-mcp-notes"), host("connector", "tab-plugins", "plugin-mcp-notes", code = true),
+    host("connector-changes", "tab-plugins", "plugin-mcp-notes", "tool-row-move_page").copy(show = true), host("connector-changes", "tab-plugins", "plugin-mcp-notes", "tool-row-move_page", code = true).copy(show = true),
+    host("connector-end", "tab-plugins", "plugin-mcp-notes", "tool-row-create_view").copy(show = true),
+    host("connector-unmarked", "tab-plugins", "plugin-mcp-billing"),
+    host("connector-waiting", "tab-plugins", "plugin-moss/slack"),
+    // A connector set up by hand: nothing entered yet, from the start and at its field; its key kept; what is left for the environment; Settings before that has answered, and when it is off.
+    setUp("empty", "plugin-moss/github"), setUp("empty-field", "plugin-moss/github", "key-plugin:moss/github.token").copy(show = true),
+    Picture("moss-set-up-there", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.connectThere, openID = "alpha").still(), press = "set-up"),
+    setUp("saved", "plugin-moss/github", "key-plugin:moss/github.token", scenario = Scenario.connectTokenKept).copy(show = true),
+    setUp("sign-in", "plugin-moss/slack", "sign-in-there").copy(show = true), setUp("mac-asks", "plugin-moss/mac-calendar"),
+    moss("settings-loading", FakeLaunch.of(Screen.settings, scenario = Scenario.loading)), moss("settings-off", FakeLaunch.of(Screen.settings, scenario = Scenario.unreachable)),
+    host("connector-largest", "tab-plugins", "plugin-mcp-notes").copy(fontScale = 2f),
+    host("connector-tools", "tab-tools", "tools-notes"),
     host("model-plugins", "tab-plugins", "model-plugins"),
     host("plugin-remove-card", "tab-plugins", "plugin-weather", "plugin-remove"),
     host("tools", "tab-tools"),
@@ -129,6 +147,9 @@ val PICTURES = listOf(
     Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
     moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     code("card-held", FakeLaunch.of(Screen.session, Scenario.heldCard, openID = "c1")),
+    code("questions-over", FakeLaunch.of(Screen.session, Scenario.codeQuestionsOver, openID = "c1", scrollTop = true)),
+    code("plan", FakeLaunch.of(Screen.session, Scenario.codePlan, openID = "c1")),
+    code("questions-over-end", FakeLaunch.of(Screen.session, Scenario.codeQuestionsOver, openID = "c1")),
     code("card-away", FakeLaunch.of(Screen.session, Scenario.cardAway, openID = "c1")),
     code("card-there", FakeLaunch.of(Screen.session, Scenario.answerThere, openID = "c1")),
     code("chats-list", FakeLaunch.of(Screen.search, Scenario.chats)),
@@ -141,6 +162,17 @@ val PICTURES = listOf(
     Picture("code-chats-start-agent", true, FakeLaunch.of().still(), press = "Agent, Claude Code"),
     Picture("code-chats-menu", true, FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1").still(), press = "Session actions"),
     code("chats-level", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1", composer = FakeComposer(controls = "level"))),
+    code("branch-answer", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2")),
+    Picture("code-branch-menu", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "branch-menu"),
+    Picture("code-branch-where", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "branch-where"),
+    Picture("code-branch-made", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "branch-made"),
+    Picture("code-branch-held", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "branch-held"),
+    Picture("code-branch-refused", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c4").still(), press = "branch-refused"),
+    code("branch-slash", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2", composer = FakeComposer("/fo", focus = true))),
+    code("branch-slash-off", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c5", composer = FakeComposer("/fo", focus = true))),
+    code("nest-list", FakeLaunch.of(Screen.search, Scenario.nested)),
+    Picture("code-nest-menu", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-menu"),
+    Picture("code-nest-under", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-under"),
     code("chats-versions", FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b")),
     code("chats-versions-list", FakeLaunch.of(Screen.search, Scenario.chatVersions)),
     Picture("code-chats-move", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "move"),
@@ -309,7 +341,7 @@ val PICTURES = listOf(
     moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
     // The computer's screen (Settings, Screen): its displays, and the live view of the main one (stills, the pointer, the relay line).
     moss("38-screen-displays", FakeLaunch.of(Screen.screenDisplays, scenario = Scenario.screenShare), waitFor = "Main display"),
-    moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "Live"),
+    moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "You're in control"),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
     moss("32-visual-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply)),
     moss("33-visual-reply-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply), fontScale = 2f),
@@ -348,6 +380,7 @@ val PICTURES = listOf(
     code("28-composer-largest", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1"), fontScale = 2f),
     moss("54-short-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.shortChat)),
     code("29-short-session", FakeLaunch.of(Screen.session, scenario = Scenario.shortChat, openID = "c3")),
+    code("words-in-a-sentence", FakeLaunch.of(Screen.session, scenario = Scenario.codeWords, openID = "c3")),
     moss("55-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),
     moss("56-long-name-conversation", FakeLaunch.of(Screen.conversation, scenario = Scenario.longNames, openID = "longbot")),
     code("30-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),
@@ -661,6 +694,15 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Finish project").performClick()
                 }
+                "set-up" -> {
+                    // (A card takes no press in its first moment, by the clock its model reads.)
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Set up").fetchSemanticsNodes().isNotEmpty() }
+                    val shown = System.nanoTime()
+                    compose.mainClock.advanceTimeBy(2_000)
+                    compose.waitUntil(10_000) { (System.nanoTime() - shown) / 1_000_000 >= 2 * com.waifucave.moss.phone.vm.ARM_MS }
+                    compose.onNodeWithText("Set up").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() }
+                }
                 "tab-More" -> compose.onNodeWithTag(it).performClick()
                 "library" -> {
                     compose.onNodeWithTag("tab-Library").performClick()
@@ -685,6 +727,35 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         compose.onNodeWithTag("move-to-Laptop").performClick()
                         if (it == "move-session") compose.onNodeWithText("Continue without asking").performClick()
                         compose.waitUntil(10_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+                    }
+                }
+                "branch-held" -> {
+                    compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("branch-answer")).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithTag("transcript-c2#10", useUnmergedTree = true).performTouchInput { longClick() }
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Go on from here in a new session").fetchSemanticsNodes().isNotEmpty() }
+                }
+                "branch-menu", "branch-where", "branch-made", "branch-refused" -> {
+                    compose.waitForIdle()
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Branch off").fetchSemanticsNodes().isNotEmpty() }
+                    if (it != "branch-menu") {
+                        compose.onNodeWithText("Branch off").performClick()
+                        val next = if (it == "branch-refused") hasTestTag("branch-refused") else hasTestTag("branch-worktree")
+                        compose.waitUntil(10_000) { compose.onAllNodes(next).fetchSemanticsNodes().isNotEmpty() }
+                    }
+                    if (it == "branch-made") {
+                        compose.onNodeWithTag("branch-worktree").performClick()
+                        compose.waitUntil(10_000) { compose.onAllNodesWithText("(branch)", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                        // In the list it stands under the session it goes on from.
+                        compose.onNodeWithContentDescription("Open the side panel").performClick()
+                    }
+                }
+                "nest-menu", "nest-under" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Move to top level").fetchSemanticsNodes().isNotEmpty() }
+                    if (it == "nest-under") {
+                        compose.onNodeWithText("Nest under").performClick()
+                        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("nest-under-c1")).fetchSemanticsNodes().isNotEmpty() }
                     }
                 }
                 "folders" -> {
@@ -747,7 +818,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
                 // (What isn't in anything that scrolls is where it is.)
                 if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
-                compose.onNodeWithTag(tag).performClick()
+                if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
             compose.waitForIdle()
         }

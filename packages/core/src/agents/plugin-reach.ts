@@ -31,16 +31,20 @@ import { ContractError } from "../contracts/common";
 import { loadAgainMessage, toolOffMessage, type LoadsForgotten } from "../approvals/tool-settings";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { LISTED_LEAD, NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
-import { glossaryIndex, moreLine, noMatches, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
+import { addsToolsAtEnd } from "../runtime-sdk/search-loads";
+import { agentDefinitionOf, glossaryIndex, moreLine, noMatches, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 import { toolDisplay } from "../runtime-sdk/tool-display";
 import { routedMcpServer, type BotMcpServer, type McpRunner } from "../runtime-sdk/turn-loop/servers";
 import { withBackgroundStart } from "../plugin-host/background";
-import type { McpAppsService } from "../mcp-apps/service";
+import { pageResult, type PageResult } from "../mcp-apps/bridge";
+import type { AppSite, McpAppsService } from "../mcp-apps/service";
 import type { UiResourceContent } from "../mcp-apps/resource";
+import { bridgeToolOf } from "./tool-shows";
 import { waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type BridgeToolDef, type BridgeToolSource, type GlossaryAnswer, type PendingApp } from "./bridge/tools";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
+import { heldIn, heldLines, mayHave } from "./held-tools";
 import { followPlace, type PhoneEnvironment } from "../tree/route";
 import type { TreeDirectory } from "../tree/tree";
 import {
@@ -66,6 +70,8 @@ export type AgentToolJudge = (session: AgentSessionFacts, ctx: BridgeCallContext
 export interface AgentToolJudged {
   /** A command for a terminal tab in the person's own shell, outside the sandbox (`Terminal`): a coding session of theirs alone. */
   outsideTab?: { cwd: string };
+  /** Where a command starts, when known. */
+  cwd?: string;
   /** The call starts a session of the person's (`Sessions`): what its card says of it. */
   startsSession?: StartsSession;
   removesWorktrees?: readonly string[];
@@ -97,7 +103,7 @@ export interface AgentPluginReachDeps {
   judgeHere?: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: HereJudgeOp) => Promise<void>;
   /** MCP Apps (`mcp-apps/`): where a plugin tool's page is bound, and the plugin MCP's own reads (`PluginMcp.uiTools`, `readUi`). Without
    *  them a result shows as text. */
-  mcpApps?: { service: McpAppsService; ui: { tools(server: string, tool: string): { name: string; ui?: { resourceUri?: string; visibility: readonly ("model" | "app")[] } }[]; read(server: string, tool: string, uri: string, as: Caller, o?: { signal?: AbortSignal }): Promise<UiResourceContent[]> } };
+  mcpApps?: { service: McpAppsService; ui: { tools(server: string, tool: string, at?: string): { name: string; ui?: { resourceUri?: string; visibility: readonly ("model" | "app")[] } }[]; /** `at`: the other environment that runs the server. */ read(server: string, tool: string, uri: string, as: Caller, o?: { signal?: AbortSignal; at?: string }): Promise<UiResourceContent[]> } };
   /** A call's result as its tool returned it, before any hook, in the session `agentCheckContext` makes: what the
    *  conversation saw, as a bot's turn reports it (a web search's hits, for the seen addresses). */
   observeResult?: (ctx: BotSessionContext, served: string, result: unknown, input: Record<string, unknown>) => void;
@@ -132,20 +138,21 @@ export interface AgentEnvironments {
 function sessionServers(d: Pick<AgentPluginReachDeps, "servers" | "environments">, s: AgentSessionFacts, opts?: { keepOff?: boolean }): readonly BotMcpServer[] {
   const attached = d.environments?.of(s.id) !== undefined;
   const all = d.servers(s.kind, s.backend, s.bot, { ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}) });
-  return s.off === undefined || s.off.length === 0 ? all : all.filter((x) => !s.off!.includes(x.plugin));
+  const on = s.off === undefined || s.off.length === 0 ? all : all.filter((x) => !s.off!.includes(x.plugin));
+  return s.held === undefined ? on : on.map((x) => ({ ...x, tools: x.tools.filter((t) => mayHave(s.held, `${x.server}__${t.name}`, true)) })).filter((x) => x.tools.length > 0);
 }
 
 /** The tools only other environments have, for an attached session; none otherwise. */
 function sessionOthers(d: Pick<AgentPluginReachDeps, "environments">, s: AgentSessionFacts): readonly OtherTool[] {
   const env = d.environments;
-  if (env === undefined || env.of(s.id) === undefined) return [];
+  if (env === undefined || env.of(s.id) === undefined || s.held !== undefined) return [];
   try { return otherToolsOf(env.remoteOnly(s.kind, s.backend, s.bot)).filter((t) => s.off?.includes(t.plugin) !== true); } catch { return []; }
 }
 
 /** Whether an attached session's bridge offers `run_tool`: another environment runs the engine. */
 function offersRunTool(d: Pick<AgentPluginReachDeps, "environments">, s: AgentSessionFacts | undefined): boolean {
   const env = d.environments;
-  if (env === undefined || s === undefined || env.of(s.id) === undefined) return false;
+  if (env === undefined || s === undefined || env.of(s.id) === undefined || s.held !== undefined) return false;
   try { return hasOtherEngine(env.tree.names(), env.tree.directory.self()); } catch { return false; }
 }
 
@@ -180,6 +187,7 @@ export function agentToolJudge(check: ((ctx: BotSessionContext, origin: () => Tu
     const decide = check(c.page === undefined ? base : ({ ...base, pageAsking: c.page } as BotSessionContext), () => call.origin);
     const r = await decide(c.served, c.input, {
       signal: c.signal ?? call.signal ?? new AbortController().signal, toolUseID: c.callId,
+      ...(c.cwd === undefined ? {} : { cwd: c.cwd }),
       ...(c.ask === undefined ? {} : { decisionReason: { type: "hook", reason: c.ask } }),
     } as unknown as Parameters<CanUseTool>[2]);
     if (r?.behavior === "allow") return { allowed: true, input: (r.updatedInput ?? c.input) as Record<string, unknown> };
@@ -282,6 +290,11 @@ export function bridgeToolDescription(t: Pick<BridgeTool, "server" | "tool" | "n
 const text = (t: string) => ({ content: [{ type: "text", text: t }], isError: true });
 
 type FoundTool = { server: BotMcpServer; tool: BotMcpServer["tools"][number] };
+/** A tool only another environment has, as the pipeline takes one. */
+const otherTool = (t: OtherTool): FoundTool => ({
+  server: { server: t.server, plugin: t.plugin, tools: [], computers: t.computers, reachable: true } as unknown as BotMcpServer,
+  tool: { name: t.tool, inputSchema: t.inputSchema, ...(t.description === undefined ? {} : { description: t.description }), ...(t.ui === undefined ? {} : { ui: t.ui }) } as unknown as BotMcpServer["tools"][number],
+});
 type Hooks = Exclude<ReturnType<NonNullable<AgentPluginReachDeps["hooks"]>>, undefined>;
 type Gated = { ok: false; refused: string } | { ok: true; input: Record<string, unknown>; hooks: Hooks; hookSession: HookSession };
 
@@ -324,7 +337,7 @@ function pipeline(d: AgentPluginReachDeps) {
     const served = `mcp__${found.server.server}__${found.tool.name}`;
     at("the plugin's server (sent, no answer yet)");
     // `place`: the environment the call runs on (an attached session's built-in that follows it, or `run_tool`'s), judged there.
-    const { result } = await d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as, callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true });
+    const { result, computer } = await d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as, callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true, ...(d.mcpApps !== undefined && ctx.inWindow === true ? { pages: true } : {}) });
     const out = { content: Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }], isError: result.isError === true };
     try { d.observeResult?.(agentCheckContext(s, ctx.level), served, out, g.input); } catch { /* an observer never fails a call */ }
     let final = out;
@@ -334,7 +347,7 @@ function pipeline(d: AgentPluginReachDeps) {
       const a = after as { content?: unknown; isError?: unknown } | undefined;
       if (a !== undefined && Array.isArray(a.content)) final = { content: a.content, isError: a.isError === true };
     }
-    return { out, final, result };
+    return { out, final, result, ...(computer === s.computer ? {} : { at: computer }) };
   };
   return { gate, execute };
 }
@@ -342,10 +355,31 @@ function pipeline(d: AgentPluginReachDeps) {
 /** MCP Apps: the page a plugin tool's successful result names, with the doors a page of it gets: this server's tools only, and
  *  the SAME pipeline a model's call goes through (`pipeline`: hooks, the judge, the run, `tool.after`). The page's call is judged
  *  as a page's (its own card, no "always") and waits under the page's own signal, not the signal of the turn that drew it. */
-function pendingApp(
+function pendingApp(...of: Parameters<typeof pageSite>): PendingApp | undefined {
+  const [d, s] = of, site = pageSite(...of);
+  return site === undefined ? undefined : { resourceUri: site.resourceUri, bind: (callId) => d.mcpApps!.service.bind(s.id, callId, site) };
+}
+
+/** The page of a call made before MOSS started again (`McpAppsDeps.again`), with the same doors: by what was kept of it, else by what the session's log
+ *  says of the call. Undefined: its tool names no such page here any more. */
+export async function agentPageAgain(d: AgentPluginReachDeps, s: AgentSessionFacts, call: { at?: string; input: Record<string, unknown>; result: PageResult; resourceUri: string } & ({ server: string; tool: string } | { title: string })): Promise<AppSite | undefined> {
+  // Its connector may still be starting, as MOSS is.
+  await d.settled?.(PAGE_AGAIN_WAIT_MS).catch(() => undefined);
+  const servers = sessionServers(d, s), names = "title" in call ? bridgeToolsOf(servers) : undefined;
+  const named = "title" in call ? names!.get(bridgeToolOf(call.title, names!.keys()) ?? "") : undefined;
+  // (An attached session runs another environment's tool by `run_tool`: it is none of its own.)
+  const other = "title" in call ? undefined : sessionOthers(d, s).find((t) => t.server === call.server && t.tool === call.tool);
+  const own = "title" in call ? named : servers.flatMap((server) => (server.server === call.server ? server.tools.filter((t) => t.name === call.tool).map((tool) => ({ server, tool })) : []))[0];
+  const { server, tool } = own ?? (other === undefined ? {} : otherTool(other));
+  if (server === undefined || tool === undefined || tool.ui?.resourceUri !== call.resourceUri) return undefined;
+  return pageSite(d, s, { computer: s.computer, origin: "user", session: s }, server, tool, { input: call.input, result: call.result, ...(call.at === undefined ? {} : { at: call.at }) });
+}
+const PAGE_AGAIN_WAIT_MS = 8_000;
+
+function pageSite(
   d: AgentPluginReachDeps, s: AgentSessionFacts, ctx: BridgeCallContext, server: BotMcpServer, tool: BotMcpServer["tools"][number],
-  call: { input: Record<string, unknown>; result: { content: unknown[]; isError: boolean } },
-): PendingApp | undefined {
+  call: { input: Record<string, unknown>; result: PageResult; at?: string },
+): AppSite | undefined {
   const resourceUri = tool.ui?.resourceUri;
   const apps = d.mcpApps;
   if (resourceUri === undefined || apps === undefined) return undefined;
@@ -353,35 +387,33 @@ function pendingApp(
   const { gate, execute } = pipeline(d);
   // The turn that drew the page has ended by the time a page calls (a card, a press, minutes later): its signal is dead, and a
   // card asked under it would be withdrawn before it shows. A page's call carries no turn signal; the page's own is used.
-  const { signal: _turn, ...pageCtx } = ctx;
+  // (The page itself is in the window: what it asks its server for, it is asked as somebody who is shown one.)
+  const { signal: _turn, ...rest } = ctx, pageCtx: BridgeCallContext = { ...rest, inWindow: true };
   // A ticket is what `approve` hands back for a call it allowed (its hooks and session, as gated); only a ticket made here runs.
   const issued = new WeakSet<object>();
   return {
-    resourceUri,
-    bind: (callId) => apps.service.bind(s.id, callId, {
-      pluginId: server.plugin, server: server.server, tool: tool.name, resourceUri, input: call.input, result: { content: call.result.content },
-      listTools: async () => apps.ui.tools(server.server, tool.name).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
-      readResource: (uri) => apps.ui.read(server.server, tool.name, uri, as),
-      approve: async (name, args, signal, cardId) => {
-        const found: FoundTool = { server, tool: { ...tool, name } };
-        try {
-          const g = await gate(s, pageCtx, found, args, cardId, () => {}, { page: { plugin: server.plugin }, signal });
-          if (!g.ok) return { allowed: false, message: g.refused };
-          issued.add(g);
-          return { allowed: true, input: g.input, ticket: g };
-        } catch {
-          return { allowed: false, message: `mcp__${server.server}__${name} was not run: the approval couldn't be asked.` };
-        }
-      },
-      callTool: async (name, args, signal, ticket) => {
-        // Only a call this gate allowed runs (its ticket); one made any other way is refused.
-        if (typeof ticket !== "object" || ticket === null || !issued.has(ticket)) throw new Error("this call wasn't approved");
-        const g = ticket as Extract<Gated, { ok: true }>;
-        const found: FoundTool = { server, tool: { ...tool, name } };
-        const r = await execute(s, pageCtx, found, g, `mcp-app-${crypto.randomUUID()}`, () => {}, signal);
-        return { content: r.final.content, ...(r.final.isError ? { isError: true } : {}) };
-      },
-    }),
+    pluginId: server.plugin, server: server.server, tool: tool.name, resourceUri, input: call.input, result: call.result, hears: true, ...(call.at === undefined ? {} : { at: call.at }),
+    listTools: async () => apps.ui.tools(server.server, tool.name, call.at).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
+    readResource: (uri) => apps.ui.read(server.server, tool.name, uri, as, call.at === undefined ? {} : { at: call.at }),
+    approve: async (name, args, signal, cardId) => {
+      const found: FoundTool = { server, tool: { ...tool, name } };
+      try {
+        const g = await gate(s, pageCtx, found, args, cardId, () => {}, { page: { plugin: server.plugin }, signal });
+        if (!g.ok) return { allowed: false, message: g.refused };
+        issued.add(g);
+        return { allowed: true, input: g.input, ticket: g };
+      } catch {
+        return { allowed: false, message: `mcp__${server.server}__${name} was not run: the approval couldn't be asked.` };
+      }
+    },
+    callTool: async (name, args, signal, ticket) => {
+      // Only a call this gate allowed runs (its ticket); one made any other way is refused.
+      if (typeof ticket !== "object" || ticket === null || !issued.has(ticket)) throw new Error("this call wasn't approved");
+      const g = ticket as Extract<Gated, { ok: true }>;
+      const found: FoundTool = { server, tool: { ...tool, name } };
+      const r = await execute(s, pageCtx, found, g, `mcp-app-${crypto.randomUUID()}`, () => {}, signal, call.at);
+      return pageResult(r.final.content, r.final.isError, r.final === r.out ? r.result : undefined);
+    },
   };
 }
 
@@ -417,15 +449,13 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
   const runToolBody = async (s: AgentSessionFacts, c: CallArgs[1], ctx: CallArgs[2], at: (stage: string) => void) => {
     const p = prepareRunTool(runToolDeps(s), c.input);
     if ("error" in p) return text(p.error);
-    const found: FoundTool = {
-      server: { server: p.tool.server, plugin: p.tool.plugin, tools: [], computers: p.tool.computers, reachable: true } as unknown as BotMcpServer,
-      tool: { name: p.tool.tool, inputSchema: p.tool.inputSchema, ...(p.tool.description === undefined ? {} : { description: p.tool.description }) } as unknown as BotMcpServer["tools"][number],
-    };
+    const found = otherTool(p.tool);
     try {
       const g = await gate(s, ctx, found, p.arguments, c.callId, at, { name: p.tool.full });
       if (!g.ok) return text(g.refused);
       const r = await execute(s, ctx, found, g, c.callId, at, ctx.signal, p.at);
-      return r.final;
+      const app = r.final.isError ? undefined : pendingApp(d, s, ctx, found.server, found.tool, { input: g.input, result: pageResult(r.out.content, false, r.result), ...(r.at === undefined ? {} : { at: r.at }) });
+      return app === undefined ? r.final : { ...r.final, app };
     } catch (err) {
       const code = (err as { code?: unknown }).code;
       return text(`${err instanceof Error ? err.message : String(err)}${typeof code === "string" ? ` (${code})` : ""}`);
@@ -497,7 +527,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         // id is the agent's (`PendingApp.bind`), and its doors are this call's own: the server's, and this session's gate.
         const texts = s.told === undefined || r.final.isError ? [] : textsWithLoad([found.server], (_server, tool) => tool === found.tool.name, s.told);
         if (texts.length > 0) r.final.content = [...r.final.content, ...texts.map((t) => ({ type: "text", text: t }))];
-        const app = r.out.isError ? undefined : pendingApp(d, s, ctx, found.server, found.tool, { input: g.input, result: r.out });
+        const app = r.out.isError ? undefined : pendingApp(d, s, ctx, found.server, found.tool, { input: g.input, result: pageResult(r.out.content, false, r.result), ...(r.at === undefined ? {} : { at: r.at }) });
         return (display === undefined && app === undefined) || r.final.isError ? r.final : { ...r.final, ...(display === undefined ? {} : { display }), ...(app === undefined ? {} : { app }) };
       } catch (err) {
         return text(err instanceof Error ? err.message : String(err));
@@ -522,6 +552,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         inputSchema: t.tool.inputSchema as Record<string, unknown>,
         ...(t.tool.load === "preload" ? { preload: true } : {}),
         ...(t.tool.title === undefined ? {} : { displayTitle: t.tool.title }),
+        ...(t.name === t.full ? {} : { full: t.full }),
       }));
       // `run_tool`: one constant schema, offered to an attached session when another environment runs the engine.
       // Its per-call concurrency answer (agent SDK 0.0.120) rides the def for the in-process bridge only: the
@@ -645,6 +676,7 @@ export function agentPluginParts(d: Pick<AgentPluginReachDeps, "registry" | "wat
       }
       return parts;
     },
+    heldOf: (x) => agentDefinitionOf(d.registry, `${x.pluginId}:${x.id}`)?.held,
     ...(d.watch === undefined ? {} : { watch: (fn: () => void) => d.watch!(fn) }),
   };
 }
@@ -674,7 +706,8 @@ function agentMarkdown(registry: Pick<PluginRegistry, "entries" | "get">, plugin
     // An object entry: Claude Code wants a name and a description in the front matter.
     const name = partName(pluginId, id);
     const body = raw.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, "");
-    return `---\nname: ${name}\ndescription: ${JSON.stringify(`An agent from the plugin ${pluginId}`)}\n---\n${body}`;
+    const held = heldIn(raw);
+    return `---\nname: ${name}\ndescription: ${JSON.stringify(`An agent from the plugin ${pluginId}`)}\n${held === undefined ? "" : heldLines(held)}---\n${body}`;
   }
   return undefined;
 }
@@ -695,10 +728,12 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     // Only the tools this session's bridge can name: a plugin's `loads` and its tool lines never name one it can't call.
     const onBridge = servers.map((sv) => ({ ...sv, tools: sv.tools.filter((t) => names.toBridge(`mcp__${sv.server}__${t.name}`) !== undefined) }));
     // The bridge's own on-demand tools stand on the same list under names of their own.
-    const own = new Map([...(session.onDemand ?? []), ...(offersResources(d, session) ? [RESOURCES] : [])].filter((t) => !listing.has(t.name)).map((t) => [t.name, t]));
-    // What a search loads by itself: only where the runtime adds a definition at the conversation's end (MOSS's own agent). An agent with a list that
-    // changes has it before the whole conversation: there a load is asked for by name.
-    const held = (t: Pick<BridgeToolDef, "name" | "preload">) => session.exposure === "host-search" && t.preload !== true;
+    const own = new Map([...(session.onDemand ?? []), ...(session.runtimeTools ?? []), ...(offersResources(d, session) ? [RESOURCES] : [])].filter((t) => !listing.has(t.name)).map((t) => [t.name, t]));
+    // Held back until it is loaded: by MOSS's own agent's runtime, or by an agent's list that can change.
+    const held = (t: Pick<BridgeToolDef, "name" | "preload">) => (session.exposure === "host-search" ? t.preload !== true : waitsToLoad(t, session));
+    // A search loads by itself only where a definition is added at the conversation's end. An agent with a list that changes has it before the whole
+    // conversation, as most models have it with MOSS's own agent: there a load is asked for by name.
+    const searchLoads = session.exposure === "host-search" && addsToolsAtEnd(session.model);
     const items = glossaryIndex({
       tools: () => [...[...own.values()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, held: held(t) })), ...[...listing.values()].map((t) => ({ name: t.name, held: held({ name: t.name, preload: t.tool.load === "preload" }), ...(t.tool.description === undefined ? {} : { description: t.tool.description }), inputSchema: t.tool.inputSchema }))],
       registry: d.registry,
@@ -708,7 +743,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
       // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
       others: () => {
         const where = d.environments?.of(session.id);
-        return where === undefined || d.environments === undefined ? [] : otherToolItems(sessionOthers(d, session), where.visited, d.environments.tree.directory.self());
+        return where === undefined || d.environments === undefined ? [] : otherToolItems(sessionOthers(d, session), where.visited, d.environments.tree.directory.self(), (name) => d.environments!.tree.directory.get(name)?.online === true);
       },
     });
     // Each name in the index's words, as the bridge says it (an agent calls a tool by its bridge name).
@@ -716,7 +751,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     const bridgeWords = (text: string) => order.reduce((acc, e) => (acc.includes(e) ? acc.split(e).join(names.toBridge(e)!) : acc), text);
     // A tool only another environment has is shown whole (its environment and schema, "run with run_tool"): never loaded.
     const shown = (i: GlossaryItem) => ({ name: i.name, kind: i.kind, description: i.kind === "environment tool" && i.body !== undefined ? i.body : bridgeWords(i.description) });
-    const asked = resolveGlossary(items, { query: q.query, load: q.load });
+    const asked = resolveGlossary(items, { query: q.query, load: q.load }, searchLoads);
     const results = asked.searches.flatMap((s) => s.items.map((i) => ({ query: s.query, ...shown(i) })));
     // (What a search loaded is in its results; the runtime says it is callable and adds its definition.)
     const loaded = asked.loads.map((l) => {
@@ -737,6 +772,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     d.loads?.loaded(session.id, load.flatMap((n) => { const full = names.toEngine(n); return full === undefined ? [] : [full]; }));
     // (Its findings are JSON: what a search says beside them goes after.)
     const beside = asked.searches.flatMap((s) => (s.items.length === 0 ? [noMatches(s.query, items)] : s.more > 0 ? [`${JSON.stringify(s.query)}: ${moreLine(s)}`] : []));
+    if (asked.hint !== undefined) beside.push(asked.hint);
     const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
     const texts = textsWithLoad(servers, (server, tool) => { const name = names.toBridge(`mcp__${server}__${tool}`); return name !== undefined && load.includes(name); }, session.told ?? new Set(), given);
     return { results, loaded, ...(beside.length > 0 ? { note: beside.join("\n") } : {}), ...(load.length > 0 ? { load } : {}), ...(texts.length > 0 ? { texts } : {}), ...((line) => (line === undefined ? {} : { starting: line }))(startingLine(still)) };
@@ -762,6 +798,7 @@ export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, w
     },
     pluginParts: {
       parts: async (id, s) => { const d = deps(); return d === undefined ? NO_PARTS : agentPluginParts(d).parts(id, s); },
+      heldOf: (x) => { const d = deps(); return d === undefined ? undefined : agentPluginParts(d).heldOf?.(x); },
       ...(watch === undefined ? {} : { watch }),
     },
     // Late as the rest: until the approvals run, a transfer's read or write of this disk is refused, never let through unjudged.

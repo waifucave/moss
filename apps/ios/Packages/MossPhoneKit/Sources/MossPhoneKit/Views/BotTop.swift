@@ -47,8 +47,12 @@ struct BotTopBar: View {
     let working: Bool
     let edge: TranscriptEdges
     let mood: BotFaceView.Mood
+    /// Where the message box begins, on the screen.
+    var messageBox: () -> CGFloat = { 0 }
     let onBrowser: (() -> Void)?
     let siteIcon: String?
+    /// Goes on from the last answer in a new session, where the session's agent can.
+    var branchOff: (() -> Void)?
     @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.drawerDocked) private var docked
     @Environment(\.windowControls) private var windowControls
@@ -63,7 +67,7 @@ struct BotTopBar: View {
 
     var body: some View {
         if let session {
-            CodeSessionHeader(session: session, onBrowser: onBrowser, siteIcon: siteIcon)
+            CodeSessionHeader(session: session, messageBox: messageBox, onBrowser: onBrowser, siteIcon: siteIcon, branchOff: branchOff)
         } else {
             botHeader
         }

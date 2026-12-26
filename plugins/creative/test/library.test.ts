@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { StandIns } from "../client/light";
 import { flagOf, GUARD_KEY } from "../client/library";
 import { BackupStore } from "../host/library";
-import { BACKUP_FILE, BACKUP_META, BACKUP_PIECE, exportExists, exportFormat, isAddable, LIBRARY, LIBRARY_NOTICE, looksLikeExport, magicOf } from "../shared/library";
+import { TOOLS } from "../host/tools";
+import { BACKUP_FILE, BACKUP_META, BACKUP_PIECE, exportExists, exportFormat, isAddable, LIBRARY, LIBRARY_NOTICE, looksLikeExport, lostText, magicOf, WAITING_FILE } from "../shared/library";
 import { cleanTmp, FakeLight, fakeZip, libraryWorld, live, padZip, sleep, tmpDir } from "./library-world";
 
 afterEach(() => {
@@ -585,24 +586,92 @@ describe("holds, late reloads, a no, and two writers", () => {
     expect(light.backups).toBe(0);
   });
 
-  test("what the editor's own window exports is saved where the person says: one as a file, several into a folder, never over what is there", async () => {
+  /** Longer than the files the editor hands out are gathered. */
+  const gathered = () => new Promise((r) => setTimeout(r, 600));
+
+  test("what the editor's own window made waits for the person's press: one saved as a file, several into a folder, never over what is there", async () => {
     const light = new FakeLight({ created: false });
     const w = await libraryWorld({ light, existing: new Set(["grant-dir/Cat.jpg"]) });
-    const settled = () => new Promise((r) => setTimeout(r, 700));
     w.picks.save = { grants: [{ token: "grant-one", name: "Sheet.pdf", kind: "file", access: "write" }] };
     light.handOut("Sheet.pdf", new Uint8Array([1, 2, 3]));
-    await settled();
-    expect(w.ctl.view.note).toEqual({ text: "Saved Sheet.pdf." });
-    expect([...w.fs.store.keys()]).toEqual(["grant-one"]);
+    await gathered();
+    // Made, and nothing asked of the picker: the panel asks first.
+    expect([w.ctl.view.made, w.ctl.view.note, w.picks.asked]).toEqual([{ text: "Sheet.pdf is ready.", many: false }, undefined, undefined]);
+    await w.ctl.saveMade();
+    expect([w.ctl.view.made, w.ctl.view.note, [...w.fs.store.keys()]]).toEqual([undefined, { text: "Saved Sheet.pdf." }, ["grant-one"]]);
     w.picks.folder = { grants: [{ token: "grant-dir", name: "Trip", kind: "folder", access: "readwrite" }] };
     for (const name of ["Cat.jpg", "Dog.jpg", "Dog.jpg"]) light.handOut(name, new Uint8Array([4]));
-    await settled();
-    expect(w.ctl.view.note).toEqual({ text: "Saved 3 files." });
+    await gathered();
+    expect(w.ctl.view.made).toEqual({ text: "3 photos are ready.", many: true });
+    await w.ctl.saveMade();
+    expect([w.ctl.view.made, w.ctl.view.note]).toEqual([undefined, { text: "Saved 3 files." }]);
     expect([...w.fs.store.keys()]).toEqual(["grant-one", "grant-dir/Cat 2.jpg", "grant-dir/Dog.jpg", "grant-dir/Dog 2.jpg"]);
-    delete w.picks.save;
-    light.handOut("Late.pdf", new Uint8Array([5]));
-    await settled();
-    expect(w.ctl.view.note).toEqual({ text: "Late.pdf not saved." });
+  });
+
+  test("made files are kept until they are saved or the person says no: a picker closed, a write that fails half way, more files meanwhile, a restore", async () => {
+    const light = new FakeLight({ created: false });
+    const w = await libraryWorld({ light });
+    for (const name of ["One.jpg", "Two.jpg"]) light.handOut(name, new Uint8Array([5]));
+    await gathered();
+    await w.ctl.saveMade();
+    expect(w.ctl.view.made?.text).toBe("2 photos are ready.");
+    // The second file's write fails: the first is saved, the second waits on.
+    w.picks.folder = { grants: [{ token: "grant-dir", name: "Trip", kind: "folder", access: "readwrite" }] };
+    const begin = w.fs.writeBegin;
+    let n = 0;
+    w.fs.writeBegin = ((...a: Parameters<typeof begin>) => { if (++n === 2) throw new Error("the disk is full"); return begin(...a); }) as typeof begin;
+    await w.ctl.saveMade();
+    w.fs.writeBegin = begin;
+    expect([w.ctl.view.made?.text, w.ctl.view.note]).toEqual(["Two.jpg is ready.", { text: "1 of 2 files saved, the rest not: the disk is full", error: true }]);
+    light.handOut("Sheet.pdf", new Uint8Array([6]));
+    await gathered();
+    expect(w.ctl.view.made).toEqual({ text: "2 files are ready.", many: true });
+    await w.ctl.restorePicked();
+    expect(w.ctl.view.note?.text).toBe("2 files are ready. Save them or press Don't save first.");
+    w.ctl.dropMade();
+    expect(w.ctl.view.made).toBeUndefined();
+    expect([...w.fs.store.keys()]).toEqual(["grant-dir/One.jpg"]);
+  });
+
+  test("MOSS ended while exported files waited: the library says which weren't saved when it opens again, until the person has read it", async () => {
+    const dir = tmpDir(), kept = join(dir, WAITING_FILE);
+    const light = new FakeLight({ created: false });
+    const w = await libraryWorld({ dir, light });
+    for (const name of ["One.jpg", "Two.jpg"]) light.handOut(name, new Uint8Array([5]));
+    await gathered();
+    expect(Object.values(JSON.parse(readFileSync(kept, "utf8")))).toEqual([["One.jpg", "Two.jpg"]]);
+    // Not lost while the panel they wait in is there, whoever asks.
+    expect([await w.store.lost(), w.ctl.view.lost]).toEqual([[], undefined]);
+    // The app and its engine end, and nobody was asked.
+    const said = "2 photos you exported weren't saved last time. Export them again if you want them.";
+    for (const read of [false, true]) {
+      const again = await libraryWorld({ dir, light: new FakeLight({ created: false }) });
+      await gathered();
+      expect(again.ctl.view.lost).toBe(said);
+      if (read) again.ctl.lostRead();
+    }
+    await gathered();
+    expect(existsSync(kept)).toBe(false);
+    const after = await libraryWorld({ dir, light: new FakeLight({ created: false }) });
+    await gathered();
+    expect(after.ctl.view.lost).toBeUndefined();
+  });
+
+  test("files that were saved, or that the person said no to, are not said to be lost", async () => {
+    const dir = tmpDir(), kept = join(dir, WAITING_FILE);
+    const light = new FakeLight({ created: false });
+    const w = await libraryWorld({ dir, light });
+    w.picks.save = { grants: [{ token: "grant-one", name: "Sheet.pdf", kind: "file", access: "write" }] };
+    for (const end of [() => w.ctl.saveMade(), () => w.ctl.dropMade()]) {
+      light.handOut("Sheet.pdf", new Uint8Array([1]));
+      await gathered();
+      expect(existsSync(kept)).toBe(true);
+      await end();
+      await gathered();
+      expect(existsSync(kept)).toBe(false);
+    }
+    expect(lostText(["Sheet.pdf"])).toBe("Sheet.pdf wasn't saved last time. Export it again if you want it.");
+    expect(lostText(["Sheet.pdf", "One.jpg"])).toBe("2 files you exported weren't saved last time. Export them again if you want them.");
   });
 
   test("a second panel writing the backup is told one is being written, which is no failure", async () => {
@@ -693,6 +762,55 @@ describe("the bot's tools", () => {
     w.fs.store.set("home/me/junk.zip", enc.encode("not a zip"));
     expect((await w.tool("LibraryRestore", { path: "home/me/junk.zip" })).text).toContain("isn't a backup zip");
     expect(w.confirms).toHaveLength(2);
+  });
+
+  test("LibraryExecute hands a long answer over whole", async () => {
+    const light = new FakeLight({ created: false });
+    const controls = Array.from({ length: 300 }, (_, i) => ({ id: `light.control${i}`, min: -100, max: 100 }));
+    const real = light.command.bind(light);
+    light.command = async (id: string, params?: unknown) => (id === "develop.controls" ? { controls } : real(id, params));
+    const w = await libraryWorld({ light });
+    const r = await w.tool("LibraryExecute", { command: "develop.controls" });
+    expect(r.text.length).toBeGreaterThan(10_000);
+    expect((JSON.parse(r.text) as { controls: unknown[] }).controls).toEqual(controls);
+  });
+
+  test("LibraryCommands gives the editor's commands a line each, those with a tool of their own left out, and finds one", async () => {
+    const light = new FakeLight({ created: false });
+    const real = light.command.bind(light);
+    light.command = async (id: string, params?: unknown) => id === "engine.commands" ? [
+      { id: "photo.rate", label: "Rate", menu: ["Photo"], shortcut: null, params: "{rating: 0..5}", enabled: true },
+      { id: "edit.undo", label: "Undo", menu: ["Edit"], shortcut: "Mod+Z", params: "", enabled: false, disabled_reason: "nothing to undo" },
+      { id: "file.backupLibrary", label: "Back Up Library", menu: ["File"], shortcut: null, params: "", enabled: true },
+      { id: "view.grid", label: "Grid", menu: ["View"], shortcut: "G", enabled: true, ui: true },
+    ] : real(id, params);
+    const w = await libraryWorld({ light });
+    expect((await w.tool("LibraryCommands", {})).text).toBe("3 of 3 commands:\nphoto.rate  Rate  {rating: 0..5}\nedit.undo  Undo  (not now: nothing to undo)\nview.grid  Grid");
+    expect((await w.tool("LibraryCommands", { search: " RATING" })).text).toBe('1 of 3 commands matching "rating":\nphoto.rate  Rate  {rating: 0..5}');
+  });
+
+  test("LibraryCommands says so when the build of the editor has no list", async () => {
+    const light = new FakeLight({ created: false });
+    light.command = async (id: string) => { throw new Error(`unknown command \`${id}\``); };
+    const w = await libraryWorld({ light });
+    const r = await w.tool("LibraryCommands", {});
+    expect(r.error).toBe(true);
+    expect(r.text).toContain("this build of the editor can't list its commands");
+  });
+
+  test("LibraryList goes on after the photo named, to the last one", async () => {
+    const w = await libraryWorld({ light: new FakeLight({ created: false }) });
+    const first = (await w.tool("LibraryList", {})).text;
+    expect(first).toStartWith("24 of 24 photos (1 to 20):\n1 sample-1.jpg");
+    expect(first).toEndWith("\n4 more: pass after: 20");
+    const rest = (await w.tool("LibraryList", { after: 20 })).text;
+    expect(rest).toBe("24 of 24 photos (21 to 24):\n21 sample-21.jpg\n22 sample-22.jpg\n23 sample-23.jpg\n24 sample-24.jpg");
+    expect((await w.tool("LibraryList", { after: 999 })).text).toContain("photo 999 isn't in this list");
+  });
+
+  test("no tool says that a new library holds sample photos: it is empty", () => {
+    for (const t of TOOLS) expect(t.description).not.toMatch(/sample photos/i);
+    expect(TOOLS.find((t) => t.name === "LibraryList")!.description).toContain("a new library is empty");
   });
 
   test("an error the editor raises reaches the tool as plain text, not a timeout", async () => {

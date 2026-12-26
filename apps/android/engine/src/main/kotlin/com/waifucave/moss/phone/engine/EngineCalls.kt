@@ -150,6 +150,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         BoxAct.Compact -> { call("session.compact", p("id" to id)); null }
         BoxAct.SideChat -> call("session.sideChat", p("id" to id))["id"].str()
         is BoxAct.Anew -> call("session.branch", p("id" to id, "place" to "folder", "instead" to act.seq))["id"].str()
+        is BoxAct.Branch -> call("session.branch", p("id" to id, "place" to act.place.name, "seq" to act.seq))["id"].str()
         is BoxAct.Folder -> { call(if (act.on) "session.addFolder" else "session.removeFolder", p("id" to id, "folder" to act.path)); null }
     }
 
@@ -178,6 +179,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             is SessionEdit.Title -> "title" to JsonPrimitive(edit.value.trim())
             is SessionEdit.Pinned -> "pinned" to JsonPrimitive(edit.value)
             is SessionEdit.Archived -> "archived" to JsonPrimitive(edit.value)
+            is SessionEdit.Under -> "under" to JsonPrimitive(edit.session)
         }
         val payload = JsonObject(mapOf("id" to JsonPrimitive(id), "edit" to JsonObject(mapOf(field))))
         check(call("session.organize", payload)["ok"].bool() == true)

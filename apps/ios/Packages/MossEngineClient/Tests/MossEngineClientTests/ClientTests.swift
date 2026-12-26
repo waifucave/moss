@@ -250,7 +250,11 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         throw notOffered()
     }
     func sessions() async throws -> [SessionRow] { lock.withLock { sessionRows } }
-    func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage { LinkPage(session: session, items: [], hasMore: false) }
+    func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
+        // Its own page where a row gives one for this session; a bot's pages are read by `conversation`.
+        if let p = pages?[beforeSeq], p.session == session { return p }
+        return LinkPage(session: session, items: [], hasMore: false)
+    }
     func stop(session: String) async throws {}
     func setMode(session: String, option: String, mode: String) async throws {}
     func setModel(session: String, model: String, effort: String?) async throws {}
@@ -299,6 +303,10 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     }
     func secretSave(name: String, purpose: String, value: String) async throws { privateWrites += 1 }
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool { privateWrites += 1; return accept }
+    func settingsSecret(computer: String, id: String, value: String?) async throws -> SettingsEntry {
+        privateWrites += 1
+        return SettingsEntry(id: id, section: "keys", title: "Token", kind: "secret", set: value != nil)
+    }
     func secretPending() async throws -> [PrivatePrompt] { privateRequests }
     func secretSubmit(request: String, value: String) async throws -> Bool {
         privateWrites += 1
@@ -619,6 +627,18 @@ final class ClientTests: XCTestCase {
         let begun = try await c.act(session: "c1", .sideChat)
         XCTAssertEqual(begun, "c10")
         do { try await c.act(session: "c1", .sendNow(3)); XCTFail("not known to have gone") } catch {}
+        // A new session from an answer: the same, a version of the chat isn't it.
+        conn.sessionRows = []
+        conn.onHostCall = { conn.sessionRows = [SessionRow(id: "c11", computer: "Studio", status: .idle, startedAt: 1, updatedAt: 1, branchOf: "c1"),
+                                                SessionRow(id: "c12", computer: "Studio", status: .idle, startedAt: 1, updatedAt: 1, chat: true, version: ChatVersion(root: "c1", from: "c1", at: 3), branchOf: "c1")] }
+        let went = try await c.act(session: "c1", .branch(4, .worktree))
+        XCTAssertEqual(went, "c11")
+        func sent() throws -> NSDictionary { try JSONSerialization.jsonObject(with: Data(XCTUnwrap(conn.calls.last { $0.0 == "session.branch" }).1.utf8)) as! NSDictionary }
+        XCTAssertEqual(try sent(), ["id": "c1", "place": "worktree", "seq": 4])
+        conn.onHostCall = nil
+        conn.hostRefusal = LinkError.rpc(code: -32001, words: "There is no answer to go on from yet.", dataJSON: nil)
+        do { try await c.act(session: "c1", .branch(nil, .folder)); XCTFail("refused") } catch { XCTAssertEqual(error as? EnvironmentRefused, EnvironmentRefused(words: "There is no answer to go on from yet.")) }
+        XCTAssertEqual(try sent(), ["id": "c1", "place": "folder"])
         conn.onHostCall = nil
         conn.hostRefusal = LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil)
         do { _ = try await c.messageBox(session: "c1"); XCTFail("an older engine has none") } catch { XCTAssertTrue(error is MessageBoxNotOffered) }
@@ -703,6 +723,17 @@ final class ClientTests: XCTestCase {
         let mine = page.messages.filter { $0.role == .user }
         XCTAssertEqual(mine[0].answers, [.init(question: "Which folder?", answer: "Work"), .init(question: "What should it do?", answer: "Anything")])
         XCTAssertEqual(mine.map(\.text), ["Which folder?\nWork\n\nWhat should it do?\nAnything", "Work", "Skipped"])
+    }
+
+    /// A coding session's answer is told nowhere but in the end of its question: it stands with the question, on a page and live.
+    func testACodingSessionsAnswerStandsWithItsQuestion() async throws {
+        let conn = FakeConnection()
+        let asked = ChatMessage(id: "c1#1", role: .question, text: "Which one?", at: 1, question: AskedQuestion(callId: "q", parts: [.init(text: "Which one?", options: ["Postgres"])]))
+        conn.pages = [nil: LinkPage(session: "c1", items: [(1, .message(asked)), (2, .questionResolved(callId: "q", state: .answered, answers: [.init(question: "Which one?", answer: "Postgres")]))], hasMore: false)]
+        let (c, _) = client(conn)
+        let page = try await c.history(session: "c1", before: nil, limit: 60)
+        XCTAssertEqual(page.messages.first?.question?.given, [.init(question: "Which one?", answer: "Postgres")])
+        XCTAssertEqual(page.messages.first?.question?.state, .answered)
     }
 
     func testSearchingDoesNotFollowOrAdvanceAConversation() async throws {
@@ -1048,6 +1079,26 @@ final class ClientTests: XCTestCase {
         XCTAssertFalse(conn.calls.contains { $0.1.contains(value) })
         conn.hostRefusal = .rpc(code: -32010, words: "", dataJSON: nil)
         do { _ = try await c.host(.reads); XCTFail("an older MOSS keeps these to its window") } catch is HostSettingsNotOffered {}
+    }
+
+    func testAKeyForASettingGoesOnceOverTheLiveLinkAndNotAtAllToAnOlderMoss() async throws {
+        let conn = FakeConnection()
+        conn.helloFeatures = ["settings.list"]
+        let (c, _) = client(conn)
+        _ = await c.pairedComputer
+        let value = UUID().uuidString, id = "plugin:moss/github.token"
+        do { _ = try await c.saveSettingKey(computer: "Studio", id: id, value: value); XCTFail("an older MOSS is sent no key") } catch is KeyNeedsUpdate {}
+        XCTAssertEqual(conn.privateWrites, 0)
+        conn.helloFeatures = ["settings.list", "settings.secret"]
+        let saved = try await c.saveSettingKey(computer: "Studio", id: id, value: value)
+        XCTAssertEqual(saved.set, true); XCTAssertNil(saved.value)
+        let removed = try await c.saveSettingKey(computer: "Studio", id: id, value: nil)
+        XCTAssertEqual(removed.set, false)
+        conn.linkState = .down
+        do { _ = try await c.saveSettingKey(computer: "Studio", id: id, value: value); XCTFail("never held for a dial") } catch is NotSaved {}
+        XCTAssertEqual(conn.privateWrites, 2)
+        XCTAssertTrue(conn.settingsSetCalls.isEmpty)
+        XCTAssertFalse(conn.calls.contains { $0.1.contains(value) })
     }
 
     func testPrivateEntryRequiresTheShownRequestOnTheLiveLink() async throws {

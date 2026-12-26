@@ -1597,6 +1597,26 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     r.unmount();
   });
 
+  test("a coding agent's card opens its session in the other app, and stays; a bot's own card has no such line", async () => {
+    const r = await draw(view({ cards: [{ id: "card_s1", bot: "juniper", session: "c2", kind: "agent-permission", place: "strip" }] }), { bot: "maple", hasMore: false, messages: [] });
+    const ids: string[] = [];
+    let opens = false;
+    window.moss!.openCodingSession = async id => { ids.push(id); return opens; };
+    const line = () => r.container.querySelector<HTMLButtonElement>(".card__session")!;
+    expect(line().textContent).toBe("Open its session");
+    await realPress(line());
+    expect(line().textContent).toBe("Couldn’t open MOSS Code.");
+    opens = true;
+    await realPress(line());
+    expect(ids).toEqual(["c2", "c2"]);
+    expect(r.container.querySelector("[data-card=card_s1]")).not.toBeNull();
+    r.unmount();
+    const own = await draw(view({ cards: [{ id: "card_s2", bot: "juniper", kind: "tool", place: "strip" }] }), { bot: "maple", hasMore: false, messages: [] });
+    expect(own.container.querySelector("[data-card=card_s2]")).not.toBeNull();
+    expect(own.container.querySelector(".card__session")).toBeNull();
+    own.unmount();
+  });
+
   test("a place has a matching text row, and selecting it does not fetch streets or send words", async () => {
     sent = [];
     const r = await draw(IDLE(), basic({ type: "map", items: [{ title: "Hill", lat: 38, lon: -9 }, { title: "Beach", lat: 38.01, lon: -9 }] }));

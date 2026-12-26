@@ -25,7 +25,8 @@ import { mkdirNoLinks } from "../fence/fenced-process";
 import { GLOB_MASK_CAP } from "../fence/linux-bwrap";
 import { withPersonReads } from "../fence/person-fence";
 import type { PersonReadRules } from "../fence/person-reads";
-import type { FencedRun, FencedSpawner } from "../fence/spawn";
+import { openEnv } from "../fence/open-env";
+import { OPEN_SPAWNER, type FencedRun, type FencedSpawner } from "../fence/spawn";
 import { WIN_SHELL_BACKGROUND_MAX_MS } from "../fence/win-shell-tools";
 import { sessionFileStem } from "../sessions/ids";
 import { botPaths } from "./paths";
@@ -83,6 +84,11 @@ export interface ApprovedRunnerOptions {
   /** The fenced process for one run, as the daemon builds it for the bot's own reach (`approvedRunFence`): made before the
    *  run starts, with the line its sandbox adds to the run's note (`ApprovedSpawn`). */
   spawner: (job: Pick<ApprovedRunJob, "sessionId" | "bot" | "signal">) => FencedSpawner | Promise<FencedSpawner | ApprovedSpawn>;
+  /** Whether the bot works with no sandbox at its level now (`fence/open-level.ts`): the command then runs as its own Bash would, as the person's, with the
+   *  environment such a command has (`fence/open-env.ts`), and `spawner` isn't asked. macOS and Linux. */
+  open?: (job: Pick<ApprovedRunJob, "sessionId" | "bot">) => boolean;
+  /** The plugins folder: a new one there after a bot's command is that bot's, as after its own Bash (`BotDriverDeps.pluginDrops`). */
+  pluginDrops?: { folder: string; dropped(name: string, bot: string): void };
   mossHome: string;
   /** The user's home: HOME in the child's environment. */
   userHome: string;
@@ -331,20 +337,26 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
       };
       const scratch = scratchOf(job.bot);
       if (scratch !== undefined) { try { mkdirNoLinks(scratch); } catch { /* TMPDIR falls back to the cwd's own */ } }
-      const env: Record<string, string> = { PATH: fencedPath(o.os), HOME: o.userHome, LANG: "en_US.UTF-8", TERM: "dumb", ...(scratch === undefined ? {} : { TMPDIR: scratch }) };
+      const open = o.open?.(job) === true;
+      const env: Record<string, string> = {
+        ...(open ? openEnv() : { PATH: fencedPath(o.os), LANG: "en_US.UTF-8" }), HOME: o.userHome, TERM: "dumb", ...(scratch === undefined ? {} : { TMPDIR: scratch }),
+      };
       let seen = false;
       try {
         // Made first (on Linux its read-deny patterns are looked for on the disk), and never started once stopped.
-        const made = await o.spawner(job);
+        const made = open && o.os !== "windows" ? OPEN_SPAWNER : await o.spawner(job);
         const { spawner, note: fenceNote } = "run" in made ? { spawner: made, note: undefined } : made;
+        const pluginNames = async (): Promise<string[]> => (o.pluginDrops === undefined || job.bot === undefined ? [] : await readdir(o.pluginDrops.folder).catch(() => []));
+        const before = new Set(await pluginNames());
         if (job.signal.aborted) return { kind: "refused", reason: "it was stopped before it started", output: "" };
         const r = await spawner.run({
           command: job.command, cwd: job.cwd, env, timeoutMs: job.timeoutMs, signal: job.signal,
           who: { caller: o.caller(job) },
-          ...(o.os === "windows" ? { shell: job.tool === "PowerShell" ? "powershell" as const : "bash" as const, ...(o.windows?.(job) ?? {}) } : {}),
+          ...(o.os === "windows" ? { shell: job.tool === "PowerShell" ? "powershell" as const : "bash" as const, ...(open ? { network: true } : o.windows?.(job) ?? {}) } : {}),
           onOutput: (text) => { seen = true; put(text); },
         });
         if (r.kind === "refused") return { kind: "refused", reason: r.reason, output: "" };
+        for (const name of await pluginNames()) if (!before.has(name) && !name.startsWith(".")) o.pluginDrops!.dropped(name, job.bot!);
         // A spawner that gives its output only at the end: the result's own streams.
         if (!seen) { if (r.stdout) put(r.stdout); if (r.stderr) put(r.stderr); }
         if (fd !== undefined) { closeSync(fd); fd = undefined; }

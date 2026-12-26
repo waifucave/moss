@@ -50,6 +50,7 @@ import { DRAG_STEP } from "./drag-step";
 import { REVIEW_STEP } from "./review-step";
 import { SURFACE_COPY_STEP } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
+import { MOCHI_FOLDER_STEP } from "./mochi-folder-step";
 import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
 import { CODE_VOICE_STEP } from "./code-voice-step";
@@ -57,6 +58,7 @@ import { SESSION_FILES_STEP } from "./session-files-step";
 import { AGENT_TERMINAL_STEP } from "./agent-terminal-step";
 import { CARD_WHILE_HELD_STEP } from "./card-while-held-step";
 import { RUN_LINE_STEP } from "./run-line-step";
+import { QUESTION_KEPT_STEP } from "./question-kept-step";
 import { CHAT_STEP } from "./chat-step";
 import { CODE_SETTINGS_STEP } from "./code-settings-step";
 import { SESSION_LEVEL_STEP } from "./session-level-step";
@@ -74,6 +76,7 @@ import { APP_ACCESS_STEP } from "./app-access-step";
 import { BROWSER_STEP, DEVICE_STEP } from "./browser-step";
 import { CODE_ADAPTER_STEP, OAUTH_SIGN_IN_STEP, THIRD_PARTY_MODEL_STEP } from "./code-adapter-step";
 import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
+import { UPDATE_ROW_STEP } from "./update-row-step";
 import { RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP } from "./release-step";
 import { MOSS_STEPS } from "./moss-step";
 import { OFFICE_STEPS } from "./office-step";
@@ -92,6 +95,7 @@ import { ENV_SHELL_STEPS } from "./env-shell-step";
 import { MOVE_SESSION_STEPS } from "./move-session-step";
 import { MOUNT_STEPS } from "./mount-step";
 import { BOT_HOLD_STEP } from "./bot-hold-step";
+import { NOTIFICATION_CLICK_STEP } from "./notification-click-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 import { ROWS_ELSEWHERE } from "./elsewhere";
 
@@ -145,7 +149,7 @@ const OTHERS: readonly Unit[] = [
   { id: "bundled-tools", rows: [BUNDLED_TOOLS_STEP, TOOL_SETTING_STEP, CODE_TOOLS_STEP, FAILED_TURN_STEP], phase: "parallel", estimate: 130 },
   { id: "cards", rows: [CARDS_STEP, ROUTER_STEP], phase: "parallel", estimate: 70 },
   { id: "workshop", rows: [WORKSHOP_STEP], phase: "parallel", estimate: 60 },
-  { id: "reopen", rows: REOPEN_STEPS.map((s) => s.name), phase: "parallel", estimate: 110 },
+  { id: "reopen", rows: [...REOPEN_STEPS.map((s) => s.name), UPDATE_ROW_STEP], phase: "parallel", estimate: 170 },
   { id: "arrivals", rows: [ARRIVALS_STEP], phase: "parallel", estimate: 45 },
   { id: "addons", rows: [ADDONS_STEP], phase: "parallel", estimate: 60 },
   { id: "archive", rows: [ARCHIVE_STEP], phase: "parallel", estimate: 30 },
@@ -153,7 +157,7 @@ const OTHERS: readonly Unit[] = [
   { id: "builder-examples", rows: [BUILDER_EXAMPLES_STEP], phase: "parallel", estimate: 150 },
   { id: "workshop-points", rows: [WORKSHOP_POINTS_STEP], phase: "parallel", estimate: 60 },
   { id: "release", rows: [RELEASE_INSTALL_STEP, RELEASE_BEHIND_STEP, RELEASE_AHEAD_STEP], phase: "parallel", estimate: 150 },
-  { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP, MOCHI_MAKER_STEP, OUTSIDE_SERVERS_STEP, OUTSIDE_SPAWNS_STEP, CODE_VOICE_STEP, SESSION_LEVEL_STEP, SESSION_FILES_STEP, CARD_ANSWERS_STEP, CODE_SETTINGS_STEP, CONTEXT_CARD_STEP, CHAT_STEP, TALK_STEP, AGENT_TERMINAL_STEP, CARD_WHILE_HELD_STEP, RUN_LINE_STEP], phase: "parallel", estimate: 1020 },
+  { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP, MOCHI_MAKER_STEP, MOCHI_FOLDER_STEP, OUTSIDE_SERVERS_STEP, OUTSIDE_SPAWNS_STEP, CODE_VOICE_STEP, SESSION_LEVEL_STEP, SESSION_FILES_STEP, CARD_ANSWERS_STEP, CODE_SETTINGS_STEP, CONTEXT_CARD_STEP, CHAT_STEP, TALK_STEP, AGENT_TERMINAL_STEP, CARD_WHILE_HELD_STEP, RUN_LINE_STEP, QUESTION_KEPT_STEP], phase: "parallel", estimate: 1020 },
   { id: "browser", rows: [BROWSER_STEP, APP_ACCESS_STEP, DEVICE_STEP], phase: "parallel", estimate: 150 },
   { id: "models", rows: [CODE_ADAPTER_STEP, THIRD_PARTY_MODEL_STEP, OAUTH_SIGN_IN_STEP, SCHEDULED_ROUTINE_STEP], phase: "parallel", estimate: 90 },
   // MOSS, the bots app (moss-step.ts): its own app from source over the shard's engine, the bots as engine data.
@@ -167,17 +171,18 @@ const OTHERS: readonly Unit[] = [
   { id: "canvas-app", rows: CANVAS_APP_STEPS, phase: "parallel", estimate: 180, ownHome: true },
   // Lane XC: two engines of their own (Alpha on the unit's home, Beta beside it), each with its link sidecar.
   { id: "computers", rows: [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...MOVE_SESSION_STEPS, ...KEYS_SYNC_STEPS], phase: "parallel", estimate: 150, ownHome: true },
-  // The Office plugin (office-step.ts): the engine downloads its three editors on the runner, so it keeps to a unit of its own.
+  // The Office plugin (office-step.ts): its three editors are staged by the job, and it keeps to a unit of its own.
   // Measured at 520 s over rows 177 to 184 (run 48898670614, the second-open and picture rows failing early), and the row for a
   // second file over an edited one and the two for a panel opened again add to it: 650. The two rows of the save guard (a file
   // the editor can't keep refused in four editors' fixtures, and Save as) add about 60 s each, not yet measured: 770.
   { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 1000 },
-  // The Creative plugin (creative-step.ts): its Vector, PDF and Design panels, each editor downloaded by the engine on the runner
+  // The Creative plugin (creative-step.ts): its Vector, PDF and Design panels, each editor staged by the job
   // (the five Design rows add about 350 s to the seven before them, not yet measured).
   // The Photo library's seven rows (a fourth editor fetched, and two app restarts) add about 600 s, not yet measured.
-  { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 2100 },
-  // The Media plugin (media-step.ts): its Video panel and its Motion panel, each editor downloaded by the engine on the runner (the three Motion
-  // rows add a second download of 28 MB, two editor starts of about 2 s and two renders of a few seconds each, not yet measured: 900).
+  // The three rows with a large file add about 150 s, not yet measured.
+  { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 2250 },
+  // The Media plugin (media-step.ts): its Video panel and its Motion panel, each editor staged by the job (the three Motion
+  // rows add two editor starts of about 2 s and two renders of a few seconds each, not yet measured: 900).
   { id: "media", rows: MEDIA_STEPS, phase: "parallel", estimate: 900 },
   // MOSS Editor (editor-step.ts): its panel opens with the server the build ships (no fetch), a file is edited and saved, and the server's folder is unchanged. The server's
   // start is the long part (a cold open is printed; the limit is 120 s), the rest about a minute. The panel-close row (panel-close-hang-step.ts)
@@ -191,7 +196,7 @@ const OTHERS: readonly Unit[] = [
   // lane HS: the background host's rows start their own daemon (and the host) on a home no other unit has used: beside other
   // units each is a run of its own (`ownHome`), so a set that names them with others runs every unit, not just the first of them.
   // lane HS: the background host's row, alone (its own daemon starts the host, host-step.ts).
-  { id: "host", rows: [HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, BOT_HOLD_STEP], phase: "serial", estimate: 400, ownHome: true },
+  { id: "host", rows: [HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, BOT_HOLD_STEP, NOTIFICATION_CLICK_STEP], phase: "serial", estimate: 520, ownHome: true },
   // …and the Browser rows with that host running (the controller's ruling: every browser row passes with a host too).
   { id: "browser-host", rows: [BROWSER_HOST_STEP], phase: "serial", estimate: 90, ownHome: true },
   // lane HS: row 65 (the island and pill copies) with the background host drawing the screen (the controller's R12 ruling).
@@ -264,7 +269,7 @@ export function chainOwnRuns(asked: readonly UnitId[] | undefined, all: readonly
 /** The units whose rows need the engine's source seam (the host units start their host through MOSS_HOST_COMMAND, which a
  *  packaged core ignores, and a test-marked core never starts a host through the OS; the canvas unit's "Open in MOSS" asks the
  *  acceptance daemon's own `launchProgram`, which only the source daemon has): they stay source-only. */
-// `office`, `creative` and `media` download their editors from GitHub, so they never run in the packaged try on the owner's Mac: source runs on runners only.
+// `office`, `creative` and `media` have their editors staged by the CI job, so they never run in the packaged try on the owner's Mac: source runs on runners only.
 export const SOURCE_ONLY_UNITS: readonly UnitId[] = ["host", "browser-host", "surface-copy-host", "canvas-app", "computers", "office", "creative", "media", "preview-device"];
 
 /** What a packaged run (a try's test twin, scripts/try/run.sh) names with `--units`: every unit there is but the

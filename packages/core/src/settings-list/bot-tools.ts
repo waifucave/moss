@@ -2,7 +2,9 @@ import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
 import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
 import { underWish, wantedBy } from "../approvals/wanted-by";
-import { ACTION_ASKS, changeWords, engineAsks, said } from "./change-words";
+import { ACTION_ASKS, changeWords, engineAsks, said, TOOLS_ASK } from "./change-words";
+import { setToolPermissions } from "./tool-change";
+import type { ToolPermission } from "../contracts/tool-settings";
 import type { TurnInput } from "../contracts/session-host";
 import { BotOrder, CODING_METHODS, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
 import { BY_HAND, type ByHand } from "./by-hand";
@@ -108,8 +110,8 @@ export const SETTINGS_ACTIONS = {
   "device.relay.get": "Which relay the devices use, with your own server's address",
   "device.relay.set": "mode n0, off or custom, with url for custom. Set the previous one to undo",
   "main.set": "device ID in device. Select the previous environment to undo",
-  "tool.permissions": "List servers, tools and permissions",
-  "tool.setPermission": "server, optional tool, permission allow/ask/deny. Reset with ask",
+  "tool.permissions": "List connectors and plugins by server, with tools, readOnly and permissions",
+  "tool.setPermission": "server, permission allow/ask/deny, and tools (names), or group read-only/can-change, else all of them. The person always confirms on a card. Undo with the permissions it answers",
   "tool.setAvailability": "server, optional tool, availability always/on-demand/off. Restore prior availability to undo",
   "tool.takeBackRule": "server, tool, bot. Allow again on its next card",
   "notify.mutes": "List muted plugins",
@@ -240,12 +242,15 @@ const show = (v: unknown) => ok(JSON.stringify(v));
 /** What a setting is and would be, in the words its control shows. */
 const fromTo = (e: { value?: SettingValue; choices?: readonly { value: unknown; title: string }[] }, to: SettingValue) => {
   const words = (v: unknown) => e.choices?.find((c) => c.value === v)?.title ?? said(v);
-  return { Now: words(e.value ?? null), To: words(to) };
+  // (A plugin's tools set one by one share no value.)
+  return { Now: e.value === null && e.choices?.some((c) => c.value === "deny") ? "Set one by one" : words(e.value ?? null), To: words(to) };
 };
 
 /** One named action. In a turn the person's own message didn't start, a change waits for the person's yes: on the engine's own card where it
  *  has one, which then says who wanted it, else on ours. */
 async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal) {
+  // Its own card, in any turn: which tools, and from what to what.
+  if (a === "tool.setPermission") return setToolPermissions(d, p, signal);
   const who = wisher(d);
   const reads = ACTION_ASKS[a] === "reads" || (a === "plugin.update" && p.id === undefined);
   // The person told it to: the plugin's record says who added it for them.
@@ -319,14 +324,6 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
   }
   if (a === "reads.remove" && changePolicy[a] === "ask" && mayI === undefined) {
     if (!await confirmChange(d, "Remove this read restriction?", { Rule: readRule.parse(p.rule) }, signal)) return NOT_ALLOWED;
-  }
-  if (a === "tool.setPermission" && changePolicy[a](p) && mayI === undefined) {
-    const server = key.parse(p.server);
-    const tool = p.tool === undefined ? undefined : key.parse(p.tool);
-    const current = await d.dispatch("tool.permissions", {}) as { plugins?: { server: string; tools: { name: string; permission: string }[] }[] };
-    const tools = current.plugins?.find(row => row.server === server)?.tools.filter(t => tool === undefined || t.name === tool);
-    if (tools?.length && tools.every(t => t.permission === "allow")) return ok("Already set to Always allow. Set permission to ask to reset.");
-    if (!await confirmChange(d, "Always allow these tools?", { Server: server, Tool: tool ?? "All tools" }, signal)) return NOT_ALLOWED;
   }
   if (a === "device.pair.begin" || a === "plugin.auth.signIn") {
     if (d.bot === undefined) return unchanged("The person does this in Settings.");
@@ -446,8 +443,8 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
       if (ask && d.bot === undefined && e.id === "computer.level") return { text: `No change made. Only the person raises a level: in Settings, Approval level, on ${c.computer}.`, isError: true };
-      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id.startsWith("opensky:") ? "Always allow this app?" : "Always allow these tools?",
-        { Environment: c.computer, Setting: e.title, ...(ask ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
+      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id.startsWith("opensky:") ? "Always allow this app?" : TOOLS_ASK[p.value as ToolPermission] ?? "Change these tools?",
+        { Environment: c.computer, Setting: e.title, ...(ask && !e.id.startsWith("tools:") ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return NOT_ALLOWED;
       if (!d.granted() || signal?.aborted) return NOT_GRANTED;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });
       return ok(e.kind === "secret" ? "Key removed. Supply it again through Secrets to restore." :

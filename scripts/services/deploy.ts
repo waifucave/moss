@@ -24,7 +24,7 @@ import {
   buildPlan, generateSecret, loadEnvFile, nameStates, orderServices, renderConfig, resolveSettings, settingsProblems,
   PLACEHOLDER_DOMAIN, REPO_ROOT, type Env, type PlanStep,
 } from "./lib";
-import { CLOUDFLARE_CREDENTIALS, ENV_NAMES, type GeneratorId, type ServiceSpec } from "./manifest";
+import { CLOUDFLARE_CREDENTIALS, cloudSetUp, ENV_NAMES, SERVICES, type GeneratorId, type ServiceId, type ServiceSpec, type Settings } from "./manifest";
 
 export interface RunResult { status: number; stdout: string; stderr: string }
 export type Runner = (cmd: readonly string[], opts: { cwd: string; env: Record<string, string>; input?: string }) => RunResult;
@@ -231,8 +231,8 @@ export async function main(argv: readonly string[], env: Env, io: Io = defaultIo
     io.err(`deploy: ${(e as Error).message}`);
     return 2;
   }
-  const settings = resolveSettings(merged);
   const ids = ordered.map((s) => s.id);
+  const settings: Settings = { ...resolveSettings(merged), running: ids };
   const states = nameStates(merged, ids);
   const problems = settingsProblems(settings);
   // A real deploy learns which secrets a Worker already has before it asks for them (below), so only the names that are not secrets are required up front.
@@ -281,16 +281,17 @@ export async function main(argv: readonly string[], env: Env, io: Io = defaultIo
   mkdirSync(home, { recursive: true });
 
   const configs = new Map<string, string>();
-  for (const spec of ordered) {
-    const rendered = renderConfig(io.root, spec, settings);
+  const write: WriteConfig = (spec, s) => {
     const dir = join(outDir, spec.id);
     mkdirSync(dir, { recursive: true });
     const configPath = join(dir, "wrangler.jsonc");
-    writeFileSync(configPath, `${JSON.stringify(rendered.config, null, 2)}\n`);
+    writeFileSync(configPath, `${JSON.stringify(renderConfig(io.root, spec, s).config, null, 2)}\n`);
     configs.set(spec.id, configPath);
-  }
+    return configPath;
+  };
+  for (const spec of ordered) write(spec, settings);
 
-  if (args.deploy) return realDeploy(args, merged, ordered, settings, configs, io);
+  if (args.deploy) return realDeploy(args, merged, ordered, settings, configs, write, io);
 
   // ---- the dry run ----
   let failed = false;
@@ -325,6 +326,7 @@ export async function main(argv: readonly string[], env: Env, io: Io = defaultIo
   io.out("");
   io.out("a real deploy (--deploy) would do, in this order:");
   printPlan(io, buildPlan(io.root, ordered, settings), null);
+  if (ids.includes("accounts")) io.out(`  an account's deletion then waits for: ${waitsFor(settings)}, and for any other that runs already (the deploy looks)`);
   io.out("");
   io.out(unset.length > 0 ? `still to supply before a real deploy: ${unset.map((x) => x.name).join(", ")}` : "every required name is set");
   io.out("to deploy for real: put CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the env file (mode 600), then run this again with --deploy");
@@ -333,7 +335,13 @@ export async function main(argv: readonly string[], env: Env, io: Io = defaultIo
   return failed ? 1 : 0;
 }
 
-async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], settings: ReturnType<typeof resolveSettings>, configs: Map<string, string>, io: Io): Promise<number> {
+/** Writes one Worker's configuration into the output folder and says where it is. */
+type WriteConfig = (spec: ServiceSpec, settings: Settings) => string;
+
+/** The services an account's deletion waits for, by the names a person knows them by here. */
+const waitsFor = (s: Settings): string => SERVICES.filter((x) => x.wipes !== undefined && s.running?.includes(x.id)).map((x) => x.id).join(", ") || "none";
+
+async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], given: Settings, configs: Map<string, string>, write: WriteConfig, io: Io): Promise<number> {
   // Wrangler's debug log goes here, not under HOME: a folder only we can open, removed when this ends.
   const logDir = mkdtempSync(join(tmpdir(), "moss-wrangler-log-"));
   chmodSync(logDir, 0o700);
@@ -344,6 +352,12 @@ async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], setti
     const actions = new Map<string, Record<string, SecretAction>>();
     const values = new Map<string, Record<string, string>>();
     const refusals: string[] = [];
+    const looked = new Map<ServiceId, Set<string> | null>();
+    /** The names of a Worker's secrets, asked once; null when there is no such Worker yet. */
+    const look = (spec: ServiceSpec): Set<string> | null => {
+      if (!looked.has(spec.id)) looked.set(spec.id, remoteSecrets(io.run, wranglerFor(io.root, spec)!, configs.get(spec.id) ?? write(spec, given), join(io.root, spec.dir), env));
+      return looked.get(spec.id)!;
+    };
     for (const spec of ordered) {
       const wrangler = wranglerFor(io.root, spec);
       if (!wrangler) {
@@ -355,7 +369,7 @@ async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], setti
       if (!args.skipSecrets && spec.secrets.length > 0) {
         let remote: Set<string> | null;
         try {
-          remote = remoteSecrets(io.run, wrangler, configs.get(spec.id)!, join(io.root, spec.dir), env);
+          remote = look(spec);
         } catch (e) {
           io.err(`deploy: can't read ${spec.id}'s secret list, so nothing was deployed (${(e as Error).message})`);
           return 1;
@@ -377,6 +391,23 @@ async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], setti
       actions.set(spec.id, act);
       values.set(spec.id, put);
     }
+    // An account's deletion waits for every service that holds something of it, so the accounts Worker has to know which run: those in this deploy, and
+    // those Cloudflare has already. One that is new is therefore deployed together with it.
+    const inThis = (id: ServiceId): boolean => ordered.some((o) => o.id === id);
+    let settings = given;
+    try {
+      const wipers = SERVICES.filter((x) => x.wipes !== undefined);
+      if (inThis("accounts")) {
+        settings = { ...given, running: SERVICES.filter((x) => inThis(x.id) || (x.wipes !== undefined && look(x) !== null)).map((x) => x.id) };
+        write(ordered.find((o) => o.id === "accounts")!, settings);
+        if (settings.running?.includes("cloud") && !cloudSetUp(settings)) refusals.push("MOSS Cloud runs, and MOSS_CLOUD_UPSTREAM_URL is not set: this accounts Worker would hand out no more tokens for it");
+      } else {
+        for (const x of wipers) if (inThis(x.id) && look(x) === null) refusals.push(`${x.id} is new: deploy accounts with it (--only accounts,${ordered.map((o) => o.id).join(",")}), or the deletion of an account would not reach it`);
+      }
+    } catch (e) {
+      io.err(`deploy: can't read which services run, so nothing was deployed (${(e as Error).message})`);
+      return 1;
+    }
     if (refusals.length > 0) {
       io.err("deploy: refused, so nothing was deployed:");
       for (const r of refusals) io.err(`  - ${r}`);
@@ -389,6 +420,7 @@ async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], setti
     io.out(`account: ...${last4}`);
     io.out("this will deploy, in this order:");
     printPlan(io, buildPlan(io.root, ordered, settings), actions);
+    if (inThis("accounts")) io.out(`  an account's deletion then waits for: ${waitsFor(settings)}`);
     if (args.rotate.includes(ACCOUNT_ID_KEY)) io.out(`WARNING: ${ACCOUNT_ID_KEY} is being replaced: every account's held webhooks become unreachable, for good.`);
     io.out("");
     const answer = (await io.ask(`type "deploy ${last4}" to continue: `)).trim();

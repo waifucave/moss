@@ -356,14 +356,14 @@ describe("a start that uses a key MOSS holds for the person", () => {
   });
 });
 
-describe("Agents per bot", () => {
+describe("Agents at once", () => {
   test("at the limit a start is refused at once with no card, naming the agents; nothing starts later", async () => {
     const w = world({ script: [[{ wait: true }], [{ wait: true }], [{ wait: true }]] });
     let n = 2;
     const c = chat(w, { level: "automatic", perBot: () => n });
     for (const title of ["Tidy notes", "Write tests"]) expect((await c.call({ worker: "fake", description: title })).ok).toBe(true);
     const full = await c.call({ worker: "fake" });
-    expect(full).toEqual({ asked: 0, ok: false, text: `Not started: 2 of 2 agents are running (Tidy notes, Write tests). Wait for one to finish (its report comes to you) or stop one with TaskStop, or the person can raise "Agents per bot" in Settings.` });
+    expect(full).toEqual({ asked: 0, ok: false, text: `Not started: 2 of 2 agents are running (Tidy notes, Write tests). Wait for one to finish (its report comes to you) or stop one with TaskStop, or the person can raise "Agents at once" in Settings.` });
     await w.manager.stop(running(w)[0]!.id, { bot: "alpha" });
     await Bun.sleep(300);
     expect(running(w)).toHaveLength(1);
@@ -403,8 +403,8 @@ describe("the bot's own work folder", () => {
     expect(running(w)[0]!.root).toBe("home/Studio/.moss/scratch/alpha");
     await waitFor(() => w.report("blocked").some((r) => r["on"] === "wait"), "its four edits to be answered");
     expect(w.report("session")[0]!["cwd"]).toBe(own);
-    // Its own folder is written; another bot's, the bot's memory and the live folders are refused with no card, as before.
-    expect(w.report("answer").map((r) => r["kind"])).toEqual(["allow_once", "reject_once", "reject_once", "reject_once"]);
+    // At this level its own folder is written, and its bot's other places too; the live folders are refused with no card.
+    expect(w.report("answer").map((r) => r["kind"])).toEqual(["allow_once", "allow_once", "allow_once", "reject_once"]);
     expect(w.approvals.cards()).toEqual([]);
   });
 

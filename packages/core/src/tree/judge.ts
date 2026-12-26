@@ -15,6 +15,7 @@ import { DEFAULT_LEVEL, TREE_TRANSFER } from "@waifucave/moss-protocol";
 import {
   levelDecision, strictestLevel, verifySignedAnswer,
   type ActionEffect, type AnswerDevices, type AnswerLedger, type CallCardRenderer,
+  REVIEWER_SILENT,
 } from "../contracts/approval-broker";
 import { ContractError, isContractError } from "../contracts/common";
 import { CARD_PROOF_MAX_AGE_MS } from "../contracts/computer-registry";
@@ -35,7 +36,12 @@ export function answerFresh(answer: Pick<SignedCardAnswer, "at">, now: number): 
 /** The reviewer for a peer's call at `ask-risky` (lane C's): `safe` runs; `risky`, or `unavailable` (no model can run),
  *  needs the user's answer. A peer's command gets its effect too; a tree change is B-M1's `TreeReviewer`, which any
  *  `PeerReviewer` also is. */
-export type PeerReviewer = (call: { computer: string; method: string; params: unknown; as: Caller; effect?: ActionEffect }) => Promise<"safe" | "risky" | "unavailable">;
+export type PeerReviewer = (call: { computer: string; method: string; params: unknown; as: Caller; effect?: ActionEffect; /** No sandbox under it here (`peer-open.ts`): judged by its harm; `cwd`: the folder a command starts in. */ open?: { cwd?: string }; /** Who asked for it, in whose words (`approvals/what-was-asked.ts`). */ asked?: string }) => Promise<"safe" | "risky" | "unavailable">;
+
+/** The reviewer, told what the call says of who asked (`HolderCall.asked`). */
+export function reviewerFor<C extends object, V>(review: (c: C & { asked?: string }) => V, call: { asked?: string }): (c: C) => V {
+  return (c) => review(call.asked === undefined ? c : { ...c, asked: call.asked });
+}
 
 export interface Answers {
   devices: AnswerDevices;
@@ -95,24 +101,35 @@ export async function judgePeer(o: {
   // it before any level's rule); it writes only its own temp folder.
   if (o.readOnly === true) return { by: "read-only", level };
   if (d === "deny") throw new ContractError("refused", `${o.computer} doesn't let another environment do this at its level`);
+  // This computer's card, saying that its reviewer gave no answer where that is why it asks. (The answered card comes back whole: it is rebuilt with the line
+  // or without it, as it was shown, and the line is only ever these words. A move or copy between two has none: both ends rebuild that card, and one with a MOSS
+  // from before the line would refuse it.)
+  const cardOf = (silent: boolean): CallCardRenderer | undefined => {
+    const render = o.answers?.render;
+    if (render === undefined || !silent) return render;
+    return (c) => { const card = render(c); return card && { ...card, fields: { ...card.fields, reason: { type: "text", text: REVIEWER_SILENT } } }; };
+  };
   if (!o.answer) {
+    let silent = false;
     if (d === "review" && o.reviewer) {
       const verdict = await o.reviewer({ computer: o.computer, method: o.method, params: o.params, as: o.as, effect: o.effect });
       if (verdict === "safe") return { by: "reviewer", level };
+      silent = verdict === "unavailable" && o.method !== TREE_TRANSFER;
     }
-    throw needsAnswer(cardComputer, o.method, o.params, o.answers?.render, `${o.computer} needs the user's answer for this, signed and bound to it`);
+    throw needsAnswer(cardComputer, o.method, o.params, cardOf(silent), `${o.computer} needs the user's answer for this, signed and bound to it`);
   }
   if (!o.answers) throw new ContractError("refused", `${o.computer} takes no signed answers`);
+  const line = o.answer.card.fields.reason, render = cardOf(line?.type === "text" && line.text === REVIEWER_SILENT)!;
   // Too old to take: checked before the signature, so a stale answer never claims its card id.
   if (!answerFresh(o.answer, o.now)) {
-    throw needsAnswer(cardComputer, o.method, o.params, o.answers.render, `that answer is too old; ${o.computer} needs a new one`);
+    throw needsAnswer(cardComputer, o.method, o.params, render, `that answer is too old; ${o.computer} needs a new one`);
   }
   // Each end checks the one answer as itself: for `tree.transfer` its card binds both computers (`bindsComputer`).
-  const verdict = await verifySignedAnswer(o.answer, { self: o.computer, method: o.method, params: o.params, now: o.now, sha256, ...o.answers });
+  const verdict = await verifySignedAnswer(o.answer, { self: o.computer, method: o.method, params: o.params, now: o.now, sha256, ...o.answers, render });
   // An answer spent already, or too old, is the user's real answer to an earlier try: the card goes back to them
   // (#177's review), and the caller asks again. Anything else is refused outright.
   if (verdict === "used" || verdict === "bad-time") {
-    throw needsAnswer(cardComputer, o.method, o.params, o.answers.render, `that answer was ${verdict === "used" ? "used already" : "too old"}; ${o.computer} needs a new one`);
+    throw needsAnswer(cardComputer, o.method, o.params, render, `that answer was ${verdict === "used" ? "used already" : "too old"}; ${o.computer} needs a new one`);
   }
   // A program key that changed on the answering computer (its app reinstalled): not a silent failure (lane XC).
   if (verdict === "replaced-key") {

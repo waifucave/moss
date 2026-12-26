@@ -1,7 +1,10 @@
 # Device preview (plugin `preview`)
 
-A booted iOS Simulator's screen in a panel beside a code session, drawn at its own size in points, scaled down uniformly to fit. A click is a tap, a drag a swipe, and
-typing on the screen is sent to the device. Boot, install and launch go through `xcrun simctl`.
+You and your agents can start an iOS Simulator, see its screen beside a coding session, and tap and type in it. It needs Xcode on this Mac.
+
+The screen is in a panel, drawn at its own size in points, scaled down uniformly to fit. A click is a tap, a drag a swipe, and
+typing on the screen is sent to the device. Boot, install and launch go through `xcrun simctl`. The picture turns with the screen, and an agent's touch is
+marked where it is.
 
 - The tool is baguette 0.5.9 (Apache-2.0, https://github.com/tddworks/baguette), a plugin download pinned by SHA-256 in `moss.json`.
   MOSS Code on Apple silicon carries the pinned release archive in Contents/Resources/preview. The engine
@@ -15,7 +18,8 @@ typing on the screen is sent to the device. Boot, install and launch go through 
   baguette file the one-shot commands run through `outside.programs`, so the OK card names it in both places. A spawn the engine refuses
   is shown to the person in its own words.
 - The panel requests native resolution (`--scale 1`, an integer divisor). It decodes H.264 with WebCodecs and draws nothing until a key frame has arrived.
-- The tests use a fake tool of ours (`test/fake-tool.ts`); nothing starts a Simulator or baguette.
+- The tests use a fake tool of ours (`test/fake-tool.ts`); nothing starts a Simulator or baguette. The real check is
+  `scripts/acceptance/simulator-real.ts`, on CI's Mac only.
 
 ## Latency budget (a tap to a visible change)
 
@@ -38,6 +42,23 @@ above the two-second exit-status wait. A stopped device returns to the start but
 The panel gives devices it started 30 seconds after close before shutdown. Reopening cancels this timer.
 A device already running is left alone unless the person presses Shut down. A second panel cannot take over a live stream.
 
-The macOS preview server offers coding agents PreviewDevices, PreviewBoot, PreviewInstall, PreviewLaunch,
-PreviewScreenshot, PreviewTap, PreviewSwipe, PreviewType and PreviewKey. Use screenshot pixels and the returned
-frame dimensions for taps and swipes. The session that boots a device owns it until it ends or is archived.
+## What agents get
+
+One tool, `Simulator`, on demand, with its verb in `do` (`host/tools.ts` has the fields, `host/simulator.ts` what they do):
+
+- **The screen as text.** `read` gives a line an element: kind, name, value, place and states, from baguette's `describe_ui`. What is hidden, off the
+  screen or said twice is left out. Places are points of the screen as it is seen, turned with it; the way back to the panel's own points is
+  `host/screen.ts`'s.
+- **Taps by name.** The name has to fit exactly one element, in our own search; else the answer says which there are. baguette would also take a part of a
+  name, and press without a finger. A tap is always a touch, so the panel can show where it was (`preview.agent`).
+- **At rest.** With `then`, the answer carries the screen once two equal readings lie 0.6 s apart: a page that slides in looks finished before it is.
+- **Whose simulator.** A session keeps the one it uses for 10 minutes after its last call. Another session is told so and may take it on purpose.
+- **One lasting `baguette input` for each simulator in use,** two at a time (a manifest may name four processes; the panel has the other two). It ends with
+  its session, or 5 minutes after its last use.
+- **Pictures** are one pixel to a point and turned as the screen is (`sips`), so a place in the picture is a place the tool takes.
+
+With Xcode 27, Apple's Device Hub can take a simulator's input over: touches are then reported as sent and never arrive. baguette's repair restarts the
+home screen and ends every app, so it runs only right after a start of our own; on a simulator that ran before, the answer says it.
+
+The session that starts a simulator owns it until it ends or is archived. The real simulator's check is `scripts/acceptance/simulator-real.ts`, on
+GitHub's Macs only (`only=preview-device`).

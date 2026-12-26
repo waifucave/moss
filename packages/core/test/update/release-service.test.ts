@@ -50,9 +50,10 @@ function setup(o: { engine?: string; platform?: NodeJS.Platform; check?: (p: str
   let turns = 0, agents = 0;
   gate.register({ name: "turns", count: () => turns });
   gate.register({ name: "agents", count: () => agents });
-  // The bots' own turns are a source of their own (bots/wiring.ts `bot-turns`).
+  // The bots' turns and the coding agents' are sources of their own (bots/wiring.ts `bot-turns`, `agent-turns`): `botTurns` of them, one an agent's.
   let botTurns = 0;
-  gate.register({ name: "bot-turns", count: () => botTurns });
+  gate.register({ name: "bot-turns", count: () => Math.max(0, botTurns - 1) });
+  gate.register({ name: "agent-turns", count: () => Math.min(1, botTurns) });
   const events: ReleaseEventBody[] = [];
   const calls: string[] = [];
   const host = { stop: (r: string) => calls.push(`host.stop:${r}`), boot: async () => { calls.push("host.boot"); } };
@@ -88,7 +89,7 @@ describe("release.bring", () => {
     expect(t.gate.committed).toBe(true);
   });
 
-  test("a bot's turn is a running turn to the wait's words (the `bot-turns` source), added to the sessions'", async () => {
+  test("a bot's turn and a coding agent's are running turns to the wait's words (the `bot-turns` and `agent-turns` sources), added to the sessions'", async () => {
     const t = setup();
     const dir = t.app("1.1.0");
     t.setBusy(1, 0, 2);

@@ -107,3 +107,29 @@ export function checkTicks(cardChildren: unknown, kind: "approve" | "deny", tick
   }
   return { ok: true, ticks };
 }
+
+/** What the person has ticked on the cards that still wait, by card, in the memory of the program that draws them. A card's page is drawn anew each
+ *  time the window takes the card back (the person looked at another app, or at another page), and a box they unticked stays so. A card with
+ *  other contents (its hash) starts from the engine's own ticks. */
+export class KeptTicks {
+  readonly #kept = new Map<string, { hash: string; ids: ReadonlySet<string> }>();
+
+  /** The boxes ticked on the card's page now, all of them. A list the card can't have (`checkTicks`) changes nothing. */
+  keep(card: { id: string; hash: string; children?: unknown }, ids: readonly string[]): boolean {
+    if (!checkTicks(card.children, "approve", ids).ok) return false;
+    this.#kept.set(card.id, { hash: card.hash, ids: new Set(ids) });
+    return true;
+  }
+
+  /** The card's boxes as they are drawn: the engine's own, ticked as the person left them. */
+  of<C extends { id: string; checked: boolean }>(card: { id: string; hash: string; children?: readonly C[] }): readonly C[] | undefined {
+    const kept = this.#kept.get(card.id);
+    if (kept === undefined || kept.hash !== card.hash) return card.children;
+    return card.children?.map((c) => ({ ...c, checked: kept.ids.has(c.id) }));
+  }
+
+  /** The card waits no more. */
+  forget(id: string): void {
+    this.#kept.delete(id);
+  }
+}

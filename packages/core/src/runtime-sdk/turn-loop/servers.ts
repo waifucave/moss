@@ -11,6 +11,7 @@
 //   A tool the manifest marks `preload` is loaded up front; the rest are on-demand, found through `Glossary`.
 // * The runtime's own copies of these names (`TaskStop`, `SendMessage`, `ListAgents`, `Agent`) are never offered to a
 //   bot's session (driver.ts leaves them out of `tools`), so the plain names never collide.
+import { pageResult, type PageResult } from "../../mcp-apps/bridge";
 import type { Caller, Level } from "@waifucave/moss-protocol";
 import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
 import { isContractError } from "../../contracts/common";
@@ -93,12 +94,14 @@ export interface BotMcpServer {
   /** The computers it runs on, for a local server. */
   computers?: readonly string[];
   reachable?: boolean;
+  /** Home has it too (`PluginMcp.remoteOnly`): one of the person's own apps, here for the other computers that have it. */
+  home?: true;
 }
 
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
 export interface McpRunner {
   /** `at`: the computer a local server's call runs on (`McpCallContext.at`): an attached session names it itself. */
-  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level; at?: string; inlineImages?: boolean }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
+  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level; at?: string; inlineImages?: boolean; /** Who asks can be shown a tool's page, now (`McpCallContext.pages`). */ pages?: boolean }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown; _meta?: unknown }; computer: string }>;
 }
 
 function text(t: string, isError: boolean): { content: unknown[]; isError: boolean } {
@@ -195,7 +198,7 @@ export function routedMcpServer(o: {
   displays?: { put(callId: string, result: { isError?: unknown; structuredContent?: unknown }): void; drop(callId: string): void };
   /** MCP Apps: a call that succeeded, by call id, with the tool and its input, so a tool that names a page can be bound to
    *  its page (`mcp-apps/`); a call that failed or was cancelled is dropped. */
-  apps?: { put(callId: string, call: { tool: string; input: Record<string, unknown>; result: { content: unknown[]; isError?: boolean } }): void; drop(callId: string): void };
+  apps?: { put(callId: string, call: { tool: string; input: Record<string, unknown>; result: PageResult }): void; drop(callId: string): void };
 }): McpSdkServerConfigWithInstance {
   const { server } = o;
   const names = new Set(server.tools.map((t) => t.name));
@@ -230,7 +233,7 @@ export function routedMcpServer(o: {
         else {
           o.displays?.put(callId, result);
           if (result.isError === true) o.apps?.drop(callId);
-          else o.apps?.put(callId, { tool: name, input: args as Record<string, unknown>, result: { content: result.content } });
+          else o.apps?.put(callId, { tool: name, input: args as Record<string, unknown>, result: pageResult(result.content, false, result) });
         }
         return { content: Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }], isError: result.isError === true };
       } catch (err) {

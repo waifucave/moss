@@ -8,6 +8,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   // The core root
   "moss.core.root.empty": "Nothing fills this window. A shell plugin may have been turned off or removed.",
   "moss.core.root.starting": "Starting MOSS…",
+  "moss.core.root.away": "MOSS stopped and is starting again. What you see here may be out of date.",
   "moss.core.root.down": "MOSS's background service hasn't started. MOSS Code keeps trying; if this stays, quit MOSS Code and open it again, or restart the computer.",
   // One release for everything (spec §3.1): what the app says while it is behind or ahead of the engine
   "moss.core.release.checking": "MOSS Code is on an older release than MOSS's background service. Looking for its update (release {needs})…",

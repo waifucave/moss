@@ -108,11 +108,14 @@ export interface AgentsOptions {
   /** The bot's own shell write roots for a conversation at a level, as its sandbox draws them now, with its
    *  RequestAccess grants (the conversation's and its kept ones): a bot's agent whose root they cover runs its commands
    *  with no card (the manager's `childCommandsHeld`); without it every command of a bot's agent asks on a card. */
+  /** What a new coding session shows of its work (the manager's `transcript`). */
+  transcript?: () => "short" | "all" | undefined;
   botWriteRoots?: (conversation: string | undefined, bot: string, level: Level | undefined) => readonly string[];
   /** What an agent here offers to start with (`agent.options`), for a bot on another environment that means this one. */
   startOptions?: AgentManagerOptions["startOptions"];
   outputStyles?: AgentManagerOptions["outputStyles"];
   contextWindowOf?: AgentManagerOptions["contextWindowOf"];
+  openPage?: AgentManagerOptions["openPage"];
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each call: an agent's permission requests meet
    *  `tool.before` (the manager), and an in-process delegation's tool calls run them in its runtime. */
   hooks?: HookSource;
@@ -134,6 +137,8 @@ export interface AgentsOptions {
   glossary?: AgentManagerOptions["glossary"];
   /** A computer's level, for the read-only mode of an agent that acts without asking; read-only when unknown. */
   levelOf?: (computer: string) => Level | undefined;
+  /** Where a session's finished plan is put to the person (`AgentManagerOptions.plans`). */
+  plans?: import("./manager").AgentManagerOptions["plans"];
   /** The person's stored `computers.mode`, live (`AgentManagerOptions.shellMode`). */
   shellMode?: () => string | undefined;
   /** This computer's judgement of a harness transfer's reads and writes on this disk (`AgentManagerOptions.judgeHere`). */
@@ -148,7 +153,7 @@ export interface AgentsOptions {
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules" | "questions" | "routing" | "chatFiles">;
+  mossCode?: Pick<MossCodeDeps, "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "openHere" | "readRules" | "questions" | "routing" | "chatFiles">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -167,6 +172,8 @@ export interface AgentsOptions {
   turnStarted?: AgentManagerOptions["turnStarted"];
   /** The device line due before a user's message (the manager's `deviceLine`). */
   deviceLine?: AgentManagerOptions["deviceLine"];
+  /** What a session's pages told its agent (the manager's `pageContext`). */
+  pageContext?: AgentManagerOptions["pageContext"];
   /** An agent's own notice to the person (the manager's `tellPerson`). */
   tellPerson?: AgentManagerOptions["tellPerson"];
   /** The terminal tabs beside a session (the manager's `terminals`). */
@@ -274,14 +281,18 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.startOptions ? { startOptions: o.startOptions } : {}),
     ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
     ...(o.contextWindowOf ? { contextWindowOf: o.contextWindowOf } : {}),
+    ...(o.openPage ? { openPage: o.openPage } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
+    ...(o.plans ? { plans: o.plans } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),
     ...(o.pause ? { pause: o.pause } : {}),
+    ...(o.transcript ? { transcript: o.transcript } : {}),
     ...(o.botWriteRoots ? { childCommandsHeld: (c: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => grantsCover(o.botWriteRoots!(c.parent, c.bot, c.level), c.rootPath, botChildHomes.os) } : {}),
     childRunsLater: (c, path) => botChildRunsLater(c.fence, { ...botChildHomes, root: c.rootPath, level: c.level }, path),
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
+    ...(o.pageContext ? { pageContext: o.pageContext } : {}),
     ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
     ...(o.sessionCalls ? { sessionCalls: o.sessionCalls } : {}),
     ...(o.sessionStart ? { sessionStart: o.sessionStart } : {}),
@@ -325,6 +336,8 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     admissions: c.bundled ? ADMISSIONS : {},
     ...(c.bundled && c.id in place ? { place: place[c.id as keyof typeof place] } : {}),
     ...(c.file.readOnlyMode ? { readOnlyMode: c.file.readOnlyMode } : {}),
+    ...(c.file.levelModes ? { levelModes: c.file.levelModes } : {}),
+    ...(o.log ? { log: o.log } : {}),
     ...(c.modelList ? { modelList: c.modelList } : {}),
     ...(c.savedSessions ? { savedSessions: c.savedSessions } : {}),
     ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBunForStart(o.home) } : {}),

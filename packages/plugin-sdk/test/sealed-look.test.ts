@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { PAGE_CSS, ROWS_STYLE, SIZE_SCRIPT, TITLED_STYLE, commandLineHtml, commandLinesHtml, esc, sealedEscape, sealedPage, shellLinesHtml, tokenCss } from "../src/sealed-look";
+import { CUT_LOOK, PAGE_CSS, ROWS_STYLE, SIZE_SCRIPT, TITLED_STYLE, commandInOneLineHtml, commandLineHtml, commandLinesHtml, esc, sealedEscape, sealedPage, shellLinesHtml, tokenCss } from "../src/sealed-look";
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -68,6 +68,15 @@ describe("a command on a card", () => {
     expect(rows.split(">$</span>").length - 1).toBe(1);
     expect(commandLinesHtml(["a\nb", "c"])).toEqual([commandLineHtml("a\nb"), commandLineHtml("c")]);
   });
+  test("several lines on one: where a line ends is drawn, never a letter whose font a computer may have to fetch first", () => {
+    const html = commandInOneLineHtml("cd app\nbun test");
+    expect(html.match(/<svg /g)).toHaveLength(1);
+    expect(html).toContain('aria-label="new line"');
+    expect(plain(html.replace(/<svg.*?<\/svg>/g, "|"))).toBe("cd app|bun test");
+    expect(commandInOneLineHtml("ls")).toBe(commandLineHtml("ls"));
+    expect(html + CUT_LOOK).not.toMatch(/[\u2190-\u23ff]|\\2[13]/i);
+  });
+
   test("a command's word, a string and a variable are told apart", () => {
     const html = commandLineHtml(`git commit -m "one" $NAME`);
     expect(html).toContain('<span data-code="call">git</span>');

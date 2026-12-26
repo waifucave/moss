@@ -56,6 +56,11 @@ public struct AppLaunch {
             case "connectHistory": l.scenario = .connectHistory
             case "connectService": l.scenario = .connectService
             case "connectSetUp": l.scenario = .connectSetUp
+            case "connectToken": l.scenario = .connectToken
+            case "connectTokenKept": l.scenario = .connectTokenKept
+            case "connectThere": l.scenario = .connectThere
+            case "settingsWait": l.scenario = .settingsWait
+            case "settingsOff": l.scenario = .settingsOff
             case "connectAll": l.scenario = .connectAll
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
@@ -84,13 +89,17 @@ public struct AppLaunch {
             case "projects": l.scenario = .projects
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
+            case "nested": l.scenario = .nested
             case "chats": l.scenario = .chats
             case "chatVersions": l.scenario = .chatVersions
+            case "branches": l.scenario = .branches
             case "heldCard": l.scenario = .heldCard
             case "cardAway": l.scenario = .cardAway
             case "answerThere": l.scenario = .answerThere
             case "newReplies": l.scenario = .newReplies
             case "newRepliesDone": l.scenario = .newRepliesDone
+            case "codeQuestionsOver": l.scenario = .codeQuestionsOver
+            case "codePlan": l.scenario = .codePlan
             case "messageBox": l.scenario = .messageBox
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
@@ -450,6 +459,7 @@ public struct MossRoot: View {
         keys.search = { railOpen = false; showSearch = true }
         keys.settings = { railOpen = false; showSettings = true }
         if sideOpen { keys.close = { if sideFull { sideFull = false } else { sideOpen = false } } } else if railOpen { keys.close = { railOpen = false } }
+        else if let threads = AttachedKeyboard.shared.threads, threads.openThread != nil { keys.close = { threads.closeThread() } }
         return keys
     }
 
@@ -464,7 +474,7 @@ public struct MossRoot: View {
     private func sideStrip(_ host: PairedComputer) -> DockedSide? {
         guard let bot = bots.rows.first(where: { $0.id == selectedID })?.bot else { return nil }
         return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry), full: sideFull && sideEntry != nil,
-                          view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, entry: $sideEntry, file: $sideFile, full: $sideFull, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
+                          view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, drafts: drafts, entry: $sideEntry, file: $sideFile, full: $sideFull, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
     }
 
     private func botPage(_ host: PairedComputer) -> some View {
@@ -566,6 +576,7 @@ public struct MossRoot: View {
                     environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
+                .modifier(OpensSetUp(cards: cards, client: client, app: .moss, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
@@ -581,7 +592,8 @@ public struct MossRoot: View {
                     .onDisappear { settingsAt = nil }
                 }
                 .sheet(isPresented: $showCards) {
-                    NotificationsSheet(cards: cards, notices: notices, bot: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } } }, onDone: { showCards = false })
+                    NotificationsSheet(cards: cards, notices: notices, bot: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } } },
+                                       session: { await ConversationModel.ofSession($0, client: client, hostID: paired.id, draftStore: drafts) }, onDone: { showCards = false })
                 }
                 .sheet(isPresented: $showNewBot) {
                     NewBotSheet(model: newBot, computer: paired.name, onCreated: { bot in
@@ -705,6 +717,8 @@ public struct MossCodeRoot: View {
     @State private var pairing: PairingModel
     @State private var settings: SettingsModel
     @State private var paired: PairedComputer?
+    /// The page of Settings a yes on a card leads to.
+    @State private var settingsAt: String?
     @State private var showSettings: Bool
     @State private var showNew: Bool
     @State private var showNewProject = false
@@ -789,6 +803,7 @@ public struct MossCodeRoot: View {
             #if DEBUG
             // As the list gives it: how far the person has seen it.
             if [FakeEngineClient.Scenario.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = SampleData.newRepliesSeen }
+            if launch.scenario == .codePlan { s.level = "plan:ask-risky" }
             #endif
             _path = State(initialValue: [s])
             tabBar.show(s.id)
@@ -913,6 +928,13 @@ public struct MossCodeRoot: View {
         openRow(row)
     }
 
+    /// From a coding agent's card in "Needs you": its session is on show, and the list is away.
+    private func openCardSession(_ id: String) async -> Bool {
+        guard let row = (real ? sessions.sessions : Fake.sessions).first(where: { $0.id == id }) else { return false }
+        showCards = false
+        openRow(row)
+        return true
+    }
     private func openRow(_ row: SessionRow) {
         path = [row]
         tab = .home
@@ -1113,7 +1135,9 @@ public struct MossCodeRoot: View {
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? "A session" }, onDone: { showCards = false })
+                        .environment(\.openCardSession, openCardSession)
                 }
+                .modifier(OpensSetUp(cards: cards, client: client, app: .code, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
@@ -1124,6 +1148,8 @@ public struct MossCodeRoot: View {
                         onUnpaired: { switchToHost(nil) },
                         onDone: { showSettings = false }
                     )
+                    .environment(\.settingsOpensAt, settingsAt ?? launch.settingsTab)
+                    .onDisappear { settingsAt = nil }
                 }
                 .sheet(isPresented: $showNewProject) {
                     ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in
@@ -1242,3 +1268,35 @@ public struct MossCodeRoot: View {
     }
 }
 
+/// A yes to "Set up GitHub?" opens that connector's page, where its steps and fields are: in Settings, or by itself for one of another environment. The
+/// sheet the card was in goes first.
+private struct OpensSetUp: ViewModifier {
+    let cards: CardsModel
+    let client: EngineClient
+    let app: PhoneApp
+    @Binding var others: Bool
+    /// For pictures (Debug): `there|Laptop|moss/github`.
+    var asked: String?
+    let open: (String) -> Void
+    @State private var there: SetUpPlace?
+    func body(content: Content) -> some View {
+        content.onChange(of: cards.setUpAsked) { _, place in
+            guard let place else { return }
+            cards.setUpOpened()
+            let wait = others
+            others = false
+            Task {
+                // One sheet leaves before the next comes.
+                if wait { try? await Task.sleep(for: .milliseconds(600)) }
+                if place.there == nil { open("plugins|" + place.plugin) } else { there = place }
+            }
+        }
+        .sheet(item: $there) { place in SetUpThereSheet(client: client, app: app, place: place, onDone: { there = nil }) }
+        #if DEBUG
+        .onAppear {
+            let part = asked?.split(separator: "|").map(String.init) ?? []
+            if part.count == 3, part[0] == "there" { there = SetUpPlace(plugin: part[2], there: part[1]) }
+        }
+        #endif
+    }
+}

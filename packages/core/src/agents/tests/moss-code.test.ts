@@ -5,15 +5,17 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { query as sdkQuery, type CanUseTool, type ContextUsage, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { BOT_SANDBOX } from "../../runtime-sdk/turn-loop/driver";
 import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
+import { sentOffNow } from "../../approvals/sent-off";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { darwinTest } from "../../../test/helpers/darwin-only";
 import { botChildFor } from "../bot-child";
+import { MAX_OPEN_ASKS } from "../acp/session";
 import { MOSS_CODE_ID, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { IN_PROCESS_BACKEND_ID, inProcessAgentBackend } from "../../runtime-sdk/turn-loop/subagent-backend";
 import { AgentManager, BridgeTokens, bridgeCommand, StallWatchdog } from "../index";
@@ -58,7 +60,16 @@ function baseOptionsFor(home: string, spawn: SpawnClaudeCodeProcess) {
   };
 }
 
-function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
+/** A session that has a sandbox: at Ask, the level that keeps one here (`fence/open-level.ts`). */
+const SANDBOXED: WorldOptions = { level: "ask", childCommandsHeld: () => true };
+/** The person allows whatever its agents ask. */
+const allowing = (w: World): World => {
+  const real = w.approvals.request.bind(w.approvals);
+  (w.approvals as { request: typeof real }).request = async (r, o) => (r.kind === "agent-permission" ? { allowed: true, by: "card" } : real(r, o));
+  return w;
+};
+
+function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; many?: MossCodeDeps["many"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
   let w!: World;
   w = new World({
     ...o,
@@ -73,6 +84,10 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
       pause: o.pause ?? { mayAct: () => true },
       ...(o.query ? { query: o.query } : {}),
       ...(o.execTool ? { execTool: o.execTool } : {}),
+      ...(o.many ? { many: o.many, tasks: {
+        started: (id: string, task: string, info: never) => (w.host as unknown as DurableSessionHost).taskStarted(id, task, info),
+        ended: (id: string, task: string, failed?: boolean) => (w.host as unknown as DurableSessionHost).taskEnded(id, task, failed), gone: () => {},
+      } } : {}),
       ...(o.windowsShell ? { windowsShell: o.windowsShell } : {}),
     })],
   });
@@ -147,6 +162,29 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(s.opened).toEqual([undefined, 0.667, 0.967, undefined]);
   });
 
+  test("many agents is the person's to turn on for a session: from the next turn on, kept with it, and off again", async () => {
+    const opened: boolean[] = [];
+    const w = make(spawn, { durableHost: true, many: { atOnce: () => 6, planPercent: async () => undefined }, query: (args) => { opened.push(JSON.stringify(args.options.systemPrompt ?? "").includes("# Many agents")); return sdkQuery(args); } });
+    const { sessionId } = await w.manager.start({
+      caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL,
+    });
+    const ended = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended").length;
+    await waitFor(() => ended() === 1, "first turn");
+    const say = async () => {
+      const n = ended() + 1;
+      await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+      await waitFor(() => ended() === n, "its turn");
+    };
+    expect((await w.manager.offers(sessionId)).manyAgents).toMatchObject({ on: false, atOnce: 6 });
+    await w.manager.setManyAgents(sessionId, true);
+    await say();
+    expect([(await w.manager.offers(sessionId)).manyAgents?.on, readAgentRecord(w.mossHome, sessionId)?.manyAgents]).toEqual([true, true]);
+    await w.manager.setManyAgents(sessionId, false);
+    await say();
+    expect([opened, readAgentRecord(w.mossHome, sessionId)?.manyAgents]).toEqual([[false, true, false], undefined]);
+  });
+
   test("a share of the window chosen before sizes were still counts, as the size it meant; with a smaller model it is that one's whole window", async () => {
     let window = 1_000_000;
     const s = await sizes(() => window, undefined, false);
@@ -194,13 +232,14 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   });
 
   async function pluginChild(role: "session" | "lead" | "member") {
-    const judged: string[] = [];
+    const judged: string[] = [], by: (string | undefined)[] = [];
     const table = new InvocationTable();
     const tools = agentPluginTools({
       registry: { get: () => undefined, list: () => [], entries: () => [], points: () => [] } as never,
       servers: () => [{ server: "charts", plugin: "charts", tools: ["Start", "Lookup"].map((name) => ({ name, inputSchema: { type: "object" as const }, load: "preload" as const })) }],
-      judge: async (_s, _ctx, c) => { judged.push(c.served); return { allowed: true, input: c.input }; },
+      judge: async (s, _ctx, c) => { judged.push(c.served); by.push(sentOffNow(s.id)); return { allowed: true, input: c.input }; },
       runner: { run: async (server, tool, _input, c) => {
+        by.push(sentOffNow(c.session!));
         const id = crypto.randomUUID();
         const close = table.open(id, { pluginId: "charts", server, tool, caller: c.as });
         try {
@@ -229,6 +268,8 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const wake = await waitFor(() => w.host.history(r.sessionId).flatMap((record) =>
       record.type === "input" && record.input.from === "task" ? [record.input] : [])[0], "the child's notification");
     expect(judged).toEqual(["mcp__charts__Start", "mcp__charts__Lookup"]);
+    // Judged and run, the first call is the session's own, the second its child's.
+    expect(by).toEqual([undefined, undefined, wake.task, wake.task]);
     expect(wake.status).toBe("completed");
     expect(wake.text).toContain("recorded chart");
     expect(wake.text).toContain(wake.task + ".md");
@@ -458,6 +499,49 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const result = events.find((e) => e.type === "tool_result" && e["callId"] === call["callId"])!;
     expect(w.host.get(JSON.parse(String(result["output"])).member)).toMatchObject({ title: "Review" });
   });
+  /** A session with many agents on, that sends off one writer for each of `files`, `together` or one after the other. */
+  async function writers(level: "ask" | "read-only", files: readonly string[], together: boolean) {
+    const w = make(spawn, { durableHost: true, level, many: { atOnce: () => 20, planPercent: async () => undefined } });
+    const paths = files.map((f) => join(w.project, f));
+    const agents = paths.map((f) => `agent(${JSON.stringify(`CALL Write ${JSON.stringify({ file_path: f, content: "ok" })}`)})`);
+    const script = `export const meta = { name: "writers", description: "a file each" };\nreturn ${together ? `await parallel([${agents.map((x) => `() => ${x}`).join(", ")}])` : `[${agents.map((x) => `await ${x}`).join(", ")}]`};`;
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL });
+    await waitFor(() => w.host.history(sessionId).some((r) => r.type === "turn_ended"), "the first turn");
+    await w.manager.setManyAgents(sessionId, true);
+    await w.host.sendUser(sessionId, { text: `CALL Workflow ${JSON.stringify({ script })}`, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    const answer = async (kind: "approve" | "deny") => {
+      const card = await waitFor(() => w.approvals.cards()[0], `the card to ${kind}`);
+      expect(card.session).toBe(sessionId);
+      const frame = w.approvals.frameChannel(card.id)!;
+      expect(await w.approvals.answer(card.id, { optionId: card.options.find((o) => o.kind === kind)!.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" })).toBe("accepted");
+    };
+    const over = () => waitFor(() => (w.host as unknown as DurableSessionHost).tasks.list(sessionId).some((t) => t.many !== undefined && t.endedAt !== undefined), "the end of them all");
+    return { w, answer, over, written: () => paths.filter((f) => existsSync(f)).length };
+  }
+
+  // The owner's condition for "Many agents": the level of the session holds for each of them.
+  test.skipIf(process.platform === "win32")("each of many agents acts at the session's own level, also when the turn that sent them is over: a write is made on the yes and not on the no, and at read-only none is", async () => {
+    const asks = await writers("ask", ["one.txt", "two.txt"], false);
+    await asks.answer("approve");
+    await waitFor(() => asks.written() === 1, "the first file");
+    await asks.answer("deny");
+    await asks.over();
+    expect([asks.written(), asks.w.approvals.cards()]).toEqual([1, []]);
+    await asks.w.close();
+    const reads = await writers("read-only", ["one.txt"], false);
+    await reads.over();
+    expect([reads.written(), reads.w.approvals.cards()]).toEqual([0, []]);
+  });
+
+  test.skipIf(process.platform === "win32")("many agents that ask at once wait for their place among the open cards, and none is refused for it", async () => {
+    const files = Array.from({ length: MAX_OPEN_ASKS + 3 }, (_, i) => `${i}.txt`);
+    const s = await writers("ask", files, true);
+    let most = 0;
+    for (const _ of files) { most = Math.max(most, s.w.approvals.cards().length); await s.answer("approve"); }
+    await s.over();
+    expect([s.written(), most <= MAX_OPEN_ASKS]).toEqual([files.length, true]);
+  });
+
   test("a delegation runs in its root; a write asks through ACP and the level; the bot gets the report", async () => {
     const w = make(spawn);
     const file = join(w.project, "fixed.txt");
@@ -542,13 +626,13 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   // macOS only: the agent's Bash runs in the runtime's sandbox, which is Seatbelt today; elsewhere no background shell
   // starts to stop (lane C's fence brings Linux and Windows).
   // macOS only, as for every sandboxed command here (Seatbelt today).
-  darwinTest("its commands never run outside the sandbox: asking for dangerouslyDisableSandbox doesn't, at the level that allows every command", async () => {
-    const w = make(spawn);
+  darwinTest("its commands never run outside the sandbox: asking for dangerouslyDisableSandbox doesn't, below fully automatic", async () => {
+    const w = allowing(make(spawn, SANDBOXED));
     writeFileSync(join(w.mossHome, "secret.txt"), "TOPSECRET");
     const leak = (n: number) => join(w.project, `leak${n}.txt`);
     const probe = (n: number) => `cat "$(dirname "$PWD")/.clo""ver/secret.txt" > ${JSON.stringify(leak(n))} 2>&1; true`;
     await w.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "automatic" },
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "ask" },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Probe", model: MODEL,
       prompt: [`CALL Bash ${JSON.stringify({ command: probe(1) })}`, `CALL Bash ${JSON.stringify({ command: probe(2), dangerouslyDisableSandbox: true })}`].join("\n"),
     });
@@ -557,13 +641,13 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   }, 60_000);
 
   darwinTest("its commands can't reach launchd: launchctl and open fail inside the sandbox (no job, no app)", async () => {
-    const w = make(spawn);
+    const w = allowing(make(spawn, SANDBOXED));
     const lc = join(w.project, "launchctl.txt");
     const op = join(w.project, "open.txt");
     // A read-only launchctl, and an open of an app that doesn't exist: nothing could start even outside the sandbox.
     const cmd = `launchctl print gui/$(id -u) > /dev/null 2>&1; echo $? > ${JSON.stringify(lc)}; /usr/bin/open -b com.waifucave.moss.core.no-such-app > ${JSON.stringify(op)} 2>&1; echo "exit $?" >> ${JSON.stringify(op)}`;
     await w.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "automatic" },
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "ask" },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "launchd", model: MODEL, prompt: `CALL Bash ${JSON.stringify({ command: cmd })}`,
     });
     await waitFor(() => notification(w), "the turn's end");
@@ -626,7 +710,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(view.backends[0]).toMatchObject({ id: IN_PROCESS_BACKEND_ID, name: "MOSS subagent (in-process)", userStartable: false });
   });
   test("the MOSS home is out of its reach: a direct Read, a Read through a link from the root, and Bash cat of what it holds are denied", async () => {
-    const w = make(spawn);
+    const w = make(spawn, SANDBOXED);
     const MARK = "MEMORY.md: the-bot-remembers-a-secret";
     const files = [
       join(w.mossHome, "transcripts", "beta", "s_beta.jsonl"),
@@ -691,7 +775,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const asked: { sessionId: string; root: string; sandbox: () => unknown }[] = [];
     const ran: unknown[] = [];
     const tool = (name: string) => ({ name, description: name, inputSchema: { type: "object" }, run: async (i: unknown) => { ran.push(i); return { text: `${name}: fenced`, isError: false }; } });
-    const w = make(spawn, { query: fakeQuery, windowsShell: (o) => { asked.push(o); return [tool("Bash"), tool("PowerShell")]; } });
+    const w = make(spawn, { ...SANDBOXED, query: fakeQuery, windowsShell: (o) => { asked.push(o); return [tool("Bash"), tool("PowerShell")]; } });
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Shell", prompt: "hi", model: MODEL });
     await waitFor(() => notification(w), "the task notification");
     // The runtime's own are not offered; the core's are, under their plain names, from the core's in-process server.
@@ -723,7 +807,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
       }
       return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
     }) as unknown as MossCodeDeps["query"];
-    const w = make(spawn, { durableHost: true, query: fakeQuery, sandboxReady: () => true, windowsShell: (o) => { shell = o.sandbox; return []; }, memoryFolder: (home) => join(home, "projects", "a-key", "memory") });
+    const w = make(spawn, { ...SANDBOXED, durableHost: true, query: fakeQuery, sandboxReady: () => true, windowsShell: (o) => { shell = o.sandbox; return []; }, memoryFolder: (home) => join(home, "projects", "a-key", "memory") });
     mkdirSync(join(w.userHome, "beside"), { recursive: true });
     const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL });
     const turns = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended").length;
@@ -742,6 +826,13 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
     await waitFor(() => turns() === 2, "second turn");
     expect(same().roots.map((p) => basename(p!))).toEqual(["project1", "beside"]);
+    // At fully automatic neither has a sandbox (macOS and Linux), from the next turn on; and back.
+    for (const [n, level] of [[3, "automatic"], [4, "ask"]] as const) {
+      await w.manager.setLevel(sessionId, level);
+      await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+      await waitFor(() => turns() === n, `turn ${n}`);
+      expect([level, same().settings!.enabled]).toEqual([level, level === "ask" || process.platform === "win32"]);
+    }
   });
 
   test("on Windows a read-only command of its fenced Bash or PowerShell runs with no ACP request, only while the fence is set up; a writing one and a hostile one ask (lane WS9)", async () => {
@@ -758,8 +849,9 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     let ready = true;
     // The bot holds its agent's root, so a command it is asked about isn't carded every time.
     const w = make(spawn, { query: fakeQuery, sandboxReady: () => ready, windowsShell: () => [tool("Bash"), tool("PowerShell")], childCommandsHeld: () => true });
-    // At the widest level, so each request MOSS is asked answers at once: what is counted is whether it was asked.
-    w.changeLevel("automatic");
+    // At ask, whose commands have the fence; each request MOSS is asked is answered no at once: what is counted is whether it was asked.
+    w.changeLevel("ask");
+    (w.approvals as { request: unknown }).request = async () => ({ allowed: false, by: "card" });
     const r = await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Shell", prompt: "hi", model: MODEL });
     await waitFor(() => notification(w), "the task notification");
     const asked = () => (readFileSync(join(w.mossHome, r.transcript), "utf8").match(/session\/request_permission/g) ?? []).length;
@@ -818,6 +910,15 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(n.text ?? "").toMatch(/macOS-only for now|isn't set up on this computer yet|in a sandbox.*bubblewrap/);
   });
 
+  test("where this environment's level has no sandbox, a coding session and a subagent need none set up; at the other levels both say it is missing", async () => {
+    let open = true;
+    const deps = { home: tmpdir(), defaultModel: () => MODEL, sandboxReady: () => false, openHere: () => open };
+    const both = [new MossCodeBackend({ ...deps, clock: { now: () => 0 } as never } as never), inProcessAgentBackend({ ...deps, spawn, pauseGateFor: () => ({ mayAct: () => true }) })];
+    expect(await Promise.all(both.map(async (b) => (await b.detect()).installed))).toEqual([true, true]);
+    open = false;
+    expect(await Promise.all(both.map(async (b) => { const d = await b.detect(); return [d.installed, d.reason !== undefined]; }))).toEqual([[false, true], [false, true]]);
+  });
+
   test("the base options' hooks are kept and the pause goes first; host messaging or a missing root refuses the start", async () => {
     let seen: Options | undefined;
     const fakeQuery = ((args: { prompt: AsyncIterable<string>; options: Options }) => {
@@ -832,21 +933,22 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const own = async () => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } });
     const post = async () => ({});
     const gate = { mayAct: () => true };
-    const w = make(spawn, { pause: gate, query: fakeQuery, base: { hooks: { PreToolUse: [{ hooks: [own] }], PostToolUse: [{ hooks: [post] }] } } });
+    const w = make(spawn, { ...SANDBOXED, pause: gate, query: fakeQuery, base: { hooks: { PreToolUse: [{ hooks: [own] }], PostToolUse: [{ hooks: [post] }] } } });
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Hooks", prompt: "hi", model: MODEL });
     await waitFor(() => notification(w), "the task notification");
     // The pause, then the fence's real-path check, then stage 3's refusal of a call asking to leave the sandbox, then
-    // the base's own (its allow taken out), then the three again; every model turn's start holds while paused.
+    // what lets it send off an agent and keeps that one from starting a session, then the base's own (its allow taken out), then the three again; every model turn's start holds while paused.
     const pre = seen!.hooks!.PreToolUse!;
     // Last of all, what reads a file before an edit, to count what the edit did: it answers nothing.
-    expect(pre.length).toBe(8);
-    expect(pre[7]!.failClosed).toBeUndefined();
-    expect(await pre[7]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({});
-    expect([pre[0]!.failClosed, pre[1]!.failClosed, pre[4]!.failClosed, pre[5]!.failClosed]).toEqual([true, true, true, true]);
-    expect(pre[4]).toBe(pre[0]);
-    expect(pre[5]).toBe(pre[1]);
-    expect(pre[6]).toBe(pre[2]);
-    expect(await pre[3]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse" } });
+    expect(pre.length).toBe(10);
+    expect(pre[9]!.failClosed).toBeUndefined();
+    expect(await pre[9]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({});
+    expect([pre[0]!.failClosed, pre[1]!.failClosed, pre[6]!.failClosed, pre[7]!.failClosed]).toEqual([true, true, true, true]);
+    expect(pre[6]).toBe(pre[0]);
+    expect(pre[7]).toBe(pre[1]);
+    expect(pre[8]).toBe(pre[2]);
+    expect(pre[3]!.matcher).toBe("Agent");
+    expect(await pre[5]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse" } });
     // After a call, done or failed, the model's next request holds while paused; then the base's own.
     expect(seen!.hooks!.PostToolUse!.length).toBe(3);
     expect(seen!.hooks!.PostToolUse![0]!.timeout).toBe(86_400);

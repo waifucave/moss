@@ -24,6 +24,10 @@ export const LIST = join(import.meta.dir, "sync-calls.txt");
 const FS_SYNC = new Set(Object.keys(fs).filter((k) => k.endsWith("Sync")));
 const CP_SYNC = new Set(["execSync", "execFileSync", "spawnSync"]);
 const MODULES: Record<string, Set<string>> = { "node:fs": FS_SYNC, fs: FS_SYNC, "node:child_process": CP_SYNC, child_process: CP_SYNC };
+/** MOSS's own blocking questions to a program (`platform/program-answer.ts`) and to git (`platform/git-ask.ts`), counted where they are asked: their callers
+ *  would leave the list otherwise. */
+const OWN_SYNC = new Set(["programAnswer", "askGit"]);
+const syncOf = (specifier: string): Set<string> | undefined => MODULES[specifier] ?? (/(^|\/)(program-answer|git-ask)$/.test(specifier) ? OWN_SYNC : undefined);
 const BUN_SYNC = new Set(["spawnSync", "sleepSync", "which"]);
 /** System library functions called through FFI that open, look at, change or wait on a file, a folder or a process. */
 export const FFI_CALLS = new Set([
@@ -67,7 +71,7 @@ export function syncCallsIn(text: string, file = "x.ts"): Map<string, number> {
   for (const st of sf.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
     if (st.moduleSpecifier.text === "bun:ffi" || /(^|\/)ffi$/.test(st.moduleSpecifier.text)) usesFfi = true;
-    const set = MODULES[st.moduleSpecifier.text];
+    const set = syncOf(st.moduleSpecifier.text);
     const c = st.importClause;
     if (set === undefined || c === undefined || c.isTypeOnly) continue;
     if (c.name !== undefined) spaces.set(c.name.text, set);
@@ -95,7 +99,7 @@ export function syncCallsIn(text: string, file = "x.ts"): Map<string, number> {
     if (e === undefined || !ts.isCallExpression(e) || e.arguments.length !== 1 || !ts.isStringLiteral(e.arguments[0]!)) return undefined;
     const isRequire = ts.isIdentifier(e.expression) && e.expression.text === "require";
     if (!isRequire && e.expression.kind !== ts.SyntaxKind.ImportKeyword) return undefined;
-    return MODULES[(e.arguments[0] as ts.StringLiteral).text];
+    return syncOf((e.arguments[0] as ts.StringLiteral).text);
   };
   const visit = (n: ts.Node): void => {
     if (ts.isImportDeclaration(n)) return;

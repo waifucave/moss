@@ -75,17 +75,17 @@ const beat = () => acted(async () => { await new Promise((done) => setTimeout(do
 const scrollTo = async (top: number) => { await acted(async () => { viewportOf().scrollTop = top; fireEvent.scroll(viewportOf()); }); };
 
 /** The part over a session of `turns` turns, served as the engine serves it; pages before the first wait until `come` lets them in. */
-async function open(turns: number, props: Record<string, unknown> = {}, o: { all?: CoreEvent[]; transcript?: string } = {}) {
+async function open(turns: number, props: Record<string, unknown> = {}, o: { all?: CoreEvent[]; transcript?: string; /** Another session's own events. */ others?: Record<string, CoreEvent[]> } = {}) {
   const all = o.all ?? log(turns), asked: (number | undefined)[] = [], waiting: ((fail?: boolean) => void)[] = [];
   let hold = false;
   let push: (e: CoreEvent) => void = () => undefined;
-  const page = (before: number | undefined, limit: number) => { const until = before === undefined ? all : all.filter((e) => (e.seq as number) < before); return { events: until.slice(-limit) as Record<string, unknown>[], hasMore: until.length > limit }; };
+  const page = (before: number | undefined, limit: number, id = "") => { const its = o.others?.[id] ?? all, until = before === undefined ? its : its.filter((e) => (e.seq as number) < before); return { events: until.slice(-limit) as Record<string, unknown>[], hasMore: until.length > limit }; };
   const api = fakeApi({ sessions: {
     list: async () => [], watch: () => () => undefined, get: async (id: string) => ({ id, kind: "coding", ...(o.transcript === undefined ? {} : { transcript: o.transcript }) }) as never,
-    history: (_id: string, p: { before?: number; limit: number }) => {
+    history: (id: string, p: { before?: number; limit: number }) => {
       asked.push(p.before);
-      if (p.before === undefined || !hold) return Promise.resolve(page(p.before, p.limit));
-      return new Promise((done, fail) => { waiting.push((bad) => (bad === true ? fail(new Error("away")) : done(page(p.before, p.limit)))); });
+      if (p.before === undefined || !hold) return Promise.resolve(page(p.before, p.limit, id));
+      return new Promise((done, fail) => { waiting.push((bad) => (bad === true ? fail(new Error("away")) : done(page(p.before, p.limit, id)))); });
     },
     follow: (_id: string, l: (e: CoreEvent) => void) => { push = l; return () => undefined; },
   } } as never);
@@ -201,11 +201,13 @@ test("a page that can't be read says so, isn't asked for by itself again, and th
   expect(rowOf("question 190.")).toBeDefined();
 });
 
-test("opened at a message far back it is read back to and stands at the top; the same one can be gone to again; new words don't pull the reader away", async () => {
+test("opened at a message far back it is read back to and stands at the top; the same one can be gone to again; new words don't pull the reader away, their own message does", async () => {
   const s = await open(300, { at: { seq: 20 * 6, ask: 1 } });
   expect(placeOf("question 20.")).toBe(0);
-  await s.push({ type: "user_message", seq: 1_800, ts: 3_000, text: "one more" } as unknown as CoreEvent);
+  await s.push({ type: "assistant_message", seq: 1_800, ts: 3_000, text: "one more" } as unknown as CoreEvent);
   expect(placeOf("question 20.")).toBe(0);
+  await s.push({ type: "user_message", seq: 1_801, ts: 3_100, text: "mine" } as unknown as CoreEvent);
+  expect(placeOf("question 20.")).toBeLessThan(0);
   await scrollTo(whole());
   await s.again({ at: { seq: 20 * 6, ask: 2 } });
   expect(placeOf("question 20.")).toBe(0);
@@ -218,16 +220,59 @@ test("in the short view, a message folded into its turn's line is gone to as wel
   expect(placeOf("on the way 20.")).toBe(0);
 });
 
+test("a found message stays at its place while the rows take their real heights, until the reader moves", async () => {
+  const had = globalThis.ResizeObserver, grown: (() => void)[] = [];
+  globalThis.ResizeObserver = class { constructor(private cb: () => void) {} observe(el: Element) { if (el.classList.contains("cl-conv__column")) grown.push(this.cb); } unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+  const settle = () => acted(async () => { grown.forEach((cb) => cb()); });
+  try {
+    await open(300, { at: { seq: 250 * 6, ask: 1 } });
+    expect(placeOf("question 250.")).toBe(0);
+    // The view is no higher than its window for a moment, and its place falls to the top; then the rows have their heights.
+    scrolled = 0;
+    await settle();
+    expect(placeOf("question 250.")).toBe(0);
+    await acted(async () => { fireEvent.wheel(viewportOf()); });
+    const there = viewportOf().scrollTop + 600;
+    await scrollTo(there);
+    await settle();
+    expect(viewportOf().scrollTop).toBe(there);
+  } finally { globalThis.ResizeObserver = had; }
+});
+
+test("found in another agent's message: it is gone to and stands open, whole", async () => {
+  const all = [...log(300), { type: "agent_message", seq: 1_800, ts: 3_000, agent: "agent_2", text: "The empty cart is still open." }, ...turn(301)] as unknown as CoreEvent[];
+  await open(302, { at: { seq: 1_800, ask: 1 } }, { all });
+  expect(document.querySelector(".cl-conv-report .cl-conv-folded")?.hasAttribute("data-open")).toBe(true);
+  expect(document.querySelector(".cl-conv-report .cl-conv-folded__body")?.textContent).toContain("still open");
+  expect(viewportOf().scrollTop).toBeLessThan(whole());
+  await acted(async () => { document.querySelector<HTMLButtonElement>(".cl-conv-folded__toggle")!.click(); });
+  expect(document.querySelector(".cl-conv-report .cl-conv-folded")?.hasAttribute("data-open")).toBe(false);
+});
+
+test("the arrow to another version of a message shows that version's message, though both have one of the same number", async () => {
+  const at = 20 * 6, said = (words: string, t: number, seq: number) => [{ type: "user_message", seq, ts: 1_000 + t, text: words }, { type: "assistant_message", seq: seq + 1, ts: 1_000 + t, text: `to ${words}` }] as unknown as CoreEvent[];
+  // The version before went on for a while; the one written anew has its message alone.
+  const first = [...log(20), ...said("as it was", 20, at), ...Array.from({ length: 12 }, (_, i) => said(`and on ${i}`, 21 + i, at + 2 + i * 2)).flat()];
+  const s = await open(0, { session: "agent_2" }, { all: [...log(20), ...said("written anew", 20, at)], others: { agent_1: first } });
+  expect(rowOf("written anew")).toBeDefined();
+  await s.again({ session: "agent_1", at: { seq: at, ask: 1, later: true } });
+  await beat();
+  expect(rowOf("as it was")).toBeDefined();
+  expect(placeOf("as it was")).toBe(0);
+});
+
 test("opened at a message that isn't there, the session stands at its end", async () => {
   await open(300, { at: { seq: 99_999, ask: 1 } });
   expect(viewportOf().scrollTop).toBe(whole() - SIGHT);
 });
 
-/** Until the reader's place is kept for the next window, or (`at` false) isn't any more, as at the end: told a moment after they stand still, however long that takes here. */
-const kept = async (at: boolean) => {
-  const has = () => Object.keys({ ...sessionStorage }).some((k) => k.startsWith("moss.kept:") && k.includes(":place:"));
-  for (let i = 0; i < 200 && has() !== at; i++) await beat();
-  expect(has()).toBe(at);
+/** The reader's place as it is kept for the next window. */
+const keptPlace = () => { const k = Object.keys({ ...sessionStorage }).find((k) => k.startsWith("moss.kept:") && k.includes(":place:")); return k === undefined ? undefined : sessionStorage.getItem(k) ?? undefined; };
+/** Until another place than `was` is kept, or (`at` false) none is any more, as at the end: told a moment after they stand still, however long that takes here. */
+const kept = async (at: boolean, was?: string) => {
+  const has = () => (at ? keptPlace() !== undefined && keptPlace() !== was : keptPlace() === undefined);
+  for (let i = 0; i < 200 && !has(); i++) await beat();
+  expect(has()).toBe(true);
 };
 
 test("a window that loads anew has the reader where they were, far back too; one who was at the end stands at the end", async () => {
@@ -235,10 +280,13 @@ test("a window that loads anew has the reader where they were, far back too; one
   const anew = async () => { const kept = Object.entries({ ...sessionStorage }); cleanup(); for (const [k, v] of kept) sessionStorage.setItem(k, v as string); scrolled = 0; await open(300); };
   await open(300);
   for (let i = 0; i < 3; i++) await scrollTo(0);
+  // Where they stood on the way is kept too, when that took long enough: only the place after it is the one they are at.
+  for (let i = 0; i < 10; i++) await beat();
+  const was = keptPlace();
   await scrollTo(700);
   const at = parts().find((el) => /question \d+\./.test(el.textContent ?? "") && (el as HTMLElement).getBoundingClientRect().bottom > 0)!;
   const words = /question \d+\./.exec(at.textContent!)![0], top = placeOf(words);
-  await kept(true);
+  await kept(true, was);
   await anew();
   // (However long the new one takes to draw on a busy computer; where it stands then is what counts.)
   for (let i = 0; i < 200 && rowOf(words) === undefined; i++) await beat();

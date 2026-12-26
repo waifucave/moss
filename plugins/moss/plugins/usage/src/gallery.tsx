@@ -4,7 +4,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { memoryUsage } from "./fake";
 import { NOW, SAMPLE_PLANS, sampleRows } from "./fixtures";
-import type { PlanReading } from "./model/usage";
+import type { PlanReading, UsageRow } from "./model/usage";
 import { UsageView } from "./ui/UsageView";
 
 export interface UsageStory {
@@ -22,6 +22,11 @@ const CLOUD_PLANS: PlanReading[] = [
   { ...CLOUD, window: "other@1440", usedPercent: 62, resetsAt: NOW + 8.5 * 3_600_000, note: "Today’s share is smaller because many people use MOSS Cloud." },
   { ...CLOUD, window: "other:everyone, this month", usedPercent: 81, resetsAt: NOW + 9 * 86_400_000 },
 ];
+/** A week on MOSS Cloud alone: it costs the person nothing. */
+const CLOUD_ROWS: UsageRow[] = [6, 5, 3, 2, 1, 0].map((days) => ({
+  id: `cloud-${days}`, computer: "Studio", source: "moss", provider: "moss-cloud", model: "moss-cloud/claude-haiku-5-5", bot: "alpha",
+  at: NOW - days * 86_400_000 - 3_600_000, inputTokens: 24_000 + days * 3_000, outputTokens: 2_600 + days * 300, costUsd: 0,
+}));
 const ROWS = sampleRows();
 const now = () => NOW;
 /** The reads are promises: a few frames for them to answer and the view to draw. */
@@ -76,30 +81,32 @@ export const USAGE_STORIES: UsageStory[] = [
       </SettingsPage>
     ),
   },
-  {
-    id: "usage/settings-moss-cloud-light",
-    title: "Settings → Usage: MOSS Cloud's day, smaller because many use it, and everybody's month for whoever runs it",
-    width: 720,
-    height: 420,
-    theme: "base-light",
-    ready: loaded,
-    render: () => (
-      <SettingsPage>
-        <UsageView api={memoryUsage([], CLOUD_PLANS)} now={now} />
-      </SettingsPage>
-    ),
-  },
-  {
-    id: "usage/settings-empty-dark",
-    title: "Settings → Usage: nothing used yet, no plans, dark",
-    width: 720,
-    height: 260,
-    theme: "base-dark",
-    ready: loaded,
-    render: () => (
-      <SettingsPage>
-        <UsageView api={memoryUsage()} now={now} />
-      </SettingsPage>
-    ),
-  },
+  ...(["light", "dark"] as const).flatMap((look): UsageStory[] => [
+    {
+      id: `usage/settings-moss-cloud-${look}`,
+      title: `Settings → Usage: MOSS Cloud alone, ${look}: what the person has today, then everybody's month for whoever runs it`,
+      width: 720,
+      height: 760,
+      theme: `base-${look}`,
+      ready: loaded,
+      render: () => (
+        <SettingsPage>
+          <UsageView api={memoryUsage(CLOUD_ROWS, CLOUD_PLANS)} now={now} />
+        </SettingsPage>
+      ),
+    },
+    {
+      id: `usage/settings-empty-${look}`,
+      title: `Settings → Usage: nothing used yet, no plans, ${look}`,
+      width: 720,
+      height: 260,
+      theme: `base-${look}`,
+      ready: loaded,
+      render: () => (
+        <SettingsPage>
+          <UsageView api={memoryUsage()} now={now} />
+        </SettingsPage>
+      ),
+    },
+  ]),
 ];

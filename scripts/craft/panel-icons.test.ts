@@ -11,7 +11,7 @@ import { checkBundledRegistry, exportPanels, panelControls, panelNames, type Pan
 
 const counts = {
   wordcraft: 375, deckcraft: 245, vectorcraft: 405, pdfcraft: 91,
-  lightcraft: 86, filmcraft: 102, effectcraft: 106,
+  lightcraft: 86, filmcraft: 102, effectcraft: 106, photocraft: 48,
 } satisfies Record<Panel, number>;
 
 test("Paste is the ordinary kit drawing in each editor, independent of its slot in the ribbon", () => {
@@ -32,9 +32,10 @@ test("every panel's names are for the source revision MOSS builds", () => {
   expect(() => checkBundledRegistry("pdfcraft", 'icon!("clipboard-paste", ...)', panelControls("pdfcraft"))).toThrow("Expected 91");
   expect(() => checkBundledRegistry("wordcraft", '    ("absent", include_bytes!("a.svg")),', panelControls("wordcraft"))).toThrow("Missing MOSS Documents drawing");
   expect(() => checkBundledRegistry("wordcraft", '    ("comment", include_bytes!("a.svg")),', panelControls("wordcraft"))).toThrow("Expected 328");
+  expect(() => checkBundledRegistry("photocraft", '    ("absent", include_bytes!("a.svg")),', panelControls("photocraft"))).toThrow("Missing MOSS Photo drawing");
 });
 
-test("the seven panels have a drawing for each of the recorded command and tool names", () => {
+test("the eight panels have a drawing for each of the recorded command and tool names", () => {
   const dir = mkdtempSync(join(tmpdir(), "moss-panel-art-"));
   try {
     exportPanels(dir);
@@ -42,7 +43,7 @@ test("the seven panels have a drawing for each of the recorded command and tool 
       const folder = join(dir, id + "-" + panels[id].tag);
       const index = JSON.parse(readFileSync(join(folder, "controls.json"), "utf8"));
       const rust = readFileSync(join(folder, "moss_icons.rs"), "utf8");
-      const registry = ["pdfcraft", "wordcraft", "vectorcraft"].includes(id);
+      const registry = ["pdfcraft", "wordcraft", "vectorcraft", "photocraft"].includes(id);
       const commands = panelControls(id);
       expect(commands.size, id).toBe(counts[id]);
       expect(Object.keys(index)).toEqual([...commands.keys()]);

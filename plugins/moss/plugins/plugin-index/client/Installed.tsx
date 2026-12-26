@@ -3,6 +3,7 @@
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
 // signing out ask on a sealed card the core raises; the page says so.
 import { GUIDE_WORDS, GuideSteps } from "@waifucave/moss-plugin-sdk/guide-steps";
+import { hasToolGroups, toolGroupsHelp, PluginTools, TOOL_WORDS } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { useEffect, useState, type ReactNode } from "react";
 import { HelpMark, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import { PageButton, PageHead, PageIconButton, PageRow, PageSearch } from "@waifucave/moss-plugin-sdk/page";
@@ -287,10 +288,10 @@ export function Installed(props: InstalledProps) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, help, children }: { title: string; /** What is useful but not needed: behind a question mark. */ help?: string; children: React.ReactNode }) {
   return (
     <section className="cl-plugin-index__section" aria-label={title}>
-      <h2 className="cl-plugin-index__subhead">{title}</h2>
+      <h2 className="cl-plugin-index__subhead">{title}{help !== undefined && <HelpMark text={help} />}</h2>
       {children}
     </section>
   );
@@ -352,6 +353,7 @@ function SettingEditor({ s, onSetting }: { s: DetailSetting; onSetting: NonNulla
 export function Detail(props: DetailProps) {
   const p = props.plugin;
   const on = p.state === "running" || p.state === "waiting";
+  const grouped = p.notYet !== true && hasToolGroups(p.toolGroups, p.id);
   return (
     <div className="cl-plugin-index__detail" data-plugin={p.id}>
       <PageHead title={p.name} mark={<><PageIconButton label={S.back} icon={<IconBack />} onClick={props.onBack} /><PluginIcon icon={p.icon} /></>} actions={<StateBadge state={p.state} />} />
@@ -451,7 +453,7 @@ export function Detail(props: DetailProps) {
         </Section>
       )}
 
-      <Section title={S.tools}>
+      {!grouped && <Section title={S.tools}>
         {p.tools.length === 0 && p.servers.length === 0 ? <p className="cl-plugin-index__note">{S.toolsNone}</p> : (
           <>
             {p.tools.length > 0 && (
@@ -462,7 +464,7 @@ export function Detail(props: DetailProps) {
             {p.servers.length > 0 && <p className="cl-plugin-index__note">{S.servers(p.servers.join(", "))}</p>}
           </>
         )}
-      </Section>
+      </Section>}
 
       {p.commandKeys !== undefined && p.commandKeys.length > 0 && (
         <Section title={S.keysTitle}>
@@ -563,6 +565,13 @@ export function Detail(props: DetailProps) {
               </li>
             ))}
           </ul>
+        </Section>
+      )}
+
+      {/* After its settings and its sign-in: there may be many, and a connector's sign-in comes first. */}
+      {grouped && (
+        <Section title={TOOL_WORDS.title} help={toolGroupsHelp(p.toolGroups, p.id)}>
+          <PluginTools view={p.toolGroups!} pluginId={p.id} onSet={props.onSetTools} onTakeBack={props.onTakeBackRule} />
         </Section>
       )}
 

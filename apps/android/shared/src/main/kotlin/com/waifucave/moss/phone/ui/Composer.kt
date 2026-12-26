@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.ui
 
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.heading
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,7 +57,7 @@ import com.waifucave.moss.phone.model.ComposerOffers
 import com.waifucave.moss.phone.model.ConversationKind
 import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
-import com.waifucave.moss.phone.model.QuestionDraft
+import com.waifucave.moss.phone.vm.CodeQuestionRun
 import com.waifucave.moss.phone.vm.BoxPicture
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.launch
@@ -497,108 +498,67 @@ private fun PickerBack(title: String, onClick: () -> Unit) {
     }
 }
 
-/** While a question waits, the composer's place becomes this box, in the composer's own material. */
+/**
+ * A coding session's finished plan, in the composer's place: the plan scrolls inside the box, and at its foot stay a line for the person's
+ * words, the level it goes on with, and the two answers. Words go along with Keep planning; while some stand there Start waits, so none are lost.
+ */
 @Composable
-fun QuestionComposer(
-    question: AskQuestion,
-    /** Answers the call drawn (its `callId`), every question at once, each keyed by its text. */
-    onSubmit: suspend (callId: String, answers: Map<String, String>) -> Boolean,
-    /** Skips it: offered for a bot's question (open across turns until answered or skipped); `null` where it isn't. */
-    onSkip: (suspend (callId: String) -> Boolean)? = null,
-) {
+fun PlanComposer(question: AskQuestion, plan: String, then: PermissionLevel?, onThen: suspend (PermissionLevel) -> Unit, onAnswer: suspend (callId: String, answers: Map<String, String>) -> Boolean,
+    /** Holds the person's words while the plan waits: they stand when they come back to this session. */
+    run: CodeQuestionRun = remember(question.callId) { CodeQuestionRun(question) }) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
-    // A new question call is a new draft: nothing picked for one is ever shown, or sent, for another.
-    var draft by remember(question.callId) { mutableStateOf(QuestionDraft(question)) }
-    var submitting by remember { mutableStateOf(false) }
-    val several = question.questions.size > 1
+    var words by rememberSaveable(question.callId) { mutableStateOf(run.own) }
+    var busy by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<String?>(null) }
+    val own = words.isNotBlank()
+    fun answer(said: String) { busy = true; scope.launch { onAnswer(question.callId, mapOf(question.questions.first().text to said)); busy = false } }
     val shape = RoundedCornerShape(28.dp)
     Column(
         Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth()
             .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
-            .background(c.softButton, shape).border(0.5.dp, c.stroke, shape).padding(16.dp),
+            .background(c.softButton, shape).border(0.5.dp, c.stroke, shape).padding(16.dp).testTag("plan"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Every question of the call, each with its own options and its own "Something else"; together they scroll inside
-        // the box, so Submit and Skip stay on screen however many there are.
-        Column(Modifier.heightIn(max = if (several) 440.dp else 600.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            question.questions.forEachIndexed { part, p ->
-                QuestionPart(p, part, draft, onToggle = { o -> draft = draft.toggle(o, part) }, onType = { w -> draft = draft.typed(part, w) })
-            }
+        Text("Plan", style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.semantics { heading() })
+        Box(Modifier.weight(1f, fill = false).heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("plan-text")) { MarkdownText(plan, bubble = true) }
+        HorizontalDivider(color = c.stroke)
+        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            if (words.isEmpty()) Text("What should change?", style = MossType.body, color = c.secondary)
+            BasicTextField(words, { words = it; run.say(it) }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 5,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "What should change?" }.testTag("plan-words"))
         }
-        if (several && draft.unanswered > 0) {
-            Text(if (draft.unanswered == 1) "1 question still needs an answer." else "${draft.unanswered} questions still need an answer.",
-                style = MossType.footnote, color = c.secondary)
+        if (then != null) Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { sheet = "level" }.testTag("plan-then"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Goes on with", style = MossType.footnote, color = c.secondary)
+            Text(then.title, style = MossType.footnote, color = c.text, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
+            Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            onSkip?.let { skip ->
-                TextButton(
-                    onClick = { submitting = true; scope.launch { skip(question.callId); submitting = false } },
-                    enabled = !submitting, modifier = Modifier.heightIn(min = 48.dp)
-                        .semantics { stateDescription = "Tells the bot you skipped it, then lets you write a message" },
-                ) { Text("Skip", color = c.secondary) }
+            TextButton(onClick = { answer(if (own) words.trim() else AskQuestion.KEEP_PLANNING) }, enabled = !busy,
+                contentPadding = PaddingValues(start = 0.dp, end = 12.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("plan-keep")) {
+                Text(AskQuestion.KEEP_PLANNING, color = c.text)
             }
             Spacer(Modifier.weight(1f))
-            val answers = draft.answers
             Button(
-                onClick = {
-                    val a = answers ?: return@Button
-                    submitting = true
-                    scope.launch { onSubmit(question.callId, a); submitting = false }
-                },
-                enabled = answers != null && !submitting,
-                colors = ButtonDefaults.buttonColors(containerColor = c.inverse, contentColor = c.onInverse,
-                    disabledContainerColor = c.inverse.copy(alpha = 0.12f), disabledContentColor = c.secondary),
-            ) { Text("Submit", fontWeight = FontWeight.SemiBold) }
+                onClick = { answer(AskQuestion.START) }, enabled = !busy && !own, modifier = Modifier.testTag("plan-start"),
+                colors = ButtonDefaults.buttonColors(containerColor = c.inverse, contentColor = c.onInverse, disabledContainerColor = c.inverse.copy(alpha = 0.12f), disabledContentColor = c.secondary),
+            ) { Text(AskQuestion.START, fontWeight = FontWeight.SemiBold) }
         }
     }
-}
-
-/** One question of a call: its header, its text, its options, and its own "Something else". */
-@Composable
-private fun QuestionPart(p: AskQuestion.Part, part: Int, draft: QuestionDraft, onToggle: (Int) -> Unit, onType: (String) -> Unit) {
-    val c = MossTheme.colors
-    val other = draft.other[part] ?: ""
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        p.header?.let { Text(it, style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.secondary) }
-        // The computer's text, plain (no markup), each part in its own container and capped with its own scroll, so a tall
-        // question or preview can never push the options or Submit off the screen, nor read as one of the options.
-        ScrollCapped(160.dp) { Text(Sealed.visible(p.text), style = MossType.body, color = c.text) }
-        Column {
-            p.options.forEachIndexed { i, o ->
-                if (i > 0) HorizontalDivider(color = c.stroke)
-                val on = draft.isPicked(i, part)
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .selectable(selected = on, role = if (p.multiSelect) Role.Checkbox else Role.RadioButton) { onToggle(i) }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(o.label, style = MossType.body, color = c.text)
-                        o.detail?.let { ScrollCapped(64.dp) { Text(it, style = MossType.footnote, color = c.secondary) } }
-                        o.preview?.let {
-                            ScrollCapped(96.dp, Modifier.padding(top = 4.dp).fillMaxWidth().background(c.background, RoundedCornerShape(8.dp)).padding(8.dp)) {
-                                Text(it, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), color = c.text)
-                            }
-                        }
+    when (sheet) {
+        "level" -> BottomSheet("Goes on with", "plan-levels", { sheet = null }) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
+                PermissionLevel.choices(false, null).forEachIndexed { i, level ->
+                    if (i > 0) RowLine()
+                    SheetRow(level.title, level.detail, selected = level == then, tag = "plan-level-" + level.id, icon = level.icon(), risk = level.needsConfirmation) {
+                        if (level.needsConfirmation && level != then) sheet = "confirm" else { if (level != then) scope.launch { onThen(level) }; sheet = null }
                     }
-                    Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp).alpha(if (on) 1f else 0f))
                 }
             }
-            HorizontalDivider(color = c.stroke)
-            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                if (other.isEmpty()) Text("Something else", style = MossType.body, color = c.secondary)
-                BasicTextField(other, onType, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Something else" + (p.header?.let { ", $it" } ?: "") })
-            }
         }
+        "confirm" -> ConfirmSheet(false, { scope.launch { onThen(PermissionLevel.Automatic) } }) { sheet = null }
     }
-}
-
-
-/** A part of the computer's text in its own box, no taller than `max`: past that it scrolls inside the box. */
-@Composable
-private fun ScrollCapped(max: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.heightIn(max = max).verticalScroll(rememberScrollState())) { content() }
 }

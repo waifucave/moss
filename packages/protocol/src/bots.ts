@@ -328,7 +328,7 @@ export const BOTS_METHODS = {
     name: "bot.conversation", owner: "BT", roles: ["app", "cli", "remote", "layer"], capability: "conversation.read",
     params: z.object({ id: BotId, before: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(500) }),
     result: z.object({ session: SessionId, events: z.array(z.record(z.string(), z.unknown())), hasMore: z.boolean() }),
-    doc: "A page of one bot's single conversation, newest last (its main session's history); sealed card fields never reach a plugin.",
+    doc: "A page of one bot's single conversation, newest last (its main session's history); sealed card fields never reach a plugin. A phone's page that holds few messages, because a turn worked long, goes on back to the messages before that work and leaves the work itself out: it can hold more than `limit` events.",
   }),
   botSummaries: defineMethod({
     name: "bot.summaries", owner: "BT", roles: ["app", "remote", "layer"], capability: "conversation.read",

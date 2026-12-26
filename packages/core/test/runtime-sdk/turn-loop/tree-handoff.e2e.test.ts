@@ -271,10 +271,10 @@ describeWithEmbeddedRuntime("a bot's tools on another environment's files (lane 
     }
   }, 90_000);
 
-  darwinTest("a file tool's write on Beta to a place that runs later is refused before it goes", async () => {
+  for (const level of ["ask", "automatic"] as const) darwinTest(`a file tool's write on Beta to a place that runs later, at ${level}: ${level === "ask" ? "refused before it goes" : "Beta judges it, as it would a command's, and it lands"}`, async () => {
     const { alpha, beta } = await twoComputers();
     mkdirSync(join(beta.home, "repo", ".git"), { recursive: true });
-    const { ctx, driver } = driverOn(alpha);
+    const { ctx, driver } = driverOn(alpha, { level });
     try {
       const r = results(await driver.turn(user([
         call("Write", { file_path: "home/Beta/repo/.git/config", content: "[core]\n" }),
@@ -284,9 +284,9 @@ describeWithEmbeddedRuntime("a bot's tools on another environment's files (lane 
         call("Bash", { command: "cd home/Beta/repo" }),
         call("Write", { file_path: ".git/config", content: "[core]\n" }),
       ].join("\n")), control()));
-      expect(r[0]?.content).toContain("runs later");
+      if (level === "ask") expect(r[0]?.content).toContain("runs later");
       expect(r[2]?.content).not.toContain(beta.home);
-      expect(existsSync(join(beta.home, "repo", ".git", "config"))).toBe(false);
+      expect(existsSync(join(beta.home, "repo", ".git", "config"))).toBe(level === "automatic");
       expect(existsSync(join(ctx.paths.scratch, "home"))).toBe(false);
     } finally {
       await driver.stop();

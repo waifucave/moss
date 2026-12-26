@@ -28,6 +28,7 @@
 // definition carries them), so these rows anticipate the runtime.
 //
 // Never throws: an unreadable file or directory is simply not there.
+import { passOnSlow } from "../../platform/git-ask";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { resolveMarketplacePluginPath } from "@waifucave/clover-agent-sdk";
@@ -63,7 +64,7 @@ export function trustedProjectRoots(opts: { cwd?: string | undefined; trust?: Pi
   const { cwd, trust } = opts;
   if (trust === undefined) return [];
   if (cwd !== undefined && cwd !== "") {
-    try { if (projectScopeTrusted(cwd, trust)) roots.add(canonical(projectScopeRootFor(cwd))); } catch { /* not a project */ }
+    try { if (projectScopeTrusted(cwd, trust)) roots.add(canonical(projectScopeRootFor(cwd))); } catch (err) { passOnSlow(err); /* not a project */ }
   }
   if (opts.allTrusted === true) for (const dir of trust.list()) roots.add(canonical(dir));
   return [...roots];

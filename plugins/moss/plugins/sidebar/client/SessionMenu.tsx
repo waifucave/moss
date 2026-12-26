@@ -30,6 +30,8 @@ export interface SessionMenuProps {
   /** The projects it can go into, by their names. */
   projects?: readonly { id: string; name: string }[];
   onProject?: (project: string) => void;
+  /** Makes a project it goes into. */
+  onNewProject?: () => void;
   /** Goes on from its last answer in a session of its own. */
   onBranchOff?: () => void;
   onLevel?: () => void;
@@ -123,7 +125,7 @@ export function SessionMenu(p: SessionMenuProps) {
   const more: MenuItem[] = further.length === 0 ? [] : [{ id: "more", label: S.sessionMore, submenu: { label: S.sessionMore, sections: further } }];
   // Where it works, and which project it belongs to: a title over each only where there are both.
   const environments = p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to)));
-  const into = p.onProject === undefined ? [] : (p.projects ?? []).flatMap((x) => item(`project:${x.id}`, x.name, () => p.onProject!(x.id)));
+  const into = [...(p.onProject === undefined ? [] : (p.projects ?? []).flatMap((x) => item(`project:${x.id}`, x.name, () => p.onProject!(x.id)))), ...item("project-new", S.newProject, p.onNewProject)];
   const moves = [...(environments.length > 0 ? [{ ...(into.length > 0 ? { title: S.toEnvironment } : {}), items: environments }] : []), ...(into.length > 0 ? [{ title: S.toProject, items: into }] : [])];
   const sections = [
     { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder), ...(p.onProgram === undefined ? [] : programs.flatMap((x) => item(`program:${x.id}`, x.name, () => p.onProgram!(x.id))))])] },

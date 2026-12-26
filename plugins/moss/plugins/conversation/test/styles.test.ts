@@ -15,7 +15,7 @@ const css = `${base}\n${look}`;
 const LEAVES = [
   ".cl-turns__prompt", ".cl-turns__answer",
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
-  ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-call__detail", ".cl-conv-call__path",
+  ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-page__name", ".cl-conv-call__detail", ".cl-conv-call__path",
   ".cl-conv-left-note__words", // The person's own words of a note that didn't go: text alone, in a card of the window's own that has no sealed frame.
 
   ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
@@ -37,9 +37,19 @@ const LEAVES = [
  *  and the screen-reader line (1 by 1 pixels). */
 const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce", ".cl-conv-marked", ".cl-conv-started__row::before",
   // A folded row's own press, under its words and inside the row.
-  ".cl-conv-folded__toggle"];
+  ".cl-conv-folded__toggle",
+  // A card on its way, unseen in the room kept for it (card-whole.tsx): at its place again before it is seen.
+  ".cl-conv-approval[data-arriving] > [data-moss-card]",
+  // A connector's page in its larger place: over what is read, ending above the waiting cards (AppPage.tsx).
+  ".cl-conv-page"];
 
 describe("the conversation stylesheet", () => {
+  test("a private chat's line stands below the window's bar, and the conversation below the line", () => {
+    const of = (selector: string) => parseCss(css).filter((r) => r.prelude === selector).flatMap((r) => r.declarations.map((d) => `${d.property}: ${d.value}`));
+    expect(of(".cl-conv__private")).toContain("padding-top: var(--cl-inset-top, 0px)");
+    expect(of(".cl-conv__private + *")).toContain("--cl-inset-top: 0px");
+  });
+
   test("visual answers use the transcript surface and align tables to the prose", () => {
     const rules = parseCss(css).filter(r => r.context.some(c => c.startsWith("@scope (.cl-conv-ui")));
     const props = (selector: string) => Object.fromEntries(rules.find(r => r.prelude === selector)!.declarations.map(d => [d.property, d.value]));

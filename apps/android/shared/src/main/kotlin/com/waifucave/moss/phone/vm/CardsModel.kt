@@ -22,11 +22,14 @@ const val ARM_MS = 600L
 /** The opened "part" that stands for a card's values area scrolled to its end. */
 const val END = "\u0000end"
 
+/** Milliseconds that only ever go on, for a wait. A type of its own, so the time of day (`now`) can't be passed in its place, nor it for that. */
+class SteadyClock(private val read: () -> Long) { operator fun invoke(): Long = read() }
+
 /** The cards waiting for the person. Which of them this app shows is the client's answer (`shows(card, app)`). */
 class CardsModel(
     private val client: EngineClient, private val app: PhoneApp, private val now: () -> Long = { System.currentTimeMillis() },
     /** A monotonic clock for the wait below (milliseconds); tests pass their own. */
-    private val tick: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val tick: SteadyClock = SteadyClock { System.nanoTime() / 1_000_000 },
 ) {
     /** The icons of the apps its cards ask about. */
     val icons = AppIcons(client)
@@ -148,7 +151,7 @@ class CardsModel(
                 }
             }
             is EngineEvent.CardResolved -> {
-                if (event.id in answeredHere) show(cards.filter { it.id != event.id })
+                if (event.id in answeredHere) { wantSetUp(event.id); show(cards.filter { it.id != event.id }) }
                 else if (cards.any { it.id == event.id }) notes = notes + (event.id to CardNote.answeredElsewhere)
             }
             else -> {}
@@ -209,21 +212,46 @@ class CardsModel(
         answering = answering + card.id
         try {
             answeredHere.add(card.id)
+            setUpAnswered = card.takeIf { option.kind != CardOption.Kind.deny && it.connector != null }
             client.answer(card, option, childrenFor(card, option))
+            wantSetUp(card.id)
             // The card answered goes; one re-issued under its id while the answer was in flight stays.
             show(cards.filter { !(it.id == card.id && it.hash == card.hash) })
             notes = notes - card.id
         } catch (e: CardAnswerException) {
-            answeredHere.remove(card.id)
+            answeredHere.remove(card.id); setUpAnswered = null
             notes = notes + (card.id to if (e.error == CardAnswerError.expired) CardNote.expired else CardNote.answeredElsewhere)
         } catch (e: CancellationException) {
             answeredHere.remove(card.id); throw e
         } catch (e: Exception) {
-            answeredHere.remove(card.id)
+            answeredHere.remove(card.id); setUpAnswered = null
             notes = notes + (card.id to CardNote.failed)
         } finally {
             answering = answering - card.id
         }
+    }
+
+    private val Card.connector: String? get() = accessRow?.takeIf { it.startsWith("connector:") }?.removePrefix("connector:")
+    /** A connector's card with a yes on its way. */
+    private var setUpAnswered: Card? = null
+    /**
+     * The card of a yes given on this phone that wants a connector set up: its page in Settings is to open ([setUpPage]). The app looks it up, not
+     * the card: the card leaves the screen with its answer, and with it whatever it had begun.
+     */
+    var setUpWanted by mutableStateOf<Card?>(null); private set
+    /** The yes arrived: the answer came back, or the engine said that the card is settled, whichever is first. */
+    private fun wantSetUp(id: String) { if (setUpAnswered?.id == id) { setUpWanted = setUpAnswered; setUpAnswered = null } }
+    /** The connector's page that opens, once: on the environment the card is of. None where that one can't be asked now: the card says where the steps are. */
+    suspend fun setUpPage(): SetUpPlace? {
+        val card = setUpWanted ?: return null
+        try {
+            val on = card.computer
+            val at = on?.let { name -> runCatching { client.settingsList(null) }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.firstOrNull { it.computer == name } }
+            val there = if (at != null && !at.isSelf) on else null
+            if (there == null && on != null && client.hosts().any { !it.isActive && it.name == on }) return null
+            return client.host(HostCalls.plugins(there)).firstOrNull { it.setUp?.connector == card.connector }?.let { SetUpPlace(it.id, there) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { return null /* The card said where the steps are. */ }
+        finally { setUpWanted = null }
     }
 
     /** Takes a settled card off the screen. */

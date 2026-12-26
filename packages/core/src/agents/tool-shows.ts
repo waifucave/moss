@@ -20,7 +20,7 @@ export const AGENT_DISPLAYS_MAX = 64;
 const BRIDGE_TITLE = /^mcp__moss_[0-9a-f]{16}__(\S+)/;
 
 /** The arguments of a call as the agent reports it: codex-acp wraps them as `{server, tool, arguments}`; any other agent gives them as they are. */
-function argumentsOf(v: unknown): unknown {
+export function argumentsOf(v: unknown): unknown {
   if (v !== null && typeof v === "object" && typeof (v as { tool?: unknown }).tool === "string" && typeof (v as { server?: unknown }).server === "string" && "arguments" in (v as object)) {
     return (v as { arguments?: unknown }).arguments;
   }
@@ -33,6 +33,16 @@ function inputKey(v: unknown): string {
   } catch {
     return "";
   }
+}
+
+/** The bridge tool a call is of, by its title. */
+export function bridgeToolOf(callTitle: string, known: Iterable<string>): string | undefined {
+  const m = BRIDGE_TITLE.exec(callTitle);
+  if (m !== null) return m[1];
+  // Another agent's title: the longest bridge name it holds.
+  let best: string | undefined;
+  for (const t of known) if (callTitle.includes(t) && (best === undefined || t.length > best.length)) best = t;
+  return best;
 }
 
 export class AgentToolDisplays implements AgentToolShows {
@@ -61,7 +71,7 @@ export class AgentToolDisplays implements AgentToolShows {
 
   /** The agent's call `callId` ended: the page its bridge call named, bound under that id, taken once. */
   takeApp(callTitle: string, rawInput: unknown, callId: string): ToolApp | undefined {
-    const tool = this.#toolOf(callTitle, this.#pages.map((w) => w.tool));
+    const tool = bridgeToolOf(callTitle, this.#pages.map((w) => w.tool));
     if (tool === undefined) return undefined;
     const key = inputKey(rawInput);
     let at = this.#pages.findIndex((w) => w.tool === tool && w.input === key);
@@ -70,17 +80,9 @@ export class AgentToolDisplays implements AgentToolShows {
     return this.#pages.splice(at, 1)[0]!.app.bind(callId);
   }
 
-  #toolOf(callTitle: string, known: Iterable<string>): string | undefined {
-    const m = BRIDGE_TITLE.exec(callTitle);
-    if (m !== null) return m[1];
-    // Another agent's title: the longest bridge name it holds.
-    let best: string | undefined;
-    for (const t of known) if (callTitle.includes(t) && (best === undefined || t.length > best.length)) best = t;
-    return best;
-  }
 
   title(callTitle: string, rawInput?: unknown): string | undefined {
-    const tool = this.#toolOf(callTitle, [...this.#titles.keys(), RUN_TOOL_NAME]);
+    const tool = bridgeToolOf(callTitle, [...this.#titles.keys(), RUN_TOOL_NAME]);
     if (tool === undefined) return undefined;
     // `run_tool`: the row names the tool it ran and where, as a bot's row does (`projector/conversation.ts`).
     if (tool === RUN_TOOL_NAME) return toolDisplayTitle(runToolRowTitle(argumentsOf(rawInput)));
@@ -88,7 +90,7 @@ export class AgentToolDisplays implements AgentToolShows {
   }
 
   take(callTitle: string, rawInput: unknown): ToolDisplay | undefined {
-    const tool = this.#toolOf(callTitle, this.#waiting.map((w) => w.tool));
+    const tool = bridgeToolOf(callTitle, this.#waiting.map((w) => w.tool));
     if (tool === undefined) return undefined;
     const key = inputKey(rawInput);
     let at = this.#waiting.findIndex((w) => w.tool === tool && w.input === key);

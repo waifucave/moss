@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { TrustStore } from "./trust";
 import { storeHomeFor } from "./paths";
 import { projectScopeRootFor, projectScopeTrusted } from "../runtime-sdk/run-home-input";
-import { linkedRouterSupportsRunHome } from "../runtime-sdk/run-home-support";
+import { linkedRouterSupportsRunHome } from "../runtime-sdk/run-home-linked";
 import { homedir } from "node:os";
 
 /**

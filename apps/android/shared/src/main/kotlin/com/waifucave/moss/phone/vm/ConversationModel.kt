@@ -564,7 +564,7 @@ class ConversationModel(
         gone = true
         turnLine = null
         runningActions = emptySet()
-        question = null
+        asks(null)
         failedSend = null
         errorText = notice
     }
@@ -657,9 +657,7 @@ class ConversationModel(
      */
     suspend fun linkedConversation(id: String): ConversationModel? {
         if (source !is Source.OfBot) return null
-        val rows = try { client.sessions() } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
-        val row = rows.firstOrNull { it.id == id && it.kind == "coding" } ?: return null
-        return ConversationModel(Source.OfSession(row), client, hostID = hostID, draftStore = draftStore).also { it.link = link }
+        return sessionConversation(id, client, hostID, draftStore)?.also { it.link = link }
     }
 
     suspend fun sendPress(text: String): Boolean {
@@ -754,7 +752,31 @@ class ConversationModel(
     var opens by mutableStateOf<BoxPanel?>(null)
 
     private val sideChat = (source as? Source.OfSession)?.session?.sideOf != null
-    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat) }.orEmpty().filter { !isChat || it.name != "diff" } }
+
+    // Going on from an answer in a new session
+
+    /** The session's agent, as its own environment knows it: what it can do beside the session is that one's to say. Null until it is read. */
+    var agent by mutableStateOf<AgentBackend?>(null)
+        private set
+    /** Another session can be shown from where this conversation stands (the session's own screen; not where a bot's conversation shows it). */
+    var opensSessions by mutableStateOf(false)
+    /** The person asked for it: from the answer at [seq], or from the last one. */
+    class Branching(val seq: Long?)
+    var branching by mutableStateOf<Branching?>(null)
+
+    private suspend fun readAgent() {
+        val s = (source as? Source.OfSession)?.session ?: return
+        if (agent != null || box == null || sideChat || s.backend == null) return
+        suspend fun known(at: String?) = try { client.backends(at) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        // Where that environment can't be asked, this one's own word: the same agent, and the new session's start says the rest.
+        agent = (known(s.computer) ?: known(null))?.firstOrNull { it.id == s.backend }
+    }
+    /** What this session's agent offers; null: nothing. */
+    val branches: BranchesFrom? get() = if (!opensSessions || sideChat || gone || box == null || (source as? Source.OfSession)?.session?.kind != "coding") null else agent?.branches
+    fun canBranch(m: ChatMessage): Boolean = branches?.let { from -> Branches.can(m, messages, isRunning, from) { seqOf(it.id) } } ?: false
+    fun branch(m: ChatMessage) { if (canBranch(m)) branching = Branching(seqOf(m.id)) }
+
+    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat, agent.takeIf { opensSessions && !gone }) }.orEmpty().filter { !isChat || it.name != "diff" } }
     /** The commands for what is typed after a `/`. */
     val commandRows: List<SlashCommand> by derivedStateOf { SlashCommands.found(draft, commands) }
 
@@ -775,6 +797,7 @@ class ConversationModel(
         box = try { client.messageBox(sessionID) } catch (e: CancellationException) { throw e } catch (_: MessageBoxNotOffered) { null } catch (_: Exception) { return }
         val can = canHint
         if (hint !in can || (BoxHint.Compact in can && BoxHint.Compact !in could)) nextHint()
+        readAgent()
     }
 
     private val canHint get() = BoxHint.can(box, commands, isRunning, isChat)
@@ -813,11 +836,13 @@ class ConversationModel(
     private suspend fun run(command: SlashCommand, rest: String): Boolean {
         val typed = draft
         fun done() { if (draft == typed) draft = ""; errorText = null; nextHint() }
+        command.off?.let { errorText = it; return false }
         try {
             when (val does = command.does) {
                 SlashCommand.Does.Model -> opens = BoxPanel.Model
                 SlashCommand.Does.Permissions -> opens = BoxPanel.Permissions
                 SlashCommand.Does.Changes -> opens = BoxPanel.Changes
+                SlashCommand.Does.Branch -> branching = Branching(null)
                 is SlashCommand.Does.Plugin -> client.runCommand(sessionID, does.id)
                 SlashCommand.Does.Compact -> {
                     if (isRunning) { errorText = "It can be compacted when this turn ends."; return false }
@@ -881,7 +906,7 @@ class ConversationModel(
 
     suspend fun loadComposer() {
         offers = try { client.composerOffers(sessionID, kind) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-        question = try { client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        try { asks(client.pendingQuestion(sessionID)) } catch (e: CancellationException) { throw e } catch (e: Exception) { question = null }
         readBox(asking = true)
     }
     suspend fun setMode(mode: ComposerMode) {
@@ -920,11 +945,19 @@ class ConversationModel(
         if (chosen.needsConfirmation && !confirmed) return
         try {
             val result = client.setSessionLevel(sessionID, chosen.id, chosen.needsConfirmation && confirmed)
-            level = chosen.id
+            // Planning, it goes on with the level it has now; the computer's row says so too.
+            level = if (chosen == PermissionLevel.Plan) listOfNotNull(chosen.id, level?.takeIf { it.isNotEmpty() && PermissionLevel.of(it) != PermissionLevel.Plan }).joinToString(":") else chosen.id
             if (result.appliesWhenTurnEnds) permissionNote = PermissionLevel.APPLIES_LATER
         } catch (e: CancellationException) { throw e }
         catch (e: LevelNotOffered) { permissionNote = PermissionLevel.UPDATE_LINE }
         catch (e: Exception) { permissionNote = PermissionLevel.CHANGE_FAILED }
+    }
+    /** The level a session that plans goes on with once its plan is started: said beside the plan, and changed there. */
+    suspend fun setPlanThen(chosen: PermissionLevel, confirmed: Boolean = false) {
+        if (chosen.needsConfirmation && !confirmed) return
+        val to = PermissionLevel.Plan.id + ":" + chosen.id
+        try { client.setSessionLevel(sessionID, to, chosen.needsConfirmation); level = to }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = PermissionLevel.CHANGE_FAILED }
     }
     suspend fun run(command: PluginCommand) {
         try { client.runCommand(sessionID, command.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
@@ -1008,13 +1041,26 @@ class ConversationModel(
      */
     suspend fun answerQuestion(callId: String, answers: Map<String, String>): Boolean {
         val q = drawn(callId) ?: return false
-        return try { client.answerQuestion(sessionID, q, answers); question = null; errorText = null; true }
+        return try { client.answerQuestion(sessionID, q, answers); asks(null); errorText = null; true }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
     }
 
     /** How far a bot's open question is answered in the conversation. A new question begins anew: nothing picked for one is ever shown, or sent, for another. */
-    fun runOf(of: AskQuestion): QuestionRun = questionRun?.takeIf { it.question.callId == of.callId } ?: QuestionRun(of).also { questionRun = it }
-    private var questionRun: QuestionRun? = null
+    fun runOf(of: AskQuestion): QuestionRun = begun(of) { QuestionRun(of) }
+    /** The same of an agent's question or its finished plan. */
+    fun codeRunOf(of: AskQuestion): CodeQuestionRun = begun(of) { CodeQuestionRun(of) }
+    /** The answer the card on show holds: it stands on it until the card has gone. */
+    private var onCard: WaitingAnswer? = null
+    /** With the drafts, so it stands when the person comes back to this conversation; else for as long as this one is held. */
+    private val begunAnswers = draftStore ?: HostDraftStore()
+    private inline fun <reified T : WaitingAnswer> begun(of: AskQuestion, begin: () -> T): T =
+        listOf(onCard, begunAnswers.answer(hostID, draftSessionID)).firstNotNullOfOrNull { a -> (a as? T)?.takeIf { it.question.callId == of.callId } }?.also { onCard = it }
+            ?: begin().also { onCard = it; if (question?.callId == of.callId) begunAnswers.setAnswer(it, hostID, draftSessionID) }
+    /** The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes. */
+    private fun asks(q: AskQuestion?) {
+        question = q
+        if (begunAnswers.answer(hostID, draftSessionID)?.let { it.question.callId != q?.callId } == true) begunAnswers.setAnswer(null, hostID, draftSessionID)
+    }
     suspend fun answer(run: QuestionRun, answers: Map<String, String>) {
         if (run.sending) return
         run.sending = true
@@ -1035,7 +1081,7 @@ class ConversationModel(
     suspend fun skipQuestion(callId: String): Boolean {
         if (!canSkipQuestion) return false
         val q = drawn(callId) ?: return false
-        return try { client.skipQuestion(sessionID, q); question = null; errorText = null; true }
+        return try { client.skipQuestion(sessionID, q); asks(null); errorText = null; true }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
     }
 
@@ -1048,7 +1094,7 @@ class ConversationModel(
 
     /** Reads the open question again. A read that fails keeps what is shown. */
     suspend fun refreshQuestion() {
-        try { question = client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) {}
+        try { asks(client.pendingQuestion(sessionID)) } catch (e: CancellationException) { throw e } catch (e: Exception) {}
     }
 
     /** Sends the message that failed again. */
@@ -1059,4 +1105,11 @@ class ConversationModel(
         try { client.stop(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
         finally { isInterrupting = false }
     }
+}
+
+/** A coding session of this environment, to show beside what points to it. */
+suspend fun sessionConversation(id: String, client: EngineClient, hostID: String, draftStore: HostDraftStore?): ConversationModel? {
+    val rows = try { client.sessions() } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+    val row = rows.firstOrNull { it.id == id && it.kind == "coding" } ?: return null
+    return ConversationModel(ConversationModel.Source.OfSession(row), client, hostID = hostID, draftStore = draftStore)
 }

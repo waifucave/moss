@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
 import { World, waitFor } from "../../agents/tests/world";
 import { MOSS_CODE_ID, MossCodeBackend } from "../../agents/moss-code/backend";
@@ -15,6 +15,7 @@ import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { CardOpener, MethodContext } from "../../devices/rpc";
+import { runtimeSessionTemp } from "../../fence/runtime-sockets";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { sessionLogPath } from "../../sessions/ids";
@@ -87,6 +88,20 @@ describe("deleting a conversation takes what the agent runtime keeps of it", () 
     // The last one of the folder takes the folder, whose name says where it ran.
     await deleteSession(w.deps, "agent_other");
     expect(readdirSync(join(storeHomeFor(w.home), "projects"))).toEqual([]);
+  });
+
+  test("its temp folders go wherever they lie, also one named after another folder than the conversation's (its folder was changed); others' stay", async () => {
+    const w = world(), changed = join(w.home, "changed-to"), other = join(w.home, "other");
+    for (const d of [changed, other]) mkdirSync(d);
+    saved(w.home, uuid(1));
+    const temp = (cwd: string, n: number) => runtimeSessionTemp({ cwd, sessionId: uuid(n), brand: buildCoreBrand(undefined, w.home) })!;
+    const gone = [temp(w.home, 1), temp(changed, 1)], stays = temp(changed, 2);
+    for (let i = 0; i < 100; i++) mkdirSync(join(dirname(dirname(stays)), `-tmp-other-${i}`, uuid(3)), { recursive: true });
+    await removeSavedSession(w.home, uuid(1));
+    expect(gone.map(existsSync)).toEqual([false, false]);
+    expect(existsSync(dirname(gone[0]!))).toBe(false); // nothing else was in it
+    expect(existsSync(stays)).toBe(true);
+    expect(left(w.home)).toEqual([]);
   });
 
   test("a chat goes with its other versions, whichever of them is deleted", async () => {

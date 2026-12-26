@@ -20,6 +20,11 @@ export function inWorkFolder(real: string, realHome: string, bot: string, os: Os
   return pathWithin(real, own, os) && !pathWithin(real, join(own, LIVE_FOLDERS), os);
 }
 
+/** Whether a path lies where other environments' live folders appear in a bot's work folder: only MOSS makes entries there, so a file made there would reach nobody. */
+export function inLiveFolders(real: string, realHome: string, bot: string, os: Os): boolean {
+  return pathWithin(real, join(workFolderOf(realHome, bot), LIVE_FOLDERS), os);
+}
+
 /** The root as a bot may have written it, as a folder-tree path: `~/…` and an absolute path inside the user's home (alone, or put
  *  behind `home/<Environment>/`, as a bot does that only knows its folder's absolute path). Anything else is left as written. */
 export function treeRootOf(root: string, o: { computer: string; userHome: string }): string {

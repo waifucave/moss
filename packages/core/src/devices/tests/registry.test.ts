@@ -367,6 +367,41 @@ describe("FileDeviceRegistry", () => {
     expect(registry.rotations()[0]?.items.find((i) => i.owner === "core")?.rotatedAt).toBeDefined();
   });
 
+  test("a removed device is written into the group's record by nobody: not by its key, not by a copy read before", async () => {
+    const clock = new FakeClock();
+    const registry = await FileDeviceRegistry.open({ home: home(), key: await DeviceKey.loadOrCreate(new MemorySecretStore()), clock, self: { name: "Studio" } });
+    const [p, q] = [await peer(), await peer("Tablet")];
+    for (const x of [p, q]) await registry.add(x.record, { via: "code", card: "card_1" });
+    registry.setGroup({ id: "grp_1", joinedAt: clock.now(), ownKey: "k", members: {} });
+    expect([registry.addGroupMember(p.key.id, "pk"), registry.addGroupMember(q.key.id, "qk")]).toEqual([true, true]);
+    const before = registry.group()!;
+    await registry.revoke(p.key.id);
+    expect(registry.addGroupMember(p.key.id, "pk")).toBe(false);
+    registry.rebindGroupMember(p.key.id, "pk2");
+    registry.setGroup(before);
+    expect(Object.keys(registry.group()!.members)).toEqual([q.key.id]);
+  });
+
+  test("a start takes a device the list says is removed out of the group's record, that one alone, and says so once", async () => {
+    const dir = home(), clock = new FakeClock(), key = await DeviceKey.loadOrCreate(new MemorySecretStore()), said: string[] = [];
+    const open = () => FileDeviceRegistry.open({ home: dir, key, clock, self: { name: "Studio" }, log: (l) => said.push(l) });
+    const registry = await open();
+    const [p, q] = [await peer(), await peer("Tablet")];
+    for (const x of [p, q]) await registry.add(x.record, { via: "code", card: "card_1" });
+    registry.setGroup({ id: "grp_1", joinedAt: clock.now(), ownKey: "k", members: {} });
+    registry.addGroupMember(q.key.id, "qk");
+    await registry.revoke(p.key.id);
+    await registry.kept();
+    const path = join(dir, "devices", "registry.json");
+    const file = JSON.parse(readFileSync(path, "utf8"));
+    file.group.members = { [p.key.id]: { key: "pk", since: 1 }, [q.key.id]: file.group.members[q.key.id], unlisted: { key: "uk", since: 1 } };
+    writeFileSync(path, JSON.stringify(file));
+    expect(Object.keys((await open()).group()!.members)).toEqual([q.key.id, "unlisted"]);
+    expect(Object.keys(JSON.parse(readFileSync(path, "utf8")).group.members)).toEqual([q.key.id, "unlisted"]);
+    await open();
+    expect(said.filter((l) => l.includes("group's record"))).toHaveLength(1);
+  });
+
   test("a pair needs a paired peer, and a pair id is used once", async () => {
     const { registry } = await open();
     const p = await peer();

@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.BoxAct
+import com.waifucave.moss.phone.model.BranchPlace
 import com.waifucave.moss.phone.model.MessageBox
 import com.waifucave.moss.phone.model.OwnWorkListing
 import com.waifucave.moss.phone.model.OwnWorkLook
@@ -16,7 +17,7 @@ class MessageBoxCallsTest {
         val answers = mutableMapOf(
             "session.offers" to """{"joins":true,"compacts":true,"sideChats":true,"folders":[],"commands":[{"name":"review","description":"Look it over","kind":"command"},{"name":"tidy","description":"","hint":"which","kind":"skill"}],"waiting":[{"seq":7,"text":"then this [File #1]","images":0,"files":1}]}""",
             "session.context" to """{"used":0.93,"tokens":93,"window":100}""",
-            "session.takeBack" to """{"text":"then this [File #1]"}""", "session.sideChat" to """{"id":"c9"}""",
+            "session.takeBack" to """{"text":"then this [File #1]"}""", "session.sideChat" to """{"id":"c9"}""", "session.branch" to """{"id":"c10"}""",
         )
         val calls = EngineCalls({ method, params -> asked += "$method $params"; Decode.parse(answers[method] ?: """{"ok":true}""") }) { it }
         val box = calls.messageBox("c1")
@@ -29,6 +30,10 @@ class MessageBoxCallsTest {
         assertEquals("c9", calls.act("c1", BoxAct.SideChat))
         assertEquals(listOf("""session.offers {"id":"c1"}""", """session.context {"id":"c1"}""", """session.takeBack {"id":"c1","seq":7}""",
             """session.sendWaiting {"id":"c1","seq":8}""", """session.compact {"id":"c1"}""", """session.sideChat {"id":"c1"}"""), asked)
+        asked.clear()
+        assertEquals("c10", calls.act("c1", BoxAct.Branch(4, BranchPlace.worktree)))
+        assertEquals("c10", calls.act("c1", BoxAct.Branch(null, BranchPlace.folder)))
+        assertEquals(listOf("""session.branch {"id":"c1","place":"worktree","seq":4}""", """session.branch {"id":"c1","place":"folder"}"""), asked)
         answers["session.offers"] = """{"joins":false,"compacts":false,"commands":[],"waiting":[]}"""
         assertEquals(MessageBox(), calls.messageBox("c1"))
     }

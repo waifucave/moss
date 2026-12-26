@@ -94,9 +94,7 @@ export async function codeToolsStep(ctx: ExampleCtx): Promise<string> {
     if (!mineD.some((r) => /ACCEPTANCE-CHILD-NO-ECHO/.test(JSON.stringify(r.body ?? "")) || r.toolResult === undefined)) fail("the first turn with the tool on demand was not a model finding no echo tool");
     done.push("set on demand, the turn is not offered it, and is offered Glossary");
     const ECHO_NAME = "acceptance-echo-echo__Echo";
-    const found = await callTurn(ctx, session, "Glossary", { query: "echo" });
-    if (!found.result.text.includes(ECHO_NAME)) fail(`Glossary did not find the on-demand echo tool by ${ECHO_NAME}: ${found.result.text.slice(0, 300)}`);
-    // Called by its exact name before it is loaded again (turning it off forgot the load of the turns above): it does not run.
+    // Called by its exact name with nothing searched and nothing loaded since (turning it off forgot the load of the turns above): it does not run.
     const fullName = called.toolUse!;
     const fromF = seen();
     await ctx.turn(session, `ACCEPTANCE-FORCE ${fullName} ${JSON.stringify({ text: "acceptance-early" })}`, 150_000);
@@ -112,7 +110,23 @@ export async function codeToolsStep(ctx: ExampleCtx): Promise<string> {
     const answerC = mineC.map((r) => r.toolResult).filter((x): x is { text: string; isError: boolean } => x !== undefined).at(-1);
     if (callC === undefined || answerC === undefined || answerC.isError || !answerC.text.includes(PONG)) fail(`the loaded echo tool was not called to its answer (${callC?.toolUse ?? "no call"}: ${(answerC?.text ?? "no result").slice(0, 200)})`);
     if (JSON.stringify(called2.cards) !== JSON.stringify(second.cards)) fail(`the loaded tool's call raised ${JSON.stringify(called2.cards)}, not what the always-on call did (${JSON.stringify(second.cards)})`);
-    done.push(`on demand: Glossary found it; a load and the call in ONE turn ran the plugin with the cards an always-on call has (the request's tool list ${mineC.some((r) => r.tools.includes(fullName)) ? "showed" : "did not show"} it)`);
+    done.push(`on demand: a load and the call in ONE turn ran the plugin with the cards an always-on call has (the request's tool list ${mineC.some((r) => r.tools.includes(fullName)) ? "showed" : "did not show"} it)`);
+
+    // Off and on demand again, which forgets that load: now a search alone finds it and, as the one tool that plainly fits, loads it. The next
+    // turn calls it by its name with no load of its own, and it runs.
+    await ctx.rpc.request("tool.setAvailability", { server, tool: "Echo", availability: "off" });
+    await ctx.turn(session, ASK, 150_000);
+    await ctx.rpc.request("tool.setAvailability", { server, tool: "Echo", availability: "on-demand" });
+    const found = await callTurn(ctx, session, "Glossary", { query: "echo" });
+    if (!found.result.text.includes(ECHO_NAME)) fail(`Glossary did not find the on-demand echo tool by ${ECHO_NAME}: ${found.result.text.slice(0, 300)}`);
+    if (!(/Loaded, callable now: (.*)/.exec(found.result.text)?.[1] ?? "").split(", ").some((t) => t.endsWith(ECHO_NAME))) fail(`the search that found the echo tool did not load it: ${found.result.text.slice(-300)}`);
+    const fromS = seen();
+    const called3 = await ctx.turn(session, `ACCEPTANCE-FORCE ${fullName} ${JSON.stringify({ text: "acceptance-child-ping" })}`, 150_000);
+    const mineS = ctx.requests().slice(fromS);
+    const answerS = mineS.map((r) => r.toolResult).filter((x): x is { text: string; isError: boolean } => x !== undefined).at(-1);
+    if (mineS.some((r) => r.toolUse?.endsWith("Glossary") === true) || answerS === undefined || answerS.isError || !answerS.text.includes(PONG)) fail(`after the search the echo tool was not called to its answer (${JSON.stringify(answerS ?? "no result").slice(0, 200)})`);
+    if (JSON.stringify(called3.cards) !== JSON.stringify(second.cards)) fail(`the searched tool's call raised ${JSON.stringify(called3.cards)}, not what the always-on call did (${JSON.stringify(second.cards)})`);
+    done.push("off and on demand again, a Glossary search alone found and loaded it, and the next turn's call ran");
 
     // Back on: it runs again. The tool was loaded in this session a moment ago, so the runtime already holds it and does not
     // list it again: the call by its name is the proof (the model's own list is not).

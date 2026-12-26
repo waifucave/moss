@@ -596,7 +596,7 @@ export function webTools(o: WebToolsOptions) {
       let doc: WebDocument | { stopped: string } | undefined;
       try {
         const vo = videoOpts();
-        doc = await videoDocument(ctx, display, { programs: vo.programs, ...(vo.env === undefined ? {} : { env: vo.env }), ...(vo.interpreter === undefined ? {} : { interpreter: vo.interpreter }) });
+        doc = await videoDocument(ctx, display, { programs: vo.programs, ...(vo.signIn === undefined ? {} : { signIn: vo.signIn }), ...(vo.env === undefined ? {} : { env: vo.env }), ...(vo.interpreter === undefined ? {} : { interpreter: vo.interpreter }) });
       } catch (err) {
         if (ctx.signal.aborted) throw err;
         doc = { stopped: `the video tool failed: ${err instanceof Error ? err.message : String(err)}` };

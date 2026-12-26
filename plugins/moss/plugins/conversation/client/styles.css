@@ -296,6 +296,12 @@
   contain-intrinsic-block-size: auto 96px;
 }
 
+/* Until it was in view once a row stands with a guess, and the text steps by what the guess is off as it comes near: the commonest rows have their own
+   height (a step or a thought is one line; the person's bubble one line and its time; an answer two lines and its signs). */
+.cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="work"], [data-unit="terminal"], [data-unit="session"]) { contain-intrinsic-block-size: auto 24px; }
+.cl-conv__unit[data-unit="user"] { contain-intrinsic-block-size: auto 80px; }
+.cl-conv__unit[data-unit="bot"] { contain-intrinsic-block-size: auto 72px; }
+
 .cl-conv__footer {
   height: var(--cl-jump-height, auto);
   align-items: var(--cl-jump-align, stretch);
@@ -326,6 +332,20 @@
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
   line-height: var(--moss-font-line-body);
+}
+
+/* A private chat's line stands under the window's bar, which lies over the page; what is said scrolls below the line. */
+.cl-conv__private {
+  padding-top: var(--cl-inset-top, 0px);
+}
+
+.cl-conv__private + * {
+  --cl-inset-top: 0px;
+}
+
+.cl-conv__private > p {
+  color: var(--moss-color-text-muted);
+  text-align: center;
 }
 
 .cl-conv-approval__note-lost {
@@ -1810,6 +1830,11 @@
   white-space: nowrap;
 }
 
+.cl-conv-tools__working {
+  color: var(--moss-color-text-muted);
+  white-space: nowrap;
+}
+
 .cl-conv-call__children {
   margin-inline-start: var(--moss-space-l);
   border-inline-start: 1px solid var(--moss-color-hairline-raised);
@@ -1963,6 +1988,70 @@ button.cl-conv-diff:hover {
   margin-top: 8px;
 }
 
+.cl-conv-app__bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.cl-conv-app__button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--moss-radius-small);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-app__button:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+/* The page in its larger place: over what is read, never over the window's bar; the message field below stays. */
+.cl-conv:has(> .cl-conv-page) {
+  position: relative;
+  isolation: isolate;
+}
+
+.cl-conv-page {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: var(--cl-inset-top, 0px) 16px 12px;
+  background: var(--moss-color-surface);
+}
+
+.cl-conv-page__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.cl-conv-page__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
+}
+
+.cl-conv-page__place {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .cl-conv-status {
   display: inline-flex;
   flex: none;
@@ -1986,6 +2075,10 @@ button.cl-conv-diff:hover {
 }
 
 /* Approval cards: this view's layout around the core's sealed frames. */
+
+/* A card on its way: its frames take their sizes out of sight, and only the room it had before is kept (card-whole.tsx). */
+.cl-conv-approval[data-arriving] { position: relative; }
+.cl-conv-approval[data-arriving] > [data-moss-card] { position: absolute; inset: 0 0 auto; visibility: hidden; }
 
 .cl-conv-approval__card {
   min-width: 0;

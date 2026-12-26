@@ -65,8 +65,9 @@ export type UserInput = {
   /** To a bot, set as it is handed to its driver and never recorded: its id. */
   id?: string;
   /** Set when another computer relayed it (`peer.session.send`): the relaying computer's device, and whether the
-   *  sending device's signature held (`verifyUserMessage`). Unsigned, its turn's origin is `peer` (review N3). */
-  relayed?: { by: string; signed: boolean };
+   *  sending device's signature held (`verifyUserMessage`). Without one, `person` says that the relaying engine took it from the person
+   *  itself, in a window, on the command line or from a phone there (`MethodContext.person`). With neither its turn's origin is `peer`. */
+  relayed?: { by: string; signed: boolean; person?: true };
 };
 
 /** The most characters a delivery id has (`DeliveredInput.deliveryId`). */
@@ -95,7 +96,7 @@ type DeliveredBody =
   | { from: "session"; session: string; text: string; depth?: number }
   | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
       /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number;
-      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Kept here too. */ said?: string }
+      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string }
   /** `failed`, on a result posted to the bot's conversation: the run didn't finish well (an error, a timeout, a
    *  refusal, stopped or cut off). `notify`, on a result given to the bot's conversation as a notification the person
    *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;
@@ -104,7 +105,7 @@ type DeliveredBody =
   | { from: "routine"; routine: string; name: string; sideThread: string; text: string; failed?: boolean; notify?: boolean; at?: number; note?: string;
       /** With `notify`: no routine's, but what the bot does by itself (`bots/own-work.ts`): its first words, or what one of its looks found to do. */
       own?: "begin" | "look";
-      /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Never sent over a link, as `tookMs`. */ said?: string }
+      /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Over a link as a report's. */ said?: string }
   /** A plugin's `conversation.send`, or an MCP Apps page's `ui/message` (`app`), which is never the user's (§5.5). */
   | { from: "plugin"; pluginId: string; text: string; app?: { callId: string } }
   | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" } }
@@ -130,7 +131,7 @@ export type Disposition = "turn" | "interrupted" | "folded" | "queued" | "note";
 export function originOf(input: TurnInput): TurnOrigin {
   switch (input.from) {
     case "user":
-      return input.relayed && !input.relayed.signed ? "peer" : "user";
+      return input.relayed && !input.relayed.signed && input.relayed.person !== true ? "peer" : "user";
     case "reaction":
       return "user";
     case "bot":
@@ -200,6 +201,10 @@ export interface SessionSpec {
   level?: string;
   /** A chat (`SessionView.chat`), recorded when the session is first made. */
   chat?: SessionView["chat"];
+  /** How much of its work it shows at first (`SessionView.transcript`), recorded when a coding session is first made; `organize` changes it. */
+  transcript?: "short" | "all";
+  /** A private one (`SessionView.private`). */
+  private?: true;
 }
 
 export interface TurnEnd {
@@ -322,7 +327,7 @@ export interface SessionHost {
   list(filter?: { bot?: string; kind?: SessionKind; parent?: string }): SessionView[];
   get(id: string): SessionView | undefined;
   /** Changes what a session's view says about it (here only its `level`); a host that cannot says nothing. */
-  update?(id: string, patch: { level?: string | null; model?: string; effort?: string | null }): SessionView;
+  update?(id: string, patch: { level?: string | null; planning?: SessionView["planning"] | null; model?: string; effort?: string | null }): SessionView;
   /** The user's message. Its `sentAt` is clamped to the host's clock plus or minus `SENT_AT_WINDOW_MS` first (N5). */
   sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition }>;
   /** Another session's, a routine's or a plugin's input. A `deliveryId` the session has already recorded answers the first
@@ -335,6 +340,9 @@ export interface SessionHost {
    *  delivery is accepted, never from anything a model wrote), for the session's life: what the reach rule reads as "that bot has
    *  messaged it first" (§9.5). A session that is not known, or has none, answers none. */
   botsThatWrote(id: string): readonly string[];
+  /** Whether the person has written into the session themselves, ever: no message of a bot, another session, a plugin or a routine is one. What a
+   *  session a bot started may do from then on goes by it. False for a session that is not known. */
+  personWrote(id: string): boolean;
   /** The environments an attached session has been attached to (device ids, a name where none is known), kept with its attach
    *  record so a restart keeps what its tool search finds (`tree/run-tool.ts`). Not in the view. A host that keeps none answers none. */
   attachedVisited?(id: string): readonly string[];

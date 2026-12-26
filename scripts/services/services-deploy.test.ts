@@ -230,7 +230,7 @@ function liveHandler(remote: Record<string, string[]>, fail?: (cmd: readonly str
 }
 const LIVE = { CLOUDFLARE_API_TOKEN: `${SENTINEL}-token`, CLOUDFLARE_ACCOUNT_ID: "acct-0123456789abcd" };
 const CONFIRM = "deploy abcd";
-const deploys = (runs: { cmd: readonly string[] }[]) => runs.filter((r) => r.cmd.includes("deploy") && !r.cmd.includes("--dry-run"));
+const deploys = <R extends { cmd: readonly string[] }>(runs: R[]) => runs.filter((r) => r.cmd.includes("deploy") && !r.cmd.includes("--dry-run"));
 
 describe("a real deploy", () => {
   test("is refused without its conditions: no credential, no domain, a name unset, and nothing runs", async () => {
@@ -295,12 +295,12 @@ describe("a real deploy", () => {
     const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
     expect(await main(["--deploy", "--no-build", "--only", "accounts,handshake"], fixtureEnv(LIVE), f.io)).toBe(0);
     const kinds = f.runs.map((r) => (r.cmd.includes("list") ? "list" : "deploy"));
-    // The names are read first, and again after each deploy that put secrets.
-    expect(kinds).toEqual(["list", "list", "deploy", "list", "deploy", "list"]);
+    // The names are read first, of the three other services an account's deletion could wait for too, and again after each deploy that put secrets.
+    expect(kinds).toEqual(["list", "list", "list", "list", "list", "deploy", "list", "deploy", "list"]);
     const [first, second] = deploys(f.runs) as unknown as typeof f.runs;
     expect(first!.cmd).toContain("--secrets-file");
     expect(first!.cmd[first!.cmd.indexOf("--secrets-file") + 1]).toBe("/dev/stdin");
-    expect(Object.keys(JSON.parse(first!.input!))).toEqual(["SIGNING_JWKS", "AUTH_SERVICE_ROLE_KEY"]);
+    expect(Object.keys(JSON.parse(first!.input!))).toEqual(["SIGNING_JWKS"]);
     expect(JSON.parse(first!.input!).SIGNING_JWKS).toContain(SENTINEL);
     expect(Object.keys(JSON.parse(second!.input!))).toEqual(["TICKET_SECRET"]);
     for (const r of f.runs) {
@@ -397,12 +397,47 @@ describe("a real deploy", () => {
     }
   });
 
+  test("the key that switches on the deletion of accounts is put only where it is given: a deploy without it goes through", async () => {
+    const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
+    expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv({ ...LIVE, MOSS_SUPABASE_SERVICE_ROLE_KEY: "given" }), f.io)).toBe(0);
+    expect(Object.keys(JSON.parse(deploys(f.runs)[0]!.input!))).toEqual(["SIGNING_JWKS", "AUTH_SERVICE_ROLE_KEY"]);
+    expect(nameStates({}, ["accounts"]).find((n) => n.name === "MOSS_SUPABASE_SERVICE_ROLE_KEY")?.required).toBe(false);
+  });
+
+  test("the accounts Worker is told which services run, those Cloudflare has already and those in this deploy: an account's deletion waits for exactly these", async () => {
+    const told = async (only: string, remote: Record<string, string[]>, extra: Record<string, string> = {}) => {
+      let steps: string | undefined;
+      const f = fakeIo(REPO_ROOT, liveHandler({ "moss-accounts": ["SIGNING_JWKS"], ...remote }, (cmd) => {
+        const c = JSON.parse(readFileSync(cmd[cmd.indexOf("--config") + 1]!, "utf8")) as { name: string; vars: Record<string, string> };
+        if (cmd.includes("deploy") && c.name === "moss-accounts") steps = c.vars.DELETION_SERVICES;
+        return undefined;
+      }), [CONFIRM]);
+      const code = await main(["--deploy", "--no-build", "--only", only], fixtureEnv({ ...LIVE, ...extra }), f.io);
+      return { code, steps, said: [...f.out, ...f.err].join("\n"), deployed: deploys(f.runs).length };
+    };
+    const cloud = { MOSS_CLOUD_UPSTREAM_URL: "https://up.example.test", MOSS_CLOUD_UPSTREAM_MODEL: "m", MOSS_CLOUD_UPSTREAM_KEY: "k", MOSS_CLOUD_PERSON_KEY: "p", MOSS_CLOUD_STATUS_KEY: "s" };
+    expect(await told("accounts", { "moss-handshake": ["TICKET_SECRET"] })).toMatchObject({ code: 0, steps: "handshake" });
+    const both = await told("accounts,cloud", { "moss-handshake": ["TICKET_SECRET"] }, cloud);
+    expect([both.code, both.steps]).toEqual([0, "handshake,cloud"]);
+    expect(both.said).toContain("an account's deletion then waits for: handshake, cloud");
+    // A service that comes later is deployed together with accounts, or a deletion would not reach it.
+    const alone = await told("forwarder", { "moss-handshake": ["TICKET_SECRET"] });
+    expect([alone.code, alone.deployed]).toEqual([2, 0]);
+    expect(alone.said).toContain("forwarder is new: deploy accounts with it (--only accounts,forwarder)");
+    expect(await told("accounts,forwarder", { "moss-handshake": ["TICKET_SECRET"] })).toMatchObject({ code: 0, steps: "handshake,hooks" });
+    expect((await told("forwarder", { "moss-forwarder": ["TAG_KEYS", "ACCOUNT_ID_KEY", "TICKET_SECRET"] })).code).toBe(0);
+    // MOSS Cloud runs and the settings don't name it: the accounts Worker would hand out no more tokens for it.
+    const cut = await told("accounts", { "moss-cloud": ["UPSTREAM_KEY"] });
+    expect([cut.code, cut.deployed]).toEqual([2, 0]);
+    expect(cut.said).toContain("MOSS_CLOUD_UPSTREAM_URL is not set");
+  });
+
   test("after each deploy the Worker's secret names are read again, and a secret that is missing stops the run", async () => {
     const f = fakeIo(REPO_ROOT, liveHandler({}, undefined, false), [CONFIRM]);
     expect(await main(["--deploy", "--no-build", "--only", "accounts,handshake"], fixtureEnv(LIVE), f.io)).toBe(1);
     const text = f.err.join("\n");
     expect(text).toContain("STOPPED at accounts");
-    expect(text).toContain("SIGNING_JWKS, AUTH_SERVICE_ROLE_KEY are not on the Worker afterwards");
+    expect(text).toContain("SIGNING_JWKS is not on the Worker afterwards");
     // Its code went live, so the stop names it as deployed (it said "nothing" before).
     expect(text).toContain("already deployed: accounts.");
     expect(deploys(f.runs)).toHaveLength(1);

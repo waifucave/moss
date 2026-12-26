@@ -22,8 +22,9 @@
 //    `WIN_SHELL_BACKGROUND_ENGINE` run in the whole engine (two accounts always stay for ordinary commands), and at
 //    most `WIN_SHELL_BACKGROUND_PER_SESSION` in one conversation;
 //  - it ends when the fenced set grows past what it was started under (the spawner's rule 8c, `onFenceGrew`, looked at
-//    every 30 s): a protected path that appears later is never open to it for longer than that, and the profile
-//    grant's refresh (rule 8b), which waits for every command to end, is never kept waiting by one;
+//    every 5 s): a protected place that appears later is never open to it for longer than that. One that was there, and
+//    shut to it, when it started doesn't end it: the profile grant's refresh (rule 8b), which waits for every command to
+//    end, then waits for this one too, up to its longest life, and each command stamps that place itself meanwhile;
 //  - the daemon ends a conversation's background commands when the bots are paused or this computer stops running
 //    them, when its bot is removed or archived, when the approval level drops below the one it started under, and
 //    when the conversation is deleted (`endWindowsBackground`); and each lives at most `WIN_SHELL_BACKGROUND_MAX_MS`.
@@ -37,6 +38,7 @@ import { join, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { LEVELS, type Caller, type Level, type SessionKind } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
+import { isOpenSandbox } from "./open-level";
 import type { FencedSpawner } from "./spawn";
 import { blocking, count, point } from "../loop-watch";
 import { SANDBOX_POOL_SIZE } from "./win-sandbox";
@@ -213,8 +215,13 @@ export interface WindowsShellToolsOptions {
   /** A bot's own conversation (`kind: "bot"`), the only session whose command may leave the sandbox after the user's
    *  yes on its card; a side thread's never does (the driver's `BOT_SANDBOX` against `BOT_CONVERSATION_SANDBOX`). */
   readonly kind: "bot" | "side-thread";
+  /** The session's level had no sandbox when its tools were made (`open-level.ts`): only what the model reads of them; each command goes by `sandbox()` then. */
+  readonly open?: boolean;
   /** The session's working folder: every call starts there. */
   readonly cwd: () => string;
+  /** That folder is a person's project (a coding agent's; a bot works in a folder of MOSS's own): nothing of MOSS's stands in it, so a command's home and its
+   *  temporary files are in the session's own temp folder (`tempOf`). */
+  readonly project?: boolean;
   /** The sandbox settings the runtime is given for this session now (the driver's `botSandbox(…)` of the host's). */
   readonly sandbox: () => SandboxSettingsConfig;
   /** Made before each draw, off the event loop: what the draw would look up on the disk (its look for repositories), so
@@ -257,6 +264,16 @@ export function escapedSandbox(s: SandboxSettingsConfig, o: { userHome: string; 
   };
 }
 
+/** Where a command's temporary files go, and with them the home it has for as long as it runs (win-fenced.ts, rule 6). A bot's: its working folder, its own
+ *  scratch. In a person's project: the session's own temp folder, which the Windows leg takes when none is named (`%TEMP%\\moss-<session>`) and which the command
+ *  may write already, because its settings write the temp folder (or the home, which holds it): `windowsRoots` makes that folder of either. Settings that write
+ *  neither leave it closed: the working folder then, as before, or the command would have nowhere to write. */
+function tempOf(o: Pick<WindowsShellToolsOptions, "project" | "temp" | "userHome">, cwd: string, sandbox: SandboxSettingsConfig): Record<string, string> {
+  const at = (p: string): string => win32.normalize(p).replace(/[\\/]+$/, "").toLowerCase();
+  const own = o.project === true && (sandbox.filesystem?.allowWrite ?? []).some((w) => at(w) === at(o.temp) || at(w) === at(o.userHome));
+  return own ? {} : { TMPDIR: win32.normalize(cwd) };
+}
+
 /** What the model reads of a finished command. */
 function resultText(r: { stdout: string; stderr: string; code?: number | null; timedOut?: boolean }): string {
   const parts = [r.stdout.replace(/\s+$/, ""), r.stderr.replace(/\s+$/, "")].filter((s) => s.length > 0);
@@ -271,8 +288,8 @@ function resultText(r: { stdout: string; stderr: string; code?: number | null; t
  *  keep it apart from every bot's command). Never outside the sandbox (an agent's escape is refused, no card), and in the
  *  background only where its end can be told (`wake`, `tasks`: the daemon gives them). The pool's
  *  accounts are shared with the bots' commands: each is reset after every command. */
-export function agentShellTools(o: Omit<WindowsShellToolsOptions, "kind">): CoreToolDef[] {
-  return windowsShellTools({ ...o, kind: "side-thread" });
+export function agentShellTools(o: Omit<WindowsShellToolsOptions, "kind" | "project">): CoreToolDef[] {
+  return windowsShellTools({ ...o, kind: "side-thread", project: true });
 }
 
 /** The two tools, for a session on Windows. */
@@ -293,6 +310,10 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       // background slot taken, its account asked) nothing waits, so two commands can't both pass a check meanwhile.
       // With nothing to make ready, nothing is awaited at all.
       if (o.sandboxReady !== undefined) await o.sandboxReady();
+      count("bot command started (Windows)"); // draws per command = "bot sandbox: drawn for a Windows command" over this
+      const base = blocking("bot sandbox: drawn for a Windows command", () => o.sandbox());
+      // No sandbox at the session's level now (`open-level.ts`): every command runs as the person, in the background too.
+      const open = isOpenSandbox(base);
       if (inBackground && background.size >= WIN_SHELL_BACKGROUND_ENGINE) {
         return { text: `${name}: ${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this environment already, and no more can start: each one takes one of the sandbox's ${SANDBOX_POOL_SIZE} accounts for as long as it runs, and the rest are kept for ordinary commands. Run this one in the foreground, stop one of yours with TaskStop, or wait for one to end`, isError: true };
       }
@@ -301,11 +322,9 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       }
       // Rule E: only a bot's own conversation's command leaves the sandbox, and only past its card (the driver's
       // PreToolUse hook sends it there); anywhere else the flag is refused, whatever it says.
-      if (escape && o.kind !== "bot") return { text: `${name}: this session's commands never leave the sandbox`, isError: true };
+      if (escape && !open && o.kind !== "bot") return { text: `${name}: this session's commands never leave the sandbox`, isError: true };
       const asked = typeof i.timeout === "number" && Number.isFinite(i.timeout) && i.timeout > 0 ? Math.floor(i.timeout) : WIN_SHELL_DEFAULT_TIMEOUT_MS;
-      count("bot command started (Windows)"); // draws per command = "bot sandbox: drawn for a Windows command" over this
-      const base = blocking("bot sandbox: drawn for a Windows command", () => o.sandbox());
-      const sandbox = escape ? escapedSandbox(base, o) : base;
+      const sandbox = open ? base : escape ? escapedSandbox(base, o) : base;
       const cwd = o.cwd();
       // The person's Read deny rules, read now: they hold for this command and for an escaped one too.
       const rules = o.personReadRules?.() ?? NO_PERSON_READ_RULES;
@@ -314,10 +333,10 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, person, i.description);
       point("win shell tool: run asked");
       const r = await o.spawner.run({
-        command: i.command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
+        command: i.command, cwd, env: tempOf(o, cwd, sandbox), timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
         who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}),
         // Rule E: the approved escape runs as the person, outside the sandbox (the controller's ruling: as on the other systems).
-        ...(escape ? { network: true } : {}),
+        ...(escape || open ? { network: true } : {}),
         // The runtime's abort of this call (a stop, a pause): it ends the command and everything it started at once
         // (`runCommand` kills the broker, whose kill-on-close job takes the rest), never waiting for the time limit.
         ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
@@ -358,8 +377,8 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     const abort = new AbortController();
     try { backgroundWatch?.started(o.caller.sessionId, id, command); } catch { /* a report never stops the command */ }
     const run = o.spawner.run({
-      command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: WIN_SHELL_BACKGROUND_MAX_MS,
-      who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}), signal: abort.signal, onOutput: (t) => onOutput(t),
+      command, cwd, env: tempOf(o, cwd, sandbox), timeoutMs: WIN_SHELL_BACKGROUND_MAX_MS,
+      who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}), ...(isOpenSandbox(sandbox) ? { network: true } : {}), signal: abort.signal, onOutput: (t) => onOutput(t),
       // Rule 8c: what the fence protects grew while it ran; it ends, and the bot is told to run it again.
       onFenceGrew: () => {
         const t = background.get(id);
@@ -407,15 +426,17 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
  *  exactly as written, with none of the runtime's shell guidance, so it is all here, in MOSS's words). It says what this
  *  session may do: a background command only where its end can be told (`wake`), leaving the sandbox only from a bot's
  *  own conversation. Every parameter of `INPUT_SCHEMA` is named (a unit test holds that). */
-export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<WindowsShellToolsOptions, "kind" | "wake">): string {
+export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<WindowsShellToolsOptions, "kind" | "wake" | "open">): string {
   const bash = name === "Bash";
   const lines = [
     bash
-      ? "Runs a command in bash (Git for Windows' bash, with its usual tools: ls, cat, grep, sed, find, git) on this Windows environment, inside MOSS's sandbox."
-      : "Runs a command in Windows PowerShell on this environment, inside MOSS's sandbox.",
+      ? `Runs a command in bash (Git for Windows' bash, with its usual tools: ls, cat, grep, sed, find, git) on this Windows environment${o.open === true ? "" : ", inside MOSS's sandbox"}.`
+      : `Runs a command in Windows PowerShell on this environment${o.open === true ? "" : ", inside MOSS's sandbox"}.`,
     "",
     "Where it runs:",
-    "- It runs as one of the sandbox's own Windows accounts, not as the user. It can read most of the user's files, but not their keys and credentials, browser data, or MOSS's own folder; it writes only the folders the sandbox allows (this session's own working folders and its temp folder), and reaches no network. A refusal says which. Don't try to work around one: say what you needed.",
+    o.open === true
+      ? "- It runs as the user: any folder, the network and the tools they are signed in to, on this environment."
+      : "- It runs as one of the sandbox's own Windows accounts, not as the user. It can read most of the user's files, but not their keys and credentials, browser data, or MOSS's own folder; it writes only the folders the sandbox allows (this session's own working folders and its temp folder), and reaches no network. A refusal says which. Don't try to work around one: say what you needed.",
     "- Each call starts fresh in this session's working folder: a `cd`, a variable or a function doesn't carry to the next call, so chain steps in one command or use full paths.",
     "- Nothing can answer a prompt: never run anything interactive (an editor, a pager, a password or y/n question); pass the flags that skip questions.",
     "",
@@ -426,7 +447,9 @@ export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<Win
     o.wake === undefined
       ? "- `run_in_background`: not available in this session; every command runs in the foreground."
       : `- \`run_in_background\`: for something long (a server, a watch, a long build): the call answers at once with a task id and a log file; read the log with Read, you are told when it ends, and TaskStop with the id stops it. At most ${WIN_SHELL_BACKGROUND_PER_SESSION} at once in a conversation, and fewer when the environment is busy.`,
-    o.kind === "bot"
+    o.open === true
+      ? "- `dangerouslyDisableSandbox`: leave it out: there is no sandbox at this session's level."
+      : o.kind === "bot"
       ? "- `dangerouslyDisableSandbox`: true asks the user, on a card, to run this one command outside the sandbox (it then runs as the user, with the network and everything the user's account can reach, as on the other systems). Only for a command that truly needs it, never in the background; leave it out otherwise."
       : "- `dangerouslyDisableSandbox`: leave it out: this session's commands never leave the sandbox, and a call with it is refused.",
     "",

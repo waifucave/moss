@@ -24,7 +24,7 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.io.RandomAccessFile
 
-internal enum class CodeAction { Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject }
+internal enum class CodeAction { Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject, NestUnder, TopLevel }
 
 @Composable
 internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, close: () -> Unit) {
@@ -38,6 +38,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
     var edit by remember { mutableStateOf<SessionEdit?>(when (action) {
         CodeAction.Pin, CodeAction.Unpin -> SessionEdit.Pinned(action == CodeAction.Pin)
         CodeAction.Archive -> SessionEdit.Archived(true)
+        CodeAction.TopLevel -> SessionEdit.Under(null)
         else -> null
     }) }
     var failed by remember { mutableStateOf(false) }
@@ -57,6 +58,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
             dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
             confirmButton = { TextButton(enabled = title.isNotBlank() && title.length <= 200,
                 onClick = { edit = SessionEdit.Title(title.trim()) }) { Text("Save") } })
+        action == CodeAction.NestUnder -> NestSheet(SessionNest.places(row, sessions.rows), SessionNest.upper(row, sessions.rows)?.id, close) { edit = SessionEdit.Under(it) }
         else -> ReadPanel(row.id, sessions, action, close)
     }
 }

@@ -62,7 +62,7 @@ internal object MossToolData {
         "creativestatus", "creativeopen", "creativecommands", "creativeinspect", "creativeexecute", "creativerequest", "creativesave", "creativescreenshot" -> MossIcon.Design
         "sceneadd", "sceneaddmodel", "sceneclear", "scenedecimate", "sceneexport", "scenelook", "scenepaint", "scenepose", "sceneposereset", "sceneread", "sceneremove", "scenerename", "scenereparent", "scenerig", "scenesetmaterial", "scenesetvisible", "scenetransform" -> MossIcon.Cube
         "mochistatus", "mochidescribe", "mochiquery", "mochihistory", "mochirun", "mochigenerate", "mochiedit", "mochiexecute", "mochipreview", "mochiundo", "mochiredo", "mochidiff", "mochirender", "mochisweep", "mochievaluate", "mochivalidate", "mochiexport", "mochiexportmovie" -> MossIcon.Mochi
-        "previewdevices", "previewboot", "previewinstall", "previewlaunch", "previewscreenshot", "previewtap", "previewswipe", "previewtype", "previewkey" -> MossIcon.Preview
+        "simulator", "previewdevices", "previewboot", "previewinstall", "previewlaunch", "previewscreenshot", "previewtap", "previewswipe", "previewtype", "previewkey" -> MossIcon.Preview
         "enterworktree", "exitworktree" -> MossIcon.Worktree
         "skill", "listskills" -> MossIcon.Library
         "pushnotification", "readnotifications" -> MossIcon.Bell

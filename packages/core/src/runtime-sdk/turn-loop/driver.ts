@@ -33,6 +33,7 @@
 //   main-loop request's whole prompt, cache included (lane D's ask).
 // * **Records** are the inherited session events, projected from the runtime's frames by the core's projector: tool
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
+import { addsToolsAtEnd } from "../search-loads";
 import { junctionHint } from "./junction-hint";
 import { runtimeStderrSink } from "./runtime-stderr";
 import { constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
@@ -50,8 +51,8 @@ import type { ReplyFilesDeps } from "../../sessions/reply-files";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
 import { liveFolderOf } from "../../fence/live-mounts";
-import { backgroundTaskIds, type MountWrites } from "../../mount/writes";
-import { namedPaths } from "../../mount/grant-folders";
+import { backgroundTaskIds, leftRunning, type MountWrites } from "../../mount/writes";
+import { namedPaths, touchesLiveFolders } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
@@ -76,6 +77,7 @@ import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
+import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps } from "./closed-sign-ins";
 import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
@@ -98,6 +100,8 @@ import { FileFormStream, filesInWords, takeFileForms } from "../../bots/file-for
 import { RUN_TOOL_NAME, isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
 import { partsServe } from "./only-backends";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, windowsFileToolInput } from "../../approvals/bot-check";
+import { openEnv } from "../../fence/open-env";
+import { isOpenSandbox, openSandbox } from "../../fence/open-level";
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
 import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
@@ -459,6 +463,10 @@ export interface BotDriverDeps {
    *  out. Given, it must answer: undefined or a throw fails the turn, never "floor only". Whatever it says, a bot's
    *  commands run sandboxed (`BOT_SANDBOX`). */
   sandbox?(ctx: BotSessionContext): SandboxSettingsConfig | undefined;
+  /** Whether the session works with no sandbox at its level now (`fence/open-level.ts`), asked at each call: then `sandbox` answers `openSandbox()` too. */
+  open?(ctx: BotSessionContext): boolean;
+  /** Whether that level judges risk (`judgesAt`): each command, and a file tool on a place kept for keys or run later, then goes through the check. */
+  judges?(ctx: BotSessionContext): boolean;
   /** Made ready for `sandbox` off the event loop (its look for repositories), awaited at each turn start before it is
    *  read, so the read walks nothing on the loop. It never fails the turn: a draw with nothing ready looks itself. */
   sandboxReady?(ctx: BotSessionContext): Promise<void>;
@@ -516,7 +524,7 @@ function keptTasks(v: unknown): KeptTask[] | undefined {
  *  ended or restarted): they no longer run, and nothing restarts them. */
 export function cutTasksNote(cut: readonly KeptTask[]): string {
   const lines = cut.map((t) => `- ${t.id}: ${t.what.replace(/[\r\n]+/g, " ")}`);
-  return `${cut.length === 1 ? "This background task of yours was" : "These background tasks of yours were"} cut off when your runtime stopped (MOSS stopped or restarted, or the runtime ended), and no longer ${cut.length === 1 ? "runs" : "run"}. Nothing restarts ${cut.length === 1 ? "it" : "them"}: start ${cut.length === 1 ? "it" : "them"} again if you still need ${cut.length === 1 ? "it" : "them"}.\n${lines.join("\n")}`;
+  return `${cut.length === 1 ? "This background task of yours was" : "These background tasks of yours were"} cut off when your runtime stopped (MOSS stopped or restarted, or the runtime ended), and no longer ${cut.length === 1 ? "runs" : "run"}. MOSS also starts your runtime anew when what your commands may use changes: a folder or a plugin added or removed, or a setting. Nothing restarts ${cut.length === 1 ? "it" : "them"}: start ${cut.length === 1 ? "it" : "them"} again if you still need ${cut.length === 1 ? "it" : "them"}.\n${lines.join("\n")}`;
 }
 
 /** What the driver pushes to its runtime: the text, and which of the host turn's inputs it is (`TurnControl.inputsTaken`:
@@ -683,6 +691,9 @@ export function isUnknownTask(err: unknown): boolean {
 
 /** How often a session with background tasks looks at the pause switch (it has no event for it). */
 const PAUSE_POLL_MS = 1_000;
+
+/** `sudo`'s own words where a program may not gain privileges. */
+const NO_NEW_PRIVILEGES = /no new privileges/i;
 
 /** The events the host projects itself; the runtime's echoes of them are dropped. */
 const HOST_OWNED = new Set(["user_message", "turn_started", "turn_completed"]);
@@ -983,6 +994,8 @@ export class BotSessionDriver implements SessionDriver {
   /** The same, less the scratch entries' `home/` literals (`sandboxLessEntryHomes`), and the change a reopen was held back for. */
   #builtSandboxLoose: string | undefined;
   #sandboxHeldSaid: string | undefined;
+  /** The open runtime was given no sandbox (`fence/open-level.ts`). */
+  #builtOpen = false;
   #builtSandboxJson: string | undefined;
   /** The person's read rules the open runtime was given (their signature): the runtime takes its managed tier only when it
    *  opens, so a rule added or taken away reopens it at the next turn start (`#ensureOpen`). */
@@ -1084,7 +1097,7 @@ export class BotSessionDriver implements SessionDriver {
     // older build that holds a NAME is resolved by that name once.
     let attached: string | undefined;
     let attachedDevice: string | undefined;
-    // A phone the session was attached to (its device recorded): it starts there again, with the built-in browser only.
+    // A phone the session was attached to (its device recorded): it starts there again, in the files of its MOSS folder.
     let phone: { device: string; name: string } | undefined;
     if (deps.tree !== undefined && shell === "attached") {
       const recorded = ctx.attachedComputer ?? (ctx.parentSession === undefined ? undefined : deps.tree.attachments?.get(ctx.parentSession));
@@ -1117,7 +1130,8 @@ export class BotSessionDriver implements SessionDriver {
     if (startsOn !== undefined) deps.tree?.attachments?.set(ctx.sessionId, startsOn);
     this.#door = deps.tree === undefined || this.#router === undefined ? undefined : new TreeDoor({
       sessionId: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }), computer: ctx.computer,
-      ...(ctx.level === undefined ? {} : { level: ctx.level }),
+      // Read at each call: a turn the bot began by itself is judged lower than its level (`bots/unasked.ts`).
+      get level() { return deps.mcp?.level?.(ctx) ?? ctx.level; },
       gate: (signal) => this.#gate(signal),
       here: (command, signal) => this.#hereFor(ctx, () => this.#origin, command, signal),
       origin: () => this.#origin,
@@ -1360,13 +1374,19 @@ export class BotSessionDriver implements SessionDriver {
       // `run_tool`: judged as the INNER tool with its own arguments (its card, the Tools tab's rule, the read-only class), and
       // what the check allows is put back into the call.
       const wrapped = isRunTool(name) ? innerOfRunTool(input) : undefined;
-      const judged = wrapped === undefined ? await inner(name, input, opts) : await inner(wrapped.tool, wrapped.arguments, opts);
+      const cwd = opts.toolUseID === undefined ? undefined : this.#commandCwd.get(opts.toolUseID);
+      if (cwd !== undefined) this.#commandCwd.delete(opts.toolUseID!);
+      const grants = opts.toolUseID === undefined ? undefined : this.#grantsAfter.get(opts.toolUseID);
+      if (grants !== undefined) this.#grantsAfter.delete(opts.toolUseID!);
+      const asked = cwd === undefined ? opts : { ...opts, cwd } as typeof opts;
+      const judged = wrapped === undefined ? await inner(name, input, asked) : await inner(wrapped.tool, wrapped.arguments, asked);
       const r = wrapped === undefined || judged === null || judged.behavior !== "allow" ? judged
         : { ...judged, updatedInput: withInnerArguments(input, (judged.updatedInput ?? wrapped.arguments) as Record<string, unknown>) };
       point("bot driver: permission check answered");
       // A call refused at or under the scratch folder's held `home/`: the refusal says why, once per session.
       if (r !== null && r.behavior === "deny" && this.#homeHeldOnce(name, input)) return { ...r, message: `${r.message}\n${HOME_HELD_LINE}` };
       if (r === null || r.behavior !== "allow") return r;
+      await grants?.(opts.signal);
       const stop = await this.#gate(opts.signal);
       if (stop === undefined) return r;
       return { behavior: "deny", message: stop };
@@ -1511,9 +1531,18 @@ export class BotSessionDriver implements SessionDriver {
     };
   }
 
+  /** Whether this session works with no sandbox now. One that can't be told is not. */
+  #openNow(): boolean { try { return this.#d.open?.(this.#ctx) === true; } catch { return false; } }
+  /** Whether what it does with no sandbox is judged first; unknown is yes. */
+  #judgesNow(): boolean { try { return this.#d.judges?.(this.#ctx) !== false; } catch { return true; } }
+  /** The folder each command starts in (the runtime's `tool_cwd`: where an earlier `cd` left the shell), by its call, for the check that follows. */
+  readonly #commandCwd = new Map<string, string>();
+  /** What asks the other environments for a call's write access to their folders, for a command this one's own check looks at first. */
+  readonly #grantsAfter = new Map<string, (signal: AbortSignal) => Promise<void>>();
+
   #fileFenceRefusal(input: ToolUseInput): string | undefined {
     if (this.#fileFence === undefined) return undefined;
-    const fenced = fileToolFenceRefusal(input.tool_name ?? "", input.tool_input, this.#fileFence, this.#ctx.paths.scratch);
+    const fenced = this.#openNow() ? undefined : fileToolFenceRefusal(input.tool_name ?? "", input.tool_input, this.#fileFence, this.#ctx.paths.scratch);
     if (fenced !== undefined || this.#fileFence.userHome === undefined) return fenced;
     // The person's own read rules, in plain words for a plain path (the runtime's rule check refuses the rest, and every
     // rule again behind this one). Read now, as the sandbox is: ones that can't be read refuse the call.
@@ -1637,7 +1666,7 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#door === undefined) return [];
     const run = this.#runTool();
     // An attach answer says, in one line, how many tools that environment has that this one lacks.
-    const own = this.#door.computerTools({ sendFile: false, otherToolsOn: (computer) => this.#otherTools().filter((t) => t.computers.includes(computer)).length });
+    const own = this.#door.computerTools({ sendFile: false, otherToolsOn: (computer) => this.#otherTools().filter((t) => t.home !== true && t.computers.includes(computer)).length });
     return run === undefined ? own : [...own, run];
   }
 
@@ -1647,12 +1676,12 @@ export class BotSessionDriver implements SessionDriver {
     try { return otherToolsOf(this.#d.mcp.remoteOnly(this.#ctx)); } catch { return []; }
   }
 
-  /** What `Glossary` finds of them: those on the environments this session has attached to, with their schemas. */
+  /** What `Glossary` finds of them: those on the environments this session has attached to, and the person's own apps wherever they are, with their schemas. */
   #otherToolItems(): ReturnType<typeof otherToolItems> {
     const router = this.#router;
     const tree = this.#d.tree;
     if (router === undefined || tree === undefined || router.shell !== "attached") return [];
-    return otherToolItems(this.#otherTools(), router.visited, tree.directory.self());
+    return otherToolItems(this.#otherTools(), router.visited, tree.directory.self(), (name) => tree.directory.get(name)?.online === true);
   }
 
   /** `run_tool`: offered to an attached session when another environment runs the engine; its schema is constant. */
@@ -1852,7 +1881,8 @@ export class BotSessionDriver implements SessionDriver {
 
   /** The ONE rule for when a call needs this session's live folders made, or waited for while they are made or ended, and
    *  the one place `mounts.before` is called for it:
-   *   * a command that runs here (Bash, PowerShell): always, as before;
+   *   * a command that runs here (Bash, PowerShell): always, as before; one that names a path of a computer that is off fails at once and says so, never an
+   *     empty folder;
    *   * a file tool whose path is in a paired computer's live folder place (`<scratch>/home/<Computer>/…` by its text,
    *     whatever the mount's state): only then, so an ordinary file tool does no mount work. A computer that is off is
    *     never waited for: the call fails at once as any call on an off computer does.
@@ -1865,6 +1895,8 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#router?.shell === "attached") return { ran: false };
     const { sessionId, paths } = this.#ctx;
     if (name === "Bash" || name === "PowerShell") {
+      const off = mounts.canMount() ? this.#offlineIn((toolInput as { command?: unknown } | null)?.command) : undefined;
+      if (off !== undefined) return { offline: `environment offline: ${off} is offline, so nothing in home/${off} can be read or written until it is back. The command was not run.` };
       await mounts.before(sessionId, paths.scratch);
       return { ran: true };
     }
@@ -1877,6 +1909,37 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#d.tree?.directory.get(computer)?.online !== true) return { offline: `environment offline: ${computer} is offline` };
     await mounts.before(sessionId, paths.scratch, { forFileTool: true });
     return { ran: true };
+  }
+
+  /** The first paired computer that is off and whose folder the command names by a path. */
+  #offlineIn(command: unknown): string | undefined {
+    return this.#environmentsIn(command).find((c) => this.#d.tree!.directory.get(c)?.online === false);
+  }
+
+  /** The other environments whose live folder place a command names. */
+  #environmentsIn(command: unknown): string[] {
+    const tree = this.#d.tree;
+    if (typeof command !== "string" || tree === undefined) return [];
+    let names: readonly string[];
+    try { names = tree.names?.() ?? []; } catch { return []; }
+    return [...namedPaths(command, { computers: names, scratch: this.#ctx.paths.scratch, os: this.#hostOs() }).keys()].filter((c) => c !== this.#ctx.computer);
+  }
+
+  /** What a command with no sandbox that had to do with a live folder is told beside its result: why the folder isn't there on an environment that has no
+   *  live folders now, and, on Linux, that `sudo` can't work in it (the stage that brings the folder ends in a bubblewrap, which never lets a program gain
+   *  privileges; no other command has one). */
+  #openFolderLines(name: string, toolInput: unknown, output: unknown): string[] {
+    const mounts = this.#d.mounts, command = (toolInput as { command?: unknown } | null)?.command;
+    if (!this.#builtOpen || mounts === undefined || typeof command !== "string" || (name !== "Bash" && name !== "PowerShell") || this.#router?.shell === "attached") return [];
+    const named = this.#environmentsIn(command), why = mounts.canMount() ? undefined : mounts.whyNone?.(), c = named[0];
+    if (c !== undefined && why !== undefined) return [`home/${c} isn't there for a command here: ${why}. \`cd home/${c}/…\` runs a command on ${c}, and your file tools reach home/${c}/….`];
+    const { scratch } = this.#ctx.paths;
+    if (why !== undefined || typeof output !== "string" || !touchesLiveFolders(command, scratch, [scratch])) return [];
+    return [
+      ...(NO_NEW_PRIVILEGES.test(output) ? ["sudo doesn't work in a command that uses another environment's folder (home/<Environment>). Run the sudo part as a command of its own, with nothing of home/ in it."] : []),
+      // Linux: the folder is mounted for the one command, so it goes with it.
+      ...(this.#hostOs() === "linux" && leftRunning(output) ? ["What this command left running can't reach home/<Environment> any more: that folder is there only until the command ends. Start such a job with run_in_background instead."] : []),
+    ];
   }
 
   /** The paths of a file tool's call (its path fields, and a search pattern's fixed folder) that could be in a live folder's
@@ -1948,6 +2011,14 @@ export class BotSessionDriver implements SessionDriver {
     // A folder the shell was given with no card (fully automatic) that stopped counting since the sandbox was drawn (the level
     // went down in this turn): the runtime keeps one sandbox for the turn, so this command is not run, the runtime's turn ends
     // after this round, and the next opens under the narrower one. Read here, before every shell command, never at the turn's start.
+    if (name === "Bash" || name === "Monitor") {
+      // The level went down in this turn from one with no sandbox: the open runtime has none, so nothing more runs in it.
+      if (this.#builtOpen && !this.#openNow()) {
+        const said = "This command was not run: the level went down, so shell commands run in the sandbox again. MOSS goes on under it now; run the command again.";
+        if (this.#turn !== undefined && !this.#turn.ended) this.#continueWith = said;
+        return { continue: false, stopReason: said, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: said } };
+      }
+    }
     if (name === "Bash") {
       let lapsed: string[] = [];
       try { lapsed = this.#d.shellGrants?.lapsed(this.#ctx) ?? []; } catch { /* the watch never fails a call */ }
@@ -1999,7 +2070,12 @@ export class BotSessionDriver implements SessionDriver {
     if (fenced !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
     // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount; never
     // throws: what can't be had is told once after the command), or waited for while they are made or ended.
-    if (shell) { point("bot driver: live folders before a command"); await this.#liveFoldersBefore(name, writtenInput); point("bot driver: live folders ready"); }
+    if (shell) {
+      point("bot driver: live folders before a command");
+      const live = await this.#liveFoldersBefore(name, writtenInput);
+      if ("offline" in live) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: live.offline } };
+      point("bot driver: live folders ready");
+    }
     if (name === "Bash" || name === "PowerShell") {
       // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
       // runtime's per-command callback); for exactly this call's command text.
@@ -2007,17 +2083,23 @@ export class BotSessionDriver implements SessionDriver {
       // The holder's card for them carries the turn's origin, and the pause and the lease are asked again after the
       // person's answer (as any tree call's card).
       if (typeof command === "string" && callId !== "") {
-        point("bot driver: write grants asked");
-        await this.#d.mountWrites?.before({
-          session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal,
-          ...(this.#origin === undefined ? {} : { origin: this.#origin }),
-          afterAnswer: async () => { const stop = await this.#gate(signal); if (stop !== undefined) throw new Error(stop); },
-        });
+        const ask = async (signal: AbortSignal): Promise<void> => {
+          point("bot driver: write grants asked");
+          await this.#d.mountWrites?.before({
+            session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal,
+            ...(this.#origin === undefined ? {} : { origin: this.#origin }),
+            afterAnswer: async () => { const stop = await this.#gate(signal); if (stop !== undefined) throw new Error(stop); },
+          });
+        };
+        // A command this environment's own check looks at first (below) asks the others once that let it run: one that waits for the person here, or is
+        // refused, isn't asked about there too.
+        if (name === "Bash" && this.#openNow() && this.#judgesNow()) { if (this.#grantsAfter.size > 500) this.#grantsAfter.clear(); this.#grantsAfter.set(callId, ask); }
+        else await ask(signal);
       }
       // A command that asks to run OUTSIDE the sandbox and names a live folder's path: no mount launcher reaches it (on
       // Linux it sees the empty folder; on macOS it can't write there without a grant): its result says so.
       point("bot driver: write grants settled");
-      if (typeof command === "string" && callId !== "" && this.#d.mounts !== undefined && (writtenInput as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true) {
+      if (typeof command === "string" && callId !== "" && this.#d.mounts !== undefined && !this.#builtOpen && (writtenInput as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true) {
         const named = [...namedPaths(command, { computers: this.#d.mounts.folders(this.#ctx.sessionId), scratch: this.#ctx.paths.scratch, os: this.#hostOs() }).keys()];
         if (named.length > 0) this.#outsideNamed.set(callId, named);
       }
@@ -2026,7 +2108,18 @@ export class BotSessionDriver implements SessionDriver {
     // before its own allow rules and permission mode, and the check cards every such call. Seen on the input as
     // the plugins left it (a hook that strips the flag leaves a sandboxed call, which needs no card; one that
     // adds it is caught here). Anything but exactly `true` is refused outright, never passed through unflagged.
-    const escape = outsideSandboxHookDecision(name, changedInput ? r.input : input.tool_input, typeof (raw as { agent_id?: unknown }).agent_id === "string" ? { agentId: (raw as { agent_id: string }).agent_id } : {});
+    // With no sandbox, at a level that judges risk: never let through by the runtime's own rule for what only reads, which knows nothing of keys. The check
+    // answers a harmless command at once and has the reviewer read any other.
+    if (r.ask === undefined && this.#openNow() && this.#judgesNow()) {
+      const at = (raw as { tool_cwd?: unknown }).tool_cwd;
+      if (name === "Bash" || name === "PowerShell" || name === "Monitor") {
+        if (callId !== "" && typeof at === "string") { if (this.#commandCwd.size > 500) this.#commandCwd.clear(); this.#commandCwd.set(callId, at); }
+        r = { ...r, ask: "MOSS looks at a command before it runs." };
+      } else if (this.#fileFence !== undefined && fileToolFenceRefusal(name, writtenInput, this.#fileFence, this.#ctx.paths.scratch) !== undefined) {
+        r = { ...r, ask: "MOSS looks at this place before it is opened." };
+      }
+    }
+    const escape = this.#openNow() ? undefined : outsideSandboxHookDecision(name, changedInput ? r.input : input.tool_input, typeof (raw as { agent_id?: unknown }).agent_id === "string" ? { agentId: (raw as { agent_id: string }).agent_id } : {});
     if (escape !== undefined) {
       return {
         hookSpecificOutput: {
@@ -2071,7 +2164,7 @@ export class BotSessionDriver implements SessionDriver {
     // fence has no say over its paths.
     const remote = this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
     // A search's hits through a link out of the session's folders are dropped before anyone sees them, plugins too.
-    const fenced = this.#fileFence === undefined || remote ? undefined : blocking("bot driver: search output fence", () => fenceSearchOutput(name, input.tool_response, this.#fileFence!, this.#ctx.paths.scratch, input.tool_input, this.#personHidden()));
+    const fenced = this.#fileFence === undefined || remote ? undefined : blocking("bot driver: search output fence", () => fenceSearchOutput(name, input.tool_response, this.#fileFence!, this.#ctx.paths.scratch, input.tool_input, this.#personHidden(), this.#openNow()));
     // Linux (0.0.90): the roots the runtime's own walk dropped this command, said in plain words too.
     const noted = remote || name !== "Bash" ? undefined : droppedRootsNote(fenced ?? input.tool_response);
     // 0.0.106: a write root left out of the command's sandbox (the command still ran): one log line, the paths and the reasons.
@@ -2091,8 +2184,11 @@ export class BotSessionDriver implements SessionDriver {
     // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
-    const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined);
+    const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote || this.#builtOpen) : undefined].filter((l): l is string => l !== undefined);
     if (failedHere) { const j = this.#junctionHint(input.tool_input, input.tool_response); if (j !== undefined) lines.push(j); }
+    if (!remote && name === "Bash" && typeof input.tool_response === "string") { const c = this.#closedLine(input.tool_input, input.tool_response, failedHere); if (c !== undefined) lines.push(c); }
+    const hidden = this.#privateLine(name, input.tool_response);
+    if (hidden !== undefined) lines.push(hidden);
     // The live folders' lines (lane XC), each said ONCE and consumed here, so carried whatever happens to the result.
     const once: string[] = [];
     // A computer whose live folder can't be had: said once per session, after the first command that ran here since.
@@ -2107,6 +2203,7 @@ export class BotSessionDriver implements SessionDriver {
     point("bot driver: write grants let go");
     const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
     if (outside !== undefined) once.push(outside);
+    if (!remote) once.push(...this.#openFolderLines(name, input.tool_input, input.tool_response));
     if (!remote && failedHere && blocking("bot driver: scratch home look", () => this.#homeHeldOnce(name, input.tool_input))) once.push(HOME_HELD_LINE);
     lines.push(...once);
     const hint = lines.length > 0 ? lines.join("\n") : undefined;
@@ -2122,10 +2219,37 @@ export class BotSessionDriver implements SessionDriver {
     return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: carried } : { updatedToolOutput: carried }), ...(onceText !== undefined && typeof result !== "string" ? { additionalContext: onceText } : {}) } };
   }
 
+  /** What stands behind a way to a service through MOSS (`closed-sign-ins.ts`). */
+  #ways(): WayDeps {
+    const small = this.#d.small;
+    return { plugins: this.#d.registry?.list() ?? [], proposes: this.#ctx.kind === "bot" && (small === undefined || small.coreTools.has(SUGGEST_NAME)) };
+  }
+
+  /** The line beside a command that was stopped at a closed sign-in place; one that ran outside the sandbox was stopped at none. */
+  #closedLine(toolInput: unknown, output: string, failed: boolean): string | undefined {
+    const { command, dangerouslyDisableSandbox } = (toolInput ?? {}) as { command?: unknown; dangerouslyDisableSandbox?: unknown };
+    const { userHome, os = this.#hostOs() } = this.#denyFormsHome();
+    if (this.#builtOpen || userHome === undefined || typeof command !== "string" || dangerouslyDisableSandbox === true) return undefined;
+    const at = blocking("bot driver: closed place look", () => closedPlaceOf({ command, output, userHome, os, failed }));
+    return at === undefined ? undefined : closedPlaceLine(at, { ...this.#ways(), outside: this.#ctx.kind === "bot" });
+  }
+
+  /** The services whose private pages were spoken of already: once each in a session. */
+  readonly #privateSaid = new Set<string>();
+  /** The line beside a WebFetch that a service's page answered as a private one does. */
+  #privateLine(name: string, response: unknown): string | undefined {
+    if (!/(?:^|__)WebFetch$/.test(name)) return undefined;
+    const text = typeof response === "string" ? response : Array.isArray(response) ? response.map((b) => (b as { text?: unknown } | null)?.text).filter((t) => typeof t === "string").join("\n") : "";
+    const service = privatePageOf(text);
+    if (service === undefined || this.#privateSaid.has(service)) return undefined;
+    this.#privateSaid.add(service);
+    return privatePageLine(service, this.#ways());
+  }
+
   /** A shell call as `approvals/stopped-writes.ts` takes it; undefined for one that runs outside the sandbox. */
   #stoppedCall(input: unknown, signal: AbortSignal): StoppedCall | undefined {
     const i = input as { command?: unknown; description?: unknown; dangerouslyDisableSandbox?: unknown } | null;
-    if (this.#stoppedWrites === undefined || typeof i?.command !== "string" || i.dangerouslyDisableSandbox === true) return undefined;
+    if (this.#stoppedWrites === undefined || this.#builtOpen || typeof i?.command !== "string" || i.dangerouslyDisableSandbox === true) return undefined;
     return { command: i.command, ...(typeof i.description === "string" ? { description: i.description } : {}), signal, canGoOn: this.#turn !== undefined && !this.#turn.ended && this.#continued < MAX_CONTINUATIONS };
   }
 
@@ -2203,8 +2327,11 @@ export class BotSessionDriver implements SessionDriver {
       // The dropped-roots line reaches the model once: in the added context, unless a plugin's replacement already holds it.
       const lineInContext = droppedLine !== undefined && !(typeof replaced === "string" && replaced.includes(droppedLine)) ? droppedLine : undefined;
       // A command another computer ran says where it ran once, in its own result (`#handOff`): never "ran on <this computer>" too.
-      const lines = input.tool_name === "Bash" ? [lineInContext, remote ? undefined : this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
+      const lines = input.tool_name === "Bash" ? [lineInContext, remote ? undefined : this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote || this.#builtOpen) : undefined].filter((l): l is string => l !== undefined) : [];
       if (!remote && input.tool_name === "Bash") { const j = this.#junctionHint(input.tool_input, said); if (j !== undefined) lines.push(j); }
+      if (!remote && input.tool_name === "Bash" && typeof said === "string") { const c = this.#closedLine(input.tool_input, said, true); if (c !== undefined) lines.push(c); }
+      const hidden = this.#privateLine(input.tool_name ?? "", said);
+      if (hidden !== undefined) lines.push(hidden);
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
       if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mountWrites !== undefined) {
         const command = (input.tool_input as { command?: unknown } | null)?.command;
@@ -2213,6 +2340,7 @@ export class BotSessionDriver implements SessionDriver {
       }
       const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
       if (outside !== undefined) lines.push(outside);
+      if (!remote) lines.push(...this.#openFolderLines(input.tool_name ?? "", input.tool_input, said));
       if (!remote && this.#homeHeldOnce(input.tool_name ?? "", input.tool_input)) lines.push(HOME_HELD_LINE);
       const hint = lines.length > 0 ? lines.join("\n") : undefined;
       if (hint === undefined && replaced === undefined) return {};
@@ -2338,10 +2466,13 @@ export class BotSessionDriver implements SessionDriver {
       ...(this.#d.mounts?.canMount() && this.#router?.shell !== "attached" ? { mounted: true } : {}),
       ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
       mcpServers: promptServers,
+      ...(others().some((t) => t.name === SUGGEST_NAME) && ctx.kind === "bot" ? { proposes: true as const } : {}),
       folders: this.#stoppedWrites === undefined ? "tool" : "moss",
+      ...(this.#openNow() ? { open: true } : {}),
     });
     this.#builtMcp = mcpFingerprint(promptServers);
     const glossary = glossaryTool({
+      searchLoads: () => addsToolsAtEnd(this.#builtModel === undefined ? bot.model : modelOf(this.#builtModel)),
       modelName: names.model,
       tools: () => [...ON_DEMAND_BUILTINS.map((t) => ({ ...t, held: true })), ...others().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, held: ON_DEMAND_CORE_TOOLS.has(t.name) })), ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => ({ name: names.model(`mcp__${s.server}__${t.name}`), ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema, held: t.load === "on-demand" })))],
       ...(this.#d.registry === undefined ? {} : { registry: this.#d.registry }),
@@ -2411,7 +2542,7 @@ export class BotSessionDriver implements SessionDriver {
                 child.hooks = mergedHooks(child.hooks, hooks, { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } });
                 child.canUseTool = this.#gatedCanUseTool(this.#d.canUseTool(ctx, () => from));
                 child.permissionMode = "default";
-                child.sandbox = botSandbox(withBotKeyReads(withSecretReads(this.#hostSandbox(), this.#fileFence), this.#fileFence), this.#denyFormsHome());
+                child.sandbox = this.#runtimeSandbox(this.#hostSandbox());
                 child.sandboxFromHost = true;
                 if (this.#d.provider) await fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, child);
                 return child;
@@ -2442,6 +2573,8 @@ export class BotSessionDriver implements SessionDriver {
     this.#builtSandboxLoose = sandboxLessEntryHomes(sandbox);
     this.#builtSandboxJson = JSON.stringify(sandbox ?? null);
     this.#sandboxHeldSaid = undefined;
+    // The level's own word opens it, never a host's settings that happen to be off.
+    this.#builtOpen = isOpenSandbox(sandbox) && this.#openNow();
     try { this.#d.shellGrants?.drawn(ctx); } catch { /* the watch never fails an open */ }
     this.#stoppedWrites?.opened();
     this.#builtModel = modelKey(bot);
@@ -2455,6 +2588,7 @@ export class BotSessionDriver implements SessionDriver {
     // floor, so nothing MOSS draws (an allow, a mount point, a scratch folder) and no per-command answer re-opens a place
     // inside one (`fence/person-reads.ts`).
     const base = embeddedSessionOptions({ ...this.#d, readRules: () => person }, { model: bot.model, ...(bot.effort === undefined ? {} : { effort: bot.effort }), cwd });
+    if (this.#builtOpen) base.env = { ...openEnv(), ...base.env };
     // This runtime's life as its hooks see it (`#promptHold`): marked closing when its close begins.
     const life: IncarnationLife = { closing: false };
     // The host's sandbox, or the runtime's default floor, with the bot's own floor over it (`botSandbox`: `BOT_SANDBOX`
@@ -2466,14 +2600,14 @@ export class BotSessionDriver implements SessionDriver {
     // approval check. Their commands never get launchd to start what the pause can't stop (F8). The user's secret
     // places and the MOSS home's key places are read-denied in it whatever the host gives (`withSecretReads`,
     // `withBotKeyReads`): Read, Grep, Glob and the shell all meet them.
-    const runtimeSandbox = this.#ctx.kind === "bot"
-      ? { ...botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()), ...BOT_CONVERSATION_SANDBOX }
-      : botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome());
+    // A session that is open at its level (`fence/open-level.ts`) has no sandbox at all, whatever kind it is.
+    const drawnSandbox = this.#runtimeSandbox(sandbox);
+    const runtimeSandbox = this.#ctx.kind === "bot" && !this.#builtOpen ? { ...drawnSandbox, ...BOT_CONVERSATION_SANDBOX } : drawnSandbox;
     // Linux: THIS session's one private network namespace (keyed by its own session id: a bot's conversation, each side thread and each
     // routine have their own ids, `sessions/ids.ts`), joined by an outer stage before each command's bubblewrap. `lease` is this open's hold on
     // it (taken now: the numbers go into the options now): it goes to the runtime this open starts (below), whose process exit gives it back, or is
     // given back by `#ensureOpen` when this open settles with no runtime process. None made leaves the settings as they are.
-    const joined = lease === undefined ? undefined : await during("bot runtime: network namespace", async () => this.#d.localNetwork?.open(ctx.sessionId, lease));
+    const joined = lease === undefined || this.#builtOpen ? undefined : await during("bot runtime: network namespace", async () => this.#d.localNetwork?.open(ctx.sessionId, lease));
     // `stop()` may have run while the namespace was being made (it finds no runtime yet): no runtime opens after the stop. This releases nothing: the
     // lease is given back by `#ensureOpen` when this open settles.
     if (this.#stopped) throw new Error("the session was stopped while its runtime was starting");
@@ -3057,6 +3191,12 @@ export class BotSessionDriver implements SessionDriver {
   async #hostSandboxReady(): Promise<void> {
     if (this.#d.sandbox === undefined || this.#d.sandboxReady === undefined) return;
     try { await this.#d.sandboxReady(this.#ctx); } catch { /* the read looks itself */ }
+  }
+
+  /** The session's sandbox as its runtime gets it: the host's with the bot's floor and the read denies, or none at all where the level opens it. */
+  #runtimeSandbox(sandbox: SandboxSettingsConfig | undefined): SandboxSettingsConfig {
+    if (isOpenSandbox(sandbox) && this.#openNow()) return openSandbox();
+    return botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome());
   }
 
   #hostSandbox(): SandboxSettingsConfig | undefined {

@@ -234,7 +234,6 @@ internal fun StatusDot(state: String) {
         "running", "working" -> codeAccent()
         "waiting" -> codeAccent()
         "needs you" -> c.destructive
-        "failed" -> c.destructive
         else -> c.secondary
     }
     Box(Modifier.size(10.dp).background(color, CircleShape).semantics { contentDescription = state })

@@ -552,7 +552,7 @@ public actor CoreEngineClient: EngineClient {
         case .questionResolved(let callId, let state, let answers):
             noteQuestion(callId, state)
             if let answers { given[callId] = answers }
-            emit(.questionResolved(subject: session, callId: callId, state: state))
+            emit(.questionResolved(subject: session, callId: callId, state: state, given: bot == nil ? answers ?? [] : nil))
             emit(.questionChanged(subject: session))
         case .other: break
         }
@@ -625,7 +625,11 @@ public actor CoreEngineClient: EngineClient {
             if out.takenBack { return botSession ? out : nil }
             if out.role == .user { out.delivery = marks.mark(item.seq) }
             if out.delivery == .takenBack { return nil }
-            if let q = out.question, let state = questionStates[q.callId] { out.question?.state = state }
+            if let q = out.question, let state = questionStates[q.callId] {
+                out.question?.state = state
+                // A coding session's answer is told nowhere else: it stands with its question.
+                if !botSession { out.question?.given = given[q.callId] ?? [] }
+            }
             return out
         }
     }
@@ -633,7 +637,7 @@ public actor CoreEngineClient: EngineClient {
     /// still shows how it ended). Bounded: the oldest are forgotten first.
     private var questionStates: [String: AskedQuestion.State] = [:]
     private var questionOrder: [String] = []
-    /// What the person gave for each question whose answer went to the bot, by call id: kept with `questionStates`.
+    /// What the person gave for each question, by call id: kept with `questionStates`.
     private var given: [String: [QuestionAnswer]] = [:]
     private func noteQuestion(_ id: String, _ state: AskedQuestion.State) {
         if questionStates.updateValue(state, forKey: id) == nil { questionOrder.append(id) }
@@ -1403,6 +1407,11 @@ public actor CoreEngineClient: EngineClient {
         guard let c = conn, c.state() == .up else { throw NotSaved() }
         do { return try await c.providerKey(plugin: plugin, index: index, key: key) } catch { throw NotSaved() }
     }
+    public func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry {
+        guard let c = conn, c.state() == .up else { throw NotSaved() }
+        guard c.features().contains("settings.secret") else { throw KeyNeedsUpdate() }
+        do { return try await c.settingsSecret(computer: computer, id: id, value: value) } catch { throw NotSaved() }
+    }
     private func settingsMapped<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() }
         catch let e as LinkError where e.isNotOffered { throw SettingsNotOffered() }
@@ -1491,10 +1500,17 @@ public actor CoreEngineClient: EngineClient {
     public func act(session: String, _ act: BoxAct) async throws -> String? {
         struct Answer: Decodable { let text: String?; let id: String? }
         let c = try await link()
-        // A side chat or a version whose answer never came is looked for among the session's own: never begun twice.
-        var makes = act == .sideChat
-        if case .anew = act { makes = true }
-        func beside() async throws -> [String] { try await c.sessions().filter { act == .sideChat ? $0.sideOf == session : $0.version?.from == session }.map(\.id) }
+        // A side chat, a version or a new session whose answer never came is looked for among the session's own: never begun twice.
+        let makes = switch act { case .sideChat, .anew, .branch: true; default: false }
+        @Sendable func ours(_ row: SessionRow) -> Bool {
+            switch act {
+            case .sideChat: row.sideOf == session
+            case .anew: row.version?.from == session
+            case .branch: row.branchOf == session && row.version == nil
+            default: false
+            }
+        }
+        func beside() async throws -> [String] { try await c.sessions().filter(ours).map(\.id) }
         let before = makes ? try await beside() : []
         let method: String, more: [String: Any]
         switch act {
@@ -1503,13 +1519,19 @@ public actor CoreEngineClient: EngineClient {
         case .compact: (method, more) = ("session.compact", [:])
         case .sideChat: (method, more) = ("session.sideChat", [:])
         case .anew(let seq): (method, more) = ("session.branch", ["place": "folder", "instead": seq])
+        case .branch(let seq?, let place): (method, more) = ("session.branch", ["place": place.rawValue, "seq": seq])
+        case .branch(nil, let place): (method, more) = ("session.branch", ["place": place.rawValue])
         case .folder(let path, let on): (method, more) = (on ? "session.addFolder" : "session.removeFolder", ["folder": path])
         }
         let data: Data
         do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
         catch let e as MessageBoxNotOffered { if case .folder = act { throw EnvironmentRefused(words: "Update MOSS on your environment to change folders from here.") }; throw e }
         catch LinkError.rpc(let code, let words, let data) {
-            if case .folder = act, !words.isEmpty { throw EnvironmentRefused(words: words) }
+            // Why not, in that environment's own words.
+            switch act {
+            case .folder where !words.isEmpty, .branch where !words.isEmpty: throw EnvironmentRefused(words: words)
+            default: break
+            }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
         }
         catch LinkError.timeout(let why) {

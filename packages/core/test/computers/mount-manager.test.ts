@@ -623,14 +623,15 @@ describe("the mount manager: a session-scoped mount's life", () => {
   });
 
   test("the session ends while its mount starts: the new mount ends at once, never listed", async () => {
-    let let_go!: () => void;
+    let let_go = undefined as (() => void) | undefined;
     const h = new FakeHandle();
     const { m, live } = make({ support: { scope: "session" }, starter: { start: () => new Promise((r) => { let_go = () => r(h); }) } });
     m.attach("s1", scratchDir());
     const p = m.prepare("s1");
-    await Bun.sleep(1);
+    // (Until it is starting, however long that takes on a busy computer.)
+    for (let i = 0; i < 2_000 && let_go === undefined; i++) await Bun.sleep(1);
     await m.detach("s1");
-    let_go();
+    let_go!();
     await p;
     expect(h.ended).toEqual(["ended while it started"]);
     expect(live.points()).toEqual([]);

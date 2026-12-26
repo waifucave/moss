@@ -14,7 +14,11 @@ public final class HostSettingsModel {
     public private(set) var rules: [ReadRule] = []
     public private(set) var muted: [String]?
     public private(set) var tools: [HostToolGroup]?
+    /// The connectors that list no tools until they are connected.
+    public private(set) var waitingTools: [HostToolGroup] = []
     public private(set) var secrets: [SavedSecret]?
+    /// The sign-ins of the connectors that have some, by plugin; read while its page is open.
+    public private(set) var signIns: [String: [ServiceSignIn]] = [:]
     public private(set) var providers: [KeylessProvider]?
     public private(set) var bots: [String: String] = [:]
     public private(set) var busy: Set<String> = []
@@ -27,19 +31,22 @@ public final class HostSettingsModel {
 
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored let app: PhoneApp
+    /// The other environment whose plugins these are, by name; nil for the one this phone is with.
+    let there: String?
     /// Moves when the host changes: an answer of the one before is let go.
     @ObservationIgnored private var turn = 0
 
-    public init(client: EngineClient, app: PhoneApp) {
+    public init(client: EngineClient, app: PhoneApp, there: String? = nil) {
         self.client = client
         self.app = app
+        self.there = there
     }
 
     func reset() {
         turn += 1
         checked = false; offered = false
         plugins = []; devices = []; rules = []; bots = [:]
-        muted = nil; tools = nil; secrets = nil; providers = nil
+        muted = nil; tools = nil; waitingTools = []; secrets = nil; providers = nil; signIns = [:]
         busy = []; notes = [:]; raisedCard = nil
     }
 
@@ -48,6 +55,12 @@ public final class HostSettingsModel {
     /// What the first page needs, and every page that was opened, read again.
     public func refresh() async {
         let mine = turn
+        if let there {
+            // Of another environment only its plugins are looked at from here.
+            if let read = try? await client.host(.plugins(there: there)), mine == turn { plugins = read }
+            if mine == turn { checked = true }
+            return
+        }
         async let list = client.host(HostRequest.plugins)
         async let paired = client.host(HostRequest.devices)
         async let kept = client.host(HostRequest.reads)
@@ -78,10 +91,11 @@ public final class HostSettingsModel {
     }
     public func loadMuted() async { await read(.muted) { muted = $0 } }
     public func loadTools() async {
-        await read(.tools) { tools = $0 }
+        await read(.tools) { tools = $0.filter { !$0.waits }; waitingTools = $0.filter(\.waits) }
         // A kept rule names its bot by its id; MOSS shows the bot's name.
         if app == .moss, let list = try? await client.bots() { bots = Dictionary(list.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
     }
+    public func loadSignIns(_ plugin: String) async { await read(.serviceSignIns(plugin, there: there)) { signIns[plugin] = $0 } }
     public func loadSecrets() async { if app == .moss { await read(.secrets) { secrets = $0 } } }
 
     /// Every provider that takes a key and has none: each plugin that is on says its own sign-ins, a few at a time.
@@ -109,6 +123,7 @@ public final class HostSettingsModel {
     }
 
     public func botName(_ id: String) -> String {
+        if id.isEmpty { return "Coding sessions" }
         if let name = bots[id] { return name }
         let last = id.split(separator: "/").last.map(String.init) ?? id
         return last.prefix(1).uppercased() + last.dropFirst()
@@ -139,12 +154,12 @@ public final class HostSettingsModel {
 
     public func setPlugin(_ plugin: HostPlugin, enabled: Bool) async {
         guard plugin.enabled != enabled else { return }
-        let done = await change("plugin:" + plugin.id, plugin.name) { try await client.host(.setPlugin(plugin.id, enabled: enabled)) }
+        let done = await change("plugin:" + plugin.id, plugin.name) { try await client.host(.setPlugin(plugin.id, enabled: enabled, there: there)) }
         if done, notes["plugin:" + plugin.id] == nil, let i = plugins.firstIndex(where: { $0.id == plugin.id }) {
             plugins[i].enabled = enabled
             plugins[i].state = enabled ? .running : .off
         }
-        await read(.plugins) { plugins = $0 }
+        await read(.plugins(there: there)) { plugins = $0 }
     }
     public func setMuted(_ plugin: HostPlugin, _ mute: Bool) async {
         await change("mute:" + plugin.id, "Notifications") {
@@ -175,6 +190,17 @@ public final class HostSettingsModel {
         }
         await loadTools()
     }
+    /// Every tool of one group at once (`part`: the group, for the line its row keeps).
+    public func setTools(server: String, part: HostToolPart, permission: ToolPermission) async {
+        let names = part.tools.map(\.name)
+        await change(Self.toolRow(server, "group:" + part.id), "The tools") {
+            try await client.host(.setTools(server: server, tools: names, permission: permission))
+            for n in names { editTools(server, n) { $0.permission = permission; $0.isNew = false } }
+            return .applied
+        }
+        await loadTools()
+    }
+    public func note(server: String, part: HostToolPart) -> String? { note(server: server, tool: "group:" + part.id) }
     public func setTool(server: String, tool: String?, availability: ToolAvailability) async {
         await change(Self.toolRow(server, tool), "The tool") {
             try await client.host(.setTool(server: server, tool: tool, availability: availability))

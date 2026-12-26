@@ -72,6 +72,10 @@ export interface SidebarSession {
   title: string;
   /** The git branch it works on. */
   branch?: string;
+  /** It works in a git worktree of its own, beside its project's folder. */
+  tree?: true;
+  /** Another row beside it has the same title. */
+  twin?: true;
   /** Its last turn ended and the person hasn't had it open since. */
   unread?: boolean;
   /** Files it has changed on that branch, and their lines added and removed. */
@@ -194,6 +198,9 @@ export interface SidebarProps {
   onOpenSettings: () => void;
   /** Where the plans' and the bots' use is told in full; the account's menu has a row for it. */
   onOpenUsage?: () => void;
+  /** A downloaded update of MOSS Code, and the press that installs it: a row over the account. None: nothing is ready. */
+  update?: AppUpdate;
+  onUpdate?: () => void;
   /** The fullest plan window now: a ring at the foot. None: the settings' gear stands there. */
   plan?: PlanUse;
   /** New: a coding session (the shell's page that starts one). */
@@ -254,6 +261,7 @@ export interface SidebarProps {
     onMove?: (id: string, title: string, to: string) => void;
     /** Puts it into one of `projects`. */
     onProject?: (id: string, project: string) => void;
+    onNewProject?: (id: string) => void;
     projects?: readonly { id: string; name: string }[];
     /** Where its permissions are changed. */
     onLevel?: (id: string) => void;
@@ -267,6 +275,11 @@ export interface SidebarProps {
   /** The button at the sidebar's top that hides it. The window draws a hidden sidebar nowhere: no rail, and its show button is the window's. */
   onToggleCollapsed?: () => void;
 }
+
+/** Where MOSS Code's downloaded update stands, as the app says it (`app.update`). */
+export type AppUpdate =
+  | { state: "ready" | "installing" }
+  | { state: "waiting"; agents: number; bots: number; for?: "answer" | "unsaved" | "engine" };
 
 /** One window of one of the person's own plans, as its app told MOSS. */
 export interface PlanUse {

@@ -430,7 +430,7 @@ export async function prepareCraft(argv: string[]): Promise<void> {
   applyAll(dir, orderedPatches(editor).map((n) => join(patchDir(id), n)));
   const src = join(dir, "crates/ui-egui/src");
   if (registryPanel(id)) {
-    const registry = id === "vectorcraft" ? "icon_data.rs" : "icons.rs";
+    const registry = id === "vectorcraft" || id === "photocraft" ? "icon_data.rs" : "icons.rs";
     checkBundledRegistry(id, readFileSync(join(src, registry), "utf8"), names, id === "wordcraft" ? readFileSync(join(src, "icons/glyphs.rs"), "utf8") : "");
   }
   // Documents draws its formatting buttons (B, I, the font sizes) as glyphs of its own beside the registry.
@@ -439,7 +439,7 @@ export async function prepareCraft(argv: string[]): Promise<void> {
     mkdirSync(icons, { recursive: true });
     writeFileSync(join(icons, "moss_icons.rs"), enumPanel(id) || id === "wordcraft" ? panelSource(id) : editorIcons(id));
   } else {
-    // Vector and PDF take their icons from the registry; the Quiet parts paint the same drawings by the same names.
+    // Vector, PDF and Photo take their icons from the registry; the Quiet parts paint the same drawings by the same names.
     const icons = join(src, "icons");
     mkdirSync(icons, { recursive: true });
     writeFileSync(join(icons, "moss_icons.rs"), namedPainter(names));

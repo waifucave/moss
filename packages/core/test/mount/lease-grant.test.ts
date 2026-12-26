@@ -9,7 +9,7 @@ const LEASE_A = "S-1-5-21-1-2-3-1100/S-1-5-5-0-111";
 const LEASE_B = "S-1-5-21-1-2-3-1101/S-1-5-5-0-222";
 const LEASE_GONE = "S-1-5-21-1-2-3-1102/S-1-5-5-0-333";
 
-function setup(withLeases: boolean) {
+function setup(withLeases: boolean, command?: string) {
   const grants = new EngineGrants(() => 1_000);
   const far = 10_000_000;
   grants.settle(EngineGrants.key("b_luna", "t1", "cmd-a"), [{ id: "gA", session: "b_luna", computer: "Beta", folder: "home/Beta/proj", expiresAt: far }]);
@@ -26,6 +26,7 @@ function setup(withLeases: boolean) {
   const requests = mountRequests({
     computer: "Beta", root: "home/Beta", grants, refused: new RefusedChanges(), sessions: () => ["b_luna"],
     reach: () => ({ holder, call: {} }),
+    ...(command === undefined ? {} : { command }),
     ...(withLeases ? { commandOfLease: (l: string) => (l === LEASE_A ? "live-a" : l === LEASE_B ? "live-b" : undefined) } : {}),
   } as unknown as Parameters<typeof mountRequests>[0]);
   const write = (path: string, as?: string) => requests("mount.write", { path, offset: 0, data: "eA==", ...(as === undefined ? {} : { as }) }, new AbortController().signal);
@@ -53,6 +54,13 @@ describe("a change judged by the opening command's grant (the lease in `as`)", (
     expect(await errno(write("docs/c.txt", LEASE_A))).toBe("ok");
     expect(written.at(-1)?.grant).toBe("gB");
     expect(await errno(write("docs/c2.txt"))).toBe("ok");
+  });
+  test("a mount made for one command (Linux): it writes under that command's own grant, never under another running one's", async () => {
+    const { write, written } = setup(false, "live-a");
+    expect(await errno(write("proj/a.txt"))).toBe("ok");
+    expect(written.at(-1)).toEqual({ path: "home/Beta/proj/a.txt", grant: "gA" });
+    expect(await errno(write("docs/a.txt"))).toBe("EROFS");
+    expect(await errno(setup(false, "none").write("proj/a.txt"))).toBe("EROFS");
   });
   test("a mount that names leases: a change that names no opener is refused, never judged across the sessions", async () => {
     const { write } = setup(true);

@@ -33,7 +33,8 @@
 //   it (`peerAgents`, made when that computer opened it) vouches for it, to that computer only.
 // * Every delivery carries the sender's id for it (`deliveryId`), the same on each try: the receiver's host takes it once.
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
+import { windowWords } from "../mcp-apps/window-words";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { Link, LinkTransport } from "../contracts/link-transport";
@@ -43,6 +44,7 @@ import type { FileDeviceRegistry } from "../devices/registry";
 import { type CallFence, fenceOf } from "./peer-call";
 import { failureOf, mayHaveLanded, notDeliveredOff, OUTBOX_USER_ANSWER_MS, senderOfInput, type DeliverySender, type LinkOutbox, type UserRelayParams } from "./outbox";
 import type { RelayParams } from "./relay";
+import { reportWords } from "../projector/failure-words";
 import { fromPeer } from "../sessions/exchange-depth";
 
 /** The link's own request for another session's message to a session on the receiving computer. */
@@ -107,7 +109,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       if (left < 1) throw new ContractError("computer_offline", `${computer} couldn't be reached in time`);
       try {
         // Bounded as every try is: a hung answer is a try that may have landed, and the window then decides.
-        return await sendOn(link, o.self(), relayParams(session, p), Math.floor(left));
+        return await sendOn(link, o.self(), relayParams(session, p), Math.floor(left), p.person);
       } catch (err) {
         // An older MOSS takes this door for a bot's conversation only, and says so.
         if (err instanceof ContractError && err.code === "refused" && err.message.includes("reaches only a bot's main conversation")) {
@@ -154,10 +156,10 @@ function relayParams(session: string, p: UserRelayParams): RelayParams {
 
 /** One try of the person's message on a link: by the one door there (`session.send`, sessions/kept-there.ts), or by an older one's own request. The
  *  answer, a refusal and a lost answer are the same either way, and both together take no longer than `timeoutMs`. */
-async function sendOn(link: Pick<Link, "request">, self: string, params: RelayParams, timeoutMs: number): Promise<{ seq: number }> {
+async function sendOn(link: Pick<Link, "request">, self: string, params: RelayParams, timeoutMs: number, person?: true): Promise<{ seq: number }> {
   const { id, message, ...sent } = params, began = performance.now(), door = DEVICES_METHODS.linkAgentPlace.name;
   try {
-    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent } }, { timeoutMs })).result;
+    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent, ...(windowWords.has(message.clientMessageId) ? { window: true } : {}), ...(person === undefined ? {} : { person }) } }, { timeoutMs })).result;
   } catch (err) {
     if (!servesNo(err, door) && !(err instanceof ContractError && err.code === "invalid" && (err.message.endsWith(NOT_ASKED) || err.message.endsWith(NOT_CARRIED)))) throw err;
     const left = Math.floor(timeoutMs - (performance.now() - began));
@@ -172,14 +174,10 @@ export function servesNo(err: unknown, method: string): boolean {
   return err instanceof ContractError && err.code === "not_found" && err.message.includes(`serves no \`${method}\``);
 }
 
-/** A report without what stays on this computer (`DeliveredInput`): how long it took, and the person's words for a failure. */
+/** A report without what stays on this computer (`DeliveredInput`): how long it took. */
 function untimed(input: DeliveredInput): DeliveredInput {
-  if (input.from === "routine") {
-    const { said: _s, ...rest } = input;
-    return rest;
-  }
   if (input.from !== "task-notification") return input;
-  const { tookMs: _t, said: _s, ...rest } = input;
+  const { tookMs: _t, ...rest } = input;
   return rest;
 }
 
@@ -189,12 +187,27 @@ function wireInput(input: DeliveredInput): DeliveredInput {
   return rest as DeliveredInput;
 }
 
-/** `input` as the receiving computer takes it: a notice's `approval` only for one whose hello names
- *  `LINK_FEATURE_APPROVAL_NOTE` (an older MOSS refuses a field it doesn't know, so it gets the notice without it). */
+/** `input` as the receiving computer takes it: a field an older MOSS doesn't know, and so refuses, only for one whose hello
+ *  names it. A notice's `approval` (`LINK_FEATURE_APPROVAL_NOTE`): without it the notice stands alone. A failure's `said`
+ *  (`LINK_FEATURE_SAID`): without it the receiver words the text (`worded`), or, older still, shows it. */
 export function inputForPeer(input: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
-  if (input.from !== "notice" || input.approval === undefined || peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) === true) return input;
-  const { approval: _a, ...rest } = input;
-  return rest;
+  if (input.from === "notice" && input.approval !== undefined && peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) !== true) {
+    const { approval: _a, ...rest } = input;
+    return rest;
+  }
+  if ((input.from === "task-notification" || input.from === "routine") && input.said !== undefined && peerFeatures?.includes(LINK_FEATURE_SAID) !== true) {
+    const { said: _s, ...rest } = input;
+    return rest;
+  }
+  return input;
+}
+
+/** A failure that came without the person's sentence (from an older MOSS) gets it here; `text` stays what the model reads. */
+function worded(input: DeliveredInput): DeliveredInput {
+  const failed = input.from === "task-notification" ? input.stopReason === "error" : input.from === "routine" && input.failed === true;
+  if (!failed || (input.from !== "task-notification" && input.from !== "routine") || input.said !== undefined) return input;
+  const said = reportWords(input.text);
+  return said === undefined ? input : { ...input, said };
 }
 
 /** `fence`: this computer's lease token (`MainLease.fence()`), stamped on every message it delivers for its bots.
@@ -223,7 +236,7 @@ export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; reg
       // Nothing was sent: the dial took the whole time.
       if (left() < 1) return asleep(computer, new ContractError("offline", `${computer} couldn't be reached in time`));
       try {
-        return await sendOn(link, o.self(), params, left());
+        return await sendOn(link, o.self(), params, left(), p.person);
       } catch (e) {
         // The request went out and its answer didn't come: it may have landed, so never "asleep" (the draft would be sent again).
         if (mayHaveLanded(e)) throw notDeliveredOff(computer, e, { mayHaveLanded: true });
@@ -241,7 +254,7 @@ export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; reg
       try {
         const link = await o.transport.connect(device(computer));
         const fence = o.fence?.();
-        return await link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), input: untimed(input), ...(fence ? { fence } : {}) });
+        return await link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), input: inputForPeer(untimed(input), link.view().features), ...(fence ? { fence } : {}) });
       } catch (e) {
         return asleep(computer, e);
       }
@@ -421,11 +434,11 @@ export function mountSessionDelivery(
 ): Unsubscribe {
   return transport.handle(SESSION_DELIVER, async (raw, from) => {
     if (!registry.get(from)?.runsCore) throw new ContractError("refused", "only a paired environment delivers a session's message");
-    // Never the user's: a user's message comes only through `peer.session.send`, with its device's signature. The
+    // Never the user's: a user's message comes only as `session.send` through the one door, or as `peer.session.send`. The
     // input is exactly one of the protocol's kinds (strict: no field it doesn't name).
     const p = DEVICES_METHODS.linkSessionDeliver.params.safeParse(raw);
     if (!p.success || !DELIVERED_FROM.has(p.data.input.from)) throw new ContractError("invalid", "not a session's message");
-    const input = fromPeer(p.data.input as DeliveredInput);
+    const input = worded(fromPeer(p.data.input as DeliveredInput));
     const computer = peerComputer(registry, from, p.data.computer, raw, opts.leased?.(p.data.id, input) === false ? undefined : opts.isStale);
     opts.check?.(p.data.id, input, { device: from, computer });
     return deliver(p.data.id, input, from, p.data.deliveryId === undefined ? {} : { deliveryId: p.data.deliveryId });

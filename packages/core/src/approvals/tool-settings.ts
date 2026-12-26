@@ -16,6 +16,7 @@ import { defaultAvailability, ToolAvailability } from "@waifucave/moss-protocol"
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type { ToolExposure, ToolPermission, ToolSettingRow, ToolSettings } from "../contracts/tool-settings";
 import { connectorPermissionTable, setConnectorToolPermission, type Settings } from "../settings";
+import { permissionOf } from "./connector-tools";
 
 export type Declared = "preload" | "on-demand";
 
@@ -23,7 +24,9 @@ export type Declared = "preload" | "on-demand";
 export interface ListedServer {
   server: string;
   plugin?: string;
-  tools: readonly { name: string; declared?: Declared }[];
+  /** A connector's: its tools start by their mark, and the person's Ask is stored (`connector-tools.ts`). */
+  connector?: boolean;
+  tools: readonly { name: string; declared?: Declared; readOnly?: boolean }[];
 }
 
 export interface ToolSettingsEvent {
@@ -51,7 +54,7 @@ function slice(settings: Settings | null | undefined): string {
   return JSON.stringify([(settings?.mcp as Extra | undefined)?.toolAvailability ?? null, connectorPermissionTable(settings)]);
 }
 
-type Extra = { toolsSeen?: Record<string, string[]>; toolsOwner?: Record<string, string>; toolAvailability?: Record<string, unknown> };
+type Extra = { toolsSeen?: Record<string, string[]>; toolsListed?: Record<string, string[]>; toolsOwner?: Record<string, string>; toolAvailability?: Record<string, unknown> };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -94,13 +97,14 @@ export function clearToolAvailability(settings: Settings, server: string, which:
 /** The stored availability of any tool, for callers that hold only the settings (`PluginMcp`'s option). */
 export const availabilityOfAny = storedAvailability;
 
-/** The settings with `permission` set for `tool` (or every tool `listed` names now) and what the plugin lists now recorded:
- *  a tool it adds later is new and keeps Ask. Values for tools it no longer lists go. */
-export function withToolPermission(settings: Settings, listed: { server: string; plugin?: string; names: readonly string[] }, tool: string | undefined, permission: ToolPermission): Settings {
+/** The settings with `permission` set for `tools` (or every tool `listed` names now) and what the plugin lists now recorded: a tool it adds
+ *  later is new and starts by the rule. Values for tools it no longer lists go. Ask is stored for a connector's tool, where it is a choice of
+ *  its own (one that only reads starts at Always allow), and is the absence of a value for any other. */
+export function withToolPermission(settings: Settings, listed: { server: string; plugin?: string; connector?: boolean; names: readonly string[] }, tools: readonly string[] | undefined, permission: ToolPermission): Settings {
   let next = settings;
   const row = connectorPermissionTable(next)[listed.server] ?? {};
   for (const stale of Object.keys(row)) if (!listed.names.includes(stale)) next = setConnectorToolPermission(next, listed.server, stale, undefined);
-  for (const name of tool === undefined ? listed.names : [tool]) next = setConnectorToolPermission(next, listed.server, name, permission === "ask" ? undefined : permission);
+  for (const name of tools ?? listed.names) next = setConnectorToolPermission(next, listed.server, name, permission === "ask" && listed.connector !== true ? undefined : permission);
   const mcp = next.mcp as Extra | undefined;
   const seen = { ...(mcp?.toolsSeen ?? {}), [listed.server]: [...listed.names] };
   const owner = listed.plugin === undefined ? { ...(mcp?.toolsOwner ?? {}) } : { ...(mcp?.toolsOwner ?? {}), [listed.server]: listed.plugin };
@@ -207,7 +211,7 @@ export class EngineToolSettings implements ToolSettings {
     if (t === undefined) return undefined;
     const declared = t.declared ?? "on-demand";
     const stored = connectorPermissionTable(this.#now())[l.server]?.[tool];
-    return { server: l.server, tool, declared, availability: this.effective(l.server, tool, declared), permission: stored ?? "ask" };
+    return { server: l.server, tool, declared, availability: this.effective(l.server, tool, declared), permission: permissionOf(stored, l.connector, t.readOnly) };
   }
 
   row(server: string, tool: string): ToolSettingRow | undefined {
@@ -219,13 +223,15 @@ export class EngineToolSettings implements ToolSettings {
     return this.#servers().flatMap((l) => l.tools.map((t) => t.name).sort().map((tool) => this.#row(l, tool)!));
   }
 
-  #target(server: string, tool: string | undefined): { listed: ListedServer; tools: string[] } {
+  #target(server: string, tool: string | readonly string[] | undefined): { listed: ListedServer; tools: string[] } {
     const listed = this.#servers().find((x) => x.server === server);
     if (listed === undefined) throw new ContractError("not_found", `no plugin server ${server}`);
     const names = listed.tools.map((t) => t.name);
     if (tool === undefined) return { listed, tools: names };
-    if (tool === "*" || !names.includes(tool)) throw new ContractError("not_found", `${server} lists no tool ${tool}`);
-    return { listed, tools: [tool] };
+    const asked = typeof tool === "string" ? [tool] : [...new Set(tool)];
+    const none = asked.find((t) => t === "*" || !names.includes(t));
+    if (none !== undefined) throw new ContractError("not_found", `${server} lists no tool ${none}`);
+    return { listed, tools: asked };
   }
 
   #owned(settings: Settings, listed: ListedServer): Settings {
@@ -250,12 +256,14 @@ export class EngineToolSettings implements ToolSettings {
     this.#d.emit?.({ type: "tool_settings_changed", server, ...(tool === undefined ? {} : { tool }), availability });
   }
 
-  setPermission(server: string, tool: string | undefined, permission: ToolPermission): void {
+  /** One tool, several at once, or every tool the server lists now. */
+  setPermission(server: string, tool: string | readonly string[] | undefined, permission: ToolPermission): void {
     const { listed, tools } = this.#target(server, tool);
-    const next = withToolPermission(this.#d.load(), { server, ...(listed.plugin === undefined ? {} : { plugin: listed.plugin }), names: listed.tools.map((t) => t.name) }, tool, permission);
+    const next = withToolPermission(this.#d.load(), { server, ...(listed.plugin === undefined ? {} : { plugin: listed.plugin }), ...(listed.connector === true ? { connector: true } : {}), names: listed.tools.map((t) => t.name) }, tool === undefined ? undefined : tools, permission);
     this.#saved(next);
     for (const t of tools) this.#listeners.emit(this.#row(listed, t)!);
-    this.#d.emit?.({ type: "tool_settings_changed", server, ...(tool === undefined ? {} : { tool }), permission });
+    // (Several at once say no tool, and no value that would read as every tool's.)
+    this.#d.emit?.({ type: "tool_settings_changed", server, ...(typeof tool === "string" ? { tool, permission } : tool === undefined ? { permission } : {}) });
   }
 
   exposure(server: string, tool: string, to: { agent?: { toolSearch: boolean; holdsBack?: boolean } }): ToolExposure {

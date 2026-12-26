@@ -139,6 +139,7 @@ test("the runtime's advertised tools, aliases and unqualified editor commands ha
   expect(toolIcon("mcp__moss__browser__browser")).toBe("computer-use");
   expect(toolIcon("mcp__moss_core__transfer_files")).toBe("attach");
   expect(toolIcon("mochi_export_movie")).toBe("mochi");
+  expect(toolIcon("Simulator")).toBe("preview");
   expect(toolIcon("PreviewScreenshot")).toBe("preview");
   expect(toolIcon("Skill")).toBe("library");
   expect(toolIcon("EnterWorktree")).toBe("worktree");

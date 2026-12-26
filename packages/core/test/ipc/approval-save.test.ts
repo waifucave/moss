@@ -13,7 +13,7 @@ import { ApprovalBroker } from "../../src/agent/approvals";
 import { PermissionGate } from "../../src/agent/gate";
 import { QuestionBroker } from "../../src/agent/questions";
 import { TrustStore } from "../../src/agent/trust";
-import { LOCAL_SETTINGS_EXCLUDE } from "../../src/agent/git-exclude";
+import { ensureGlobalGitExcludeLater, LOCAL_SETTINGS_EXCLUDE } from "../../src/agent/git-exclude";
 import { saveAnswerEverywhere, saveAnswerInProject, SavedAnswerRefused } from "../../src/agent/saved-answers";
 import { FileSecretStore } from "../../src/auth/secret-store";
 import { TokenAuthority } from "../../src/auth/tokens";
@@ -65,6 +65,17 @@ describe("saveAnswerEverywhere / saveAnswerInProject", () => {
     const home = tmp("moss-save-home-");
     expect(() => saveAnswerEverywhere(home, "Edit(/some/dir)")).toThrow(SavedAnswerRefused); // a writable-dir declaration
     expect(existsSync(join(home, "sdk", "settings.json"))).toBe(false);
+  });
+
+  test("the engine's save returns before git is asked, and two in a row still write the exclude line once", async () => {
+    const home = tmp("moss-save-home-"), root = repo();
+    const before = existsSync(excludesFile()) ? readFileSync(excludesFile(), "utf8") : undefined;
+    saveAnswerInProject({ root, mossHome: home, trusted: true, engine: true }, "Bash(make:*)");
+    saveAnswerInProject({ root, mossHome: home, trusted: true, engine: true }, "Edit");
+    expect(existsSync(excludesFile()) ? readFileSync(excludesFile(), "utf8") : undefined).toBe(before);
+    expect(JSON.parse(readFileSync(join(root, ".moss", "settings.local.json"), "utf8")).permissions.allow).toEqual(["Bash(make:*)", "Edit", "Write"]);
+    await ensureGlobalGitExcludeLater(root);
+    expect(readFileSync(excludesFile(), "utf8").split("\n").filter((l) => l === LOCAL_SETTINGS_EXCLUDE)).toHaveLength(1);
   });
 
   test("in this project, trusted: <root>/.moss/settings.local.json in claude grammar, then the exclude line EXACTLY once", () => {

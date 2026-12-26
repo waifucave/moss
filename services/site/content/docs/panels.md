@@ -20,7 +20,7 @@ A session's tab in MOSS Code can have panels beside its conversation, each a tab
 
 **File previews.** Select a file in **Files** to see its preview where available. To edit a Word, Excel or PowerPoint file, see [Documents, Sheets and Slides](/docs/office/). Open several documents to keep each in its own tab, named after the file.
 
-**Editors.** MOSS brings more editors as panels: **MOSS Editor** for code, **Vector**, **PDF**, **Design** and **Photo library** for pictures and documents, **Video** and **Motion** for films, and **3D**. Video and Motion are downloaded when you first ask for them. Your agent can work in most of them with you, and you see each change.
+**Editors.** MOSS brings more editors as panels: **MOSS Editor** for code, **Vector**, **PDF**, **Design** and **Photo library** for pictures and documents, **Video** and **Motion** for films, **Mochi Maker** for characters that move, and **3D**. They all come with MOSS. Your agent can work in most of them with you, and you see each change.
 
 **Your agent opens panels too.** It can show you a file or a page, or a terminal with a command in it. A sign on the panel's button says that something new is there.
 
@@ -31,6 +31,8 @@ On an Apple silicon Mac, the MOSS Code installer includes the simulator helper. 
 1. In a coding session, press **+** in the panel tab row and choose **Device preview**.
 2. Choose a simulator under **Device**. If it’s off, press **Start this device**. If the picture stops, press **Show the screen** to reconnect.
 3. Click to tap, drag to swipe, or click the screen and type.
+
+Agents can use a simulator too, with the panel open or closed: they read its screen as text, tap things by name, type, swipe, press Home, turn it and install the app you are building. Just ask, for example "open the app in a simulator and check that the sign-in works". The panel marks where an agent taps.
 
 If the helper is missing, choose **Get the tool**. If the download fails, choose **Try again**. Device preview is unavailable on Windows and Linux.
 

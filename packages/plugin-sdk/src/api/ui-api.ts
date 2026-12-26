@@ -211,6 +211,15 @@ export interface AppViewProps {
   fill?: boolean;
   /** What shows where the page can't. */
   fallback?: UiNode;
+  /** For a component that has a larger place for a page: the page moves there and back as it is, never loaded again. Without it the page stays in its place. */
+  larger?: {
+    /** The element the page fills now; none: it is in its own place, which keeps its height meanwhile. */
+    place?: { readonly isConnected: boolean } | null;
+    /** Whether the page says it can be shown larger. Only then may it be. */
+    onCan?(can: boolean): void;
+    /** The page asks for its larger place (true; only right after the person's own press in it), or to go back (false). */
+    onAsk?(larger: boolean): void;
+  };
 }
 
 export interface CardComponents extends UiComponent<CardElementProps> {

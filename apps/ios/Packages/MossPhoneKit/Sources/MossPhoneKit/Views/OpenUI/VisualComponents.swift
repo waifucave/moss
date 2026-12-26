@@ -51,6 +51,8 @@ struct VACardHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        // Read as one heading, its second line with it, as a list's rows are.
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
 }
 

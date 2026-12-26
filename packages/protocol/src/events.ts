@@ -541,6 +541,9 @@ export const QuestionSchema = z.object({
   // The free-text box's hint (2026-10-20), optional/additive. Capped at 80 characters by the daemon
   // before it ever reaches a log.
   placeholder: utf16(QUESTION_PLACEHOLDER_MAX, 1).optional(),
+  // The finished plan this question asks about (a session in plan mode, `SessionView.planning`): the options are "Start" and "Keep planning", and
+  // words of the person's own mean the second. Additive: a client from before it draws an ordinary question with the same two answers.
+  plan: z.string().min(1).optional(),
 });
 export const TaskSchema = z.object({
   id: z.string().min(1), subject: z.string().min(1),

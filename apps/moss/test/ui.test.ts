@@ -1,7 +1,7 @@
 // MOSS for real, in Electron, against the fake engine: it starts headless (no window shown, no Dock icon, no focus, no
 // sound), connects with `surface: "moss"`, registers its own answer key, reports its presence, and draws the three
 // columns from the engine's data: the bots with their living faces and their moods in words, the selected bot's
-// conversation with its attachment and the card the router placed in it, the strip with another bot's card, and the
+// conversation with its attachment and the card the router placed in it, another bot's card (in the strip, on a Mac behind the bell), and the
 // side panel with the live picture and the routines. Its own page has the bridge and no Node; no plugin part is in it.
 //
 // CI runs it (CI=true and MOSS_UI_TESTS=1). Locally it runs only when MOSS_UI_LOCAL_ELECTRON names an Electron that can
@@ -46,6 +46,8 @@ interface Facts {
   attachments: number;
   cards: string[];
   cardFrames: number;
+  behindBell: number;
+  fromBell: { says: string; place: string } | null;
   composer: string | null;
   freeComposer: string | null;
   panel: number;
@@ -130,9 +132,15 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       // While a card waits it stands in the message box, which is there again where none does.
       expect(f.composer).toBeNull();
       expect(f.freeComposer).toBe("Message Cobalt");
-      // Juniper's card in the conversation, Kite's in the strip, each in its own sealed frame.
-      expect(f.cards.sort()).toEqual(["conversation", "strip"]);
-      expect(f.cardFrames).toBe(2);
+      // Juniper's card stands in the message box, in its own sealed frame. Kite's has the strip over the conversation, in one too; on a Mac it
+      // waits behind the bell, which says so, and is drawn there once the person opens it.
+      if (process.platform === "darwin") {
+        expect({ cards: f.cards, frames: f.cardFrames, behindBell: f.behindBell }, output).toEqual({ cards: ["conversation"], frames: 1, behindBell: 1 });
+        expect(f.fromBell?.place, JSON.stringify(f.fromBell)).toBe("strip");
+        expect(f.fromBell?.says).toStartWith("Kite: ");
+      } else {
+        expect({ cards: f.cards.sort(), frames: f.cardFrames, behindBell: f.behindBell }, output).toEqual({ cards: ["conversation", "strip"], frames: 2, behindBell: 0 });
+      }
       // The strip on the right: the live picture, and in its place the routines.
       expect(f.picture).toBe(1);
       expect(f.panel).toBe(3);
@@ -152,7 +160,8 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
   }, 120_000);
 
   // The system ends MOSS as each one does it: Linux tells every process of it to end together, a Mac says so and then has MOSS quit, Windows says it to the window.
-  test("a logout or a restart: MOSS holds nothing up, leaves with no crash, and doesn't tell the engine to quit", async () => {
+  // Also while it is still starting, its pages on their way and its windows not all open yet.
+  for (const early of [false, true]) test(`a logout or a restart${early ? ", also while it starts" : ""}: MOSS holds nothing up, leaves with no crash, and doesn't tell the engine to quit`, async () => {
     const home = mkdtempSync(join(tmpdir(), "mu-"));
     tmp.push(home);
     const ends = join(home, "system-ends");
@@ -171,9 +180,10 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       child.stderr!.on("data", (d: Buffer) => { output += d.toString(); });
       const exited = new Promise<{ status: number | null; signal: NodeJS.Signals | null }>((resolve) => child!.on("exit", (status, signal) => resolve({ status, signal })));
       const end = Date.now() + 60_000;
-      while (!e.calls().some((c) => c.method === "bot.records") && Date.now() < end) await Bun.sleep(100);
-      expect(e.calls().some((c) => c.method === "bot.records"), output.slice(-4000)).toBe(true);
-      await Bun.sleep(2_000);
+      const there = () => e.calls().some((c) => early || c.method === "bot.records");
+      while (!there() && Date.now() < end) await Bun.sleep(early ? 10 : 100);
+      expect(there(), output.slice(-4000)).toBe(true);
+      if (!early) await Bun.sleep(2_000);
       expect(child.exitCode, output.slice(-4000)).toBeNull();
       if (linux) process.kill(-child.pid!, "SIGTERM"); else writeFileSync(ends, "now");
       // On Linux its helpers end with it, so it ends itself on the spot (SIGKILL, by its own hand); a crash is another signal.

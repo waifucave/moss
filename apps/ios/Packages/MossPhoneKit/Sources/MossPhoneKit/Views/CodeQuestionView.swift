@@ -5,13 +5,13 @@ import SwiftUI
 /// open, and the last answer sends them all. A question that takes several choices waits for its button. It stands in the message box's place:
 /// the agent waits for it. MOSS's bots have a card of their own (`BotQuestionView`).
 struct CodeQuestionView: View {
-    /// For this call only (the view is keyed on the call, so a new one starts clean).
+    /// For this call only (the view is keyed on the call, so a new one starts clean); it goes on from what the conversation kept of it.
     @State private var run: QuestionRun
     @State private var height: CGFloat?
     @FocusState private var writing: Bool
 
-    init(question: AskQuestion, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)?) {
-        _run = State(initialValue: QuestionRun(question, onSubmit: onSubmit, onSkip: onSkip))
+    init(question: AskQuestion, kept: QuestionWork? = nil, onKeep: ((QuestionWork) -> Void)? = nil, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)?) {
+        _run = State(initialValue: QuestionRun(question, kept: kept, onKeep: onKeep, onSubmit: onSubmit, onSkip: onSkip))
     }
 
     private var question: AskQuestion { run.question }

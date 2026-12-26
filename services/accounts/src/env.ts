@@ -21,6 +21,9 @@ export interface Env {
   /** The audiences tokens may be minted for, comma-separated: the hooks forwarder, push and the handshake, and MOSS Cloud (services/cloud) as the
    *  fourth where it is set up. */
   AUDIENCES: string;
+  /** The services that run and hold something of an account, comma-separated (`hooks`, `push`, `handshake`, `cloud`): an account's deletion waits for
+   *  exactly these. The deploy fills it in from what is there. Empty, a deletion is refused before anything is deleted. */
+  DELETION_SERVICES: string;
   /** Seconds a token lives, at most 300 (the default). */
   TOKEN_TTL?: string;
 
@@ -32,7 +35,8 @@ export interface Env {
   DEV_MINT?: string;
 
   // The account's deletion (deletion.ts): where it tells the other services to forget the account, through a service
-  // binding when there is one (production: a Worker can't fetch another Worker's route on its own zone), else the URL.
+  // binding when there is one, else the URL, else its host in AUDIENCES. In production that is the host: each of them has a custom domain,
+  // which a Worker of the same zone can fetch (a Worker behind a route it couldn't).
   // A service with neither stays pending in the deletion's answer and is retried.
   HOOKS_URL?: string;
   PUSH_URL?: string;

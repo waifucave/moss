@@ -1,6 +1,8 @@
 // What a panel frame and the host half say over their channel (`openChannel(api, CHANNEL, { app, session })`), and the
 // one `ui.send` event the host half sends while it serves a bot's tool call. Bytes always travel as the channel
 // message's own bytes, never inside the JSON (and never through `host.call`, whose answers are capped).
+import type { Picked } from "./picked";
+import type { Changed } from "./last-saved";
 import type { Refused } from "./save-guard";
 import type { AppId } from "./apps";
 
@@ -24,6 +26,8 @@ export interface PanelState {
   /** The open document's name, and where its Save writes (a path, a picked file's name), if anywhere. */
   name?: string;
   target?: string;
+  /** The document's own file, when the person picked it and its place isn't known (office/shared/picked.ts). */
+  picked?: Picked;
   dirty: boolean;
   /** A file the editor handed over that waits for the person's Save as… (an export). */
   held?: string;
@@ -40,12 +44,14 @@ export type ToPanel =
    *  opened after it). `notes`: what the host half found in the file that the person should be told (see shared/save-guard.ts);
    *  `blocked`: what, when no save of the file back over itself can be allowed whatever the editor writes ("equations");
    *  `openId`: which open this is, told back with the round trip's result so a result for an older open is never applied to this one.
+   *  `was`: what the file at `path` holds (shared/last-saved.ts), handed back with each save to it.
    *  Answered `{ opened: true }` or `{ opened: false, reason }`. */
-  | { op: "open"; name: string; path?: string; discard?: boolean; at?: number; notes?: string[]; blocked?: string; openId?: string }
+  | { op: "open"; name: string; path?: string; discard?: boolean; at?: number; notes?: string[]; blocked?: string; openId?: string; was?: string }
   | { op: "call"; method: "commands" | "docInspect" | "uiInspect" | "execute" | "request" | "screenshot"; args: unknown[] }
-  | { op: "save" }
+  /** `replace`: over a file that changed since it was opened or last saved here. */
+  | { op: "save"; replace?: boolean }
   | { op: "copy"; format: string; name: string }
-  | { op: "adopt"; path: string };
+  | { op: "adopt"; path: string; was: string };
 
 export type ToHost =
   | { op: "state"; state: PanelState }
@@ -54,12 +60,12 @@ export type ToHost =
    *  (`kinds`), that it kept all of it (`passed`), or that the round trip couldn't be made (`fallback`). */
   | { op: "checked"; path: string; id?: string; result: { kinds: string } | { passed: true } | { fallback: true; why?: string } }
   | import("../../creative/shared/rename").RenameMsg
-  | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string } };
+  | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string }; was?: string; replace?: boolean };
 
 /** The host half's answer to `{ op: "write" }`: written, or refused (the file is then as it was): the editor's file lacks
  *  content the document had when it was opened (`kinds`: what, as "pictures (2), comments"), or it couldn't be compared
  *  with the original (see `Refused` in shared/save-guard.ts). */
-export type WriteAnswer = { ok: true; bytes: number } | { ok: false; refused: Refused };
+export type WriteAnswer = { ok: true; bytes: number; was: string } | { ok: false; refused: Refused };
 
 /** A panel's answer to `{ op: "save" }`. */
-export type SaveAnswer = { saved: true; name: string; to: string } | { saved: false; reason: string };
+export type SaveAnswer = { saved: true; name: string; to: string } | { saved: false; reason: string; changed?: Changed };

@@ -1,4 +1,4 @@
-// MOSS Connect: the one program that reaches the person's own apps on this Mac (Calendar, Reminders, Contacts, Notes, Mail, Messages) for MOSS's
+// MOSS Connect: the one program that reaches the person's own apps on this Mac (Calendar, Reminders, Contacts, Notes, Mail, Messages, Music) for MOSS's
 // parts of those names. macOS asks for each of them by this app's name and keeps the answer with its signature. It has no window and no Dock
 // icon, runs only while a part uses it (spec §5.2, the helper's start contract), and does nothing but the calls named in `calls`: it takes no path,
 // no command and no script from outside.

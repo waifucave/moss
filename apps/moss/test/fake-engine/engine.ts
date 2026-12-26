@@ -6,6 +6,7 @@
 // tool setting (FakeToolSettings). A method it doesn't serve answers as the real engine does: "not served yet" (-32601).
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
+import type { ToolsAnswer } from "../../../../plugins/moss/plugins/settings/client/door";
 import { stepOfTool } from "@waifucave/moss-protocol/status-line";
 import { createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,7 +20,7 @@ import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, Fak
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
-import { appCardsAt, connectCardsAt, setUpServices, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
+import { appCardsAt, connectCardsAt, setUpServices, agentCard, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
 import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list";
 import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
@@ -101,6 +102,8 @@ export interface FakeEngineOptions {
   pairScanWhileFile?: string;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  /** A connector beside the plugins, as `tool.permissions` answers for it (its own plugin row follows from it). */
+  connector?: ToolsAnswer;
   /** A third card waiting (Cobalt's): the strip scene with three cards. */
   thirdCard?: boolean;
   /** Juniper's short card and one long card: the strip scene with a card too tall for the strip's room. */
@@ -180,6 +183,8 @@ export interface FakeEngine {
   /** Replaces what a bot's conversation reads as (`bot.conversation`'s pages), as the engine's does when its log was set back on
    *  this computer: the events as given, with their own seqs; nothing is sent live. */
   setTalk(bot: string, events: Record<string, unknown>[]): void;
+  /** What a bot's conversation holds now, as `setTalk` takes it. */
+  talkOf(bot: string): Record<string, unknown>[];
   /** The coding sessions `session.list` lists, and the agents `agent.backends` serves: none until they are set. */
   coding: { sessions: readonly unknown[]; backends: readonly unknown[] };
   /** What `session.replyFileOpen` answers for a reply's file, by its number: there, until it is set. */
@@ -745,17 +750,18 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).
-        return { plugins: [...(connecting === undefined ? [] : setUpServices(connecting === "connected").map((p) => ({ id: p.plugin, name: p.name, version: "1.0.0", source: "bundled", enabled: p.on, state: p.on ? "running" : "off" }))), ...(cloud === undefined ? [] : [{ id: "moss/model-moss-cloud", name: "MOSS Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }]), ...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
+        return { plugins: [...(o.connector?.plugins ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "wrapped", enabled: true, state: "running", labels: ["Tools"] })), ...(o.connector?.unconnected ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "bundled", parent: "moss", enabled: true, state: "running" })), ...(connecting === undefined ? [] : setUpServices(connecting === "connected").map((p) => ({ id: p.plugin, name: p.name, version: "1.0.0", source: "bundled", enabled: p.on, state: p.on ? "running" : "off" }))), ...(cloud === undefined ? [] : [{ id: "moss/model-moss-cloud", name: "MOSS Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }]), ...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
           { id: "moss/web", name: "Web search and fetch", version: "1.0.0", source: "bundled", enabled: true, state: "running" }, { id: "weather-notes", name: "Weather notes", version: "1.0.0", source: "npm", enabled: !disabled.has("weather-notes"), state: disabled.has("weather-notes") ? "off" : "running" },
           { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", source: "bundled", labels: ["Relay"] }])] };
       case "tool.permissions": {
         piece("tools", method);
         const rows = tools.list();
         return {
-          plugins: PLUGINS.filter((p) => Object.keys(p.tools).length > 0).map((p) => ({
+          ...(o.connector?.unconnected !== undefined ? { unconnected: o.connector.unconnected } : {}),
+          plugins: [...(o.connector?.plugins ?? []), ...PLUGINS.filter((p) => Object.keys(p.tools).length > 0).map((p) => ({
             pluginId: p.id, name: p.name, server: p.server,
             tools: rows.filter((r) => r.server === p.server).map((r) => ({ name: r.tool, permission: r.permission, availability: r.availability, declared: r.declared, cardRules: [] })),
-          })),
+          }))],
         };
       }
       case "tool.setAvailability":
@@ -764,6 +770,11 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       case "tool.setPermission":
         piece("tools", method);
+        if (o.connector?.plugins.some((p) => p.server === params.server)) {
+          const names = Array.isArray(params.tools) ? params.tools : [params.tool];
+          for (const t of o.connector.plugins.find((p) => p.server === params.server)!.tools) if (names[0] === undefined || names.includes(t.name)) t.permission = params.permission as never;
+          return { ok: true };
+        }
         tools.setPermission(String(params.server), typeof params.tool === "string" ? params.tool : undefined, params.permission as never);
         return { ok: true };
       case "plugin.auth.signIn":
@@ -1039,7 +1050,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
-    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, coding, files, hear,
+    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, talkOf: (bot) => [...(talk.get(bot) ?? [])], coding, files, hear,
     calls: () => [...log],
     answered: () => [...answered],
     placements: () => router.list(),
@@ -1050,7 +1061,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       // As the engine says it when a plugin came, went or was turned on: what is open reads it again.
       if (was !== connecting) event("plugins", { type: "plugin_changed", id: "moss/google", state: connecting === "connected" ? "running" : "off" });
       cloud = set === "cloud-out" || set === "cloud-off" || set === "cloud-on" ? set : undefined;
-      const want = new Map((cloud !== undefined ? [] : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
+      const want = new Map((cloud !== undefined ? [] : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "agent" ? [agentCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;

@@ -9,7 +9,7 @@
 // No key is ever made up in its place (it would hide the folder's memory). After 2 s, and every 2 s after, the start's
 // log says what it waits for. A Worker still silent after 10 s may never answer (seen once on Windows:
 // the session's messages waited behind it for good), so a fresh one is asked beside it, three at most: the first answer
-// counts, the slow one's too. With no answer from any in 60 s the start is refused, and the next one asks again; the
+// counts, the slow one's too. With no answer from any in 60 s, or none from git in its own time (`GitSlow`), the start is refused, and the next one asks again; the
 // question isn't asked on the engine's own thread then, which could wait there just as long. A Worker that started and then died or failed is tried once more in
 // a fresh one; when that fails too, the start fails with one plain sentence naming the folder and the reason, nothing is
 // kept under any key, and the next start asks again. A Worker that could not be made at all (a build without its entry)
@@ -131,7 +131,7 @@ function askWorker(request: string | MemberFiles, asked: Asked): Promise<Project
         return;
       }
       if (m.ok && m.keys !== undefined) done(() => resolvePromise(m.keys!));
-      else done(() => reject(new Error(m.error ?? "its thread answered without keys")));
+      else done(() => reject(new (m.slow === true ? AllSilent : Error)(m.error ?? "its thread answered without keys")));
     };
     w.onerror = (e: ErrorEvent) => {
       // The first line, without the runtime's "error:" (the stack is not the person's to read).
@@ -145,6 +145,7 @@ function askWorker(request: string | MemberFiles, asked: Asked): Promise<Project
   });
 }
 
+/** No answer in time, from any thread or from git: refused at once, and not asked again on the engine's thread. */
 class AllSilent extends Error {}
 
 /** The first answer of a Worker and of those asked beside it while it is silent. A failure counts once no other is still out. */

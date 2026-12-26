@@ -1,9 +1,9 @@
-// The editors the Creative panels run, one per panel: Vector (VectorCraft), PDF (PdfCraft) and Design (FigCraft), each
+// The editors the Creative panels run, one per panel: Vector (VectorCraft), PDF (PdfCraft), Design (FigCraft) and Photo (PhotoCraft), each
 // MOSS's own patched web build, bundled with MOSS (vendor/craft), so none downloads at first open. The panels' titles
 // are plain words; the editors' own names appear only in the credit line.
 
-export type AppId = "vectorcraft" | "pdfcraft" | "figcraft";
-export type PanelKey = "vector" | "pdf" | "design";
+export type AppId = "vectorcraft" | "pdfcraft" | "figcraft" | "photocraft";
+export type PanelKey = "vector" | "pdf" | "design" | "photo";
 
 export interface CreativeApp {
   /** The editor's own id: its download's name, its global (`window.<id>`) and its events' prefix. */
@@ -35,9 +35,14 @@ export interface CreativeApp {
   exports: readonly string[];
   /** Formats the editor opens that are never saved in place, by their extension: what a save of one says (word for word). */
   refusals: Readonly<Record<string, string>>;
+  /** Formats a picture is opened from and kept as it is: its Save writes a document (`copies[0]`) beside it, which is the document from
+   *  then on; a picture in such a format is an export, over the opened one only when the person picks its name. */
+  beside?: readonly string[];
   /** The media types the Files panel's preview sends here. */
   mediaTypes: readonly string[];
   untitled: string;
+  /** The largest file it opens, where that is more than OPEN_MAX. */
+  openMax?: number;
 }
 
 export const MEDIA = {
@@ -75,6 +80,17 @@ export const APPS: readonly CreativeApp[] = [
     refusals: { fig: FIG_COPY, json: JSON_READ_ONLY },
     mediaTypes: [], untitled: "Design",
   },
+  {
+    id: "photocraft", bundled: "editors/photocraft-web", panel: "photo", title: "Photo", editor: "PhotoCraft", kind: "a photo editor",
+    source: "github.com/storytold/photocraft", version: "0.24.6", size: 79592343,
+    glue: "photocraft-web.js", wasm: "photocraft-web_bg.wasm", canvasId: "photocraft_canvas",
+    opens: ["psd", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"], inPlace: ["psd"], copies: ["psd"],
+    exports: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"], refusals: {},
+    beside: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"],
+    mediaTypes: [], untitled: "Picture",
+    // A photo of 24 megapixels is 72 MB a layer, before the .psd packs it.
+    openMax: 512 * 1024 * 1024,
+  },
 ];
 
 export const appById = (id: string): CreativeApp | undefined => APPS.find((a) => a.id === id);
@@ -98,19 +114,19 @@ export function nameKey(name: string): string {
   return baseName(name).trim().toLowerCase().replace(/:\d+$/, "");
 }
 
-/** Whether two tree paths name the same file: slashes, `.` and `..` resolved, case ignored (the disks here are case-insensitive). */
-export function samePath(a: string, b: string): boolean {
-  const canon = (p: string): string => {
-    const out: string[] = [];
-    for (const part of p.replace(/\\/g, "/").split("/")) {
-      if (part === "" || part === ".") continue;
-      if (part === "..") out.pop();
-      else out.push(part.trim().toLowerCase());
-    }
-    return out.join("/");
-  };
-  return canon(a) !== "" && canon(a) === canon(b);
+/** A tree path as one spelling: slashes, `.` and `..` resolved, case ignored (the disks here are case-insensitive). */
+export function pathKey(path: string): string {
+  const out: string[] = [];
+  for (const part of path.replace(/\\/g, "/").split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part.trim().toLowerCase());
+  }
+  return out.join("/");
 }
+
+/** Whether two tree paths name the same file. */
+export const samePath = (a: string, b: string): boolean => pathKey(a) !== "" && pathKey(a) === pathKey(b);
 
 export function withExt(name: string, ext: string): string {
   const base = baseName(name);
@@ -130,7 +146,10 @@ export const aboutSize = (bytes: number): string => `about ${Math.round(bytes / 
 
 export const creditOf = (app: CreativeApp): string => `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), in MOSS's own build of it.`;
 
+/** The largest file an editor opens: what one message of the panel's channel carries. */
 export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
+/** From here a file goes past the panel's channel: the panel reads and writes it itself (client/large.ts). */
+export const LARGE = 8 * 1024 * 1024;
 export const PENDING_OPEN_MS = 10 * 60_000;
 export const READ_PIECE = 1024 * 1024;
 
@@ -140,6 +159,8 @@ export const PHOTO = {
   version: "0.24.6",
   opens: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd", "pcraft"],
   layered: ["psd", "pcraft"],
+  /** The program's own document format, which keeps everything it can hold. */
+  own: "pcraft",
   copies: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd"],
 } as const;
 

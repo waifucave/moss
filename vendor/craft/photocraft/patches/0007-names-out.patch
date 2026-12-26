@@ -1,0 +1,91 @@
+diff --git a/crates/engine-core/src/shell_commands.rs b/crates/engine-core/src/shell_commands.rs
+index 1ebc43d..273369b 100644
+--- a/crates/engine-core/src/shell_commands.rs
++++ b/crates/engine-core/src/shell_commands.rs
+@@ -82,14 +82,8 @@ pub const SHELL_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
+     ("window.nextDocument", "Next Document", &[], Some("Ctrl+Tab")),
+     ("window.previousDocument", "Previous Document", &[], Some("Ctrl+Shift+Tab")),
+     ("edit.search", "Search…", &["Edit"], Some("Cmd+F")),
+-    ("help.discord", "Join the ArtCraft Discord…", &["Help"], None),
+-    ("help.website", "PhotoCraft Website", &["Help"], None),
+-    ("help.artcraftWebsite", "ArtCraft Website", &["Help"], None),
+-    ("help.github", "PhotoCraft on GitHub", &["Help"], None),
+-    ("help.reportIssue", "Report an Issue…", &["Help"], None),
+-    ("help.checkForUpdates", "Check for Updates…", &["Help"], None),
+     ("help.systemInfo", "System Info…", &["Help"], None),
+-    ("help.about", "About PhotoCraft", &["Help"], None),
++    ("help.about", "About Photo", &["Help"], None),
+ ];
+ 
+ /// The tools, in toolbar order: shortcut id (`tools.select.<tool>`), Photoshop's name for it
+diff --git a/crates/ui-egui/src/canvas/start_screen.rs b/crates/ui-egui/src/canvas/start_screen.rs
+index 3fbf497..988043f 100644
+--- a/crates/ui-egui/src/canvas/start_screen.rs
++++ b/crates/ui-egui/src/canvas/start_screen.rs
+@@ -78,21 +78,15 @@ fn reveal(app: &mut PhotocraftApp, path: &std::path::Path) {
+ 
+ /// The navigation of the Home rail: Home (the page shown, so selected), which leaves Home for the open documents, then
+ /// Learn.
+-fn links() -> [StartLink; 2] {
++fn links() -> [StartLink; 1] {
+     [
+         StartLink::command(tl!("Home"), Some(IconId::new("home")), "window.home").selected(true),
+-        StartLink::url(tl!("Learn"), Some(IconId::new("sparkles")), crate::links::TUTORIALS),
+     ]
+ }
+ 
+-/// The community pages, at the bottom of the Home rail.
+-fn footer_links() -> [StartLink; 3] {
+-    [
+-        StartLink::url(tl!("Website"), Some(IconId::new("link")), crate::links::APP_PAGE),
+-        // A speech bubble and a chain link, as the rail showed before the framework move (#15449).
+-        StartLink::url(tl!("Discord"), Some(IconId::new("note")), crate::links::DISCORD),
+-        StartLink::url(tl!("GitHub"), Some(IconId::new("link_layers")), crate::links::GITHUB),
+-    ]
++/// The bottom of the Home rail. MOSS: no pages of the editor's.
++fn footer_links() -> [StartLink; 0] {
++    []
+ }
+ 
+ /// Shows Home over the open documents, or leaves it for them: the rule of the options bar's Home button, the Home
+diff --git a/crates/ui-egui/src/dialogs/credits.rs b/crates/ui-egui/src/dialogs/credits.rs
+index d3518b9..1233193 100644
+--- a/crates/ui-egui/src/dialogs/credits.rs
++++ b/crates/ui-egui/src/dialogs/credits.rs
+@@ -84,18 +84,14 @@ pub fn about_info(_app: &PhotocraftApp) -> AboutInfo {
+ 
+ fn about_info_for(identity: crate::os_window::LaunchIdentity, version: String, commit: Option<&str>) -> AboutInfo {
+     let nightly = identity == crate::os_window::LaunchIdentity::NightlyV1;
+-    let mut links = vec![
+-        AboutLink::new(tl!("PhotoCraft website"), crate::links::APP_PAGE),
+-        AboutLink::new(tl!("GitHub"), crate::links::GITHUB),
+-        AboutLink::new(tl!("ArtCraft"), crate::links::ARTCRAFT_WEBSITE),
+-    ];
++    // MOSS: no pages of the editor's; its licences and notices are in the plugin's folder.
++    let mut links = Vec::new();
+     if nightly {
+         // Opens only after a user click. No diagnostics, paths or documents are sent automatically.
+         links.push(AboutLink::new(tl!("Report a problem"), crate::links::ISSUES));
+     }
+     let version = if nightly { nightly_about_version(&version, commit) } else { version };
+-    AboutInfo::new(crate::os_window::name_for(identity), tl!("PhotoCraft — an open-source, native image editor written in Rust."), version)
+-        .community(AboutLink::new(tl!("Join us on Discord"), crate::links::DISCORD))
++    AboutInfo::new(crate::os_window::name_for(identity), tl!("Edits pictures and .psd files."), version)
+         .links(links)
+         .built_with("egui · wgpu · photocraft-engine")
+ }
+diff --git a/crates/ui-egui/src/links.rs b/crates/ui-egui/src/links.rs
+index fd16d2d..13d0453 100644
+--- a/crates/ui-egui/src/links.rs
++++ b/crates/ui-egui/src/links.rs
+@@ -14,8 +14,8 @@ pub const GITHUB: &str = "https://github.com/storytold/photocraft";
+ pub const ISSUES: &str = "https://github.com/storytold/photocraft/issues";
+ 
+ /// Help-menu link commands: (id, url). Labels live in `menus::UI_COMMANDS`.
+-pub const COMMANDS: &[(&str, &str)] =
+-    &[("help.discord", DISCORD), ("help.website", APP_PAGE), ("help.artcraftWebsite", ARTCRAFT_WEBSITE), ("help.github", GITHUB), ("help.reportIssue", ISSUES)];
++/// MOSS: none; the panel links to no page of the editor's.
++pub const COMMANDS: &[(&str, &str)] = &[];
+ 
+ pub fn url_for(id: &str) -> Option<&'static str> {
+     static URLS: std::sync::OnceLock<std::collections::HashMap<&'static str, &'static str>> = std::sync::OnceLock::new();

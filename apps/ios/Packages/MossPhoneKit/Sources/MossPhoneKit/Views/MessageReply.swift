@@ -75,7 +75,7 @@ struct MessageActions: ViewModifier {
                         .opacity(min(1, -offset / 48)).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
-                .gesture(HorizontalPan(leftward: true, enabled: !model.gone, changed: { moved, gone in
+                .gesture(HorizontalPan(leftward: true, enabled: !model.gone, past: true, changed: { moved, gone in
                     offset = max(-80, min(0, moved))
                     if gone <= -56, !crossed {
                         crossed = true
@@ -96,6 +96,15 @@ struct MessageActions: ViewModifier {
                     Button("Copy", moss: .copy) { UIPasteboard.general.string = words }
                 }
                 .accessibilityActions { if model.canWriteAnew(message) { Button("Edit") { model.writeAnew(message) } } }
+        } else if model.kind == .codingSession, model.branches == .answer, [.bot, .agent].contains(message.role), !words.isEmpty {
+            // An earlier answer: the marks stand under the last one only.
+            content
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button("Copy", moss: .copy) { UIPasteboard.general.string = words }
+                    if model.canBranch(message) { Button(Branches.title, moss: .branch) { model.branch(from: message) } }
+                }
+                .accessibilityActions { if model.canBranch(message) { Button(Branches.title) { model.branch(from: message) } } }
         } else { content }
     }
 }

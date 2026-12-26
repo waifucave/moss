@@ -118,15 +118,18 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
     expect(JSON.stringify(w.host.history(id))).not.toContain("written");
   }, 60_000);
 
-  test("what it notes in one session is in the next one's request, with no card; another project's notes and the rest of MOSS's home stay closed", async () => {
+  test("what it notes in one session is in the next one's request, with no card; below fully automatic another project's notes and the rest of MOSS's home stay closed", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
+    // (Held to its folders: fully automatic closes none of them.)
+    w.level = "ask";
     const memory = memoryDirFor(w.project, { mossHome: w.mossHome });
     const other = join(w.mossHome, "sdk", "projects", "another-project", "memory", "MEMORY.md");
     const chats = join(w.mossHome, "sessions", "s_beta.jsonl");
     put(other, "notes-of-another-project");
     put(chats, "what-a-bot-said");
     const call = (tool: string, input: object) => `CALL ${tool} ${JSON.stringify(input)}`;
+    w.level = "ask";
     const id = await start(w, [
       call("Write", { file_path: join(memory, "MEMORY.md"), content: "- [tests](tests.md) — the slow suite runs on Fridays" }),
       call("Read", { file_path: other }), call("Read", { file_path: chats }),
@@ -149,7 +152,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
   darwinTest("a command reads its notes, and no other project's", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
-    w.level = "automatic";
+    w.level = "ask"; // (its sandbox; from ask if risky up there is none)
     const own = join(memoryDirFor(w.project, { mossHome: w.mossHome }), "MEMORY.md");
     const other = join(w.mossHome, "sdk", "projects", "another-project", "memory", "MEMORY.md");
     put(own, "notes-of-this-project");
@@ -157,6 +160,25 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
     await start(w, `CALL Bash ${JSON.stringify({ command: `cat '${own}'; cat '${other}'` })}`);
     const back = JSON.stringify(api.asked.at(-1)!.messages.at(-1));
     expect([back.includes("notes-of-this-project"), back.includes("notes-of-another-project")]).toEqual([true, false]);
+  }, 60_000);
+
+  darwinTest("a command at fully automatic has the person's ssh agent, one in the sandbox hasn't", async () => {
+    const before = process.env.SSH_AUTH_SOCK;
+    process.env.SSH_AUTH_SOCK = "/dummy/agent.sock";
+    try {
+      const seen: boolean[] = [];
+      for (const level of ["automatic", "ask"] as const) {
+        const api = anthropic();
+        const w = make(spawn, api.url);
+        w.level = level;
+        await start(w, `CALL Bash ${JSON.stringify({ command: "echo \"agent=$SSH_AUTH_SOCK\"" })}`);
+        seen.push(JSON.stringify(api.asked.at(-1)!.messages.at(-1)).includes("agent=/dummy/agent.sock"));
+        await world?.close();
+      }
+      expect(seen).toEqual([true, false]);
+    } finally {
+      if (before === undefined) delete process.env.SSH_AUTH_SOCK; else process.env.SSH_AUTH_SOCK = before;
+    }
   }, 60_000);
 
   test("at read-only it keeps no note; with memory off it is told of none", async () => {

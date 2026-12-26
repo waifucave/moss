@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       scenes:
-        description: "Only MOSS's own scenes whose name starts with this (for example settings-screen), light and dark, both sizes drawn and the usual size printed: the other jobs and the README's pictures are left out"
+        description: "Only MOSS's own scenes whose name starts with this (for example settings-screen, or several parted by commas), light and dark, both sizes drawn and the usual size printed: the other jobs and the README's pictures are left out"
         type: string
         default: ""
       systems:

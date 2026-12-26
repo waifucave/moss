@@ -134,11 +134,21 @@ describe("cookies(): a plain line first, the jar gone after, never another site'
     const r = await cookies({ url: YT }, ctx);
     // The note before any call outside the sandbox: before the default browser is looked up, before any read.
     expect(events).toEqual(["note", "plutil", "read:chrome"]);
-    expect(notes[0]).toBe("youtube.com needs your sign-in for this video. MOSS reads this one site's cookies from your browser and doesn't keep them; your computer may ask once for access to the browser's saved keys.");
+    expect(notes[0]).toBe("youtube.com refused this video without your sign-in. MOSS reads this one site's cookies from your browser and doesn't keep them; your computer may ask once for access to the browser's saved keys.");
     expect("jar" in r && r.jar.includes(DUMMY)).toBe(true);
     expect(JSON.stringify(r)).not.toContain(OTHER);
     expect(readdirSync(root)).toEqual([]);
     expect(notes.join("\n")).not.toContain(DUMMY);
+  });
+
+  test("captions the site held back, in a browser with no sign-in for it: the lines name the captions, and no page is opened", async () => {
+    machine("darwin");
+    const { outside, events } = fakeOutside({ def: "org.mozilla.firefox", jars: { firefox: "# Netscape HTTP Cookie File\n.other.example\tTRUE\t/\tFALSE\t0\ta\tb\n" } });
+    const { ctx, notes } = ctxOf(outside, events);
+    const r = await cookies({ url: YT, what: "captions" }, ctx);
+    expect(notes[0]).toContain("youtube.com refused this video's captions without your sign-in.");
+    expect("text" in r && r.text).toContain("Firefox has none for it");
+    expect(events.filter((e) => e.startsWith("open:"))).toEqual([]);
   });
 
   test("a post is announced as a post before anything is read", async () => {
@@ -148,7 +158,7 @@ describe("cookies(): a plain line first, the jar gone after, never another site'
     const { ctx, notes } = ctxOf(outside, events);
     const r = await cookies({ url: "https://www.reddit.com/r/example/comments/abc123/a_title/", what: "post" }, ctx);
     expect(events).toEqual(["note", "plutil", "read:chrome"]);
-    expect(notes[0]).toContain("reddit.com needs your sign-in for this post.");
+    expect(notes[0]).toContain("reddit.com refused this post without your sign-in.");
     expect("jar" in r && r.jar.includes(DUMMY)).toBe(true);
     expect(JSON.stringify(r)).not.toContain(OTHER);
   });

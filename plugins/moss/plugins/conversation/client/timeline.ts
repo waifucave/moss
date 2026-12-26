@@ -2,6 +2,7 @@
 // day, and the bot's last word in a stretch is marked so it alone carries the copy button. Pure.
 import { dayKey, dayLabel } from "./format";
 import { editedFiles, madeBy } from "./edits";
+import { sendsAgent } from "./tool-phrases";
 import type { BotItem, ConversationFormat, ConversationItem, FileEdit, MadeEdit, SharedTime, ThinkingItem, ToolCall } from "./types";
 
 export type MessageItem = Exclude<ConversationItem, { kind: "tool" } | { kind: "thinking" }>;
@@ -52,7 +53,9 @@ export function buildTimeline(items: readonly ConversationItem[], now: SharedTim
     }
     if (item.kind === "tool") {
       const last = units[units.length - 1];
-      if (last?.type === "tools" && !item.call.children && !last.calls[0]?.children) last.calls.push(item.call);
+      // (A script's steps are drawn in its own row's place; an agent's lie under it, so agents sent off together stay in one row as they begin to work.)
+      const apart = (c: ToolCall | undefined) => c?.children !== undefined && !sendsAgent(c);
+      if (last?.type === "tools" && !apart(item.call) && !apart(last.calls[0])) last.calls.push(item.call);
       else units.push({ type: "tools", key: `tools:${item.id}`, at: item.at, calls: [item.call] });
       const run = units[units.length - 1] as Extract<Unit, { type: "tools" }>;
       if (item.call.status === "running" && run.since === undefined) run.since = item.at;

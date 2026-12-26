@@ -12,6 +12,7 @@ import { FakeDeviceRegistry } from "../../src/contracts/fakes/device-registry";
 import type { Fence, FenceContext, FenceOp } from "../../src/contracts/fence";
 import { FakeFence } from "../../src/contracts/fakes/fence";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
+import type { LinkTransport } from "../../src/contracts/link-transport";
 import { startComputerNode, type ComputerNode, type ComputerNodeOptions } from "../../src/computers/node";
 import { hostOs } from "../../src/tree/names";
 import type { AnswerAsker, PeerReviewer } from "../../src/tree/judge";
@@ -114,12 +115,16 @@ export class ClusterDevices implements DeviceRegistry {
 }
 
 export interface ClusterOptions {
+  /** It holds other environments' calls to their folders whatever the level, as a system whose levels open nothing (`fence/open-level.ts`). */
+  held?: boolean;
   /** A device list of the test's own, with the device ids it gives (`deviceIds`). */
   devices?: (name: string) => DeviceRegistry | undefined;
   answers?: (name: string) => { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer } | undefined;
   deviceIds?: Record<string, string>;
   /** The calling computer's side of R1: shows the user another computer's card and signs their answer. */
   askUser?: (name: string) => AnswerAsker | undefined;
+  /** What its sessions' turns were asked (`ComputerNodeOptions.asked`). */
+  asked?: (session: string) => string | undefined;
   /** The one door from here to another (`KeptThere.carry`). */
   carry?: ComputerPeersOptions["carry"];
   reviewer?: (name: string) => PeerReviewer | undefined;
@@ -130,6 +135,8 @@ export interface ClusterOptions {
   lease?: (name: string) => ComputerNodeOptions["lease"] | undefined;
   cloud?: (name: string) => ComputerNodeOptions["cloud"] | undefined;
   memoryChanged?: (name: string) => ComputerNodeOptions["memoryChanged"] | undefined;
+  /** The person's phones and the way to them (`tree/phone-link.ts`). */
+  phones?: (name: string, transport: LinkTransport, computers: () => readonly string[]) => ComputerNodeOptions["phones"] | undefined;
   /** The read rules the person wrote on a computer (`fence/person-reads.ts`): they protect its files from every bot, its own and another computer's. */
   personReads?: (name: string, home: string) => ComputerNodeOptions["personReads"] | undefined;
   /** A computer's own fence in place of the fake one (the real `MossFence` over its home, for the rows that prove what the holder refuses). */
@@ -179,7 +186,9 @@ export class Cluster {
     const memoryChanged = opts.memoryChanged?.(name);
     const personReads = opts.personReads?.(name, join(this.#root, name, "home"));
     const fence = opts.fence?.(name, home, mossHome) ?? posixFence(new FakeFence({ os: hostOs(), home: posix(home), mossHome: posix(mossHome) }));
+    const phones = opts.phones?.(name, this.net.endpoint(device), () => [...this.computers.values()].map((c) => c.device).filter((d) => d !== device));
     const node = startComputerNode({
+      ...(opts.held === true ? { opensOn: () => "none" as const } : {}),
       clock,
       transport: this.net.endpoint(device),
       self: { name, device, os: hostOs() },
@@ -190,7 +199,7 @@ export class Cluster {
       bots: () => bots,
       devices,
       ...(answers ? { answers } : {}),
-      ...(askUser ? { askUser } : {}), ...(opts.carry ? { carry: opts.carry } : {}),
+      ...(askUser ? { askUser } : {}), ...(opts.asked ? { asked: opts.asked } : {}), ...(opts.carry ? { carry: opts.carry } : {}),
       ...(reviewer ? { reviewer } : {}),
       ...(terminals ? { terminals } : {}),
       ...(mcp ? { mcp } : {}),
@@ -198,6 +207,7 @@ export class Cluster {
       ...(cloud ? { cloud } : {}),
       ...(memoryChanged ? { memoryChanged } : {}),
       ...(personReads ? { personReads } : {}),
+      ...(phones ? { phones } : {}),
     });
     const c: TestComputer = { name, device, home, mossHome, node, bots, fence };
     this.computers.set(name, c);

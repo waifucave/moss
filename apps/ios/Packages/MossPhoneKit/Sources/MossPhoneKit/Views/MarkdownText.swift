@@ -150,7 +150,7 @@ struct MarkdownBlockView: View {
                     MossGlyph(.browser, size: 17, relativeTo: .body).foregroundStyle(link)
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2.5 }.padding(.trailing, -1.5).accessibilityHidden(true)
                 }
-                (across ? Text(Self.unlined(block.text)) : KnownSite.text(block.text)).font(font)
+                (across ? Text(Self.quietCode(Self.unlined(block.text))) : KnownSite.text(block.text)).font(font)
                     .foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary).tint(link)
             }
             .lineSpacing(across ? AnswerRhythm.line : 0)
@@ -166,6 +166,14 @@ struct MarkdownBlockView: View {
         for run in text.runs where run.link != nil {
             out[run.range].swiftUI.underlineStyle = nil
             out[run.range].uiKit.underlineStyle = nil
+        }
+        return out
+    }
+    /// In MOSS Code a command or a path inside a sentence is quieter than the words around it; one that is a link keeps the link's colour.
+    static func quietCode(_ text: AttributedString) -> AttributedString {
+        var out = text
+        for run in text.runs where run.link == nil && run.inlinePresentationIntent?.contains(.code) == true {
+            out[run.range].swiftUI.foregroundColor = Theme.subtle
         }
         return out
     }

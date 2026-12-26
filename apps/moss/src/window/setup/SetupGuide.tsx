@@ -116,7 +116,7 @@ export function SetupGuide(props: { botId?: string; botFace?: BotFace; pairing?:
           </> : step === "join" ? <Join pairing={props.pairing} onBack={() => setStep(back)} onSkip={skip} onJoined={() => props.onDone(props.botId)} />
             : step === "providers" ? <Providers onBack={() => setStep("welcome")} setup={props.setup} reaskMs={props.reaskMs ?? reaskDelayMs}
                 onNext={() => setStep("model")} onSkip={skip} />
-            : step === "model" ? <Model previous={model} setup={props.setup} onBack={() => setStep("providers")} onSkip={skip}
+            : step === "model" ? <Model previous={model} setup={props.setup} reaskMs={props.reaskMs ?? reaskDelayMs} onBack={() => setStep("providers")} onSkip={skip}
                 onNext={(row, picked) => { setModel({ row, picked }); setStep("face"); }} />
             : <FirstBot botId={props.botId} originalName={props.botName} changedFace={draft !== undefined && draft.look !== props.botFace} draft={look}
                 onChange={setDraft} effort={model?.picked} onBack={() => setStep("model")} onSkip={skip} onDone={props.onDone} />}
@@ -253,15 +253,24 @@ function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => v
 }
 
 /** The default is shared. An explicit effort applies to the bot the person starts with. */
-function Model(props: { previous?: { row: ModelRow; picked?: string }; setup: SetupRow | undefined; onBack: () => void; onSkip: () => void; onNext: (m: ModelRow, picked?: string) => void }) {
+function Model(props: { previous?: { row: ModelRow; picked?: string }; setup: SetupRow | undefined; reaskMs: (tries: number) => number; onBack: () => void; onSkip: () => void; onNext: (m: ModelRow, picked?: string) => void }) {
   const [models, setModels] = useState<ModelRow[] | undefined>(undefined);
   const [setup, setSetup] = useState<SetupRow | undefined>(props.setup);
   const [picked, pick] = useState<string>();
   const [value, setValue] = useState("");
   const [why, setWhy] = useState<string | undefined>(undefined);
+  // The engine may give no answer now (`waiting`: a busy start, a connection lost for a moment), or list none for a moment: it is
+  // asked again, slower each time, for as long as this step is open. No answer is not "no model".
+  const [tries, setTries] = useState(0);
   useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const again = (): void => { if (live) timer = setTimeout(() => setTries((n) => n + 1), props.reaskMs(tries)); };
     void Promise.all([bridge().models(), bridge().setup()]).then(([m, s]) => {
-      const ready = "waiting" in m ? [] : m.filter((x) => x.ready);
+      if (!live) return;
+      if ("waiting" in m) { again(); return; }
+      const ready = m.filter((x) => x.ready);
+      if (ready.length === 0) again();
       const st = "waiting" in s ? props.setup : s;
       setModels(ready);
       setSetup(st);
@@ -269,8 +278,9 @@ function Model(props: { previous?: { row: ModelRow; picked?: string }; setup: Se
       const first = st?.default?.model ?? (only ? st?.recommended?.[only]?.model : undefined) ?? "";
       setValue(ready.some(m => m.id === first) ? first : "");
       if (props.previous?.row.id === first) pick(props.previous.picked);
-    });
-  }, []);
+    }).catch(again);
+    return () => { live = false; clearTimeout(timer); };
+  }, [tries]);
   const current = models?.find(m => m.id === setup?.default?.model)?.id;
   const row = (id: string | undefined) => models?.find((m) => m.id === id);
   const next = async (): Promise<void> => {

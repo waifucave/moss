@@ -7,6 +7,11 @@ import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 const IconCheck = iconComponent("check", 20, "cl-menu__mark");
 const IconChevronRight = iconComponent("chevron-right", 16, "cl-menu__mark");
 const IconLeads = iconComponent("arrow-up-right", 16, "cl-menu__mark");
+/** The Backspace key's sign. Drawn on Windows, where the text sign comes from a font of its own: the first time a computer needs that font, the window stood still
+ *  for seconds. */
+const backspaceSign = () => (typeof navigator !== "undefined" && /win/i.test(navigator.platform)
+  ? <svg className="cl-menu__sign" width="15" height="12" viewBox="0 0 15 12" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4.8 1.5h8.2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4.8L1 6ZM7.3 4.2l3.6 3.6M10.9 4.2 7.3 7.8" /></svg>
+  : "\u232b");
 
 export interface MenuItem {
   id: string;
@@ -256,7 +261,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
           {item.detail && <span className="cl-menu__detail">{item.detail}</span>}
         </span>
         {item.value && <span className="cl-menu__value">{item.value}</span>}
-        <span className="cl-menu__end" aria-hidden="true">{item.on !== undefined ? <span className="cl-menu__switch" data-on={item.on || undefined}><span /></span> : item.submenu || item.opens ? <IconChevronRight /> : item.leads ? <IconLeads /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : item.hotkey === "Backspace" ? "⌫" : item.hotkey ?? item.shortcut ?? null}</span>
+        <span className="cl-menu__end" aria-hidden="true">{item.on !== undefined ? <span className="cl-menu__switch" data-on={item.on || undefined}><span /></span> : item.submenu || item.opens ? <IconChevronRight /> : item.leads ? <IconLeads /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : item.hotkey === "Backspace" ? backspaceSign() : item.hotkey ?? item.shortcut ?? null}</span>
       </button>
     );
   };

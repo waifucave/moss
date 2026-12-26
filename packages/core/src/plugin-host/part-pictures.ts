@@ -10,7 +10,7 @@ import { CONNECTOR_ROW } from "../registry/ok-words";
 
 const FILES: Readonly<Record<string, string>> = {
   "apple-calendar": "Calendar.app/Contents/Resources/AppIcon.icns", "apple-mail": "Mail.app/Contents/Resources/ApplicationIcon.icns", "apple-reminders": "Reminders.app/Contents/Resources/AppIcon.icns",
-  "apple-contacts": "Contacts.app/Contents/Resources/Contacts.icns", "apple-notes": "Notes.app/Contents/Resources/AppIcon.icns",
+  "apple-contacts": "Contacts.app/Contents/Resources/Contacts.icns", "apple-notes": "Notes.app/Contents/Resources/AppIcon.icns", "apple-music": "Music.app/Contents/Resources/AppIcon.icns",
   imessage: "Messages.app/Contents/Resources/AppIcon.icns", "imessage-history": "Messages.app/Contents/Resources/AppIcon.icns",
 };
 const SIDE = 96, WAIT_MS = 3_000;

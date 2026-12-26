@@ -96,13 +96,15 @@ final class MessageBoxTests: XCTestCase {
 
     func testAMessageGoesInAtOnceOrWaitsItsTurn() async {
         let client = FakeEngineClient(scenario: .midTurn)
-        let m = await open("c1", client)
+        let m = await open("c1", client), before = m.sentRevision
         m.draft = "Use the short name"; _ = await m.send()
         m.draft = "And then the notes"; _ = await m.send(queue: true)
         // The agent's own command is only ever a message of its own.
         m.draft = "/init"; _ = await m.send()
         await until { m.box?.waiting.map(\.text) == ["And then the notes", "/init"] && m.messages.contains { $0.text == "Use the short name" } }
         XCTAssertFalse(m.messages.contains { $0.text == "And then the notes" }, "it stands over the box, not in the conversation")
+        // Each takes the conversation to its end as it is sent.
+        XCTAssertEqual(m.sentRevision, before + 3)
         let first = m.box!.waiting[0], second = m.box!.waiting[1]
         m.draft = "typed since"
         await m.takeBack(first)
@@ -110,6 +112,7 @@ final class MessageBoxTests: XCTestCase {
         XCTAssertFalse(m.messages.contains { $0.text == "And then the notes" })
         await m.sendNow(second)
         await until { m.box?.waiting.isEmpty == true && m.messages.contains { $0.text == "/init" } }
+        XCTAssertEqual(m.sentRevision, before + 3, "taken later, it moves nobody who reads further up")
         // Gone meanwhile: it is said, and nothing is typed.
         m.draft = ""
         await m.takeBack(first)

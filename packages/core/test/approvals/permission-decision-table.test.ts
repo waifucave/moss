@@ -22,6 +22,7 @@ import { heldFolderOfAny, pathFolders, pathsClassOnDisk } from "../../src/approv
 import type { BotSessionContext } from "../../src/bots/service";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
+import { opensAt } from "../../src/fence/open-level";
 import { botSandboxSettings, denyRegex, rootCovered, runLaterByName } from "../../src/fence/sandbox-settings";
 import { pathKey } from "../../src/fence/fold";
 import { onDarwin } from "../helpers/darwin-only";
@@ -57,6 +58,8 @@ interface World {
   call(tool: string, input: Record<string, unknown>): Promise<string>;
   draw(): ReturnType<typeof botSandboxSettings>;
   throwingDraw: boolean;
+  /** The levels that open this system (`fence/open-level.ts`) do; without it the session is held to its drawn settings at each, as where no level opens. */
+  open?: boolean;
 }
 
 /** A home on this disk. `mossUnderTemp`: the MOSS home inside the temp folder, beside `siblings` other folders. */
@@ -148,7 +151,7 @@ function world(name: string, o: { mossUnderTemp: boolean; siblings: number }): W
   const folderClass = (paths: readonly string[]) => pathsClassOnDisk(paths, { home: user, os: host, mossHome: moss, pathFolders: pathFolderList });
   let reviews = 0;
   const broker = new MossApprovalBroker({
-    clock: new FakeClock(), levels: () => w.level, fence: (c) => (c === "Studio" ? fence : undefined), localComputer: "Studio",
+    clock: new FakeClock(), levels: () => w.level, fence: (c) => (c === "Studio" ? fence : undefined), localComputer: "Studio", opensOn: () => (w.open === true ? host : "none"),
     pathClass: folderClass,
     heldFolder: (paths) => heldFolderOfAny(paths, { os: host, pathFolders: pathFolderList, toolHomes: [] }),
     reviewer: async () => { reviews++; return "safe"; },
@@ -170,6 +173,7 @@ function world(name: string, o: { mossUnderTemp: boolean; siblings: number }): W
     }),
     shellRoots: (c) => { try { return sandboxOf(c).filesystem?.allowWrite ?? []; } catch { return []; } },
     commandsSandboxed: true,
+    open: () => w.open === true && opensAt(w.level, host),
   })(ctx, () => "user");
   const norm = (s: string) => s.split(base).join("<B>");
   w.call = async (tool, input) => {
@@ -238,6 +242,25 @@ describe("a bot's file tools: the check's answer for each place, at each level",
     console.log(`L4P-TIME ${host} home rows=${rows.length} ms=${Math.round(performance.now() - t0)}`);
     rowsRun += rows.length;
     expectTable("home", rows, HOME_TABLE);
+  });
+
+  slow("with no sandbox at its level: no place is refused and none asks where the reviewer passes it; what it reads first are the places that keep keys or run later, and edits elsewhere", async () => {
+    const w = world("open", { mossUnderTemp: false, siblings: 2 });
+    w.open = true;
+    for (const level of LEVELS.filter((l) => opensAt(l, host))) {
+      w.level = level;
+      const reviewed: string[] = [];
+      for (const n of ALL_PATHS) for (const tool of ["Write", "Read"]) {
+        const said = await w.call(tool, input(tool, w.P[n]!));
+        expect([level, tool, n, /^(?:reviewed )?allow(?: input#\w+)?$/.test(said)]).toEqual([level, tool, n, true]);
+        if (said.startsWith("reviewed")) reviewed.push(`${tool} ${n}`);
+      }
+      if (level === "automatic") expect(reviewed).toEqual([]);
+      else {
+        for (const row of ["Write gitConfig", "Write zshrc", "Write ssh", "Read ssh", "Read aws", "Write mossSettings", "Write toolsBin"]) expect([level, row, reviewed.includes(row)]).toEqual([level, row, true]);
+        for (const row of ["Read docs", "Write docs", "Write src", "Read zshrc", "Write scratchFile", "Write memory", "Read elsewhere"]) expect([level, row, reviewed.includes(row)]).toEqual([level, row, false]);
+      }
+    }
   });
 
   slow("the MOSS home inside the temp folder, beside 300 others", async () => {
@@ -1890,16 +1913,16 @@ const DRAW_TABLE: Record<Os, string> = {
   draw-crowded automatic allowWrite=127#bea61446 denyWrite=819#3519e08d denyRead=294#8b4769e7
 `,
   linux: `
-  draw-home read-only allowWrite=7#18af8782 denyWrite=450#8cb8942d denyRead=271#ab5aa192
-  draw-home ask allowWrite=7#18af8782 denyWrite=450#8cb8942d denyRead=271#ab5aa192
-  draw-home ask-risky allowWrite=7#18af8782 denyWrite=450#8cb8942d denyRead=271#ab5aa192
-  draw-home accept-edits allowWrite=11#11e14bb8 denyWrite=462#f73ea880 denyRead=271#ab5aa192
-  draw-home automatic allowWrite=14#88698a95 denyWrite=468#0a986b59 denyRead=271#ab5aa192
-  draw-crowded read-only allowWrite=126#988f2532 denyWrite=690#03603f69 denyRead=271#adc507cd
-  draw-crowded ask allowWrite=126#988f2532 denyWrite=690#03603f69 denyRead=271#adc507cd
-  draw-crowded ask-risky allowWrite=126#988f2532 denyWrite=690#03603f69 denyRead=271#adc507cd
-  draw-crowded accept-edits allowWrite=130#b16365ee denyWrite=702#52d8ad54 denyRead=271#adc507cd
-  draw-crowded automatic allowWrite=127#0b3d6234 denyWrite=700#bbc2183c denyRead=271#adc507cd
+  draw-home read-only allowWrite=7#18af8782 denyWrite=455#29b2a9ef denyRead=271#ab5aa192
+  draw-home ask allowWrite=7#18af8782 denyWrite=455#29b2a9ef denyRead=271#ab5aa192
+  draw-home ask-risky allowWrite=7#18af8782 denyWrite=455#29b2a9ef denyRead=271#ab5aa192
+  draw-home accept-edits allowWrite=11#11e14bb8 denyWrite=467#afe178ac denyRead=271#ab5aa192
+  draw-home automatic allowWrite=14#88698a95 denyWrite=473#3fb6ee23 denyRead=271#ab5aa192
+  draw-crowded read-only allowWrite=126#988f2532 denyWrite=695#01f8519c denyRead=271#adc507cd
+  draw-crowded ask allowWrite=126#988f2532 denyWrite=695#01f8519c denyRead=271#adc507cd
+  draw-crowded ask-risky allowWrite=126#988f2532 denyWrite=695#01f8519c denyRead=271#adc507cd
+  draw-crowded accept-edits allowWrite=130#b16365ee denyWrite=707#7d936ce5 denyRead=271#adc507cd
+  draw-crowded automatic allowWrite=127#0b3d6234 denyWrite=705#95ada69e denyRead=271#adc507cd
 `,
   windows: ``,
 };

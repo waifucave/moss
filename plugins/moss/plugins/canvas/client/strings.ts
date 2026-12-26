@@ -58,6 +58,9 @@ export const S = {
   startsIn: (folder: string, environment?: string) => (environment === undefined ? `in ${folder}` : `in ${folder} on ${environment}`),
   needsFolder: "It needs a folder to work in.",
   startSession: "Start the session",
+  /** A start the window didn't take for a press of the person's own, and one that failed without a word. */
+  pressAgain: "It wasn't started. Press again.",
+  notStarted: "It wasn't started. Try again.",
   sendMessage: "Send",
   add: "Add",
   addFiles: "Add files or pictures",
@@ -90,6 +93,8 @@ export const S = {
   folder: "Folder",
   addFolder: "Add a folder",
   withoutFolder: "No folder",
+  /** The switch under a new chat's box. */
+  privateChat: "Private",
   chatNoCommands: "Chats can't run commands on Windows yet. A session in a folder can.",
   runsOn: "Runs on",
   environmentPill: (name: string) => `Runs on ${name}`,
@@ -118,11 +123,14 @@ export const S = {
   cloning: (repo: string, step: string | undefined, percent: number | undefined) =>
     `Cloning ${repo}${step === "connecting" ? ": connecting" : step === "unpacking" ? ": unpacking" : percent !== undefined ? `: ${percent}%` : ""}`,
   stopCloning: "Stop",
+  makingWorktree: "Making the worktree",
+  startingSession: "Starting the session",
   unsent: (why: string) => `The session started, but your message didn't go: ${why} Send it again, or open the session.`,
   openSession: "Open the session",
   // The Projects page.
   projects: "Projects",
   newProject: "New project",
+  madeNotJoined: (why: string) => `The project is there. The session couldn't go into it: ${why}`,
   editProject: "Edit project",
   createProject: "Create project",
   save: "Save",

@@ -30,6 +30,9 @@ export interface SessionTaskRow {
   output?: boolean;
   /** What it says of itself now. */
   note?: string;
+  /** A task of many agents at once, and those agents: they stand inside it. */
+  many?: boolean;
+  agents?: SessionTaskRow[];
 }
 
 /** One step of a task, and all that one holds. */

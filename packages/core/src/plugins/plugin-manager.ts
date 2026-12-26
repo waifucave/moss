@@ -22,7 +22,7 @@
 import { dirname, join } from "node:path";
 import * as sdk from "@waifucave/clover-agent-sdk";
 import type { InstalledPlugin, PluginListing, PluginManagerOptions, PluginScope } from "@waifucave/clover-agent-sdk";
-import { ensureGlobalGitExclude } from "../agent/git-exclude";
+import { ensureGlobalGitExcludeLater } from "../agent/git-exclude";
 
 export {
   PluginManagerError, addMarketplace, listMarketplaces, removeMarketplace, updateMarketplace, updatePlugin,
@@ -31,12 +31,12 @@ export type { InstalledPlugin, MarketplaceInfo, PluginListing, PluginManagerOpti
 
 /** F21: after a successful `local`-scope write, keep `<root>/.moss/settings.local.json` out of git.
  *  `dirname(dirname(path))` recovers `<root>` from the two-level `.moss/settings.local.json` suffix
- *  every `settingsPathFor` implementation uses. Best-effort, never throws (`ensureGlobalGitExclude`'s
+ *  every `settingsPathFor` implementation uses. Best-effort, never throws (`ensureGlobalGitExcludeLater`'s
  *  own contract): a cosmetic excludes write never fails the plugin operation. */
-function excludeLocalSettings(o: PluginManagerOptions, scope: PluginScope): void {
+async function excludeLocalSettings(o: PluginManagerOptions, scope: PluginScope): Promise<void> {
   if (scope !== "local") return;
   try {
-    ensureGlobalGitExclude(dirname(dirname(o.settingsPathFor("local"))));
+    await ensureGlobalGitExcludeLater(dirname(dirname(o.settingsPathFor("local"))));
   } catch { /* best-effort, as above */ }
 }
 
@@ -61,18 +61,18 @@ export async function installPlugin(o: PluginManagerOptions, spec: string, scope
   const refused = marketplaceNameError(spec);
   if (refused !== undefined) throw new sdk.PluginManagerError(refused);
   const installed = await sdk.installPlugin(o, spec, scope);
-  excludeLocalSettings(o, scope);
+  await excludeLocalSettings(o, scope);
   return installed;
 }
 
 export async function uninstallPlugin(o: PluginManagerOptions, spec: string, scope: PluginScope): Promise<void> {
   await sdk.uninstallPlugin(o, spec, scope);
-  excludeLocalSettings(o, scope);
+  await excludeLocalSettings(o, scope);
 }
 
 export async function setPluginEnabled(o: PluginManagerOptions, spec: string, scope: PluginScope, enabled: boolean): Promise<void> {
   await sdk.setPluginEnabled(o, spec, scope, enabled);
-  excludeLocalSettings(o, scope);
+  await excludeLocalSettings(o, scope);
 }
 
 export async function listPlugins(o: PluginManagerOptions): Promise<PluginListing[]> {

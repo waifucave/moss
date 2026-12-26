@@ -62,6 +62,15 @@ class QuestionMappingTest {
         assertEquals("Which\\u{202E} folder?", said("hidden").answersQuestionText)
     }
 
+    /** A coding session's answer comes with the end of its question; a bot's is the person's own message. */
+    @Test fun aCodingSessionsAnswerComesWithTheEndOfItsQuestion() {
+        fun over(toBot: Boolean, bot: Boolean) = Typed.message(SessionItem("c1#2", "c1", 2uL, 1L, false,
+            ItemKind.QuestionResolved("q", "user", false, toBot, null, QuestionEnd.Answered, listOf(QuestionAnswer("Which\u202E one?", "Postgres", "the newer"), QuestionAnswer("When?", "Now", null)))), bot) { null }!!.question!!
+        assertEquals(listOf("Which\\u{202E} one?" to "Postgres\nthe newer", "When?" to "Now"), over(toBot = false, bot = false).given!!.map { it.question to it.answer })
+        assertNull(over(toBot = true, bot = false).given)
+        assertNull(over(toBot = false, bot = true).given)
+    }
+
     @Test fun multiPartQuestionAskedKeepsEveryPart() {
         val ask = AskQuestion(
             callId = "ask_multi",

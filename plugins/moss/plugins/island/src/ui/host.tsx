@@ -35,6 +35,8 @@ export interface IslandHost {
   /** `bots.read`: the bots, so another plugin named as one gets no tab. */
   bots?: readonly { id: string; name: string }[];
   onAnswerQuestion?: (card: QuestionCard, answers: Record<string, string>) => Promise<boolean> | boolean | void;
+  /** `shell.control`: shows a coding agent's session in MOSS Code, on the person's press; whether it did. */
+  openSession?: (session: string) => Promise<boolean>;
   reducedMotion?: boolean;
   /** The app's translator for this plugin's keys (lane E's `useT()`): the words in the user's language, English for a
    *  key it lacks. Absent, English. */

@@ -1,0 +1,61 @@
+{
+  "manifest": 1,
+  "name": "Meta",
+  "description": "Your ads on Facebook and Instagram, through Meta's own service, with a Meta app of your own: campaigns, their numbers, audiences and catalogs. It can't write posts. Ads that are started cost money. Nobody has tried this with Meta yet.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "enabledByDefault": false,
+  "guide": [
+    {
+      "text": "Open your apps on Meta's page for developers, signed in with the Facebook account your ads are in, and create an app, or open one you have. Read the terms Meta asks you to agree to.",
+      "url": "https://developers.facebook.com/apps"
+    },
+    {
+      "text": "Add the use case “Create & manage ads with ads MCP server”."
+    },
+    {
+      "text": "In the settings of Facebook Login for Business enter http://localhost:28419/callback as a redirect URL."
+    },
+    {
+      "text": "Copy the app's id into App id below."
+    },
+    {
+      "text": "Press Turn on above, then sign in under Sign-ins."
+    }
+  ],
+  "settings": {
+    "appId": {
+      "type": "string",
+      "title": "App id",
+      "required": true,
+      "scope": "account"
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "meta-ads": {
+        "type": "http",
+        "url": "https://mcp.facebook.com/ads",
+        "oauth": {
+          "clientId": "${setting:appId}",
+          "scopes": [
+            "ads_mcp_management",
+            "ads_read",
+            "ads_management",
+            "catalog_management",
+            "business_management",
+            "pages_show_list",
+            "instagram_basic"
+          ],
+          "issuer": "https://www.facebook.com/ads",
+          "callbackPort": 28419,
+          "callbackHost": "localhost"
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
+  }
+}

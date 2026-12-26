@@ -26,6 +26,7 @@ import { ACP_BACKEND_STEP } from "./acp-backend-step";
 import { BUILDER_EXAMPLES_STEP } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP } from "./workshop-points-step";
 import { RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP } from "./release-step";
+import { UPDATE_ROW_STEP } from "./update-row-step";
 import { WORKSHOP_STEP } from "./workshop-step";
 import { TAB_FLASH_STEP } from "./tab-flash-step";
 import { CHILD_STEP, NOTIFY_STEP } from "./child-notify-step";
@@ -35,6 +36,7 @@ import { DRAG_STEP } from "./drag-step";
 import { REVIEW_STEP } from "./review-step";
 import { SURFACE_COPY_STEP } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
+import { MOCHI_FOLDER_STEP } from "./mochi-folder-step";
 import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
 import { CODE_VOICE_STEP } from "./code-voice-step";
@@ -42,6 +44,7 @@ import { SESSION_FILES_STEP } from "./session-files-step";
 import { AGENT_TERMINAL_STEP } from "./agent-terminal-step";
 import { CARD_WHILE_HELD_STEP } from "./card-while-held-step";
 import { RUN_LINE_STEP } from "./run-line-step";
+import { QUESTION_KEPT_STEP } from "./question-kept-step";
 import { CHAT_STEP } from "./chat-step";
 import { CODE_SETTINGS_STEP } from "./code-settings-step";
 import { SESSION_LEVEL_STEP } from "./session-level-step";
@@ -66,6 +69,7 @@ import { MEDIA_STEPS } from "./media-step";
 import { EDITOR_STEPS } from "./editor-step";
 import { PREVIEW_DEVICE_STEPS } from "./preview-device-step";
 import { BOT_HOLD_STEP } from "./bot-hold-step";
+import { NOTIFICATION_CLICK_STEP } from "./notification-click-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 
 export type Status = "PASS" | "FAIL" | "BLOCKED";
@@ -136,6 +140,7 @@ export const FULL_STEPS = [
   CONVERSATION_COPY_STEP,
   STAGE_COPY_STEP,
   MOCHI_MAKER_STEP,
+  MOCHI_FOLDER_STEP,
   BROWSER_STEP,
   OPENsky_BROWSER_STEP,
   APP_ACCESS_STEP,
@@ -175,6 +180,7 @@ export const FULL_STEPS = [
   HOST_GAVE_UP_STEP,
   HOST_IDLE_STEP,
   BOT_HOLD_STEP,
+  NOTIFICATION_CLICK_STEP,
   BROWSER_HOST_STEP,
   SURFACE_COPY_HOST_STEP,
   // Lane SG's rows: the setup guide in both apps on a fresh home (the `setup` unit, setup-step.ts).
@@ -238,6 +244,10 @@ export const FULL_STEPS = [
   CARD_WHILE_HELD_STEP,
   // A command of a reply the person runs (run-line-step.ts; the `plugin-app` unit): likewise.
   RUN_LINE_STEP,
+  // A question half answered while they look at another session (question-kept-step.ts; the `plugin-app` unit): likewise.
+  QUESTION_KEPT_STEP,
+  // "Relaunch to update" in the sidebar (update-row-step.ts; the `reopen` unit): likewise.
+  UPDATE_ROW_STEP,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
   // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.
   ...KEEP_STEPS,

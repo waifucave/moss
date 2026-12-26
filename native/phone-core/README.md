@@ -6,7 +6,7 @@ The phone apps' shared core (spec §8, §5.5, §10; lane PC): one Rust library t
 
 ## What it does
 
-- **Keys.** It creates the device's link key and its answer key, and keeps them only through `SecretStorage`, which the host app implements over the iOS Keychain or the Android Keystore. The core writes no file of its own, and no key or secret ever appears in `Debug` output or an error. The answer key is an Ed25519 seed held in memory, so `held` is `keychain` or `keystore` and never `secure-enclave`.
+- **Keys.** It creates the device's link key and its answer key, and keeps them only through `SecretStorage`, which the host app implements over the iOS Keychain or the Android Keystore. The core writes no file of its own but in the MOSS folder it is given (below), and no key or secret ever appears in `Debug` output or an error. The answer key is an Ed25519 seed held in memory, so `held` is `keychain` or `keystore` and never `secure-enclave`.
 - **Pairing, as the joiner** (`links/pairing.ts`):
   - QR → `begin_pairing` → `words()`.
   - Then either `confirm()`, which returns the `PairedComputer`, or `reject()`.
@@ -21,6 +21,7 @@ The phone apps' shared core (spec §8, §5.5, §10; lane PC): one Rust library t
   - **Its log** (`take_log`): plain lines on each try, for the app to write into the phone's own log. No address, key or code is in them.
   - `paired_by_code(qr)`: a code of a computer this core is paired with says only where it is now; nothing is paired twice.
   - On each connect it runs `protocol.hello`, then `events.subscribe`, then `card.list`.
+- **The MOSS folder** (`src/folder.rs`, `src/link/files_phone.rs`; `packages/protocol/src/phone-files.ts`): `serve_folder(PhoneFolder)` before `connect`, by the MOSS app only. The agents of the person's paired computers list, read, write, move and delete there over the stream `files.phone`, eight calls and no other; a path that leaves the folder or goes through a link is refused here. A file that is arriving waits outside the folder until it is whole, and goes on after a break.
 - **The engine's calls, typed** (`src/engine.rs`), the one place that reads the engine's JSON for both apps. On `Connection`:
   - bots: `bots` (with each face from `bot.records`), `bot_summaries`, `conversation(bot, before, limit)`, `mark_read(bot, at)`, `create_bot(name, model, instructions)`;
   - sessions: `sessions`, `history(session, before, limit)`, `stop`, `set_model(session, model, effort)`, `composer_offers`, `open_questions`, `pending_question`, `answer_question(session, call_id, answers)`;

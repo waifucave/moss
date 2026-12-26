@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -21,6 +22,7 @@ import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.HostSettingsModel
 import com.waifucave.moss.phone.vm.NewBotModel
 import com.waifucave.moss.phone.vm.SettingsModel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
@@ -161,6 +163,29 @@ class HostSettingsTest {
         assertTrue(web().tools[1].rules.isEmpty())
     }
 
+    @Test fun aConnectorsToolsStandInTheEnginesTwoGroupsAndAGroupIsSetAtOnce() = runTest {
+        val (client, model) = made()
+        val host = model.host
+        host.loadTools()
+        fun notes() = host.tools!!.first { it.server == "notes" }
+        assertEquals(listOf("Read only" to 11, "Can change things" to 14), notes().parts.map { it.title to it.tools.size })
+        assertEquals("a connector that isn't connected yet has no tools to show", listOf("moss/slack"), host.waitingTools.map { it.plugin })
+        // One that marks none of its tools: one group, all at Ask, and a line that says why.
+        val billing = host.tools!!.first { it.server == "billing" }
+        assertEquals(listOf("Can change things" to ToolPermission.ask), billing.parts.map { it.title to it.permission })
+        assertEquals("Billing doesn't say which of its tools only read, so all of them start at Ask.", billing.unmarkedLine)
+        assertNull(notes().unmarkedLine)
+        host.setTools("notes", notes().parts[1], ToolPermission.deny)
+        assertEquals(ToolPermission.deny, notes().parts[1].permission)
+        assertNull("the other group stays as it was", notes().parts[0].permission)
+        assertTrue(client.hostCalls.last { it.first == "tool.setPermission" }.second.contains("\"tools\":[\"create_page\","))
+        // What a card kept for the coding sessions is on its tool's row, and is taken back there.
+        val kept = notes().tools.first { it.name == "add_row" }.rules.single()
+        assertEquals("Coding sessions", host.botName(kept.bot))
+        host.takeBack("notes", "add_row", kept.bot)
+        assertTrue(notes().tools.first { it.name == "add_row" }.rules.isEmpty())
+    }
+
     @Test fun privateFilesAreAddedAndRemoved() = runTest {
         val host = made().second.host
         assertEquals(listOf("~/Private", "~/Documents/taxes.pdf"), host.rules.map { it.place })
@@ -224,6 +249,16 @@ class HostSettingsTest {
         assertEquals(listOf(listOf(HostDevice.Offer.Remove), listOf(HostDevice.Offer.MakeMain), listOf(HostDevice.Offer.MakeMain, HostDevice.Offer.Remove), listOf(HostDevice.Offer.Remove)), before.map { it.offers(before) })
     }
 
+    @Test fun aDeviceTheEnvironmentNeverConfirmedIsSaidApartAndCanOnlyBeRemoved() {
+        val row = """{"id":"laptop0000000002","name":"Laptop","kind":"desktop","runsCore":true,"isThis":true,"isMain":true,"online":true}"""
+        val odd = """{"id":"other00000000009","name":"Unknown","kind":"desktop","runsCore":false,"isThis":false,"isMain":false,"online":false}"""
+        val devices = HostCalls.devices.answer("""{"devices":[$row],"unconfirmed":[$odd]}""") { it }
+        assertEquals(listOf(false, true), devices.map { it.isUnconfirmed })
+        assertEquals(listOf(HostDevice.Offer.Remove), devices[1].offers(devices))
+        assertEquals("Environment · Not confirmed, so it isn't let in", com.waifucave.moss.phone.ui.deviceLine(devices[1], 0))
+        assertEquals(1, HostCalls.devices.answer("""{"devices":[$row]}""") { it }.size)
+    }
+
     @Test fun thisPhoneLeavesOnItsOwnRowOnceTheCardIsAnswered() = runTest {
         val (client, model) = made(PhoneApp.code)
         val host = model.host
@@ -251,10 +286,10 @@ class HostSettingsTest {
 
     // The screens, pressed as a person does.
 
-    private fun show(app: PhoneApp = PhoneApp.moss, fontScale: Float = 1f): FakeEngineClient {
-        val client = FakeEngineClient(Scenario.quiet)
+    private fun show(app: PhoneApp = PhoneApp.moss, fontScale: Float = 1f, scenario: Scenario = Scenario.quiet): FakeEngineClient {
+        val client = FakeEngineClient(scenario)
         val model = SettingsModel(client, "1.0 (1)", app)
-        val cards = CardsModel(client, app)
+        val cards = CardsModel(client, app, now = { SampleData.now })
         compose.setContent {
             CompositionLocalProvider(LocalNow provides SampleData.now, LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 MossTheme(dark = false) {
@@ -292,6 +327,17 @@ class HostSettingsTest {
         compose.onNodeWithText("Always allow").assertIsDisplayed()
     }
 
+    @Test fun aConnectorsToolIsSetInItsRowAndAGroupWithOnePress() {
+        val client = show(PhoneApp.code)
+        press("settings-tab-plugins", "settings-plugin-mcp-notes")
+        compose.onNodeWithTag("settings-tools-read-only").performScrollTo()
+        compose.onAllNodesWithText("Mixed")[0].performClick()
+        // (Two tools of it are blocked already: the menu's own item is the last.)
+        compose.onAllNodesWithText("Always block").onLast().performClick()
+        compose.waitForIdle()
+        assertTrue(client.hostCalls.last { it.first == "tool.setPermission" }.second.contains("\"tools\":[\"search\","))
+    }
+
     @Test fun aPrivatePlaceAndADevicesNameAreTyped() {
         show()
         press("settings-tab-privacy")
@@ -327,14 +373,174 @@ class HostSettingsTest {
         val client = show()
         val value = UUID.randomUUID().toString()
         press("settings-tab-keys", "settings-add-provider", "settings-provider-moss/model-mistral#0")
-        compose.onNodeWithTag("settings-key-field").performTextInput(value)
-        compose.waitForIdle()
-        val drawn = compose.onNodeWithTag("settings-key-field").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
-        assertEquals("what is typed is drawn as dots", value.length, drawn.length)
-        assertFalse(drawn.any { it in value })
+        type("Paste a key", value)
         press("settings-key-save")
         assertEquals(1, client.typedValuesTaken)
         compose.onNodeWithTag("settings-add-provider").performScrollTo().assertIsDisplayed()
+    }
+
+    /** Types into the entry card's field that has this hint, which draws what is typed as dots. */
+    private fun type(hint: String, value: String) {
+        fun find(view: android.view.View): android.widget.EditText? = when (view) {
+            is android.widget.EditText -> view.takeIf { it.hint?.toString() == hint }
+            is android.view.ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it)) }
+            else -> null
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val window = compose.activity.window
+            val field = requireNotNull(find(window.decorView)) { "no field says $hint" }
+            assertTrue("no picture of it", window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+            field.setText(value)
+            assertTrue("dots", field.transformationMethod is android.text.method.PasswordTransformationMethod)
+        }
+    }
+
+    @Test fun aConnectorSetUpByHandIsFilledInAndSwitchedOnFromThePhone() = runTest {
+        val client = FakeEngineClient(Scenario.connectToken)
+        val model = SettingsModel(client, "1.0 (1)", PhoneApp.moss)
+        val host = model.host
+        model.load(); host.refresh()
+        fun github() = host.plugins.first { it.id == "moss/github" }
+        val up = github().setUp!!
+        assertEquals(listOf(4, 1), listOf(up.steps.size, up.steps.count { it.page != null }))
+        assertEquals("github" to false, up.connector to up.signIn)
+        host.setPlugin(github(), true)
+        assertEquals("Fill in Token first: the steps on GitHub's page say where it comes from.", host.notes["plugin:moss/github"])
+        val value = UUID.randomUUID().toString()
+        assertTrue(model.setSecret(model.fieldsOf("moss/github").single(), value))
+        assertEquals(true to null, model.fieldsOf("moss/github").single().let { it.set to it.value })
+        host.setPlugin(github(), true)
+        assertTrue(github().enabled)
+        assertFalse(client.hostCalls.any { value in it.second })
+        assertTrue(client.settingsSetCalls.isEmpty())
+        host.loadSignIns("moss/slack")
+        assertEquals(listOf(ServiceSignIn(0, "Slack", false, "Signed out")), host.signIns["moss/slack"])
+        assertTrue(host.plugins.first { it.id == "moss/mac-calendar" }.macAsks)
+    }
+
+    @Test fun aStepsPageIsAWebAddressOrNothing() {
+        val rows = HostCalls.plugins.answer("""{"plugins":[{"id":"a","name":"A","state":"off","enabled":false,"source":"index","setUp":{"connector":"a",
+            "steps":[{"text":"One","url":"file:///tmp/x"},{"text":"Two","url":"https://example.com/new"},{"text":3}]}}]}""") { it }
+        assertEquals(listOf(PluginSetUp.Step("One"), PluginSetUp.Step("Two", "https://example.com/new")), rows.single().setUp?.steps)
+    }
+
+    /** The card leaves the screen as it is answered, and what it had begun ends with it: the connector's page is still found, once. A no opens none. */
+    @Test fun aYesToSetUpFindsItsPageThoughTheCardWentAway() = runTest {
+        for (yes in listOf(true, false)) {
+            val c = FakeEngineClient(FakeEngineClient.Scenario.connectToken)
+            val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, steppingClock())
+            m.load()
+            val card = m.cards.single()
+            val screen = kotlinx.coroutines.Job()
+            c.beforeAnswer = { m.apply(EngineEvent.CardResolved(card.id)); screen.cancel(); kotlinx.coroutines.yield() }
+            kotlinx.coroutines.CoroutineScope(coroutineContext + screen).launch { m.answerShown(card, card.options.first { (it.kind == CardOption.Kind.deny) != yes }) }.join()
+            assertEquals(if (yes) SetUpPlace("moss/github") else null, m.setUpPage())
+            assertNull("only once", m.setUpPage())
+        }
+    }
+
+    /** A bot of another environment asked: the page is that one's, as long as it can be asked. An older MOSS here, which would show its own, opens none. */
+    @Test fun aYesToACardOfAnotherEnvironmentLeadsToThePageThere() = runTest {
+        suspend fun answered(prepare: (FakeEngineClient) -> Unit): SetUpPlace? {
+            val c = FakeEngineClient(Scenario.connectThere)
+            val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, steppingClock())
+            m.load()
+            prepare(c)
+            val card = m.cards.single()
+            m.answerShown(card, card.options.first { it.kind == CardOption.Kind.approve })
+            return m.setUpPage()
+        }
+        assertEquals(SetUpPlace("moss/github", "Laptop"), answered {})
+        assertNull(answered { it.setOnline("Laptop", false) })
+        assertNull(answered { it.knowsOthers = false })
+    }
+
+    /** The page of a connector on another environment: what is entered and switched goes there, and to no other. */
+    @Test fun aConnectorOfAnotherEnvironmentIsFilledInAndSwitchedOnThere() = runTest {
+        val c = FakeEngineClient(Scenario.connectThere)
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss, there = "Laptop")
+        m.load(); m.host.refresh()
+        assertEquals("Laptop" to "On Laptop", m.named to m.place)
+        assertTrue(m.setSecret(m.fieldsOf("moss/github").single(), "made-up"))
+        m.host.setPlugin(m.host.plugins.first { it.id == "moss/github" }, true)
+        assertTrue(m.host.plugins.first { it.id == "moss/github" }.enabled)
+        assertEquals(listOf("Laptop"), c.settingsList(null).filter { l -> l.entries.any { it.id == "plugin:moss/github.token" && it.set == true } }.map { it.computer })
+        assertTrue(c.host(HostCalls.plugins).none { it.id == "moss/github" })
+        assertTrue(c.hostCalls.filter { it.first == "plugin.setEnabled" }.let { it.size == 1 && "\"computer\":\"Laptop\"" in it.single().second })
+        assertTrue(c.hostCalls.none { "made-up" in it.second })
+    }
+
+    @Test fun aYesToACardOfAnotherEnvironmentOpensThePageThere() {
+        val client = FakeEngineClient(Scenario.connectThere)
+        val l = com.waifucave.moss.phone.client.FakeLaunch.of(com.waifucave.moss.phone.ui.AppLaunch.Screen.conversation, scenario = Scenario.connectThere, openID = "alpha").still()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { com.waifucave.moss.phone.ui.MossApp(client, l.launch, false) }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Set up").fetchSemanticsNodes().isNotEmpty() }
+        val shown = System.nanoTime()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitUntil(10_000) { (System.nanoTime() - shown) / 1_000_000 >= 2 * com.waifucave.moss.phone.vm.ARM_MS }
+        compose.onNodeWithText("Set up").assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("settings-set-up-place").performScrollTo().assertTextEquals("On Laptop")
+        type("Paste it here", "made-up-" + UUID.randomUUID())
+        compose.onNodeWithContentDescription("Save Token").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Saved").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** "Set up GitHub?": the yes opens its page, the token is entered there once and never shown again, and the switch goes on. */
+    @Test fun aYesToSetUpOpensThePageWhereTheTokenIsEnteredOnce() {
+        val client = FakeEngineClient(Scenario.connectToken)
+        val l = com.waifucave.moss.phone.client.FakeLaunch.of(com.waifucave.moss.phone.ui.AppLaunch.Screen.conversation, scenario = Scenario.connectToken, openID = "alpha").still()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { com.waifucave.moss.phone.ui.MossApp(client, l.launch, false) }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Set up").fetchSemanticsNodes().isNotEmpty() }
+        // A card takes no press in its first moment: the animation's clock and the model's own both have to pass it, and the second stands still in a sleep.
+        val shown = System.nanoTime()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitUntil(10_000) { (System.nanoTime() - shown) / 1_000_000 >= 2 * com.waifucave.moss.phone.vm.ARM_MS }
+        compose.onNodeWithText("Set up").assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("settings-set-up-page").assertExists()
+        compose.onNodeWithTag("settings-key-plugin:moss/github.token").performScrollTo()
+        val value = "made-up-" + UUID.randomUUID()
+        type("Paste it here", value)
+        compose.onNodeWithContentDescription("Save Token").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Saved").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Replace Token").assertExists()
+        compose.onNodeWithContentDescription("Remove Token").assertExists()
+        assertEquals(1, client.typedValuesTaken)
+        compose.onAllNodesWithText(value, substring = true).assertCountEquals(0)
+        compose.runOnIdle { assertEquals("nothing left to hide", 0, compose.activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        compose.onNodeWithTag("settings-plugin-switch").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("settings-plugin-switch").assertIsOn()
+    }
+
+    /** Meta's one field is a plain one: it takes what is typed while the connector is off, and shows it. */
+    @Test fun aPlainFieldIsTypedAndStaysReadable() {
+        show(scenario = Scenario.connectToken)
+        press("settings-tab-plugins", "settings-plugin-moss/meta")
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("made-up-id")
+        compose.waitForIdle()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Save").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("made-up-id").assertIsDisplayed()
+    }
+
+    @Test fun whatIsLeftForTheEnvironmentIsSaidWithItsName() {
+        show(scenario = Scenario.connectToken)
+        press("settings-tab-plugins", "settings-plugin-moss/slack")
+        compose.onNodeWithText("Finish the sign-in on Studio: MOSS, Settings, Plugins, Slack.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        press("settings-plugin-moss/mac-calendar")
+        compose.onNodeWithText("macOS asks on Studio. Connect it there: MOSS, Settings, Plugins.").assertIsDisplayed()
     }
 
     @Test fun aSearchOpensThePluginAndTheAddProviderPage() {

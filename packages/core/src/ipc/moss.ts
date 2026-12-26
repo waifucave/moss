@@ -31,7 +31,7 @@ import { SystemClock } from "../clock/system-clock";
 import type { Clock } from "../contracts/clock";
 import { EngineCardRouter } from "../surfaces/card-router";
 import { EngineSurfaceDoor } from "../surfaces/door";
-import { EngineProgramOpener } from "./program-opener";
+import { EngineProgramOpener, opensPlaces, placeWindow } from "./program-opener";
 import { OlderCopies } from "../update/older-copies";
 import { resolveMossProfile } from "../profile";
 import type { DaemonPair, PairStopReason } from "../platform/pair/policy";
@@ -41,6 +41,10 @@ import type { MethodContext } from "../rpc/handler";
 import { deviceOfConn, sendCoreEvent, type CoreEventInput, type CoreEventOptions } from "./core-events";
 
 /** A thrown JSON-RPC error; the server's pump reads `code`, `message` and `data` off it. */
+/** Whether a connection is MOSS Code's window. */
+export function isCodeWindow(conn: Pick<MossConn, "role" | "program" | "surface">): boolean {
+  return conn.role === "app" && (conn.program ?? conn.surface) === "code";
+}
 /** Whether a connection is one of our programs' windows: role `app`, program MOSS or MOSS Code (never the host). */
 export function isWindowConn(conn: Pick<MossConn, "role" | "program">): boolean {
   return conn.role === "app" && conn.program !== undefined && (WINDOW_PROGRAMS as readonly string[]).includes(conn.program);
@@ -76,7 +80,7 @@ export interface MossConn {
   /** An `app` connection that said it is the host: the identity (volume and file number) of the program its pid ran when it said hello, on
    *  Windows and Linux (`platform/image-identity.ts`); kept, so a pid reused later names nothing. Never a field the client sends. */
   readonly peerImageId?: string;
-  /** On Windows, the name the peer's program was started under, 8.3 names expanded (read with `peerImageId`). */
+  /** The name the peer's program was started under (read with `peerImageId`): on Windows with its 8.3 names expanded, on Linux its path. */
   readonly peerImageName?: string;
   /** Areas this connection subscribed to (`events.subscribe`). */
   readonly areas: Set<string>;
@@ -88,6 +92,8 @@ export interface MossConn {
   readonly from?: MethodContext["from"];
   readonly by?: MethodContext["by"];
   readonly named?: MethodContext["named"];
+  readonly window?: MethodContext["window"];
+  readonly person?: MethodContext["person"];
   /** The sessions this connection follows live (`session.attach`), each with its unsubscribe; ended at close. */
   readonly follows: Map<string, () => void>;
   /** K-M3b: bound to a coding session (`codeAgent.open`): it is sent `codeAgent.line` and nothing else, no session
@@ -112,17 +118,20 @@ export type LaneMethodHandler = (params: unknown, ctx: {
   named?: MethodContext["named"];
   once?: MethodContext["once"];
   sent?: MethodContext["sent"];
+  window?: MethodContext["window"];
+  person?: MethodContext["person"];
+  stands?: MethodContext["stands"];
   stream?: { send(event: { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown }): void; follows: Map<string, () => void> };
 }) => Promise<unknown>;
 
 /** What a call from another environment brought beside its params. */
-const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once" | "sent">) => ({ ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }), ...(c.once === undefined ? {} : { once: c.once }), ...(c.sent === undefined ? {} : { sent: c.sent }) });
+const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once" | "sent" | "window" | "person" | "stands">) => ({ ...(c.person === undefined ? {} : { person: c.person }), ...(c.stands === undefined ? {} : { stands: c.stands }), ...(c.window === undefined ? {} : { window: c.window }), ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }), ...(c.once === undefined ? {} : { once: c.once }), ...(c.sent === undefined ? {} : { sent: c.sent }) });
 
 /** Mounts lane handlers on MOSS connections: each runs as the connection's caller, and a session's events go
  *  to it as the inherited `event` notification. Their errors (`MethodError`: code, message, data) pass as they are. */
 export function laneMethodHandlers(handlers: Readonly<Record<string, LaneMethodHandler>>): Record<string, MossHandler> {
   return Object.fromEntries(Object.entries(handlers).map(([name, h]) => [name, (conn: MossConn, params: unknown) =>
-    h(params, { caller: conn.caller, features: conn.features, ...carriedWith(conn), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
+    h(params, { caller: conn.caller, features: conn.features, ...(isCodeWindow(conn) ? { window: true as const } : {}), ...carriedWith(conn), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
 }
 
 /** The same methods for the person's call that came from another of their environments (sessions/kept-there.ts): the handler this server runs for
@@ -216,7 +225,7 @@ export interface MossServerDeps {
   /** Other lanes' MOSS methods, by wire name. */
   readonly handlers?: Readonly<Record<string, MossHandler>>;
   /** The one door between the person's environments (links/one-door.ts): it runs `here`, or carries the call to where its thing lives. */
-  readonly door?: (method: string, params: unknown, caller: Caller, here: () => unknown) => Promise<unknown>;
+  readonly door?: (method: string, params: unknown, caller: Caller, here: (stands?: () => void) => unknown, more?: Pick<MethodContext, "window">) => Promise<unknown>;
   /** Lane HS: whether a background host owns the screen and the pages now (the supervisor's state), so a `code` window
    *  mounts only its own points (`host/mounts.ts`'s `hostOwnsScreen`). Absent: none ever does. */
   hostOwnsScreen?(): boolean;
@@ -561,7 +570,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     }
     if (handler === undefined) throw new MossRpcError(ERR.METHOD_NOT_FOUND, `${method} is not served yet`);
     const serve = handler;
-    const result = await (deps.door === undefined ? serve(conn, p.data) : deps.door(method, p.data, caller, () => serve(conn, p.data)));
+    const result = await (deps.door === undefined ? serve(conn, p.data) : deps.door(method, p.data, caller, (stands) => serve(stands === undefined ? conn : Object.assign(Object.create(conn) as MossConn, { stands }), p.data), isCodeWindow(conn) ? { window: true } : {}));
     // A list of sessions is cut to the kinds the plugin reads (`conversation.*`, §3.6), as its watch is: the gate let the call
     // through for a plugin that reads either kind.
     if (method === "session.list" && caller.kind === "plugin" && PLUGIN_ROLES.includes(conn.role)) {
@@ -633,9 +642,9 @@ export function createMossServer(deps: MossServerDeps): MossServer {
 
   // `app.openIn` (lane CA, spec revision 20, §9.5): the person's press in one program's window opens a place in the other.
   const openers = new EngineProgramOpener({
-    connected: (program) => [...conns.values()].some((c) => isWindowConn(c) && c.program === program),
+    connected: (program) => opensPlaces(conns.values(), program),
     show: async (program, what) => {
-      const target = [...conns.values()].find((c) => isWindowConn(c) && c.program === program);
+      const target = placeWindow(conns.values(), program);
       if (target === undefined) throw new Error(`${program === "moss" ? "MOSS" : "MOSS Code"} isn't open`);
       await server.ask(target, "app.show", { what }, 30_000);
     },
@@ -645,7 +654,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       const finish = (ok: boolean) => { if (done) return; done = true; clearTimeout(timer); off(); resolve(ok); };
       const timer = setTimeout(() => finish(false), withinMs);
       (timer as { unref?: () => void }).unref?.();
-      const off = door.watch((live) => { if (live.some((l) => l.program === program)) setTimeout(() => finish(true), 0); });
+      const off = door.watch(() => setTimeout(() => { if (opensPlaces(conns.values(), program)) finish(true); }, 0));
       deps.launchProgram(program).catch(() => finish(false));
     }),
   }, deps.openInStartMs);

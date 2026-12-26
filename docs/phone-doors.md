@@ -9,6 +9,13 @@ client taken from the device registry, never from what the phone says). The door
 each call, whether this device is still paired, not revoked and holding an answer key (`mayStartSessions`), so a revocation that races a
 call ends it.
 
+## What a computer may ask of a phone
+
+The other way round there are two streams, both opened by a paired computer of the person's and by nobody else: `browser.phone` (the phone's
+own browser) and `files.phone` (the MOSS folder, `packages/protocol/src/phone-files.ts`). `files.phone` takes eight calls, `files.list`, `stat`,
+`read`, `upload`, `commit`, `mkdir`, `move` and `remove`, and refuses every other. The phone itself refuses a path that leaves the folder or goes
+through a link. Only the MOSS app serves it, and says so with `phone-files` in its hello.
+
 ## What a phone could do from the start (its 47 oldest calls)
 
 These are open to a paired phone today and were not changed by the later doors:
@@ -81,6 +88,10 @@ These are open to a paired phone today and were not changed by the later doors:
   choose. Beginning one is a phone's too
   (`session.sideChat {id}`), held to what `agent.start` holds a phone to (the registry's record of it at the call); renaming and deleting one, and
   sending an answer on to the session, stay on the person's computers.
+- Go on from an answer in a new session, as the desktop does with "Branch off" (`session.branch {id, place, seq?}`): in the session's own folder or in a
+  worktree of its own, held to what `agent.start` holds a phone to, and made on the environment that keeps the session. What an agent can do is read from
+  `agent.backends` (`branches`: any finished answer, or the last one only; absent: it can't copy its conversation). The new session names the one it goes on
+  from (`branchOf`), and stands under it in the list. An engine from before this refuses it, and the app shows its words.
 - What a coding session's message box does on the desktop, by the same calls: read what its agent takes after a `/`, whether a message joins the
   running turn, and the person's own messages still waiting (`session.offers {id}`, which changes nothing); take one of those back
   (`session.takeBack {id, seq}`) or send it now (`session.sendWaiting {id, seq}`); and make the conversation short (`session.compact {id}`). Each is done
@@ -150,6 +161,10 @@ holds each change to the entry's own rule (`packages/core/src/settings-list/who.
 environment (the macOS grants of MOSS Screen, the Windows sandbox) is refused from the phone with "Do this on <Name>"; raising an
 environment's level to Fully automatic needs `confirmed: true`, which the phone's Settings sends after its own confirmation; lowering it
 needs nothing. A change for another environment goes to that environment over the link, live, and is refused at once when it is offline.
+An entry that is a key (a provider's, or a field a plugin's own settings declare as one) goes with `secretOnly: true`: the engine puts the value into that
+field's place in its key store or refuses, and never gives it back. An engine that knows this names `settings.secret` in its hello; to one that doesn't,
+the phone sends no key and says that MOSS has to be updated there. The fields of the connectors a person sets up by hand (`SET_UP` in
+`registry/connector-list.ts`) are listed while they are off too, since they can't be switched on before; any other plugin's only while it is on.
 The phone reaches nothing else of Settings through these three; what Settings does beside the list is the next section.
 A fourth call only shows: `settings.icon` gives the own icon (a PNG of at most 48 KB) of an app that stands in the list under OpenSky, or whose
 card is open. It takes that entry's id and nothing else, so a phone learns of no other app.
@@ -159,10 +174,12 @@ card is open. It takes that entry's id and nothing else, so a phone learns of no
 Every setting is reachable from the phone. What the desktop's Settings does beside the list, a paired phone
 does too, always on the environment it is linked to (none of these names another one):
 
-- Plugins: `plugin.list`; `plugin.setEnabled` with the id and on or off only; `plugin.settings.set` for a plain field that asks on a card
+- Plugins: `plugin.list` (with the steps of a connector set up by hand); `plugin.setEnabled` with the id and on or off only (these two and `plugin.auth.list` may name another
+  of the person's environments, `computer`: the one door takes them there, and `plugin.list` says whose list it is); `plugin.settings.set` for a plain field that asks on a card
   (never a key: a key goes through the list's own entry); `plugin.remove`, which from a phone always carries `card: true` and so always asks
   on the engine's card; `notify.mutes` and `notify.setMuted`.
-- One tool at a time: `tool.permissions`, `tool.setPermission`, `tool.setAvailability`, `tool.takeBackRule`.
+- What a connector's or a plugin's tools may do: `tool.permissions`, `tool.setPermission` (one tool, several at once, or all),
+  `tool.setAvailability`, `tool.takeBackRule`.
 - Private files: `reads.list`, `reads.deny`, `reads.remove`.
 - What MOSS's coding agent is told and noted: `coding.list`, `coding.get`, `coding.set`.
 - Saved secrets: `secret.saved` (names, purposes and last use), `secret.save`, `secret.remove`. No answer holds a value.

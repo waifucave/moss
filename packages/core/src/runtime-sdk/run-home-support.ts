@@ -14,9 +14,8 @@
 // today (C2, "defaults dropped too early"), and no child can ever be spawned on a layout it does not
 // write.
 //
-// This is a property of the BUILD (which router package is linked), not of a daemon instance, so it
-// is read from the module namespace once and cached. Tests pin either answer with the seam below and
-// must restore it.
+// This is a property of the BUILD, not of a daemon instance: the answer is `run-home-linked.ts`, a file of
+// its own that brings nothing along. Tests pin either answer with the seam there and must restore it.
 import * as routerModule from "./host";
 import type { RecoveryReport, RunHome, RunHomeInput, RunHomeOutcome, RuntimeSdkHost } from "./host";
 
@@ -143,16 +142,4 @@ export async function disposeFailedRunHome(runHome: RunHome | undefined, log?: (
   }
 }
 
-const linked: boolean = routerSupportsRunHome(routerModule);
-let testOverride: boolean | undefined;
-
-/** Whether the router package this daemon was built against applies run homes. */
-export function linkedRouterSupportsRunHome(): boolean {
-  return testOverride ?? linked;
-}
-
-/** TEST ONLY: pin `linkedRouterSupportsRunHome()` (`undefined` restores the linked answer). A test
- *  that sets it must restore it in a `finally`/`afterEach`. */
-export function setRunHomeSupportForTests(value: boolean | undefined): void {
-  testOverride = value;
-}
+export { linkedRouterSupportsRunHome, setRunHomeSupportForTests } from "./run-home-linked";

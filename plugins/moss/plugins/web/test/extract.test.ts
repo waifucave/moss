@@ -546,8 +546,8 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
     return { jars: all.filter((f) => /signin-|cookies\.txt/.test(f)), dummyOnDisk: all.some((f) => readFileSync(f, "utf8").includes(DUMMY)) };
   };
 
-  test("a video that needs no sign-in never reaches the cookie step, and neither does any other refusal", async () => {
-    for (const cfg of [{ info: info() }, { infoExit: 1, infoStderr: "ERROR: Video unavailable\n" }, { infoExit: 1, infoStderr: "ERROR: HTTP Error 429: Too Many Requests\n" }, { infoExit: 1, infoStderr: "ERROR: This video is DRM protected\n" }] as FakeConfig[]) {
+  test("a video that needs no sign-in never reaches the cookie step, and neither does a failure that a sign-in changes nothing about", async () => {
+    for (const cfg of [{ info: info() }, { infoExit: 1, infoStderr: "ERROR: Video unavailable\n" }, { infoExit: 1, infoStderr: "ERROR: This video is DRM protected\n" }] as FakeConfig[]) {
       const { seam, asked } = seamOf();
       const { t } = tools(cfg, { [YT]: () => page("<p>x</p>") }, { video: vopts({}, { signIn: seam }) });
       await t.call("WebFetch", { url: YT }, plain);
@@ -555,6 +555,17 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
       // No cookie flag (a folder's own name may hold the word, so the flags are matched, not the text).
       expect(fake.runs().every((r) => !r.args.includes("--cookies") && !r.args.includes("--cookies-from-browser"))).toBe(true);
     }
+  });
+
+  test("video: false, and the site holds the page back: read once more with the person's cookies, and nothing downloaded", async () => {
+    const { seam, asked } = seamOf();
+    const { t } = tools({ info: info(), needsCookie: { at: "info", value: DUMMY } }, { [YT]: () => page("<p>x</p>") }, { video: vopts({}, { signIn: seam }) });
+    const r = await t.call("WebFetch", { url: YT, video: false }, plain);
+    expect(textOf(r)).toContain("saved as a document file");
+    expect(asked).toEqual({ cookies: [YT], signIn: [] });
+    expect(fake.runs().at(-1)!.args).toContain("--cookies");
+    expect(fake.downloads()).toEqual([]);
+    expect(leftovers()).toEqual({ jars: [], dummyOnDisk: false });
   });
 
   test("refused for want of sign-in at the info run: asked once, retried with the one jar, which is gone after and never said or logged", async () => {

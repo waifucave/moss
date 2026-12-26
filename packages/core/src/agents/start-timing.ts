@@ -31,3 +31,36 @@ export class StepTimer {
     return this.#steps;
   }
 }
+
+/** What passes between a start and the first words of its first turn, as one line of its own (`first turn took 9120 ms: ...`): the start's line ends where the
+ *  runtime is only asked for. "the message came" is the wait for the person's message, no cost of MOSS's when the session was opened ahead of it. */
+export class FirstTurn {
+  readonly #timer: StepTimer;
+  readonly #done = new Set<string>();
+  #over = false;
+
+  constructor(private readonly say: (line: string) => void, now?: () => number) { this.#timer = new StepTimer(now); }
+
+  /** The step that ends now, counted the first time only. */
+  once(step: string): void {
+    if (this.#over || this.#done.has(step)) return;
+    this.#done.add(step);
+    this.#timer.mark(step);
+  }
+
+  /** The person's messages on their way to the runtime. */
+  async *prompts<T>(all: AsyncIterable<T>): AsyncGenerator<T> {
+    for await (const one of all) { this.once("the message came"); yield one; }
+  }
+
+  /** What the runtime says: its first sign, and the first words of an answer, with which the line is written. */
+  frame(m: unknown): void {
+    if (this.#over) return;
+    this.once("the runtime answered");
+    const type = (m as { type?: unknown } | null)?.type;
+    if (type !== "stream_event" && type !== "assistant") return;
+    this.once("first words");
+    this.#over = true;
+    this.say(this.#timer.line().replace(/^start took/, "first turn took"));
+  }
+}

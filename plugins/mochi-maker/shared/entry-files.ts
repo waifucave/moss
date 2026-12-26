@@ -1,6 +1,6 @@
 // The files an editor build loads, read from its `index.html`: module scripts, stylesheets and module preloads, in document
 // order, as paths relative to the build's top (`./` taken off). The host half reads the page as text from the editor's own
-// download (the engine serves no HTML as a page) and hands this list to the panel, which loads each from the download's base.
+// build in the plugin's own folder (the engine serves no HTML as a page) and hands this list to the panel, which loads each from the build's base.
 
 export interface EntryFiles { scripts: string[]; styles: string[]; preloads: string[] }
 

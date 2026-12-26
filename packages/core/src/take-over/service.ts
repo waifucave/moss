@@ -10,9 +10,9 @@ import { personReadRules } from "../fence/person-reads";
 import { newStage } from "../registry/install-folder";
 import { frontMatter } from "../registry/wrap";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
-import { claudeConnectors, claudeSettings, codexRules, codexSettings, openCodeSettings, shown, type Connector, type Parts } from "./formats";
+import { claudeConnectors, claudeSettings, codexRules, codexSettings, jsonOf, openCodeSettings, shown, type Connector, type Parts } from "./formats";
 import { filesIn, readText, rulesIn, skillsIn } from "./files";
-import { claudeAgent, codexAgent, commandPart, skillHeldBack, type Part } from "./parts";
+import { claudeAgent, codexAgent, commandPart, once, openCodeAgent, openCodeCommand, openCodeEntries, openCodeFile, skillHeldBack, type Described, type Part } from "./parts";
 import { ruleWords } from "./words";
 
 export interface TakeOverDeps {
@@ -38,6 +38,7 @@ interface Found { agent: OtherAgent; things: Thing[]; not: NotTakenOver[]; mode?
 
 const ORDER = { deny: 0, ask: 1, other: 2 } as const;
 const INSTRUCTIONS_MAX = 64 * 1024;
+const UNREAD = "The file couldn't be read, or is too long.";
 
 export class TakeOver {
   constructor(private readonly o: TakeOverDeps) {}
@@ -95,12 +96,31 @@ export class TakeOver {
 
   /** The commands or agents of a folder: each written out as a file of MOSS's and added as if by hand, on an OK card of its own. */
   async #parts(agent: OtherAgent, kind: "command" | "agent", dir: string, end: string, deep: boolean, read: (text: string, path: string) => Part, not: NotTakenOver[]): Promise<Thing[]> {
+    return this.#made(agent, kind, (await filesIn(dir, end, deep)).map((f) => (typeof f.read === "string" ? { name: f.path, why: UNREAD } : read(f.read.text, f.path))), not);
+  }
+
+  /** The same of OpenCode, which has them in files of several folders and among its settings. */
+  async #openCode(kind: "command" | "agent", at: (...p: string[]) => string, not: NotTakenOver[]): Promise<Thing[]> {
+    const agents = kind === "agent", all: Described[] = [], made: Part[] = [], set: Record<string, unknown>[] = [];
+    for (const dir of agents ? ["agents", "agent", "modes", "mode"] : ["commands", "command"]) for (const f of await filesIn(at(dir), ".md", true)) {
+      const d = typeof f.read === "string" ? undefined : openCodeFile(f.read.text, f.path);
+      if (d === undefined) made.push({ name: f.path, why: UNREAD }); else all.push(d);
+    }
+    for (const file of ["opencode.json", "opencode.jsonc"]) {
+      const r = await readText(at(file)), settings = typeof r === "string" ? undefined : jsonOf(r.text);
+      if (settings === undefined) continue;
+      set.push(settings);
+      all.push(...openCodeEntries(settings, agents ? ["agents", "agent", "mode"] : ["commands", "command"], agents ? ["system", "prompt"] : ["template"]));
+    }
+    return this.#made("opencode", kind, [...made, ...once(all, agents ? (d) => openCodeAgent(d, set) : openCodeCommand)], not);
+  }
+
+  async #made(agent: OtherAgent, kind: "command" | "agent", parts: readonly Part[], not: NotTakenOver[]): Promise<Thing[]> {
     const here = new Set(this.o.wrapped()), out: Thing[] = [];
-    for (const f of await filesIn(dir, end, deep)) {
-      const p: Part = typeof f.read === "string" ? { name: f.path, why: "The file couldn't be read, or is too long." } : read(f.read.text, f.path);
+    for (const p of parts) {
       if ("why" in p) { not.push({ kind: "other", what: shown(`${kind === "command" ? "The command" : "The agent"} ${p.name}`), why: p.why }); continue; }
       const its = frontMatter(p.text).name ?? p.name;
-      out.push(this.#thing(agent, { kind, name: shown(p.name), ...(p.description === undefined ? {} : { about: shown(p.description, 300) }), ...(here.has(its) ? { here: true as const } : {}) }, p.text, async () => {
+      out.push(this.#thing(agent, { kind, name: shown(p.name), ...(p.description === undefined ? {} : { about: p.held === undefined ? shown(p.description, 300) : `${shown(p.description, 300).replace(/([^.!?:…])$/, "$1.")} ${shown(p.held, 1000)}` }), ...(here.has(its) ? { here: true as const } : {}) }, p.text, async () => {
         const stage = newStage(this.o.stagingDir);
         try {
           const folder = join(stage.dir, kind === "command" ? its : "agents"), file = join(folder, kind === "command" ? "SKILL.md" : "agent.md");
@@ -182,7 +202,9 @@ export class TakeOver {
           ...await this.#parts("codex", "agent", at(".codex", "agents"), ".toml", false, codexAgent, not),
         ];
       }),
-      await found("opencode", ["opencode.json", "opencode.jsonc"].map((f) => ({ path: at(".config", "opencode", f), read: openCodeSettings, what: "OpenCode's settings" })), [at(".config", "opencode", "AGENTS.md")], [at(".config", "opencode", "skills")]),
+      await found("opencode", ["opencode.json", "opencode.jsonc"].map((f) => ({ path: at(".config", "opencode", f), read: openCodeSettings, what: "OpenCode's settings" })), [at(".config", "opencode", "AGENTS.md")], [at(".config", "opencode", "skills")], async (not) => [
+        ...await this.#openCode("command", (...p) => at(".config", "opencode", ...p), not), ...await this.#openCode("agent", (...p) => at(".config", "opencode", ...p), not),
+      ]),
     ];
   }
 }

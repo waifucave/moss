@@ -1,0 +1,26 @@
+diff --git a/apps/photocraft-web/src/main.rs b/apps/photocraft-web/src/main.rs
+index 0da7169..71eee18 100644
+--- a/apps/photocraft-web/src/main.rs
++++ b/apps/photocraft-web/src/main.rs
+@@ -36,6 +36,9 @@ mod indexed_presets;
+ #[cfg(target_arch = "wasm32")]
+ mod moss_quiet_web;
+ 
++#[cfg(target_arch = "wasm32")]
++mod moss_symbols;
++
+ #[cfg(target_arch = "wasm32")]
+ mod web;
+ 
+diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
+index 6ea6929..70f9a06 100644
+--- a/apps/photocraft-web/src/web.rs
++++ b/apps/photocraft-web/src/web.rs
+@@ -103,6 +103,7 @@ pub fn start() {
+                 options,
+                 Box::new(move |cc| {
+                     PhotocraftApp::setup_context(&cc.egui_ctx, AppTheme::pro());
++                    crate::moss_symbols::install(&cc.egui_ctx);
+                     let inbox: Inbox = Arc::default();
+                     let place_inbox: PlaceInbox = Arc::default();
+                     let served: Served = Arc::default();

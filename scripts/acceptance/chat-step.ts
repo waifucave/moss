@@ -95,7 +95,8 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     const order = !COMMANDS ? "ACCEPTANCE-STREAM-4" : `ACCEPTANCE-CALL Bash ${JSON.stringify({ command: "sleep 12 && printf plan > plan.txt", description: `Write the plan down${", and every step of it".repeat(30)}` })}`;
     const sent = JSON.stringify({ description: "Write the plan", prompt: order, subagent_type: "general-purpose" }).replace(/ACCEPTANCE-(CALL|STREAM)/, "ACCEPTANCE\\u002d$1");
     await rpc.request("session.send", { id: first, message: { text: `ACCEPTANCE-CALL Agent ${sent}`, clientMessageId: crypto.randomUUID() } });
-    await shows("Started an agent");
+    // (While it works its row says so; "Started" comes when it is done, too late for the next message.)
+    await shows("Running an agent");
     await rest(one);
     await rpc.request("session.send", { id: first, message: { text: FIRST, clientMessageId: crypto.randomUUID() } });
     await shows(`ACCEPTANCE-REPLY-OK ${FIRST}`);

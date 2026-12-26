@@ -72,7 +72,7 @@ type Lines = readonly (readonly [Lives, string])[];
 const LINES: Lines = [
   // ---- a coding session: done where it is kept, through the one door ----
   [{ of: "session", key: "id", chats: true }, "session.interrupt"],
-  [{ of: "session", key: "id" }, "session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.unlinkPr session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
+  [{ of: "session", key: "id" }, "session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.unlinkPr session.setStyle session.setManyAgents session.setCompactAt session.keepAwake session.setPlugin"],
   [{ of: "session", key: "id", paired: "change a session's mode" }, "session.setConfig"],
   [{ of: "session", key: "id", paired: "change a session's folders" }, "session.addFolder session.removeFolder session.changeFolder"],
   [{ of: "session", key: "id", paired: "start a session", writes: true }, "session.answerProposal"],
@@ -94,6 +94,10 @@ const LINES: Lines = [
   // (A bot's conversation alone has reactions; the log is written where the bots run.)
   [{ of: "session", key: "id", bot: true }, "session.react"],
   [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread bot.looks"],
+  // (A tool's page, shown in the window here: its connector and its approvals are where the session is kept.)
+  [{ of: "session", key: "session" }, "mcpApp.open mcpApp.request"],
+  // (The page itself, of a connector that runs on another environment than the session.)
+  [{ of: "environment", key: "environment" }, "mcpApp.read"],
   // (A talk: the microphone, the voice and what is open are this device's. The session may be any of the person's: what they say goes there as their message does.)
   [{ of: "here" }, "talk.open talk.end talk.list talk.allow"],
   [{ of: "session", key: "id", older: "end" }, "session.stop"],
@@ -123,7 +127,7 @@ const LINES: Lines = [
   [{ of: "session", key: "id", paired: "move a session", left: true }, "session.move session.moveGo session.moveStop"],
   [{ of: "session", key: "id", paired: "move a session", left: true, elseHere: true }, "session.moveStatus session.moveCopy"],
   [{ of: "session", key: "id", paired: "begin a side chat", once: true }, "session.sideChat"],
-  [{ of: "session", key: "id", paired: "write a message anew", once: true }, "session.branch"],
+  [{ of: "session", key: "id", paired: "go on in a new session", once: true }, "session.branch"],
   // (Asked of the person here, on the card with what goes.)
   [{ of: "session", key: "id", first: "press", older: "gone", writes: true }, "session.delete"],
   // (Shown where it is pressed: this one's file manager; the page of a sign-in, which every environment then has.)
@@ -134,7 +138,7 @@ const LINES: Lines = [
   [{ of: "environment", key: "computer", older: "start" }, "agent.backends agent.options agent.folders agent.repositories agent.cloneStatus agent.cloneStop"],
   [{ of: "environment", key: "computer", older: "start", writes: true, paired: "clone a repository" }, "agent.clone"],
   [{ of: "environment", key: "computer", older: "start", paired: "start a session", once: true }, "agent.start"],
-  [{ of: "here" }, "session.programs archive.list archive.history agent.definitions agent.recent agent.listOutside agent.adoptOutside codeAgent.open codeAgent.send session.post"],
+  [{ of: "here" }, "session.programs session.closePrivate archive.list archive.history agent.definitions agent.recent agent.listOutside agent.adoptOutside codeAgent.open codeAgent.send session.post"],
   // ---- projects and routines ----
   // (One is where its main agent is. What is said about it is a record on every environment, and its sessions are listed on each.)
   [{ of: "project", key: "id", elseHere: true }, "projects.get"],
@@ -194,13 +198,17 @@ const LINES: Lines = [
   // (This app's own view of them, drawn here.)
   [{ of: "here" }, "screen.remote.displays screen.remote.watch screen.remote.stop"],
   [{ of: "environment", by: "page" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp browser.point"],
+  // (A connector is set up on the environment whose bot asked for it, also from a phone linked to another one. One that isn't named is this one, and what is
+  // switched is told to the others as every plugin's switch is.)
+  [{ of: "environment", key: "computer" }, "plugin.list plugin.auth.list"],
+  [{ of: "environment", key: "computer", writes: true }, "plugin.setEnabled"],
   // ---- the same on every environment, by a copy of it ----
-  [{ of: "environment", by: "told" }, "plugin.list plugin.get plugin.setEnabled plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.list plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
+  [{ of: "environment", by: "told" }, "plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
   // ---- this device's own: its windows, its programs, its links ----
   [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit ui.keyTaken computers.atWork settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computers.mountStatus"],
   [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.index.list plugin.index.add plugin.index.remove plugin.index.search plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],
   [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.replacesPhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.status account.signIn account.signOut account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
-  [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set mcpApp.open mcpApp.request home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],
+  [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],
   [{ of: "here" }, "card.confirm browser.stream.data browser.report presence.report card.placement host.ready host.exiting host.menu host.surfaces host.status host.tab.frame browser.view.open browser.view.close browser.view.input activity.list picture.list picture.open picture.close screen.permissions screen.ask stream.open stream.write stream.ack stream.end stream.cancel"],
 ];
 

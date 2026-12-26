@@ -1,0 +1,57 @@
+{
+  "manifest": 1,
+  "name": "Canva",
+  "description": "Your designs in Canva, through Canva's own service, with a Canva app of your own. Its secret is kept in the keychain of your own environments. Nobody has tried this with Canva yet.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "enabledByDefault": false,
+  "guide": [
+    {
+      "text": "Open your apps in Canva's Developer Portal, signed in to Canva, and press Create an app. Call it MOSS, choose “Anyone on Canva” (nobody else gets in through it), read the terms Canva asks you to agree to, and press Create app.",
+      "url": "https://www.canva.com/developers/apps"
+    },
+    {
+      "text": "Go to Outside Canva, press Start integrating, and turn on Canva MCP under Integration methods."
+    },
+    {
+      "text": "Under Credentials copy the Client ID into App id below. Press Generate secret and copy it into App secret: Canva shows it once."
+    },
+    {
+      "text": "Under Redirect URLs enter http://127.0.0.1:28418/callback"
+    },
+    {
+      "text": "Press Turn on above, then sign in under Sign-ins."
+    }
+  ],
+  "settings": {
+    "appId": {
+      "type": "string",
+      "title": "App id",
+      "required": true,
+      "scope": "account"
+    },
+    "appSecret": {
+      "type": "secret",
+      "title": "App secret",
+      "required": true
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "canva": {
+        "type": "http",
+        "url": "https://api.canva.com/connect/v1/mcp",
+        "oauth": {
+          "clientId": "${setting:appId}",
+          "clientSecret": "${secret:appSecret}",
+          "issuer": "https://www.canva.com",
+          "callbackPort": 28418
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
+  }
+}

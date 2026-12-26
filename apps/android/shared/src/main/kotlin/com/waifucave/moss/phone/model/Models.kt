@@ -83,8 +83,30 @@ data class AskedQuestion(
     val closing: Boolean = false,
     /** Every question of the call, in order. */
     val parts: List<Part> = if (text.isNotEmpty()) listOf(Part(header, text, options)) else emptyList(),
+    /** What the person gave for a coding session's question that is over, drawn in its own row (none given: an empty list). None for a
+     *  bot's, whose answer is the person's own message. */
+    val given: List<QuestionAnswer>? = null,
 ) {
-    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList()) {
+    /** [multi]: several choices may be taken. */
+    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList(), val multi: Boolean = false, val plan: String? = null) {
+        /** What was given, as it reads: several choices come as one text, joined with ", " and the person's own words last, and stand here in the
+         *  order they were offered. A choice's "(Recommended)" is the agent's mark while it asks, and no part of the answer. */
+        fun given(answer: String): String {
+            if (plan != null) return when (answer) { AskQuestion.START -> "Started"; AskQuestion.KEEP_PLANNING -> "Kept planning"; else -> answer }
+            fun shown(label: String) = label.replace(Regex("\\s*\\(recommended\\)\\s*$", RegexOption.IGNORE_CASE), "")
+            if (!multi) return if (answer in options) shown(answer) else answer
+            val left = options.filter { it.isNotEmpty() }.sortedByDescending { it.length }.toMutableList()
+            val picked = mutableSetOf<String>()
+            var own: String? = null
+            var rest = answer
+            while (rest.isNotEmpty()) {
+                val label = left.firstOrNull { rest == it || rest.startsWith("$it, ") }
+                if (label == null) { own = rest; break }
+                picked += label; left -= label
+                rest = rest.drop(label.length + 2)
+            }
+            return (options.filter { it in picked }.map(::shown) + listOfNotNull(own)).joinToString(", ")
+        }
         /** The options an answer names; none when it is the person's own words. */
         fun picks(answer: String?): List<String> = when {
             answer == null -> emptyList()
@@ -337,7 +359,7 @@ fun foldQuestions(messages: List<ChatMessage>): List<ChatMessage> {
         val q = m.question
         if (q != null && q.closing) {
             val i = out.indexOfLast { o -> o.question?.let { it.callId == q.callId && !it.closing } == true }
-            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state)); continue }
+            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state, given = q.given)); continue }
         }
         out.add(m)
     }
@@ -401,6 +423,10 @@ data class SessionRow(
     val chat: Boolean = false,
     /** Another version of a chat, from a message the person wrote anew. */
     val version: ChatVersion? = null,
+    /** The session it goes on from: it stands under that one until the person puts it elsewhere. */
+    val branchOf: String? = null,
+    /** The session whose agent started it: it stands under that one until the person puts it elsewhere. */
+    val startedBy: String? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
@@ -408,9 +434,13 @@ data class SessionRow(
     val place: String get() = if (chat) "Chat" else project
     val isProjectLead: Boolean get() = codingProject?.id == id
     /** The session it stands under: where the person put it, else the one it came from. */
-    val standsUnder: String? get() = if (placed) under else parent
+    val standsUnder: String? get() = if (placed) under else branchOf ?: parent ?: startedBy
     /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
     val isListed: Boolean get() = bot == null && (parent == null || placed)
+    /** A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`). */
+    val isBots: Boolean get() = bot != null && kind == "agent"
+    /** The person can put it under another one: a session in no project, and no chat. */
+    val nests: Boolean get() = (kind == "coding" || kind == "agent") && bot == null && sideOf == null && codingProject == null && !chat && archived != true
     val motion: SessionMotion get() = sessionMotion(status, waiting)
     /** The working folder's last component, independent of membership in a named project. A chat has none. */
     val project: String get() = root.takeUnless { chat }?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
@@ -507,6 +537,8 @@ data class Card(
         children.map { it.id }.toSet().size != children.size -> "Two of its boxes are one and the same."
         else -> null
     }
+    /** The session of the coding agent that asks: a press on the card opens it. */
+    val agentSession: String? get() = session.takeIf { kind == "agent-permission" }
     val title: String get() = text("title") ?: "Needs your answer"
     val what: String? get() = text("what")
     private fun text(name: String): String? = (fields[name] as? SealedValue.Text)?.text
@@ -639,7 +671,8 @@ enum class CardAnswerError { expired, answeredElsewhere }
 class CardAnswerException(val error: CardAnswerError) : Exception(error.name)
 
 /** An agent backend a person can start a session with (`agent.backends`, `userStartable` only). */
-data class AgentBackend(val id: String, val name: String, val canOrchestrate: Boolean = false)
+data class AgentBackend(val id: String, val name: String, val canOrchestrate: Boolean = false,
+    /** Where a new session can go on from; null: it can't copy its conversation. */ val branches: BranchesFrom? = null)
 
 /** A model a backend offers before any session exists (`BackendModelOption`). */
 data class ModelOption(
@@ -787,6 +820,10 @@ data class ComposerOffers(
     /** How many files one message may carry. */
     val fileCount: Int? = null,
     val modes: List<ComposerMode> = emptyList(),
+    /** The session's agent has a plan mode: [PermissionLevel.Plan] can be chosen. */
+    val plans: Boolean = false,
+    /** The levels that mean something else for its agent, by id: the line shown in place of the level's own. */
+    val levelNotes: Map<String, String> = emptyMap(),
 ) {
     val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty() && modes.isEmpty()
 }
@@ -814,12 +851,18 @@ data class AskQuestion(
         this(callId, listOf(Part(header, text, options, multiSelect)))
 
     /** One question of the call: its header, its text, its options. */
-    data class Part(val header: String? = null, val text: String, val options: List<Option>, val multiSelect: Boolean = false)
+    data class Part(val header: String? = null, val text: String, val options: List<Option>, val multiSelect: Boolean = false,
+        /** The finished plan it asks about (markdown): drawn with its two answers (`PlanComposer`). */ val plan: String? = null)
 
     /** `detail` is the option's description and `preview` its preview (a snippet drawn beside it): the computer's text, plain. */
     data class Option(val label: String, val detail: String? = null, val preview: String? = null)
     val id: String get() = callId
 
+    companion object {
+        /** The two answers to a finished plan; words of the person's own mean the second. */
+        const val START = "Start"
+        const val KEEP_PLANNING = "Keep planning"
+    }
 }
 
 /**

@@ -9,7 +9,7 @@
 // Parsing goes through git itself (`git config --file <copy> --list -z --no-includes`), with the built-in parser
 // below as fallback where git is missing or rejects the file. The revert writes a temp file and renames it over,
 // but only when the file hasn't changed since it was read.
-import { spawnSync } from "node:child_process";
+import { programAnswer } from "../platform/program-answer";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -118,10 +118,10 @@ export function parseGitConfigWithGit(text: string): Map<string, string[]> | nul
     dir = mkdtempSync(join(tmpdir(), "moss-gitcfg-"));
     const f = join(dir, "config");
     writeFileSync(f, text, { mode: 0o600 });
-    const r = blocking("git config --list (child process)", () => spawnSync(gitProgram(), ["config", "--file", f, "--list", "-z", "--no-includes"], { encoding: "buffer", timeout: 10_000 }));
-    if (r.status !== 0 || r.error) return null;
+    const r = blocking("git config --list (child process)", () => programAnswer(gitProgram(), ["config", "--file", f, "--list", "-z", "--no-includes"], { limitMs: 10_000 }));
+    if (r.code !== 0) return null;
     const m = new Map<string, string[]>();
-    for (const rec of (r.stdout as Buffer).toString("utf8").split("\0")) {
+    for (const rec of r.stdout.split("\0")) {
       if (rec === "") continue;
       const nl = rec.indexOf("\n");
       // A valueless key (`hooksPath` alone under `[core]`) is boolean true; git emits the bare key.

@@ -702,13 +702,18 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
     expect(requiredFiles("code")).toEqual([...REQUIRED_FILES]);
     expect(requiredFiles("code")).not.toContain("/opt/moss/resources/host/moss-host");
     const listing = [
-      ...requiredFiles("moss").map((f) => `${executablesOf("moss").includes(f) ? "-rwxr-xr-x" : "-rw-r--r--"} root/root 100 2026-11-05 12:00 .${f}`),
+      ...requiredFiles("moss").filter((f) => f !== "/opt/moss/resources/host/moss-host").map((f) => `${executablesOf("moss").includes(f) ? "-rwxr-xr-x" : "-rw-r--r--"} root/root 100 2026-11-05 12:00 .${f}`),
+      "hrwxr-xr-x root/root 0 2026-11-05 12:00 ./opt/moss/resources/host/moss-host link to ./opt/moss/moss-app",
     ].join("\n");
     const scripts = "ln -sf /opt/moss/resources/daemon/moss-core /usr/bin/moss; apparmor_parser --replace";
     expect(checkPackage("deb", listing, scripts, "moss")).toEqual([]);
+    // The host is MOSS's own program under another name: held once, as a hard link.
+    expect(parseListing("deb", listing).at(-1)).toEqual({ mode: "-rwxr-xr-x", owner: "root", group: "root", path: "/opt/moss/resources/host/moss-host", link: true });
+    expect(checkPackage("deb", listing.replace("hrwxr-xr-x root/root 0 2026-11-05 12:00 ./opt/moss/resources/host/moss-host link to ./opt/moss/moss-app", "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss/resources/host/moss-host"), scripts, "moss"))
+      .toEqual(["deb: MOSS and the host it carries are the same program, and it is packed twice"]);
     // MOSS Code's package must not pass for MOSS's, nor the other way round.
     expect(checkPackage("deb", listing, scripts, "code").length).toBeGreaterThan(0);
-    expect(checkPackage("deb", listing.replace("-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss/resources/host/moss-host", "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss/resources/host/moss-host"), scripts, "moss"))
+    expect(checkPackage("deb", listing.replace("hrwxr-xr-x", "hrw-r--r--"), scripts, "moss"))
       .toEqual(["deb: /opt/moss/resources/host/moss-host is -rw-r--r-- root/root, not -rwxr-xr-x root/root"]);
     expect(checkPackage("deb", listing.split("\n").filter((l) => !l.includes("/resources/host/")).join("\n"), scripts, "moss"))
       .toEqual(["deb: /opt/moss/resources/host/moss-host is missing", "deb: /opt/moss/resources/host/resources/app.asar is missing"]);
@@ -940,7 +945,8 @@ describe("the Linux screen helper, moss-screen, in the Linux packages (x64; arm6
   const exe = (path: string, mode = "-rwxr-xr-x") => `${mode} root/root 100 2026-11-05 12:00 .${path}`;
   const plain = (path: string, mode = "-rw-r--r--") => `${mode} root/root 100 2026-11-05 12:00 .${path}`;
   const scripts = `CLI='${AFTER_INSTALL_MARK}'\napparmor_parser --replace x`;
-  const base = (app: "code" | "moss") => requiredFiles(app).map((f) => (executablesOf(app).includes(f) ? exe(f) : plain(f)));
+  const HOST = "/opt/moss/resources/host/moss-host";
+  const base = (app: "code" | "moss") => requiredFiles(app).map((f) => (f === HOST ? `h${exe(f).slice(1)} link to ./opt/moss/moss-app` : executablesOf(app).includes(f) ? exe(f) : plain(f)));
   const screen = (app: "code" | "moss") => { const root = app === "code" ? code : "/opt/moss"; return [exe(`${root}/resources/daemon/moss-screen`), plain(`${root}/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt`)]; };
   const check = (listing: string[], app: "code" | "moss", arch?: "x64" | "arm64") => (buildPackages.checkPackage as (...a: unknown[]) => string[])("deb", listing.join("\n"), scripts.replace(code, app === "code" ? code : "/opt/moss"), app, arch);
 

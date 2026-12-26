@@ -63,8 +63,8 @@ export interface TreeRouteDeps {
   /** Whether a path is one of the places THIS computer's engine named to the session (its scratch folder, memory, saved tool
    *  output, copies, what the person sent, a plugin's skills: `tree/engine-places.ts`). Attached, those open here. */
   here?(path: string): boolean;
-  /** The person's phones that serve their browser (`browser/phone.ts`), in memory: environments with a browser only. A session
-   *  attached to one has no shell and no files there (`phoneOnlyLine`). */
+  /** The person's phones, in memory: environments with one folder of files (MOSS, `phone-holder.ts`) and, on an iPhone, the built-in
+   *  browser. A session attached to one has no shell there (`phoneNoShellLine`). */
   phones?(): readonly PhoneEnvironment[];
 }
 
@@ -77,12 +77,17 @@ export interface PhoneEnvironment {
   os?: "ios" | "android";
   /** The name the person gave it, when it differs from `name`. */
   alias?: string;
+  /** It serves the built-in browser too (an iPhone). */
+  browser?: boolean;
 }
 
-/** The one line a shell or file call answers while the session is attached to a phone: what a phone has, the tool to use,
- *  and how to come back. */
-export function phoneOnlyLine(phone: string, self: string): string {
-  return `The shell and the file tools don't run on ${phone}: a phone has MOSS's built-in browser only; to use them again, call attach_environment with ${self}.`;
+/** The one line a command answers when it would run on a phone: what a phone has instead, and how to come back. */
+export function phoneNoShellLine(phone: string, self: string): string {
+  return `A phone has no shell, so nothing ran on ${phone}: Read, Write, Edit, Glob, Grep and transfer_files work in its MOSS folder (home/${phone}/…); for a command, call attach_environment with ${self}.`;
+}
+/** The one line for a path that isn't in a phone's folder. */
+export function phoneFolderLine(phone: string, path: string): string {
+  return `${path} isn't in the MOSS folder of ${phone}, the only files there: give a path in it, home/${phone}/… or a relative one.`;
 }
 
 /** The one line a tool that follows the attachment (a built-in that acts on its machine's screen: computer use) answers when
@@ -191,7 +196,7 @@ export class TreeRouter {
    *  home itself), so a rename of the computer keeps it; undefined: its home. */
   #folderRest: string | undefined;
   /** Attached mode: the phone the session is attached to (`attachPhone`), by its device id and its place name as last known.
-   *  While set, the shell and the file tools answer `phoneOnlyLine` and nothing runs; the built-in browser opens its tabs there. */
+   *  While set, a command answers `phoneNoShellLine`, the file tools act in its MOSS folder, and the built-in browser opens its tabs there. */
   #phone: { device: string; name: string } | undefined;
 
   /** `o.shell`: how calls pick their computer (`DEFAULT_SHELL_MODE`). `o.attached`: the computer an attached session starts
@@ -234,8 +239,8 @@ export class TreeRouter {
     return p === undefined ? undefined : { device: p.device, name: p.name };
   }
 
-  /** Attached mode: the session acts on a phone from now on (the caller checked it is there and online). Its shell and file
-   *  tools answer `phoneOnlyLine` until it attaches elsewhere. */
+  /** Attached mode: the session acts on a phone from now on (the caller checked it is there and online): its files are the MOSS
+   *  folder's, and a command answers `phoneNoShellLine` until it attaches elsewhere. */
   attachPhone(phone: { device: string; name: string }): void {
     this.#phone = { ...phone };
     this.#folderRest = undefined;
@@ -299,8 +304,8 @@ export class TreeRouter {
   }
 
   /** Attached mode: where a command starts on the attached computer when it is another one (its home, or the folder
-   *  `attach` named); undefined here. Attached to a phone: `home/<phone>`, so a caller that runs a command elsewhere sends it
-   *  through the door, whose router answers `phoneOnlyLine` (a phone has no folders). */
+   *  `attach` named); undefined here. Attached to a phone: `home/<phone>`, its MOSS folder; a command sent there is answered by
+   *  the router (`phoneNoShellLine`). */
   get attachedFolder(): string | undefined {
     if (this.#phone !== undefined) return `home/${this.#attached}`;
     return this.#attached === this.#d.directory.self() ? undefined : (this.#folder ?? `home/${this.#attached}`);
@@ -395,7 +400,7 @@ export class TreeRouter {
     if (area === "disk") return this.#shell === "attached" && this.#d.directory.get(name!) !== undefined ? path : undefined;
     if (area === "home") {
       if (name!.toLowerCase() === MEMORY_FOLDER) return `home/${MEMORY_FOLDER}${path.slice(head[0].length)}`;
-      return this.#d.directory.get(name!) !== undefined ? path : "unknown";
+      return this.#d.directory.get(name!) !== undefined || this.#phoneNamed(name!) !== undefined ? path : "unknown";
     }
     // `bots/<name>` only for a bot the tree knows (a project's own `bots/` folder stays the project's). A known bot
     // whose computer hasn't said where its home is yet still names the tree (`#place` refuses it with the reason),
@@ -434,7 +439,7 @@ export class TreeRouter {
       return { refused: `${path}: ${e instanceof Error ? e.message : String(e)}` };
     }
     if (at.computer === this.#d.directory.self()) return { here: at.path };
-    return { other: at.computer, online: this.#d.directory.get(at.computer)?.online === true };
+    return { other: at.computer, online: this.#reachable(at.computer) };
   }
 
   /** The attached computer's route: this computer's own shell and tools (local), or the other computer's, in its home. */
@@ -459,8 +464,37 @@ export class TreeRouter {
     return { refused: `${path} is outside ${at}'s home; a workdir is a folder under home/${at}/… (a command in your shell, which runs on ${at}, reaches the rest of its disk)` };
   }
 
+  /** Whether a call to `name` is sent there. A phone's always is: another of the person's computers may have the link to it, and one
+   *  nobody reaches says so in its own line at once (`phoneAwayLine`). */
+  #reachable(name: string): boolean {
+    const c = this.#d.directory.get(name);
+    return c === undefined ? this.#phoneNamed(name) !== undefined : c.online === true;
+  }
+
+  /** A file tool's call on a phone: a tree path names its own environment, the places this computer's engine named to the session open
+   *  here, a relative path is the phone's folder's, and any other path is none of the phone's. */
+  #phoneRoute(tool: string, i: Record<string, unknown>, phone: string): TreeRoute {
+    if (tool === "Bash") return { kind: "refused", reason: phoneNoShellLine(phone, this.#d.directory.self()) };
+    const field = PATH_FIELD[tool]!, path = i[field], home = `home/${phone}`;
+    const key = tool === "Glob" ? "pattern" : tool === "Grep" ? "glob" : undefined;
+    for (const given of [path, key === undefined ? undefined : i[key]]) {
+      if (typeof given !== "string" || !isAbsoluteish(given)) continue;
+      if (given === path && !given.startsWith("~") && this.#d.here?.(given) === true) return LOCAL;
+      return { kind: "refused", reason: phoneFolderLine(phone, given) };
+    }
+    if (typeof path === "string") {
+      const named = this.#fileRoute(i, field, path);
+      if (named.kind !== "local") return named;
+    } else if (key !== undefined && typeof i[key] === "string") {
+      const split = splitPattern(i[key] as string);
+      const named = split === undefined ? LOCAL : this.#fileRoute({ ...i, [key]: split.rest }, "path", split.root);
+      if (split !== undefined && named.kind !== "local") return split.rest.split("/").includes("..") ? { kind: "refused", reason: `${i[key] as string}: a search pattern in the folder tree takes no ".." parts` } : named;
+    }
+    return this.#otherOn(phone, home);
+  }
+
   #otherOn(at: string, cwd: string, input?: Record<string, unknown>): TreeRoute {
-    return { kind: "other", computer: at, online: this.#d.directory.get(at)?.online === true, cwd, ...(input === undefined ? {} : { input }) };
+    return { kind: "other", computer: at, online: this.#reachable(at), cwd, ...(input === undefined ? {} : { input }) };
   }
 
   #onAttached(at: string, workdir?: unknown): TreeRoute {
@@ -538,11 +572,11 @@ export class TreeRouter {
   route(tool: string, input: unknown, o: { computer?: string } = {}): TreeRoute {
     if (input === null || typeof input !== "object" || Array.isArray(input)) return LOCAL;
     const i = input as Record<string, unknown>;
-    // A phone has a browser only: the shell and the file tools answer one line there, and nothing runs.
+    // A phone has one folder of files and no shell.
     const routed = tool === "Bash" || PATH_FIELD[tool] !== undefined;
     if (routed && this.#shell === "attached") {
       const phone = o.computer !== undefined ? this.#phoneNamed(o.computer) : this.attachedPhone;
-      if (phone !== undefined) return { kind: "refused", reason: phoneOnlyLine(phone.name, this.#d.directory.self()) };
+      if (phone !== undefined) return this.#phoneRoute(tool, i, phone.name);
     }
     if (o.computer !== undefined) {
       if (this.#shell !== "attached") return { kind: "refused", reason: "a call's own environment_id is for a session attached to an environment; here a command picks where it runs with `cd home/<Environment>/…`" };
@@ -551,7 +585,14 @@ export class TreeRouter {
       return this.#attachedRoute(tool, i, c.name);
     }
     if (this.#shell === "attached") return this.#attachedRoute(tool, i, this.#attached);
-    if (tool === "Bash") return this.#bash(i);
+    if (tool === "Bash") {
+      const r = this.#bash(i);
+      if (r.kind !== "other" || typeof i.command !== "string" || this.#d.directory.get(r.computer) !== undefined) return r;
+      // A phone: `cp` and `mv` between home/ paths carry files there, and nothing else runs.
+      const cd = parseLeadingCd(i.command);
+      const t = transferParse(cd === null ? i.command : (cd.rest ?? ""), cd === null ? "\0" : cd.folder);
+      return t === null ? { kind: "refused", reason: phoneNoShellLine(r.computer, this.#d.directory.self()) } : r;
+    }
     const field = PATH_FIELD[tool];
     if (field === undefined) return LOCAL;
     const path = i[field];

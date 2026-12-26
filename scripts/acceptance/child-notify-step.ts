@@ -65,7 +65,7 @@ export async function childStep(ctx: ExampleCtx, session: string): Promise<strin
     await openDetail(cdp, "Acceptance kids");
     const tools = await until("the detail's tool list", 20_000, async () => {
       for (const d of await treeDocs(cdp)) {
-        const t = (await cdp.evaluate(d.session, "[...document.querySelectorAll('.cl-plugin-index__tool')].map((e) => e.textContent)").catch(() => [])) as string[];
+        const t = (await cdp.evaluate(d.session, "[...document.querySelectorAll('.cl-plugin-index__detail [data-tool]')].map((e) => e.dataset.tool)").catch(() => [])) as string[];
         if (t.length > 0) return t;
       }
       return undefined;

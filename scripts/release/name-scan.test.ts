@@ -3,9 +3,9 @@ import { chmodSync, readFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
-import { openDeepZip, attachWithRetry, diskImageState, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, formatOf, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
+import { openDeepZip, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, formatOf, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
 import { untilDetached } from "../../packages/core/test/helpers/until-detached";
-import { ATTACH_WAITS } from "./disk-image";
+import { createDmg, spawnRunner } from "./disk-image";
 
 // A stand-in guard with the real one's interface (`<guard> artifacts <paths…>`, non-zero on a hit), looking for a
 // planted word that is nobody's name.
@@ -141,8 +141,8 @@ describe("the release's identity scan", () => {
       try {
         writeFileSync(join(src, "readme.txt"), planted ? PLANTED : "app bytes");
         symlinkSync("/Applications", join(src, "Applications"));
-        const made = Bun.spawnSync(["hdiutil", "create", "-srcfolder", src, "-format", "UDZO", "-volname", "MOSS Code", join(out, "MOSS-Code-1.0.0.dmg")]);
-        if (made.exitCode !== 0) throw new Error(`hdiutil create (exit ${made.exitCode}): ${made.stderr.toString()}${made.stdout.toString()}`);
+        const made = createDmg(src, join(out, "MOSS-Code-1.0.0.dmg"), "MOSS Code", spawnRunner);
+        if (!made.ok) throw new Error(made.why);
         if (planted) expect(() => runNameScan(out, { required: true, guard, quiet: true })).toThrow("the identity scan found a hit");
         else expect(runNameScan(out, { required: true, guard, quiet: true }).ran).toBe(true);
       } finally {
@@ -152,8 +152,8 @@ describe("the release's identity scan", () => {
       // The scan let go of its mount (by its exact mount point) before the next image is made; the system's detach may still be finishing.
       await untilDetached(attachedHere, "the scan's dmg");
     }
-    // Two scans, each of which may wait out a busy disk-image service (disk-image.ts ATTACH_WAITS, about 75 s): 36.9 s were measured with 15 s of waits.
-  }, 300_000);
+    // Two images, each made, attached and let go of, and any of those may wait out a busy disk-image service (disk-image.ts BUSY_WAITS, about 75 s).
+  }, 600_000);
 
   test("an installer the scan can't open fails it (never read raw only)", () => {
     const out = release();
@@ -250,49 +250,5 @@ describe("what the scan takes for a tar archive", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-});
-
-describe("the disk-image attach is asked again while the service is busy", () => {
-  const busy = { ok: false, why: "hdiutil exit 1: hdiutil: attach failed - Resource temporarily unavailable" };
-  test("the state printed for a refused attach names the images and the disk-image processes by name and age only", () => {
-    const out = diskImageState("image-path      : /tmp/moss-name-scan-dmg-1/MOSS-Code-1.0.0.dmg\n/dev/disk4s1  Apple_HFS  /tmp/x/0-MOSS-Code-1.0.0.dmg\n", [" 321 05:12 /System/Library/PrivateFrameworks/DiskImages.framework/Resources/diskimages-helper", "  77 00:01 /usr/bin/hdiutil", "  12 10:00 /bin/zsh -c secret=hunter2"].join("\n"));
-    expect(out).toContain("image-path      : /tmp/moss-name-scan-dmg-1/MOSS-Code-1.0.0.dmg");
-    expect(out).toContain("diskimages-helper (pid 321, running 05:12)");
-    expect(out).toContain("hdiutil (pid 77, running 00:01)");
-    expect(out).not.toContain("secret");
-    expect(out).not.toContain("zsh");
-    expect(diskImageState("", "")).toBe("hdiutil info:\n  (nothing)\ndisk-image processes:\n  (none)");
-  });
-
-  test("a stand-in attach that fails twice and then works: three tries, the waits taken, and it says so", () => {
-    let calls = 0;
-    const waits: number[] = [];
-    const r = attachWithRetry(() => (++calls <= 2 ? busy : { ok: true, why: "" }), [1_000, 2_000, 4_000, 8_000], (ms) => waits.push(ms));
-    expect(r).toEqual({ ok: true, why: "", tries: 3 });
-    expect(waits).toEqual([1_000, 2_000]);
-  });
-  test("busy to the end: every wait taken, the last refusal kept, five tries said", () => {
-    const waits: number[] = [];
-    const r = attachWithRetry(() => busy, [1_000, 2_000, 4_000, 8_000], (ms) => waits.push(ms));
-    expect(r.ok).toBe(false);
-    expect(r.tries).toBe(5);
-    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
-    expect(r.why).toContain("temporarily unavailable");
-  });
-  test("any other refusal ends at once: one try, no wait; a first success is one try", () => {
-    const waits: number[] = [];
-    expect(attachWithRetry(() => ({ ok: false, why: "hdiutil exit 1: no mountable file systems" }), [1_000], (ms) => waits.push(ms)).tries).toBe(1);
-    expect(waits).toEqual([]);
-    expect(attachWithRetry(() => ({ ok: true, why: "" }), [1_000], (ms) => waits.push(ms)).tries).toBe(1);
-  });
-  // Run 49056933650: eleven minutes into a fresh runner the service still attached the simulator runtimes' images, and 15 s of waits ran out.
-  test("by default the waits outlast a minute of a busy service, and stay bounded", () => {
-    const total = ATTACH_WAITS.reduce((a, b) => a + b, 0);
-    expect(total).toBeGreaterThanOrEqual(60_000);
-    expect(total).toBeLessThanOrEqual(120_000);
-    let waited = 0;
-    const r = attachWithRetry(() => (waited < 60_000 ? busy : { ok: true, why: "" }), undefined, (ms) => { waited += ms; });
-    expect(r.ok).toBe(true);
   });
 });

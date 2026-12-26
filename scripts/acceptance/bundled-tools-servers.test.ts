@@ -33,8 +33,8 @@ describe("the bundled servers the step calls", () => {
   test("the preview agent bridge uses the top-level plugin prefix, including for shortened names", () => {
     expect(serverOf("moss/opensky/opensky")).toBe("opensky");
     expect(serverOf("preview/preview")).toBe("preview-preview");
-    const short = bridgeShortName("preview-preview", "PreviewScreenshot");
-    expect(serverToolNamed("mcp__moss_a1b2__" + short, serverOf("preview/preview"), "PreviewScreenshot")).toBe(true);
+    const short = bridgeShortName("preview-preview", "Simulator");
+    expect(serverToolNamed("mcp__moss_a1b2__" + short, serverOf("preview/preview"), "Simulator")).toBe(true);
   });
 
   test("preview tools belong to macOS coding sessions even though the panel has an off-Mac message", () => {
@@ -129,10 +129,10 @@ describe("the bundled servers the step calls", () => {
       expect(s?.startsHelper).toBe(true);
       // The only other servers that start a helper app are the person's own apps on a Mac (MOSS Connect), and none of them runs before the person
       // connects it; nor does what they set up by hand. The rest not run are the plugins MOSS lists as not available yet.
-      const waits = (k: string) => /^moss\/(mac-[a-z-]+|google|github|slack)\//.test(k);
+      const waits = (k: string) => /^moss\/(mac-[a-z-]+|google|github|slack|canva|google-cloud|meta|render)\//.test(k);
       expect(all.filter((x) => x.key !== SKY && x.startsHelper === true && !/^moss\/mac-/.test(x.key))).toEqual([]);
       expect(all.filter((x) => waits(x.key) && x.notOffered === undefined)).toEqual([]);
-      expect(all.filter((x) => /^moss\/mac-/.test(x.key)).length).toBe(7);
+      expect(all.filter((x) => /^moss\/mac-/.test(x.key)).length).toBe(8);
       expect(all.find((x) => x.key === "preview/preview")?.notOffered !== undefined).toBe(platform !== "darwin-arm64");
       // Linux's and Windows' OpenSky (no helper app) is offered exactly there.
       const skyBrowser = all.find((x) => x.key === "moss/opensky-browser/opensky");

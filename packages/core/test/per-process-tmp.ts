@@ -38,6 +38,11 @@
 //     `agent/sandbox.ts`'s `darwinUserTempDir()` depends on exactly that. Not redirected, not touched.
 //   - A process killed with SIGKILL leaves its one root behind (a single directory per killed run).
 //
+// THE RUNTIME'S OWN TEMP FOLDER (2026-12-25). The agent runtime keeps each session's temp folder under `$MOSS_TMPDIR`, and with that unset
+// under `/tmp` itself, never under `$TMPDIR`: 22,977 folders of test runs stood in the folder the person's own MOSS uses, and every deletion
+// there looked through them. So `$MOSS_TMPDIR` is this run's root too. A preload asks at the end of the run that nothing of it lies there
+// (`leftInSharedTemp`).
+//
 // A NESTED test process (a test that runs `bun test`, or a daemon that loads this preload) reads the
 // ALREADY-narrowed `tmpdir()` as its real one, so its root lands inside the parent's and is swept with it.
 //
@@ -46,8 +51,8 @@
 import "./bun-pin-warning";
 import { spawn } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { tmpdir, userInfo } from "node:os";
+import { basename, join } from "node:path";
 
 const GLOBAL_KEY = Symbol.for("moss.test.perProcessTmpRoot");
 
@@ -104,6 +109,15 @@ function watchAndRemove(root: string): boolean {
   }
 }
 
+/** The runtime's session folders of this run that lie in the shared folder, the one the person's own MOSS uses. Each is named after the folder its session
+ *  ran in, and this run's all lie in its root, whose name no other run has. (The runtime cuts a long name short: under a Mac's own temp folder the root's
+ *  name is cut off and nothing is found; under Linux's `/tmp`, as in CI, it is there.) */
+export function leftInSharedTemp(root = perProcessTmp.root, shared = "/tmp"): string[] {
+  if (root === undefined || process.platform === "win32") return [];
+  const who = `moss-${userInfo().uid}`;
+  try { return readdirSync(join(shared, who, who)).filter((n) => n.includes(basename(root))); } catch { return []; }
+}
+
 function install(): PerProcessTmp {
   const realTmp = tmpdir();
   let root: string | undefined;
@@ -115,6 +129,7 @@ function install(): PerProcessTmp {
     return { root: undefined, realTmp };
   }
   process.env.TMPDIR = root;
+  process.env.MOSS_TMPDIR = root;
 
   if (!watchAndRemove(root)) process.on("exit", () => removeTree(root!));
   return { root, realTmp };

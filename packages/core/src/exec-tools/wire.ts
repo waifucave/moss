@@ -11,7 +11,9 @@ import { join } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { MossExecTools } from "../contracts/exec-tools";
-import { findGitBash, gitBashSourcesFor, lookAtShells } from "../fence/git-bash";
+import { gitBashInstalled } from "../fence/git-bash";
+import { openEnv } from "../fence/open-env";
+import { isOpenSandbox } from "../fence/open-level";
 import type { FencedSpawner } from "../fence/spawn";
 import { fencedLocalStarter, runtimeLocalStarter, type LocalStarter } from "./local";
 import { createMossExecTools } from "./moss-exec-tools";
@@ -42,7 +44,8 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools & { /** How a ses
   };
   const env = (session: string): Record<string, string> => {
     const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (v !== undefined) out[k] = v;
+    if (isOpenSandbox(w.sandboxOf(session))) Object.assign(out, openEnv());
+    else for (const [k, v] of Object.entries(process.env)) if (v !== undefined) out[k] = v;
     const tmp = tempOf(session);
     out["TMPDIR"] = tmp;
     if (process.platform === "win32") { out["TEMP"] = tmp; out["TMP"] = tmp; }
@@ -64,7 +67,7 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools & { /** How a ses
     // Windows: PowerShell by default; a command that names bash finds Git Bash by the fenced spawner's own lookup (the setting
     // `gitBashPath` in the MOSS home included), and without it is answered in one line.
     ...(w.windows === undefined ? {} : { gitBash: () => gitBashInstalled(w.mossHome) }),
-    patch: { sandbox: (session) => { const s = w.sandboxOf(session.id); return s === undefined ? undefined : { filesystem: { allowWrite: [...(s.filesystem?.allowWrite ?? []), tempOf(session.id)], denyWrite: [...(s.filesystem?.denyWrite ?? [])], denyRead: [...(s.filesystem?.denyRead ?? [])] } }; }, tempDir: tempOf, home: w.userHome },
+    patch: { sandbox: (session) => { const s = w.sandboxOf(session.id); return s === undefined ? undefined : s.enabled === false ? { enabled: false } : { filesystem: { allowWrite: [...(s.filesystem?.allowWrite ?? []), tempOf(session.id)], denyWrite: [...(s.filesystem?.denyWrite ?? [])], denyRead: [...(s.filesystem?.denyRead ?? [])] } }; }, tempDir: tempOf, home: w.userHome },
     ...(w.log === undefined ? {} : { log: w.log }),
   });
   return {
@@ -79,16 +82,4 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools & { /** How a ses
       if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => { /* left for the OS's temp sweep */ });
     },
   };
-}
-
-/** Whether `findGitBash` finds Git Bash, with the files it looks for checked asynchronously (the engine's main thread never waits on a
- *  folder): the places it would look at are listed first, then checked, then the lookup runs again on what is there. */
-async function gitBashInstalled(mossHome: string): Promise<boolean> {
-  // The setting and the registry are read once for both lookups (the registry's answer is the fence's own, kept for a while).
-  const live = gitBashSourcesFor(mossHome);
-  const setting = (() => { try { return live.setting(); } catch { return undefined; } })();
-  const registry = (() => { try { return live.registry(); } catch { return []; } })();
-  const sources = { setting: () => setting, registry: () => registry };
-  await lookAtShells(process.env, sources);
-  return findGitBash(process.env, undefined, sources) !== null;
 }

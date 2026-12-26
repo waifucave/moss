@@ -1,0 +1,44 @@
+diff --git a/crates/layers/src/ui/panel/row.rs b/crates/layers/src/ui/panel/row.rs
+index da79381..50ee074 100644
+--- a/crates/layers/src/ui/panel/row.rs
++++ b/crates/layers/src/ui/panel/row.rs
+@@ -466,6 +466,8 @@ fn layer_row<'r, T: LayerTree>(cx: &'r PanelContext<'r, T>, id: &T::Id) -> ListR
+         if active && !bar {
+             match cx.selection.target {
+                 LayerPart::FilterMask => {}
++                // MOSS: a layer with one picture is chosen by its row alone; the line tells a picture from its masks.
++                LayerPart::Pixels | LayerPart::FrameShape if info.masks.is_empty() => {}
+                 // The layer itself, a frame as a whole too: a thin line all round its first picture, the frame cell
+                 // (the reference application, photocraft#20347).
+                 LayerPart::Pixels | LayerPart::FrameShape => row = row.thumb_target(ThumbTarget::First).thumb_target_look(ThumbTargetLook::Ring),
+diff --git a/crates/ui-canvas/src/canvas/pasteboard/mod.rs b/crates/ui-canvas/src/canvas/pasteboard/mod.rs
+index 6bd05ce..67fd079 100644
+--- a/crates/ui-canvas/src/canvas/pasteboard/mod.rs
++++ b/crates/ui-canvas/src/canvas/pasteboard/mod.rs
+@@ -521,7 +521,11 @@ impl Component for Pasteboard<'_> {
+             for page in self.pages.iter().filter(|page| shown(page)) {
+                 let quad = view.quad(page.rect);
+                 if aligned {
+-                    draw.surface_styled(bounds(&quad), &style.shadow);
++                    // MOSS: three soft shadows over one another, so that the farthest fades out with no edge of its own.
++                    for (y, blur, part) in [(1, 6, 0.35), (4, 22, 0.3), (10, 64, 0.35)] {
++                        let shadow = style.shadow.shadow.map(|cast| egui::Shadow { offset: [0, y], blur, spread: 0, color: cast.color.gamma_multiply(part) });
++                        draw.surface_styled(bounds(&quad), &SurfaceStyle { shadow, ..style.shadow });
++                    }
+                 } else {
+                     draw.fill(&polygon(&quad.map(|corner| corner + style.shadow_offset)), style.turned_shadow);
+                 }
+diff --git a/crates/ui-widgets/src/list/row/show.rs b/crates/ui-widgets/src/list/row/show.rs
+index 64fbb9f..0e67007 100644
+--- a/crates/ui-widgets/src/list/row/show.rs
++++ b/crates/ui-widgets/src/list/row/show.rs
+@@ -74,7 +74,8 @@ impl Component for ListRow<'_> {
+         let card = key.progress_layout == ProgressLayout::Card;
+         let fill = fill_of(cx, FillKey { striped: key.striped || card, layer: key.layer, form });
+         // An option sits inset in its popup with rounded corners, and a card is rounded; every other row is square.
+-        let radius = if key.option || card { UiTokens::corner(tokens.shape.radius.control) } else { CornerRadius::ZERO };
++        // MOSS: a layer's row is rounded too.
++        let radius = if key.option || card || key.layer { UiTokens::corner(tokens.shape.radius.control) } else { CornerRadius::ZERO };
+         // A card paints its own fill under the gap it keeps above itself (`paint_card`); its row has no surface.
+         let (fill, card_fill) = if card { (Stateful::new(c(clear)), Some(fill)) } else { (fill, None) };
+         let mut surface = SurfaceLook::new(fill).radius(radius);

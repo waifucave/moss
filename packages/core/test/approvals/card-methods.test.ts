@@ -45,6 +45,27 @@ async function raise(broker: MossApprovalBroker): Promise<{ card: Card; decided:
   return { card: await shown, decided };
 }
 
+describe("the person's terminal", () => {
+  const terminal = (caller: Caller, ...follows: string[]) => ({ role: "cli", caller, follows: new Map(follows.map((id) => [id, () => {}])) }) as unknown as MossConn;
+  const PERSON: Caller = { kind: "user", client: "cli" };
+
+  test("reads the cards of the conversation it follows, and no other", async () => {
+    const broker = new MossApprovalBroker({ clock: new FakeClock() }), m = cardMethods(() => broker);
+    const { card } = await raise(broker);
+    expect(await m["card.list"]!(terminal(PERSON, "s1"), {})).toEqual({ cards: [card] });
+    expect(await m["card.list"]!(terminal(PERSON, "s2"), {})).toEqual({ cards: [] });
+    expect(await m["card.list"]!(terminal(PERSON), {})).toEqual({ cards: [] });
+  });
+
+  test("a terminal that a session started reads none, and no terminal may answer one", async () => {
+    const broker = new MossApprovalBroker({ clock: new FakeClock() }), m = cardMethods(() => broker);
+    await raise(broker);
+    expect(await errorOf(m["card.list"]!(terminal({ kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" } as Caller, "s1"), {}))).toMatchObject({ code: MOSS_ERR.NOT_THE_USER });
+    expect(APPROVALS_METHODS.cardList.roles).toContain("cli");
+    for (const spec of [APPROVALS_METHODS.cardGet, APPROVALS_METHODS.cardFrame, APPROVALS_METHODS.cardAnswer]) expect(spec.roles as readonly string[]).not.toContain("cli");
+  });
+});
+
 describe("the card methods", () => {
   test("are refused while the broker isn't up, and answer from it once it is, through the getter", async () => {
     let broker: MossApprovalBroker | undefined;

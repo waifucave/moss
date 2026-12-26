@@ -139,7 +139,7 @@ describe("the canvas stylesheet", () => {
   });
 
   test("in a small window the choices under a new session's box stand closer, so their words stay whole", () => {
-    const small = parseCss(css).filter((r) => r.context.some((c) => c.includes("max-width: 860px")));
+    const small = parseCss(css).filter((r) => r.context.some((c) => c.startsWith("@container") && c.includes("max-width: 580px")));
     const of = (prelude: string) => small.find((r) => r.prelude === prelude)?.declarations.map((d) => `${d.property}: ${d.value}`);
     expect(of(".cv-start__under .cv-start__pill")).toEqual(["gap: 4px", "padding: 0 6px"]);
     expect(of('.cv-start__under .cv-start__pill > svg[data-moss-icon^="chevron"][width]')).toEqual(["margin-left: 0"]);

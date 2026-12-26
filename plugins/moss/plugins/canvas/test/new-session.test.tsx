@@ -5,6 +5,8 @@ import { useState } from "react";
 import { NewSessionPage, type NewSessionPageProps, type StartChosen } from "../client/NewSessionPage";
 import { repositoryOf, startSource } from "../client/start";
 import { S } from "../client/strings";
+import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { NewSessionStart } from "../client/entry";
 import { BACKENDS, FOLDERS, OPTIONS, RECENT } from "../gallery/fixtures";
 
 afterEach(() => cleanup());
@@ -40,7 +42,7 @@ function door(over: Record<string, (p: any) => unknown> = {}, today = false) {
     }),
     ...over,
   };
-  return { calls, of: (m: string) => calls.filter((c) => c.method === m).map((c) => c.params), source: startSource(async (method, params) => { calls.push({ method, params }); const h = handlers[method]; if (h === undefined) throw new Error(`no ${method}`); return h(params); }) };
+  return { handlers, calls, of: (m: string) => calls.filter((c) => c.method === m).map((c) => c.params), source: startSource(async (method, params) => { calls.push({ method, params }); const h = handlers[method]; if (h === undefined) throw new Error(`no ${method}`); return h(params); }) };
 }
 function show(d: ReturnType<typeof door>, props: Partial<NewSessionPageProps> = {}, words = "") {
   const started: string[] = [], sent: unknown[] = [];
@@ -108,6 +110,25 @@ describe("the new session page", () => {
     press(box(), { key: "Enter" });
     await waitFor(() => expect(started).toEqual(["s_new"]));
     expect(d.of("agent.start")[0]).toMatchObject({ root: "lib+", computer: "Studio", prompt: '"Budget.xlsx" add a total' });
+  });
+
+  test("a private chat says that it isn't saved, and starts as one; a session is never private", async () => {
+    const d = door();
+    const { started } = show(d, { initialChat: true });
+    const on = await screen.findByRole("button", { name: "Private" });
+    expect([on.getAttribute("aria-pressed"), screen.queryByText(/^Not saved/)]).toEqual(["false", null]);
+    fireEvent.click(on);
+    expect(screen.getByText(/^Not saved. It's gone when you close it\.$/)).toBeDefined();
+    await pill(/^Model:/);
+    write("A present for Sam");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(box(), { key: "Enter" });
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ chat: true, private: true, prompt: "A present for Sam" });
+    cleanup();
+    show(door());
+    await pill(/^Model:/);
+    expect(screen.queryByRole("button", { name: "Private" })).toBeNull();
   });
 
   test("files dropped on the app's icon before there is a session lie in the box, unsent, and go with the first message; one too big is said", async () => {
@@ -401,6 +422,23 @@ describe("the new session page", () => {
     expect(d.of("agent.start").map((p) => p.root)).toEqual(["r1b", "again"]);
   });
 
+  test("a press the window didn't take for the person's own: said plainly, the folder and the words stay, and the next press starts it", async () => {
+    let n = 0;
+    const d = door({ "agent.start": () => { if (n++ === 0) throw new Error("agent.start goes only right after the user's own key press or click"); return { session: "s3" }; } });
+    const { started } = show(d);
+    const folder = (await pill(/^Folder/)).textContent;
+    write("Go");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    const lists = d.of("agent.folders").length;
+    press(send());
+    expect((await screen.findByRole("alert")).textContent).toContain("It wasn't started. Press again.");
+    expect((await pill(/^Folder/)).textContent).toBe(folder);
+    expect(d.of("agent.folders").length).toBe(lists);
+    expect((box() as HTMLTextAreaElement).value).toBe("Go");
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s3"]));
+  });
+
   test("a session started where it can't be opened from yet: said as a line, the words are gone from the box, and nothing is offered to start them again", async () => {
     const note = "Laptop can't be reached now, and your session was started there. It is in your list when it is back.";
     const d = door({ "agent.start": () => ({ session: "s4", note }) });
@@ -522,5 +560,66 @@ describe("the new session page", () => {
     show(door());
     await pill(/^Folder: web-app/);
     noSend();
+  });
+});
+
+test("the files that stood in the box come back by their names, and what stands there is told only once they are here", async () => {
+  const told: string[][] = [];
+  let give: (v: { id: string; file: { name: string; data: Uint8Array } }[]) => void = () => undefined;
+  const files = { came: () => new Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>((r) => { give = r; }), lies: async () => "place-2", now: (at: readonly string[]) => { told.push([...at]); }, sent: () => undefined };
+  show(door(), { files }, "A new idea");
+  await act(async () => { await Promise.resolve(); });
+  expect(told).toEqual([]);
+  await act(async () => { give([{ id: "f1", file: { name: "orders.csv", data: new Uint8Array([97]) } }]); await Promise.resolve(); });
+  expect(await screen.findByText("orders.csv")).toBeTruthy();
+  expect(told.at(-1)).toEqual(["f1"]);
+});
+
+describe("a start that takes its time", () => {
+  const FILES = (told: string[]) => ({ came: async () => [], lies: async () => undefined, now: () => undefined, sent: (how: string) => { told.push(how); } });
+  const slow = () => { let end: (v: unknown) => void = () => undefined; const d = door({ "agent.start": () => new Promise((r) => { end = r; }) }); return { d, end: (v: unknown) => act(async () => { end(v); await Promise.resolve(); }) }; };
+
+  test("a worktree says that it is being made, and the word goes with it; one that is there at once says nothing", async () => {
+    const { d, end } = slow(), told: string[] = [];
+    const { started } = show(d, { files: FILES(told) }, "Fix the login page");
+    fireEvent.click(await pill(/^Where in the repository/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Own worktree/ }));
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    expect(screen.queryByText("Making the worktree")).toBeNull();
+    expect(await screen.findByText("Making the worktree", undefined, { timeout: 2_000 })).toBeTruthy();
+    await end({ session: "s_new" });
+    expect(screen.queryByText("Making the worktree")).toBeNull();
+    expect([started, told]).toEqual([["s_new"], ["going", "gone"]]);
+  });
+
+  test("refused, the words stand there still", async () => {
+    const told: string[] = [];
+    const d = door({ "agent.start": () => ({ refused: { about: "folder", why: "That folder is gone." } }) });
+    show(d, { files: FILES(told) }, "Fix the login page");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    expect(await screen.findByText(/That folder is gone/)).toBeTruthy();
+    expect(told).toEqual(["going", "refused"]);
+  });
+
+  test("the person who went elsewhere meanwhile stays there; what was sent stands in no box, and refused it is there again", async () => {
+    for (const refused of [false, true]) {
+      const { d, end } = slow(), went: unknown[] = [], told: { box: string; words: string }[] = [];
+      const core = fakeCore(d.handlers);
+      const kept = { here: () => ({ boxes: { new: { words: "Fix the login page", files: 0 } } }), keep: (w: unknown) => { if ("box" in (w as object)) told.push(w as never); } };
+      let leave: () => void = () => undefined;
+      const Window = () => { const [away, setAway] = useState(false); leave = () => setAway(true); return away ? null : <NewSessionStart props={{ navigate: (to: unknown) => went.push(to) } as never} />; };
+      render(<TestLayer runtime={runtimeWith({ api: () => fakeApi(), core: () => core, kept })} pluginId="moss/canvas" entry="new" spot="main" spotKey="new"><Window /></TestLayer>);
+      await waitFor(() => expect(send().disabled).toBe(false));
+      press(send());
+      await act(() => settle(20));
+      act(() => leave());
+      await end(refused ? { refused: { about: "folder", why: "That folder is gone." } } : { session: "s_new" });
+      globalThis.dispatchEvent(new Event("blur"));
+      expect(went).toEqual([]);
+      expect(told.at(-1)).toMatchObject({ box: "new", words: refused ? "Fix the login page" : "" });
+      cleanup();
+    }
   });
 });

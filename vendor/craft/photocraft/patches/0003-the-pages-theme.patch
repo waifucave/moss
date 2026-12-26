@@ -1,0 +1,151 @@
+diff --git a/apps/photocraft-web/src/main.rs b/apps/photocraft-web/src/main.rs
+index 5bcc5b6..0da7169 100644
+--- a/apps/photocraft-web/src/main.rs
++++ b/apps/photocraft-web/src/main.rs
+@@ -33,6 +33,9 @@ mod host;
+ #[cfg(target_arch = "wasm32")]
+ mod indexed_presets;
+ 
++#[cfg(target_arch = "wasm32")]
++mod moss_quiet_web;
++
+ #[cfg(target_arch = "wasm32")]
+ mod web;
+ 
+diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
+index f085e38..a765303 100644
+--- a/apps/photocraft-web/src/web.rs
++++ b/apps/photocraft-web/src/web.rs
+@@ -49,6 +49,9 @@ struct ServedFonts {
+ 
+ type Served = Arc<Mutex<ServedFonts>>;
+ 
++/// The theme the page last sent (its file's text, and whether it is the dark one), until the next frame shows it.
++type PageTheme = Rc<std::cell::RefCell<Option<(String, bool)>>>;
++
+ pub fn start() {
+     eframe::WebLogger::init(log::LevelFilter::Info).ok();
+     wasm_bindgen_futures::spawn_local(async {
+@@ -87,6 +90,7 @@ pub fn start() {
+         // The page that runs the editor, if it opens and keeps the documents itself.
+         let page = crate::host::Bridge::detect(&canvas);
+         let app_page = page.clone();
++        let theme_canvas = canvas.clone();
+         let runner = eframe::WebRunner::new();
+         // After the runner's own panic handler, so the message is kept and the runner's handler
+         // still runs (a panic aborts the module).
+@@ -108,7 +112,13 @@ pub fn start() {
+                     preset_warnings.extend(warnings);
+                     let drag = listen_drag(&pen_target);
+                     let mut services = services(inbox.clone(), place_inbox.clone(), drag_pos_service(pen_target.clone(), drag));
++                    let page_theme = PageTheme::default();
+                     if let Some(page) = &app_page {
++                        let (slot, wake) = (page_theme.clone(), cc.egui_ctx.clone());
++                        crate::moss_quiet_web::theme("photocraft", &theme_canvas, move |text, dark| {
++                            *slot.borrow_mut() = Some((text.to_string(), dark));
++                            wake.request_repaint();
++                        });
+                         let (queue, wake) = (inbox.clone(), cc.egui_ctx.clone());
+                         page.listen(move |name, bytes| {
+                             queue.lock().unwrap_or_else(PoisonError::into_inner).push((name, bytes));
+@@ -146,6 +156,7 @@ pub fn start() {
+                     Ok(Box::new(WebShell {
+                         app,
+                         page: app_page,
++                        page_theme,
+                         inbox,
+                         place_inbox,
+                         unsaved,
+@@ -395,6 +406,7 @@ struct WebShell {
+     app: Box<PhotocraftApp>,
+     /// The page that keeps the documents, when there is one.
+     page: Option<crate::host::Bridge>,
++    page_theme: PageTheme,
+     /// Dropped files to open as documents.
+     inbox: Inbox,
+     /// Dropped files to place on the active document's canvas.
+@@ -533,6 +545,11 @@ impl eframe::App for WebShell {
+             });
+         }
+         self.serve_fonts(ctx);
++        if let Some((text, dark)) = self.page_theme.borrow_mut().take()
++            && let Err(e) = self.app.show_page_theme(ctx, &text, dark)
++        {
++            log::warn!("the page's theme isn't one: {e}");
++        }
+         self.app.logic_frame(ctx, frame);
+         self.save_presets(ctx);
+     }
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 92d8183..9d65103 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -98,6 +98,7 @@ impl PhotocraftApp {
+             caps_lock: false,
+             opacity_keys: craft::behavior::DigitKeys::default(),
+             control: None,
++            page_theme: None,
+             live_adjust: None,
+             #[cfg(test)]
+             preview_test_area_multiplier: 1,
+diff --git a/crates/ui-egui/src/app/framework.rs b/crates/ui-egui/src/app/framework.rs
+index d5508dd..a7668e5 100644
+--- a/crates/ui-egui/src/app/framework.rs
++++ b/crates/ui-egui/src/app/framework.rs
+@@ -548,6 +548,13 @@ impl Framework {
+         AppTheme::resolved(Arc::new(def), dark, &resolved)
+     }
+ 
++    /// `def` as the page that runs the editor gave it, shown in the dark or light mode.
++    pub(crate) fn given_theme(def: craft::theme::ThemeDef, dark: bool, ctx: &egui::Context) -> AppTheme {
++        let root = base_root().mode(if dark { ModeChoice::Dark } else { ModeChoice::Light });
++        let resolved = resolve_sized(&def, root.appearance(ctx), None, &root.sizes);
++        AppTheme::resolved(Arc::new(def), dark, &resolved)
++    }
++
+     /// The suite: the Preferences window's theme rows read it, and tests put themes in its library.
+     pub(crate) fn suite(&self) -> &SuiteClient {
+         &self.suite
+diff --git a/crates/ui-egui/src/app/prefs.rs b/crates/ui-egui/src/app/prefs.rs
+index 29f7cea..901ce47 100644
+--- a/crates/ui-egui/src/app/prefs.rs
++++ b/crates/ui-egui/src/app/prefs.rs
+@@ -53,6 +53,8 @@ impl PhotocraftApp {
+     }
+ 
+     pub(crate) fn apply_theme(&mut self, ctx: &egui::Context, theme: theme::AppTheme) {
++        // The page's theme stands over any pick, for as long as the editor runs in it.
++        let theme = self.page_theme.clone().unwrap_or(theme);
+         self.ui.theme = theme;
+         theme::apply(ctx, &self.ui.theme);
+     }
+@@ -66,6 +68,16 @@ impl PhotocraftApp {
+ }
+ 
+ impl PhotocraftApp {
++    /// Shows the theme the page that runs the editor sent (a `craft-design-theme` file), in its dark or light mode. It is
++    /// never saved as the person's pick. A file that doesn't parse changes nothing.
++    pub fn show_page_theme(&mut self, ctx: &egui::Context, text: &str, dark: bool) -> Result<(), String> {
++        let def = craft::theme::format::parse(text.as_bytes()).map_err(|e| format!("{e:?}"))?.theme;
++        let theme = super::framework::Framework::given_theme(def, dark, ctx);
++        self.page_theme = Some(theme.clone());
++        self.apply_theme(ctx, theme);
++        Ok(())
++    }
++
+     /// Install the app's icons, fonts, image loaders and the theme. Call from the app creator
+     /// (and again for a replacement Context) before the first `run_ui` so the very first frame
+     /// renders; otherwise `logic` does it and the first frame is skipped.
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index f6f3bc1..4469b6f 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -432,6 +432,8 @@ pub struct PhotocraftApp {
+     pub caps_lock: bool,
+     /// The first digit of a two-digit opacity typed on the number keys (`opacity_keys`, #352).
+     pub(crate) opacity_keys: craft::behavior::DigitKeys,
++    /// The theme the page that runs the editor sent, in place of the person's own pick.
++    page_theme: Option<theme::AppTheme>,
+     /// The control channel: requests from a transport, the replies waiting on input, jobs and
+     /// screenshots, and the screenshot queue (`app/control.rs`).
+     control: Option<craft::automation::ControlChannel>,

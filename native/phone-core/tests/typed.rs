@@ -282,6 +282,10 @@ fn what_a_hostile_computer_sends_is_read_safely() {
     assert!(c.files.is_none());
     assert_eq!(c.picture_chunks.map(|p| p.chunk_bytes), Some(2));
     assert_eq!(c.commands[0].description, "Ship it");
+    // A level that means something else for the session's agent, in the levels' order; one this core doesn't know is left out.
+    let c = engine::composer_offers(&json!({ "kind": "coding", "pictures": false, "commands": [], "models": [], "efforts": [],
+        "levelNotes": { "newer": "x", "ask-risky": "Codex has no mode for this: MOSS answers what it asks.", "ask": "" } })).unwrap();
+    assert_eq!(c.level_notes.iter().map(|n| n.level.as_str()).collect::<Vec<_>>(), ["ask-risky"]);
     assert!(engine::composer_offers(&json!([1])).is_err());
 }
 
@@ -381,6 +385,15 @@ fn a_sessions_level_is_read_when_it_is_one_the_core_knows() {
     assert_eq!(with(json!("from-a-newer-engine")), None, "an unknown value is treated as absent");
     assert_eq!(with(json!("bypass")), None, "the old policy names are not levels");
     assert_eq!(with(json!(5)), None);
+    // While it plans the engine keeps it at read-only, and says beside that what it goes on with.
+    let plans = |p: Value| {
+        let mut v = base.clone();
+        v["level"] = json!("read-only");
+        v["planning"] = p;
+        engine::session_row(&v).expect("the session").level
+    };
+    assert_eq!(plans(json!({ "then": "ask-risky", "follows": true })).as_deref(), Some("plan:ask-risky"));
+    assert_eq!(plans(json!({ "then": "from-a-newer-engine" })).as_deref(), Some("plan"));
 }
 
 #[test]
@@ -502,6 +515,20 @@ fn a_side_chat_names_the_session_it_stands_beside() {
 }
 
 #[test]
+fn a_session_names_the_one_it_goes_on_from() {
+    let row = |of: Value| engine::session_row(&json!({ "id": "new", "kind": "coding", "computer": "Studio", "status": "idle", "branchOf": of })).unwrap().branch_of;
+    assert_eq!(row(json!("c_one")).as_deref(), Some("c_one"));
+    assert_eq!(row(Value::Null), None);
+    assert_eq!(row(json!("not an id")), None);
+}
+
+#[test]
+fn an_agent_says_from_where_a_new_session_can_go_on() {
+    let from = |more: Value| engine::backend(&json!({ "id": "codex", "userStartable": true, "branches": more })).unwrap().branches;
+    assert_eq!([from(json!("answer")), from(json!("end")), from(Value::Null), from(json!("elsewhere"))], [Some("answer".to_string()), Some("end".to_string()), None, None]);
+}
+
+#[test]
 fn a_session_says_where_the_person_put_it() {
     let row = |more: Value| {
         let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle", "parent": "c_lead" });
@@ -515,6 +542,21 @@ fn a_session_says_where_the_person_put_it() {
     // Never moved, or by an older engine, and one this core can't read: it stands where it came from.
     assert_eq!(row(json!({})), (false, None));
     assert_eq!(row(json!({ "under": "not an id" })), (false, None));
+}
+
+#[test]
+fn a_session_says_whose_agent_started_it() {
+    let row = |more: Value| {
+        let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::session_row(&v).unwrap().started_by
+    };
+    assert_eq!(row(json!({ "startedBy": { "kind": "session", "session": "c_lead" } })).as_deref(), Some("c_lead"));
+    // The person's own, a routine's run, itself, and one this core can't read.
+    for by in [json!({ "kind": "user" }), json!({ "kind": "routine", "routine": "r_1" }), json!({ "kind": "session", "session": "c_one" }), json!({ "kind": "session", "session": "not an id" })] {
+        assert_eq!(row(json!({ "startedBy": by })), None);
+    }
+    assert_eq!(row(json!({})), None);
 }
 
 #[test]

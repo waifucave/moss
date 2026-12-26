@@ -2,6 +2,7 @@
 // this computer's holder and the service that serves it to the others, the tree that routes every call to the
 // computer holding its files, and the tool layer the runtime calls. The daemon builds one of these once it has a
 // link (lane H's `LinkTransport`); tests build several on the fake link, each on its own temp home.
+import type { OpensOn } from "../fence/open-level";
 import { READ_RULES_NOTICE } from "../mount/invalidators";
 import type { Unsubscribe } from "../contracts/common";
 import type { Level } from "@waifucave/moss-protocol";
@@ -13,17 +14,19 @@ import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import type { Fence } from "../contracts/fence";
-import type { LinkTransport } from "../contracts/link-transport";
-import { LocalHolder, type Holder } from "../tree/holder";
+import type { Link, LinkTransport } from "../contracts/link-transport";
+import { LocalHolder, type Holder, type HolderCall } from "../tree/holder";
+import { PhoneHolder, sourceThere } from "../tree/phone-holder";
+import type { PhoneLink } from "../tree/phone-link";
 import { hostOs } from "../tree/names";
-import { RemoteHolder } from "../tree/remote";
+import { askedParam, type AskedOf, RemoteHolder } from "../tree/remote";
 import { ensureTreeRoot } from "../tree/root";
-import { serveTransfer, transferAsking } from "../tree/transfer";
+import { serveTransfer, sourceHere, transferAsking, transferChange, type ReceiveParams, type TransferResult } from "../tree/transfer";
 import { BulkSlots, TreeService, type ToolExecutor } from "../tree/service";
 import { TreeTools } from "../tree/tools";
-import type { AnswerAsker, PeerReviewer } from "../tree/judge";
+import { reviewerFor, type AnswerAsker, type PeerReviewer } from "../tree/judge";
 import { LocalTerminals, serveTerminals, TerminalRouter, type ShellLauncher } from "../tree/terminals";
-import { CoreTree } from "../tree/tree";
+import { CoreTree, type TreePhone } from "../tree/tree";
 import { FolderWatches } from "../tree/watch";
 import type { Lease } from "../contracts/lease";
 import { leaseFence } from "../tree/fencing";
@@ -32,10 +35,11 @@ import type { PluginRegistry } from "../contracts/plugin-registry";
 import { CloudComputers, FileCloudStateStore, type CloudAnswer, type CloudCard } from "./cloud";
 import { CloudPoint, leaseAuthority, pluginProviders, providerIds } from "./cloud-point";
 import { HoldRouter, serveHolds } from "./holds";
-import { McpRouter, mirror, placementFields, serveMirror, type McpCaller, type McpFields, type McpInstaller, type McpRouterOptions, type McpServerPlacement } from "./mcp";
+import { McpRouter, mirror, placementFields, serveMirror, type McpCaller, type McpFields, type McpInstaller, type McpRouterOptions, type McpServerPlacement, type ToolUi } from "./mcp";
 import { botServer, kindServed, RemoteMcpListings, servedKinds, serveMcpList, type KnownMcpPlugin, type McpListing, type McpScope } from "./mcp-listing";
 import { FileMcpTicks, mcpTicksPath, type McpTicks } from "./mcp-ticks";
 import type { BotMcpServer } from "../runtime-sdk/turn-loop/servers";
+import type { ToolSettingAnswer } from "../approvals/tool-permissions";
 import { ComputerPeers, type ComputerPeersOptions } from "./peers";
 import { type ComputerKind, installedAppsKind } from "./environment-kind";
 import { CoreComputerRegistry, type SelfStateStore } from "./registry";
@@ -81,10 +85,14 @@ export interface ComputerNodeOptions {
   /** `KeptThere.carry`, once the sessions are up. */
   carry?: ComputerPeersOptions["carry"];
   askUser?: AnswerAsker;
+  /** What a session's running turn was asked (`approvals/what-was-asked.ts`), for the reviewer of the environment its call goes to. */
+  asked?: AskedOf;
   /** This computer's reviewer for another computer's calls at `ask-risky` (R1; lane C's). */
   reviewer?: PeerReviewer;
   /** The write roots a bot's shell has here at a level with no card (`levelShellRoots`): the holder lets another computer's file write through at accept edits only inside them. */
   peerEditRoots?: (level: Level) => readonly string[];
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). */
+  opensOn?: () => OpensOn;
   /** MCP across computers (lanes B and D's host): where each server runs, the fields the session's prompt gave its
    *  tools, this computer's host, a session's scratch folder, and how a mirrored server installs here. */
   mcp?: {
@@ -102,7 +110,7 @@ export interface ComputerNodeOptions {
      *  ticked here run here, and the hello names them. */
     localServers?: () => readonly { server: string; plugin: string; bundled?: boolean }[];
     /** The person's choice for a tool here (Settings, Tools), for another computer's call of it (`TreeService`'s `mcpSetting`). */
-    setting?: (tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
+    setting?: (tool: string) => ToolSettingAnswer | undefined;
     /** Whether a tool here asks the person itself, app by app, on the computer that calls it (`TreeService`'s `mcpPerApp`). */
     perApp?: (call: { tool: string; device: string; session: string; level: Level }) => boolean;
     /** The host's listing of its local servers, tools as they are (lane A's `PluginMcp.listing`): the ones ticked
@@ -121,6 +129,8 @@ export interface ComputerNodeOptions {
   /** Lane H's sync for the bots' memories (`home/memory/`, kept on every computer that runs the core): told of each
    *  change here once it is on disk, so it reaches the other computers now, or when they are back. */
   memoryChanged?: (bot: string, rel: string) => void;
+  /** The person's phones that serve their MOSS folder, and the way to them. Read at each call. */
+  phones?: { list(): readonly TreePhone[]; link: Pick<PhoneLink, "ask"> };
   /** The terminal panel's shells here (R4): how a shell starts, and the card for a paste of several lines. */
   terminals?: { launch?: ShellLauncher; confirmPaste?: (text: string, terminalId: string, signal?: AbortSignal) => Promise<boolean> };
   /** This computer's lease (lane H): its fencing token goes on every act this computer asks of another, and every act
@@ -174,6 +184,8 @@ export interface ComputerNode {
   /** Whether that computer lists the tool as one that asks the person itself, app by app (approvals/app-access.ts). */
   mcpAsksPerApp(computer: string, server: string, tool: string): boolean;
   mcpRemoteServers(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, o?: { raw?: boolean }): BotMcpServer[];
+  /** The tools of a server that `computer` runs, with the pages they name (MCP Apps), whoever may call them. */
+  mcpUiTools(computer: string, server: string): { name: string; ui?: ToolUi }[];
   /** Mirror: installs a local server on other computers, with the user's answer for each. */
   mirror(server: string, config: unknown, computers: readonly string[], session?: string): ReturnType<typeof mirror>;
   /** Settles once the tree folder is made (at once without `treeRoot`). */
@@ -380,6 +392,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     os,
     level: () => registry.self().level,
     ...(o.peerEditRoots ? { peerEditRoots: o.peerEditRoots } : {}),
+    ...(o.opensOn ? { opensOn: o.opensOn } : {}),
     watches: new FolderWatches(),
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     ...(o.memoryChanged ? { memoryChanged: o.memoryChanged } : {}),
@@ -399,7 +412,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     bulk,
     transport: o.transport, holder, clock: o.clock, level: () => registry.self().level, mayCall,
     ...(o.answers ? { answers: o.answers } : {}), ...(o.executor ? { tools: o.executor } : {}),
-    ...(o.reviewer ? { reviewer: o.reviewer } : {}),
+    ...(o.reviewer ? { reviewer: o.reviewer } : {}), ...(o.personReads ? { personReads: o.personReads } : {}),
     ...(o.mcp ? { mcp: (call: Parameters<McpRouter["serveHere"]>[0]) => mcpRouter!.serveHere(call) } : {}),
     ...(o.mcp?.setting ? { mcpSetting: o.mcp.setting } : {}),
     ...(o.mcp?.perApp ? { mcpPerApp: o.mcp.perApp } : {}),
@@ -417,14 +430,36 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.answers ? { answers: o.answers } : {}), ...(fence ? { fence } : {}),
   });
   const remotes = new Map<string, RemoteHolder>();
+  // The person's phones that serve their MOSS folder (`tree/phone-holder.ts`).
+  const phoneNamed = (name: string): TreePhone | undefined => {
+    const low = name.toLowerCase();
+    return o.phones?.list().find((p) => p.name.toLowerCase() === low || p.alias?.toLowerCase() === low);
+  };
+  const phoneHolders = new Map<string, PhoneHolder>();
+  const phoneHolder = (name: string): PhoneHolder | undefined => {
+    const phone = registry.get(name) === undefined ? phoneNamed(name) : undefined;
+    if (phone === undefined || o.phones === undefined) return undefined;
+    let h = phoneHolders.get(phone.device);
+    if (h === undefined) {
+      const { device, name: first } = phone;
+      phoneHolders.set(device, (h = new PhoneHolder({
+        link: o.phones.link, name: () => o.phones!.list().find((p) => p.device === device)?.name ?? first, level: () => registry.self().level,
+        now: () => o.clock.now(), userHome: o.home, ...(o.personReads ? { personReads: o.personReads } : {}), ...(o.answers ? { answers: o.answers } : {}),
+        ...(o.reviewer ? { reviewer: (c) => reviewerFor(o.reviewer!, askedParam(o.asked, c.as))(c) } : {}), ...(o.askUser ? { ask: o.askUser } : {}),
+      })));
+    }
+    return h;
+  };
   const holderFor = (name: string): Holder => {
     const c = registry.get(name);
+    const phone = c === undefined ? phoneHolder(name) : undefined;
+    if (phone !== undefined) return phone;
     if (!c) throw new ContractError("not_found", `no environment ${name}`);
     if (c.name === registry.self().name) return holder;
     let r = remotes.get(c.device);
     if (!r) {
       const device = c.device;
-      r = new RemoteHolder({ transport: o.transport, device, computer: () => registry.byDevice(device)?.name ?? device, ...(o.askUser ? { ask: o.askUser } : {}), ...(fence ? { fence } : {}) });
+      r = new RemoteHolder({ transport: o.transport, device, computer: () => registry.byDevice(device)?.name ?? device, ...(o.askUser ? { ask: o.askUser } : {}), ...(o.asked ? { asked: o.asked } : {}), ...(fence ? { fence } : {}) });
       remotes.set(device, r);
     }
     return r;
@@ -432,15 +467,44 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   const directory = peers.directory();
   const where = (name: string) => {
     const c = registry.get(name);
+    const phone = c === undefined ? phoneNamed(name) : undefined;
+    if (phone !== undefined) return { computer: phone.name, device: phone.device };
     if (!c) throw new ContractError("not_found", `no environment ${name}`);
     return { computer: c.name, device: c.name === registry.self().name ? null : c.device };
   };
   // The direct path (edit J8, review S1): this computer as the destination or the source of a move or copy.
-  const xfer = serveTransfer({ transport: o.transport, holder, mayCall, bulk, deviceFor: (path) => where(tree.computersFor([path])[0]!), ...(fence ? { fence } : {}) });
+  // A copy or a move from a phone, by its own params while it is under way: what stands for the link to it.
+  const sending = new WeakMap<ReceiveParams, Pick<Link, "openStream" | "request">>();
+  const xfer = serveTransfer({ transport: o.transport, holder, mayCall, bulk, sourceOf: (p) => sending.get(p), deviceFor: (path) => where(tree.computersFor([path])[0]!), ...(fence ? { fence } : {}) });
+  /** A copy or a move with a phone at one end. This computer's end is judged as any session's call here (`TreeTools`' transfer, and each
+   *  file as it lands); the phone's end here too, once for the whole, with one card. */
+  const phoneTransfer = async (t: { from: string; to: string; move: boolean; source: string; destination: string; call: HolderCall; fromPhone: PhoneHolder | undefined; toPhone: PhoneHolder | undefined; session: string | undefined }): Promise<TransferResult> => {
+    const self = registry.self().name, other = t.fromPhone === undefined ? t.source : t.toPhone === undefined ? t.destination : self;
+    if (other !== self && (t.toPhone === undefined || t.move)) {
+      throw new ContractError("refused", `${t.toPhone === undefined ? `${t.from} goes to ${other}` : `${t.from} moves to ${t.destination}`} in two steps: ${t.toPhone === undefined ? "copy" : "move"} it to home/${self}/… first, then on from there`);
+    }
+    const judge = t.toPhone ?? t.fromPhone!;
+    const run = async (): Promise<TransferResult> => {
+      if (t.toPhone !== undefined) {
+        const source = t.fromPhone !== undefined ? await t.fromPhone.source(t.from, t.call) : other === self ? await sourceHere(holder, t.call, t.from, t.move) : await sourceThere(holderFor(other), t.from, t.call);
+        return t.toPhone.receive(source, t.to, t.from, t.move, t.call);
+      }
+      const p: ReceiveParams = { from: t.from, to: t.to, move: t.move, level: t.call.level ?? registry.self().level, ...(t.session === undefined ? {} : { session: t.session }) };
+      sending.set(p, t.fromPhone!.sendingLink(t.call));
+      return xfer.receiveHere(p, t.call.as, t.call.here);
+    };
+    // Taking a copy from the phone only reads there.
+    if (t.toPhone === undefined && !t.move) return run();
+    return judge.judged(t.call, transferChange(t.move, t.from, t.to, t.source, t.destination), t.move ? "move" : "edit", run);
+  };
   const tree: CoreTree = new CoreTree({
-    directory, holder: holderFor, botComputer: (bot) => peers.botComputer(bot),
-    transfer: ({ from, to, move, source, destination, call }) => {
+    directory, holder: holderFor, botComputer: (bot) => peers.botComputer(bot), phone: phoneNamed,
+    transfer: async ({ from, to, move, source, destination, call }) => {
       const session = call.as.kind === "session" || call.as.kind === "peer" ? call.as.sessionId : undefined;
+      const fromPhone = phoneHolder(source), toPhone = phoneHolder(destination);
+      if (fromPhone !== undefined || toPhone !== undefined) {
+        return phoneTransfer({ from, to, move, source, destination, call, fromPhone, toPhone, session });
+      }
       // R1: asks the user up front for each holder whose level needs their answer, then sends the call once.
       return transferAsking({
         ...(fence ? { fence } : {}),
@@ -451,7 +515,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
           ...(session === undefined ? {} : { session }),
           ...(call.answer ? { answer: call.answer } : {}),
         },
-        ...(o.askUser ? { ask: o.askUser } : {}),
+        ...(o.askUser ? { ask: o.askUser } : {}), ...(o.asked ? { asked: o.asked } : {}),
         ...(call.here === undefined ? {} : { here: call.here }),
         expectSource: xfer.expectSource,
       });
@@ -462,7 +526,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     tree, directory, transport: o.transport,
     deviceOf: (name) => registry.get(name)?.device,
     ...(o.executor ? { local: { holder, executor: o.executor } } : {}),
-    ...(o.askUser ? { ask: o.askUser } : {}),
+    ...(o.askUser ? { ask: o.askUser } : {}), ...(o.asked ? { asked: o.asked } : {}),
   });
   const mcpRouter: McpRouter | undefined = o.mcp
     ? new McpRouter({
@@ -483,7 +547,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
         return l === undefined ? o.mcp!.fields(server, session, tool) : placementFields(remotePlacement(server), l.tools).fields;
       },
       call: o.mcp.call, scratch: o.mcp.scratch, ...(o.mcp.peerFiles ? { peerFiles: o.mcp.peerFiles } : {}),
-      ...(o.askUser ? { ask: o.askUser } : {}),
+      ...(o.askUser ? { ask: o.askUser } : {}), ...(o.asked ? { asked: o.asked } : {}),
     })
     : undefined;
   const terminals = new TerminalRouter({
@@ -553,6 +617,10 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     mcpComputers,
     mcpTicks,
     mcpRemoteServers,
+    mcpUiTools: (computer, server) => {
+      const device = registry.get(computer)?.device;
+      return device === undefined ? [] : (remoteMcp?.toolsOn(device, server) ?? []).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { ui: t.ui }) }));
+    },
     mcpAsksPerApp: (computer, server, tool) => {
       const device = registry.get(computer)?.device;
       return device !== undefined && remoteMcp?.asksPerApp(device, server, tool) === true;

@@ -49,12 +49,15 @@ export const KEEP: RegExp[] = [
   // pair: the app's connection to the engine
   kp(String.raw`pair: (?:main\.handOver at suspend: (?:ok|no)|ignored a (?:ui_settings_changed|card_requested|card_placed) event that isn't one|the daemon's UI settings aren't valid; the defaults apply|an empty UI list while a shell is showing; keeping it until it lasts|no plugin has UI yet; asking again in ${N} ms|connected after the window said MOSS can't start|the daemon went away without saying so|no daemon for ${N} s: the window says MOSS can't start; still trying|registered the daemon's login item: ${OKFAIL}|this app \(release ${V}\) is behind the engine \(${V}\); it updates to ${V} before it connects|this app is ahead of the engine \(${V}\); only the release door is open|the daemon doesn't serve [\w.]{1,60} yet; the app runs without it and asks again)`),
   kp(String.raw`updater: the daemon was still answering after ${N} ms; installing anyway`),
+  // The app's end waited for answers to its own pages (leaving.ts).
+  kp(String.raw`leaving: ${N} answer\(s\) to the app's pages were still going out; (?:stopped|${N} still are) after ${N} ms`),
   // The shared release code (packages/app-release: release.ts, updater.ts, engine-launch.ts) logs through the same `log`.
   kp(String.raw`updater: (?:installing ${V}(?: now the daemon is idle| at the user's Quit)?|the daemon can't be asked whether it is idle; the update waits|the daemon refused the update's exit; ${V} waits for the next idle moment|no GitHub publish settings in app-update\.yml; this build doesn't update itself)`),
+  kp(String.raw`updater: (?:${V} waits for the person: this computer is in use|the person pressed to install ${V}|the person kept the app open; the update waits)`),
   // The test twin's feed seam (packages/app-release/src/test-feed.ts and its call in index.ts; a test-marked build's only, folded out of a
   // real one): the seam's marker as one word (not spelled out here: a real build carries none of the seam, scripts/release/feed-guard.ts),
   // the try's loopback feed, a version, a fixed reason.
-  kp(String.raw`updater: moss-test-${W}: (?:the try's feed http://127\.0\.0\.1:${N}/(?:[\w-]{1,40}/){0,3}, checked with the try's key|${V} downloaded and checked|not taken \(the (?:feed address isn't http://127\.0\.0\.1:<port>/|key isn't an Ed25519 public key in base64)\))`),
+  kp(String.raw`updater: moss-test-${W}: (?:the try's feed http://127\.0\.0\.1:${N}/(?:[\w-]{1,40}/){0,3}, checked with the try's key|${V} downloaded and checked|nothing is installed; the app ends here|not taken \(the (?:feed address isn't http://127\.0\.0\.1:<port>/|key isn't an Ed25519 public key in base64)\))`),
   kp(String.raw`release: (?:the engine wasn't put under the home; this app starts its own copy|the engine starts from the home's copy \(release ${V}(?:, the login item re-registered from it)?\)|the update downloaded but did not start installing; checking again later|the update waits: a panel holds work that isn't saved and the person kept the app open|no engine answers after the switch; starting it through the OS|no notice|notice [a-z-]{1,30}(?: \([a-z-]{1,30}\))?|a test build's stand-in update installs here \(nothing is installed\)|the login item was not re-registered from the home's engine \(exit \S{1,8}\)|asked the OS to start the new engine \(${OKFAIL}\)|the engine has no login item; registered it so the new engine starts under supervise \(${OKFAIL}\))`),
   // windows, audio, the test seams
   kp(String.raw`window: (?:the test's size ${N}x${N}|the test's size let go|the test seam (?:says the main window is (?:in front|not in front)|closes the main window|opens the main window)|a drag began \(window at ${SN}, ${SN}; cursor at (?:${SN}|\?), (?:${SN}|\?)\)|a drag ended with the window where it began \(${SN}, ${SN}\)|the test seam moves the main window to \(${SN}, ${SN}\)|moved by its title area, from \(${SN}, ${SN}\) to \(${SN}, ${SN}\)|shown invisible while headless \(the sealed smoke's input routing: opacity 0, ignores the mouse\))`),
@@ -105,12 +108,13 @@ export const KEEP: RegExp[] = [
   kp(String.raw`layers: ${REF} \(${REF}\): its client changed, but it holds unsaved work; it keeps its document until it lets go`),
   kp(String.raw`layers: ${REF} holds unsaved work or an open dialog: ${REF} is placed once it lets go`),
   kp(String.raw`layers: ${REF} loaded again, but hasn't drawn all it shows after ${N} s: it takes the window all the same`),
+  kp(String.raw`notify: a click goes to MOSS(?: Code)?(?:, what it was about is gone)?`),
   kp(String.raw`test: quit seam asks for a Quit \((?:cancel|quit)\)`),
   // main's own question before "Fully automatic", answered by a test's file: a session's only (an environment's names it)
   kp(String.raw`test: main asked Set this session to Fully automatic\?`),
   kp(String.raw`quit \([a-z-]{1,16}\): unsaved work in ${N} panel\(s\), (?:kept open|quit anyway)`),
   // The unsaved-work report to the engine (unsaved-report.ts): fixed words, never a count of files or a name.
-  kp(String.raw`unsaved: (?:the engine does not take the report; not sent on this connection|the report did not reach the engine; trying again|the engine could not be told nothing is held)`),
+  kp(String.raw`unsaved: (?:the engine does not take the report; not sent on this connection|the report did not reach the engine; trying again|the engine could not be told (?:nothing is held|that the private chats are closed))`),
   kp(String.raw`layers: ${REF} \(${REF}\) reported a height of -?${N}`),
   kp(String.raw`layers: ${REF} \(${REF}\) already holds ${N} parts, the most it may: a [a-z-]{1,24} instance of it gets no part placed and shows its fallback`),
   kp(String.raw`layers: refused ${REF}: its layer is ${REF}, not ${REF}`),
@@ -221,6 +225,8 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^card: \S+ .*/, "card: a card (text not kept)"],
   [/^router: \S+ placed ([a-z-]{1,16})\b.*/, "router: a card was placed ($1)"],
   [/^notify: closed\b.*/, "notify: closed"],
+  [/^notify: a click opened nothing: .*/, "notify: a click opened nothing"],
+  [/^test: notification \S+ (pressed|isn't there)$/, "test: a notification $1"],
   [/^notify: (a headless run shows no notification|this desktop has no notifications) \(.*\)$/, "notify: $1"],
   [/^browser: the tab events refused \(.*\); the host's state only$/, "browser: the tab events refused; the host's state only"],
   [/^browser: (shutdown|start|[\w.-]{1,40}) failed: .*/, "browser: $1 failed"],

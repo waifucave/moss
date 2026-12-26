@@ -160,4 +160,33 @@ describe("the diff entry", () => {
     await act(() => settle());
     expect(screen.getByRole("status").textContent).toContain("needs the conversation.read capability");
   });
+
+  test("a read that takes its time says so after a moment, and the changes take its place", async () => {
+    let give: (v: unknown) => void = () => undefined;
+    const core = fakeCore({ "session.diff": () => new Promise((r) => { give = r; }) });
+    render(
+      <TestLayer runtime={runtimeWith({ core: () => core })}>
+        <DiffEntry props={{ session: "code-1" }} />
+      </TestLayer>,
+    );
+    await act(() => settle());
+    expect(screen.queryByText("Reading the changes")).toBeNull();
+    expect(await screen.findByText("Reading the changes", undefined, { timeout: 2_000 })).toBeTruthy();
+    await act(async () => { give({ base: "main", target: "", targets: [], files: [] }); await settle(); });
+    expect(screen.queryByText("Reading the changes")).toBeNull();
+    expect(screen.getByText("No changes")).toBeTruthy();
+  });
+
+  test("a read that ran out of time is asked for once more; after that it says so in plain words", async () => {
+    let asked = 0;
+    const core = fakeCore({ "session.diff": () => { asked++; throw new Error("session.diff took longer than 30000 ms"); } });
+    render(
+      <TestLayer runtime={runtimeWith({ core: () => core })}>
+        <DiffEntry props={{ session: "code-1" }} />
+      </TestLayer>,
+    );
+    await act(() => settle());
+    expect(asked).toBe(2);
+    expect(screen.getByRole("status").textContent).toBe("The changes couldn't be read: it took too long");
+  });
 });

@@ -39,7 +39,7 @@ final class MOSSCodeAudits: XCTestCase {
             // The card over the list is put away as a person does.
             if was.card {
                 app.descendants(matching: .any)["start-card"].buttons["Close"].firstMatch.tap()
-                AuditRunner.settle(app, name: "list", size: size)
+                try AuditRunner.stand(app, name: "list", size: size)
                 here = try self.inSight(app)
                 return true
             }
@@ -51,7 +51,7 @@ final class MOSSCodeAudits: XCTestCase {
             for _ in 0..<10 {
                 corner.withOffset(CGVector(dx: x, dy: from.open.upperBound - 8))
                     .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: x, dy: (from.open.lowerBound + from.open.upperBound) / 2 - 8)), withVelocity: .slow, thenHoldForDuration: 0.3)
-                AuditRunner.settle(app, name: "list", size: size)
+                try AuditRunner.stand(app, name: "list", size: size)
                 let now = try self.inSight(app), moved = now.places != from.places
                 all.formUnion(now.all)
                 if !now.clear.subtracting(clear).isEmpty || !now.ends.subtracting(ends).isEmpty || !now.tops.subtracting(tops).isEmpty { here = now; return true }

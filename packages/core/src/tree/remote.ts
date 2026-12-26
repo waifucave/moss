@@ -5,7 +5,7 @@
 //
 // A computer that is off answers `computer_offline` at once: the link fails a request fast when no path reaches the
 // peer, and a request in flight when the link drops fails the same way, never after a hang.
-import type { FileStat, TreeWalkEntry } from "@waifucave/moss-protocol";
+import { ASKED_MAX, type Caller, type FileStat, type TreeWalkEntry } from "@waifucave/moss-protocol";
 import { fenceParam, type ActFence } from "./fencing";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkPriority, LinkTransport } from "../contracts/link-transport";
@@ -21,6 +21,9 @@ export interface TreeChangedNotice {
   resync?: boolean;
 }
 
+/** Who is asked when the holder needs the person's answer for a read (`RemoteHolder.#call`): a session's own read; nobody for a mount's request, which a kernel waits on. */
+const readAsk = (call: HolderCall): AskContext | undefined => (call.noCard === true || call.as.kind !== "session" ? undefined : askContextOf(call));
+
 /** What travels with every call: whose session it is for, and for a change, the level and the answer. */
 export function viaPeer(call: HolderCall): { session?: string; level?: HolderCall["level"]; answer?: HolderCall["answer"]; grant?: string } {
   const as = call.as;
@@ -31,6 +34,16 @@ export function viaPeer(call: HolderCall): { session?: string; level?: HolderCal
     ...(call.answer === undefined ? {} : { answer: call.answer }),
     ...(call.grant === undefined ? {} : { grant: call.grant }),
   };
+}
+
+/** What a session's running turn was asked, for a reviewer (`whatWasAsked`). */
+export type AskedOf = (session: string) => string | undefined;
+
+/** `asked` as a call to another environment carries it, for a session's own. */
+export function askedParam(asked: AskedOf | undefined, as: Caller): { asked?: string } {
+  let words: string | undefined;
+  try { words = as.kind === "session" ? asked?.(as.sessionId) : undefined; } catch { /* the call goes without it */ }
+  return words === undefined || words === "" ? {} : { asked: words.slice(0, ASKED_MAX).toWellFormed() };
 }
 
 /** A link failure as the tree's: a peer that can't be reached is a computer that is offline. A call too large for one
@@ -79,8 +92,10 @@ export class RemoteHolder implements Holder {
   /** `computer` names the holder in errors (it may be renamed while this object lives). `ask` shows the user the
    *  holder's card when its level needs their answer (R1). */
   readonly #fence: ActFence | undefined;
-  constructor(opts: { transport: LinkTransport; device: string; computer: () => string; ask?: AnswerAsker; fence?: ActFence }) {
+  readonly #asked: AskedOf | undefined;
+  constructor(opts: { transport: LinkTransport; device: string; computer: () => string; ask?: AnswerAsker; fence?: ActFence; asked?: AskedOf }) {
     this.#fence = opts.fence;
+    this.#asked = opts.asked;
     this.#transport = opts.transport;
     this.#device = opts.device;
     this.#computer = opts.computer;
@@ -167,14 +182,16 @@ export class RemoteHolder implements Holder {
     });
   }
 
-  /** `ask`: a change's caller, for the card when the holder needs the user's answer; reads and watches never ask. */
+  /** `ask`: the caller, for the card when the holder needs the user's answer: a change's, or a session's read, listing or search (the holder asks for one of a
+   *  place that keeps keys, where the level has no sandbox). A watch, a stat and a mount's own request never ask. */
   async #call<R>(method: string, params: Record<string, unknown>, priority: LinkPriority = "control", ask?: AskContext): Promise<R> {
     const asker = params.answer === undefined && ask !== undefined ? this.#ask : undefined;
     return withAnswer(asker, ask ?? { as: { kind: "core" } }, async (answer) => {
       try {
         const link = await this.#transport.connect(this.#device);
         // This computer's fencing token goes with every call (`fencing.ts`).
-        const sent = { ...params, ...fenceParam(this.#fence) };
+        // And what was asked, with a call the reviewer there may read: the ones the person could be asked about.
+        const sent = { ...params, ...(ask === undefined ? {} : askedParam(this.#asked, ask.as)), ...fenceParam(this.#fence) };
         return await link.request<R>(method, answer ? { ...sent, answer } : sent, { priority });
       } catch (e) {
         throw offlineAs(this.#computer(), e);
@@ -202,7 +219,7 @@ export class RemoteHolder implements Holder {
       ...(call.encoding === undefined ? {} : { encoding: call.encoding }),
       ...(call.offset === undefined ? {} : { offset: call.offset }),
       ...(call.length === undefined ? {} : { length: call.length }),
-    }, "files");
+    }, "files", readAsk(call));
     if (!call.noFollow) return r;
     this.#confirmsNoFollow(r, path);
     const { noFollow: _n, ...data } = r;
@@ -269,7 +286,7 @@ export class RemoteHolder implements Holder {
   }
 
   async list(path: string, call: HolderCall): Promise<FileStat[]> {
-    return (await this.#call<{ entries: FileStat[] }>("tree.list", { ...viaPeer(call), path })).entries;
+    return (await this.#call<{ entries: FileStat[] }>("tree.list", { ...viaPeer(call), path }, "control", readAsk(call))).entries;
   }
 
   async remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void> {
@@ -289,7 +306,7 @@ export class RemoteHolder implements Holder {
   }
 
   async glob(pattern: string, call: HolderCall & { cwd: string; limit?: number }): Promise<{ paths: string[]; truncated: boolean }> {
-    return this.#call("tree.glob", { ...viaPeer(call), pattern, cwd: call.cwd, ...(call.limit === undefined ? {} : { limit: call.limit }) });
+    return this.#call("tree.glob", { ...viaPeer(call), pattern, cwd: call.cwd, ...(call.limit === undefined ? {} : { limit: call.limit }) }, "control", readAsk(call));
   }
 
   async grep(pattern: string, call: HolderCall & { cwd: string; glob?: string; ignoreCase?: boolean; limit?: number }): Promise<{ matches: { path: string; line: number; text: string }[]; truncated: boolean }> {
@@ -298,6 +315,6 @@ export class RemoteHolder implements Holder {
       ...(call.glob === undefined ? {} : { glob: call.glob }),
       ...(call.ignoreCase === undefined ? {} : { ignoreCase: call.ignoreCase }),
       ...(call.limit === undefined ? {} : { limit: call.limit }),
-    });
+    }, "control", readAsk(call));
   }
 }

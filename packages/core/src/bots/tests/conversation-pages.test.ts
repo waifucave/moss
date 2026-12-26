@@ -47,4 +47,36 @@ describe("bot.conversation's pages", () => {
     expect(ms / pages).toBeLessThan(50);
     await b.shutdown();
   });
+
+  test("a turn of 600 calls behind the last message: a phone's page holds the messages before them, everybody else's is the log as it is", { timeout: 60_000 }, async () => {
+    const b = await boot({ home: tempDir(), clock: new FakeClock(), plugins: [], botSource: "records", modelOffer: () => "offered" });
+    const all = b.side.methods({ localDevice: "studio0000000000000" });
+    type Page = { events: { seq: number; type: string; text?: string }[]; hasMore: boolean };
+    const call = (caller: Caller, params: unknown) => all["bot.conversation"]!(params, { caller } as never) as Promise<Page>;
+    const words = (p: Page): (string | undefined)[] => p.events.filter((e) => e.type === "assistant_message").map((e) => e.text);
+    await all["bot.create"]!({ name: "Chronicle" }, { caller: USER } as never);
+    for (let i = 1; i <= 20; i++) b.host.recordCore("b_chronicle", { type: "assistant_message", threadId: "b_chronicle", text: `m${i}` });
+    // (Each record is written durably, so it is the calls of one long turn here; 5,000 rows are read in sessions/tests/conversation-page.test.ts.)
+    for (let i = 0; i < 600; i++) {
+      b.host.recordCore("b_chronicle", { type: "tool_call", threadId: "b_chronicle", callId: `c${i}`, name: "computer", argsJson: "{}" });
+      b.host.recordCore("b_chronicle", { type: "tool_result", threadId: "b_chronicle", callId: `c${i}`, output: "the screen as it is now ".repeat(80), isError: false });
+    }
+    await b.host.settled("b_chronicle");
+    const phone: Caller = { kind: "user", client: "ios", device: "phone000000000000000" };
+    const times: number[] = [];
+    let page!: Page;
+    for (let i = 0; i < 5; i++) { const t = performance.now(); page = await call(phone, { id: "chronicle", limit: 60 }); times.push(performance.now() - t); }
+    console.log(`a phone's page past 1,200 rows of work: ${times.map((t) => t.toFixed(1)).join(", ")} ms, ${JSON.stringify(page).length} bytes`);
+    expect(words(page)).toEqual(Array.from({ length: 12 }, (_, i) => `m${i + 9}`));
+    expect(page.hasMore).toBe(true);
+    expect(times.sort((x, y) => x - y)[2]!).toBeLessThan(500);
+    // The rest, before the first message of that page, as an installed phone asks for it.
+    expect(words(await call(phone, { id: "chronicle", limit: 60, before: page.events[0]!.seq }))).toEqual(Array.from({ length: 8 }, (_, i) => `m${i + 1}`));
+    // The window, the terminal, a plugin's layer: the newest events, whatever they are.
+    for (const caller of [USER, { kind: "user", client: "cli" }] as Caller[]) {
+      const p = await call(caller, { id: "chronicle", limit: 60 });
+      expect(p.events.map((e) => e.type)).toEqual(Array.from({ length: 60 }, (_, i) => (i % 2 === 0 ? "tool_call" : "tool_result")));
+    }
+    await b.shutdown();
+  });
 });

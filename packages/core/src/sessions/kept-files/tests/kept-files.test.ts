@@ -1,5 +1,6 @@
 // The library's kept files over several environments, each with a home of its own on this disk; the link between them is a call.
 import { afterEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -190,8 +191,25 @@ test("one that is damaged and deleted by the person is counted no more", async (
   laptop.handOn();
   await until(async () => (await studio.waiting())[0]?.damaged === 1);
   await studio.remove([bad]);
-  await until(async () => (await studio.waiting()).length === 0);
-  expect(g.contents("Laptop")).toBe(0);
+  // (The count goes with the record, the content a moment after it.)
+  await until(async () => (await studio.waiting()).length === 0 && g.contents("Laptop") === 0);
+});
+
+test("a content that was let go of and is still there is gone at the next start; one the record doesn't know stays", async () => {
+  const g = group(["Studio"]), studio = g.engines.get("Studio")!;
+  const gone = id(await studio.take({ from: { path: g.file("a.txt", "deleted") }, name: "a.txt", by: "person" }));
+  const twice = id(await studio.take({ from: { path: g.file("b.txt", "sent twice") }, name: "b.txt", by: "person" }));
+  const again = id(await studio.take({ from: { path: g.file("b.txt", "sent twice") }, name: "again.txt", by: "person" }));
+  await studio.remove([gone, twice]);
+  await g.stop("Studio");
+  // The engine ended before the first one's content went, and one is there that no line of the record names.
+  const place = (words: string) => { const sha = createHash("sha256").update(words).digest("hex"); return join(g.home("Studio"), "library", "files", sha.slice(0, 2), sha); };
+  expect(["deleted", "sent twice"].map((words) => existsSync(place(words)))).toEqual([false, true]);
+  for (const words of ["deleted", "of nobody's"]) { mkdirSync(join(place(words), ".."), { recursive: true }); writeFileSync(place(words), words); }
+  const next = g.start("Studio");
+  expect((await next.list()).files.map((f) => f.id)).toEqual([again]);
+  expect(["deleted", "sent twice", "of nobody's"].map((words) => existsSync(place(words)))).toEqual([false, true, true]);
+  expect(await text(next, again)).toBe("sent twice");
 });
 
 test("a disk that refuses the write on the main environment: each try waits longer than the one before, and the files go over once it takes them", async () => {

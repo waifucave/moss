@@ -20,6 +20,7 @@ import type { ChildProcess } from "node:child_process";
 import { instructionsEditRule, LEVELS, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
+import { barProblem, edgeProblem } from "./bar-look";
 import type { MossClient } from "./client";
 import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
@@ -35,6 +36,7 @@ export const MOSS_INSTRUCTIONS_STEP = "MOSS's Settings: MOSS's instructions show
 export const MOSS_MAKE_STEP = "MOSS: a bot made from the list's + (the person's bot.create, on a model chosen there from the ones the person has set up) opens on its own conversation and answers; that bot's MakeBot raises the person's OK card in MOSS naming the maker, and once pressed the new bot is listed, made by it";
 export const MOSS_EDITOR_STEP = "MOSS's Settings, a bot's own page (the bot editor, MOSS Code's old rows 14 and 15): its name, model and instructions edited there are kept: the engine's record has them, the list shows the new name, and the page opened again shows all three";
 export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its words and a row for each option, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list while her face asks above her name; it is still shown when the window's page is opened again; a press on an option answers it (session.answer, the person's own press), shows on the question itself and reaches her as the person's own message that starts a turn, and \"Needs you\" goes; a second question answered in the person's own words in the message box closes in its place, reaches her as their message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
+export const MOSS_QUESTION_KEPT_STEP = "MOSS: a bot's questions half answered: two choices picked and own words in the message box, another bot opened and this one again, and they stand; Send gives the bot exactly those; a question answered from elsewhere meanwhile stands answered, with nothing left of what was begun, there or in the next question";
 export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
@@ -45,13 +47,13 @@ export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory f
 export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) tells her it failed and why as a notification she writes up in her conversation, with no raw result drawn";
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
 export const MOSS_SET_UP_STEP = "MOSS: her bot proposes a service the person sets up by hand (Suggest): a small card asks \"Set up Google?\"; a press on Set up opens Google's own page in MOSS's Settings, with its steps, its two fields and Turn on, and turns nothing on";
-export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
+export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window, looks at another app, finds the boxes as they left them and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
 export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through neither the strip of bots nor the conversation, in light and dark, each on its own solid ground; what scrolls under the conversation's head goes soft towards the window's edge and can't be read there, light and dark; the first message and the newest keep clear of the head; where the window has none, the strip is the same solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -157,6 +159,8 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_SET_UP_STEP, () => setUpRow(s));
     await row(MOSS_INSTRUCTIONS_STEP, () => instructionsRow(s));
     await row(MOSS_MAKE_STEP, () => makeRow(s));
+    // After it: a second bot to go to.
+    await row(MOSS_QUESTION_KEPT_STEP, () => questionKeptRow(s));
     await row(MOSS_EDITOR_STEP, () => editorRow(s));
     await row(MOSS_TRY_AGAIN_STEP, () => tryAgainRow(s));
     await row(MOSS_ARCHIVE_STEP, () => archiveRow(s));
@@ -366,12 +370,34 @@ export class MossWindow {
       p.scrollTop += (fr.top + y) - (pr.top + pr.height / 2);
       return true;
     })(${JSON.stringify(cardId)}, ${at.y})`);
-    await sleep(400);
-    const now = await this.x.until(`the card ${cardId}'s box ${boxId}`, 15_000, () => this.cdp.centerOf(doc.session, sel), 250);
+    // Pressed once the card stands at its own height (`data-card-painted`: drawn, and as tall as its page said; the page has that height too) and the box
+    // holds still. The box's own place says nothing of the first: in the small frame a card starts in it held still for most of a second, scrolled
+    // to the middle, then the frame grew and the line above it was where the box had been (run 51835858287).
+    const pageHigh = () => this.cdp.evaluate(doc.session, "window.innerHeight").catch(() => undefined) as Promise<number | undefined>;
+    let last: { x: number; y: number; high: number } | undefined, same = 0, why = "nothing read";
+    const now = await this.x.until(`the card ${cardId} at its own height and its box ${boxId} holding still`, 15_000, async () => {
+      const frame = await this.eval<{ painted: boolean; high: number } | null>(`(() => { const c = document.querySelector('[data-card=${JSON.stringify(cardId)}]'), f = c?.querySelector('iframe[data-card-frame]'); return f ? { painted: c.hasAttribute('data-card-painted'), high: f.clientHeight } : null; })()`);
+      const high = await pageHigh(), c = await this.cdp.centerOf(doc.session, sel);
+      why = `frame ${JSON.stringify(frame)}, its page ${high} high, the box at ${JSON.stringify(c)}`;
+      if (c === undefined || frame === null || !frame.painted || high === undefined || Math.abs(high - frame.high) > 1) { last = undefined; same = 0; return undefined; }
+      same = last !== undefined && last.high === high && Math.abs(c.x - last.x) < 1 && Math.abs(c.y - last.y) < 1 ? same + 1 : 0;
+      last = { x: c.x, y: c.y, high };
+      return same >= 3 ? last : undefined;
+    }, 200).catch((err: unknown) => this.x.fail(`${this.x.why(err)} (${why})`));
+    // One click, and what it reached: a box that took the click and stayed ticked is MOSS's fault, a click that reached something else says what.
+    await this.cdp.evaluate(doc.session, "void (window.__reached = undefined, document.addEventListener('click', (e) => { const t = e.target, i = t.closest?.('label')?.querySelector('input'); window.__reached ??= i ? i.dataset.id : t.tagName.toLowerCase() + ' \"' + (t.textContent || '').trim().slice(0, 60) + '\"'; }, { capture: true, once: true }))");
     await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: now.x, y: now.y, button: "none", buttons: 0 }, doc.session).catch(() => undefined);
     await this.cdp.click(doc.session, now.x, now.y);
     await sleep(200);
-    return (await this.cdp.evaluate(doc.session, `document.querySelector(${JSON.stringify(sel)})?.checked ?? null`)) === true;
+    const after = (await this.cdp.evaluate(doc.session, `({ ticked: document.querySelector(${JSON.stringify(sel)})?.checked ?? null, reached: window.__reached ?? null })`)) as { ticked: boolean | null; reached: string | null };
+    if (after.reached !== boxId) this.x.fail(`the click on the box ${boxId} at ${Math.round(now.x)},${Math.round(now.y)} reached ${after.reached ?? "nothing in the card's page"} (the page was ${now.high} high when it was measured, ${await pageHigh()} now)`);
+    return after.ticked === true;
+  }
+
+  /** The card's boxes as its page draws them now, each with whether it is ticked. */
+  async boxes(cardId: string): Promise<Record<string, boolean>> {
+    const doc = await this.cardFrame(cardId);
+    return (await this.cdp.evaluate(doc.session, "Object.fromEntries([...document.querySelectorAll('.kid input')].map((i) => [i.dataset.id, i.checked]))").catch(() => ({}))) as Record<string, boolean>;
   }
 
   /** Presses the card's Approve in MOSS's window for real: the pointer comes in, the page's own gate says ready (its
@@ -547,12 +573,16 @@ async function openBot(s: UnitState, id: string, name: string): Promise<void> {
 }
 
 /** Types a message in the shown conversation's composer and presses Send, as the person does. */
+/** Sends as a person does. It went once the message box is empty; or, where a card her turn raised has already taken the box's place, once the message stands in
+ *  the conversation. */
 async function sendInMoss(s: UnitState, name: string, text: string): Promise<void> {
   await closeDialogs(s);
+  const mine = `[...document.querySelectorAll('.messages [data-bubble=user]')].filter((b) => b.textContent.includes(${JSON.stringify(text)})).length`;
+  const before = await s.w.eval<number>(mine);
   const field = `textarea[aria-label="Message ${name}"]`;
   await s.w.type(field, text);
   await s.w.click("button.send");
-  await s.w.waitFor("the composer emptied after the send", `(() => { const e = document.querySelector(${JSON.stringify(field)}); return e !== null && e.value === ""; })()`, 15_000)
+  await s.w.waitFor("the message sent", `(() => { const e = document.querySelector(${JSON.stringify(field)}); return e !== null ? e.value === "" : document.querySelector(".composer__box [data-card]") !== null && ${mine} > ${before}; })()`, 15_000)
     .catch(async () => s.x.fail(`MOSS didn't send: ${await s.w.eval<string>("document.querySelector('.composer__why')?.textContent ?? 'no reason shown'")}`));
 }
 
@@ -844,6 +874,12 @@ async function ticksRow(s: UnitState): Promise<string> {
   const before = await cardIds(s.c);
   const folder = join(s.x.root, "plugin-src", "acceptance-ticks");
   cpSync(join(import.meta.dir, "fixtures", "acceptance-ticks"), folder, { recursive: true });
+  // When the card's frame came and each height it was given, by the window's own clock.
+  await s.w.eval(`void (() => {
+    window.__heights = [];
+    const note = () => { const f = document.querySelector('iframe[data-card-frame]'); const h = f ? f.style.height : ''; if (window.__heights.at(-1)?.[1] !== h) window.__heights.push([Date.now(), h]); };
+    note(); (window.__heightsSeen = new MutationObserver(note)).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+  })()`);
   const installed = await s.c.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
   const ok = await newCard(s, before, "the pack's OK card", (k) => k.id === installed.card || k.kind === "plugin-ok", 30_000);
   const listed = (await s.c.request<{ cards: { id: string; children?: { id: string; label: string | { en: string }; checked: boolean }[] }[] }>("card.list", {})).cards.find((k) => k.id === ok.id);
@@ -864,7 +900,21 @@ async function ticksRow(s: UnitState): Promise<string> {
   if (JSON.stringify([...shown].sort()) !== JSON.stringify(want)) s.x.fail(`MOSS drew the boxes ${JSON.stringify(shown)}, not ${JSON.stringify(want)}`);
   // The person unticks the second one, then presses Approve.
   const stillTicked = await s.w.toggleBox(ok.id, `${installed.id}/beta`);
-  if (stillTicked) s.x.fail("a click on the second box left it ticked");
+  const times = await s.w.eval<[number, string][]>("(window.__heightsSeen.disconnect(), window.__heights)").catch(() => []);
+  const page = (await s.w.cdp.evaluate((await s.w.cardFrame(ok.id)).session, "({ from: Math.round(performance.timeOrigin), drawn: Math.round(performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)) })").catch(() => undefined)) as { from: number; drawn: number } | undefined;
+  if (page !== undefined) console.error(`acceptance: MOSS card with boxes: its page first drawn ${page.drawn - page.from} ms after it began; its frame's heights ${times.filter(([, h]) => h !== "").map(([at, h]) => `${h} at ${at - page.from} ms`).join(", ")}`);
+  if (stillTicked) s.x.fail("a click on the second box reached it and left it ticked");
+  // The person looks at another app and comes back: the card is drawn anew, its boxes as they left them.
+  const left = Object.fromEntries(ids.map((id) => [id, id !== `${installed.id}/beta`]));
+  writeFileSync(s.front, "back");
+  try {
+    await s.w.waitFor("the card out of MOSS's window while MOSS is behind", `!document.querySelector('iframe[data-card-frame=${JSON.stringify(ok.id)}]')`, 20_000);
+  } finally {
+    writeFileSync(s.front, "front");
+  }
+  let again: Record<string, boolean> = {};
+  await s.x.until("the three boxes drawn again", 20_000, async () => Object.keys((again = await s.w.boxes(ok.id))).length === 3 || undefined, 300);
+  if (!ids.every((id) => again[id] === left[id])) s.x.fail(`MOSS behind and in front again: the card's boxes are ${JSON.stringify(again)}, not as the person left them (${JSON.stringify(left)})`);
   await s.w.pressApprove(ok.id);
   const states = await s.x.until("the plugin and its ticked boxes running, the unticked one off", 60_000, async () => {
     const all = (await s.c.request<{ plugins: { id: string; state: string }[] }>("plugin.list", {})).plugins;
@@ -876,7 +926,7 @@ async function ticksRow(s: UnitState): Promise<string> {
     const all = (await s.c.request<{ plugins: { id: string; state: string }[] }>("plugin.list", {}).catch(() => ({ plugins: [] }))).plugins.filter((p) => p.id.startsWith(installed.id));
     return s.x.fail(`${s.x.why(err)}: the engine holds ${all.map((p) => `${p.id} ${p.state}`).join(", ") || "nothing"}`);
   });
-  return `the OK card placed ${placeWords(place)} with its three boxes drawn ticked; one unticked by a click and Approve pressed in MOSS: the engine runs ${installed.id} (${states.parent}), alpha (${states.alpha}) and gamma (${states.gamma}) and keeps beta ${states.beta}`;
+  return `the OK card placed ${placeWords(place)} with its three boxes drawn ticked; one unticked by a click, still so when MOSS came to the front again, and Approve pressed in MOSS: the engine runs ${installed.id} (${states.parent}), alpha (${states.alpha}) and gamma (${states.gamma}) and keeps beta ${states.beta}`;
 }
 
 /** Whether the model may call the tool whose name ends in `tool` in this request: it has it, and not as one held back that nothing in the conversation has loaded. */
@@ -1000,6 +1050,99 @@ async function makeRow(s: UnitState): Promise<string> {
   if (kid.madeBy.kind !== "bot" || kid.madeBy.id !== made.id) s.x.fail(`${child} says it was made by ${JSON.stringify(kid.madeBy)}, not ${made.id}`);
   await s.w.waitFor(`${child} in MOSS's list`, `!!document.querySelector(${JSON.stringify(`[data-bot-row="${kid.id}"]`)})`, 20_000);
   return `${name} made from the list's + (madeBy user), on ${picked}, its conversation opened and answered; its MakeBot raised a ${card.kind} card in MOSS naming ${name} and ${child}, pressed; ${child} listed, made by ${made.id}`;
+}
+
+/** What a person has begun on a bot's questions, while they look at another bot and the Plugins page (BotQuestionCard.tsx). */
+async function questionKeptRow(s: UnitState): Promise<string> {
+  try {
+    return await questionKeptParts(s);
+  } catch (err) {
+    // What this row left half done would go into the next ones: the words out of the box (they'd be sent with the next message), and no question open.
+    await openBot(s, "alpha", "MOSS").catch(() => undefined);
+    await s.w.eval(`(() => { const e = document.querySelector('textarea[aria-label="Message MOSS"]'); if (e) { e.focus(); e.select(); document.execCommand('delete'); } })()`).catch(() => undefined);
+    const a = await alpha(s.c), log = (await s.c.request<{ events: Record<string, unknown>[] }>("bot.conversation", { id: "alpha", limit: 400 }).catch(() => ({ events: [] }))).events;
+    for (const e of log.filter((x) => x.type === "question_asked" && !log.some((y) => y.type === "question_resolved" && y.callId === x.callId))) {
+      const q = (e.questions as { question: string }[] | undefined) ?? [];
+      await s.c.request("session.answer", { id: a.mainSession, callId: e.callId, answers: Object.fromEntries(q.map((x) => [x.question, "Never mind"])) }, 30_000).catch(() => undefined);
+    }
+    throw err;
+  }
+}
+
+async function questionKeptParts(s: UnitState): Promise<string> {
+  const a = await alpha(s.c), other = (await records(s.c)).find((b) => b.id === s.made) ?? s.x.fail("the make row made no bot to go to");
+  const PARTS = ["Search", "Orders", "Receipts"], box = `textarea[aria-label="Message MOSS"]`;
+  const events = async () => (await s.c.request<{ events: Record<string, unknown>[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
+  const quiet = (what: string) => s.w.waitFor(what, `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 150_000);
+  /** The card of the question with `mark`: how it stands, the choices picked in it, and whether one can still be pressed. */
+  const cardOf = (mark: string) => s.w.eval<{ state: string; picked: string[]; open: boolean } | null>(`(() => { const q = [...document.querySelectorAll('.messages [data-question]')].find((e) => e.textContent.includes(${JSON.stringify(mark)})); return q === undefined ? null : {
+    state: q.dataset.questionState, picked: [...q.querySelectorAll('.ask__option')].filter((o) => (o.getAttribute('aria-checked') ?? o.getAttribute('aria-pressed')) === 'true').map((o) => o.querySelector('bdi').textContent), open: q.querySelector('.ask__option:not(:disabled)') !== null }; })()`);
+  const holds = async (what: string, mark: string, state: string, picked: readonly string[]): Promise<void> => {
+    await s.x.until(what, 30_000, async () => { const c = await cardOf(mark); return c !== null && c.state === state && JSON.stringify(c.picked) === JSON.stringify(picked) && c.open === (state === "pending") ? true : undefined; }, 250)
+      .catch(async (err) => s.x.fail(`${s.x.why(err)}: the card is ${JSON.stringify(await cardOf(mark))}, not ${state} with ${JSON.stringify(picked)}`));
+  };
+  /** The bot asks which parts, and with `second` one thing more; the questions by their words, and the call. */
+  const ask = async (mark: string, second = false): Promise<{ parts: string; when: string; callId: string }> => {
+    const parts = `Which parts first for ${mark}?`, when = `And when, for ${mark}?`;
+    await quiet("her turn before it ended");
+    await sendInMoss(s, "MOSS", callText("AskUserQuestion", { questions: [
+      { question: parts, header: "Parts", multiSelect: true, options: PARTS.map((label) => ({ label, description: label })) },
+      ...(second ? [{ question: when, header: "When", multiSelect: false, options: [{ label: "Today", description: "Now" }, { label: "Tomorrow", description: "Later" }] }] : []),
+    ] }));
+    await holds("the question in her conversation, waiting", mark, "pending", []);
+    await quiet("her turn ended with the question open");
+    const asked = (await events()).find((e) => e.type === "question_asked" && JSON.stringify(e.questions).includes(mark)) ?? s.x.fail("the engine's log has no question_asked for it");
+    return { parts, when, callId: String(asked.callId) };
+  };
+  const pick = (label: string) => s.w.click(`.messages [data-question-state=pending] .ask__option`, label);
+  const end = (callId: string) => s.x.until("the question's end in the engine's log", 60_000, async () => (await events()).find((e) => e.type === "question_resolved" && e.callId === callId), 300);
+
+  await openBot(s, "alpha", "MOSS");
+  // 1. Two choices of the first question and Done, own words for the second; another bot, the Plugins page, and back; Send.
+  const one = tag("KEPT"), words = "Whenever the tide is out", first = await ask(one, true);
+  await pick("Orders");
+  await pick("Search");
+  await holds("two choices picked", one, "pending", ["Search", "Orders"]);
+  await s.w.click(".messages [data-question-state=pending] .ask__send", "Done");
+  await s.w.type(box, words);
+  await openBot(s, other.id, nameOf(other.name));
+  if (await cardOf(one) !== null) s.x.fail("the other bot's conversation shows this one's question");
+  const theirs = await s.w.eval<string>(`document.querySelector('.composer textarea')?.value ?? ''`);
+  if (theirs !== "") s.x.fail(`the other bot's message box holds "${theirs}"`);
+  await openBot(s, "alpha", "MOSS");
+  await holds("the choices as they were left, back from the other bot", one, "pending", ["Search", "Orders"]);
+  await s.w.click("[data-person]");
+  await s.w.click(".list__bottom .nav-item", "Plugins");
+  await s.w.waitFor("the Plugins page in place of the conversation", `document.querySelector(${JSON.stringify(`main.conversation[aria-label="MOSS's conversation"]`)}) === null ? 'there' : null`, 20_000);
+  await openBot(s, "alpha", "MOSS");
+  await holds("the choices as they were left, back from the Plugins page", one, "pending", ["Search", "Orders"]);
+  await s.w.waitFor("the own words in the message box again", `document.querySelector(${JSON.stringify(box)})?.value === ${JSON.stringify(words)} ? 'there' : null`, 20_000);
+  const from = s.x.fake.requests.length;
+  await s.w.click("button.send");
+  const got = await end(first.callId), want = { [first.parts]: "Search, Orders", [first.when]: words };
+  const sorted = (o: unknown) => JSON.stringify(Object.entries((o ?? {}) as Record<string, string>).sort());
+  if (got.by !== "user" || sorted(got.answers) !== sorted(want)) s.x.fail(`the engine has ${JSON.stringify(got.answers)} by ${String(got.by)}, not ${JSON.stringify(want)}`);
+  const told = await s.x.until("the bot's next request with the answers", 120_000, () => s.x.fake.requests.slice(from).find((r) => r.lastUserText.includes("My answers to your questions") && r.lastUserText.includes(one)));
+  for (const part of [`chose "Search", "Orders"`, `their own words: ${words}`]) if (!told.lastUserText.includes(part)) s.x.fail(`the bot was told ${JSON.stringify(told.lastUserText.slice(-500))}, without ${part}`);
+  await holds("the questions answered in their place", one, "answered", ["Search", "Orders"]);
+
+  // 2. Begun here, answered from another connection of the person's while the other bot is open.
+  const two = tag("KEPT"), second = await ask(two);
+  await pick("Search");
+  await pick("Receipts");
+  await holds("two other choices picked", two, "pending", ["Search", "Receipts"]);
+  await openBot(s, other.id, nameOf(other.name));
+  await s.c.request("session.answer", { id: a.mainSession, callId: second.callId, answers: { [second.parts]: "Orders" } }, 30_000);
+  await end(second.callId);
+  await openBot(s, "alpha", "MOSS");
+  await holds("the question as it was answered from elsewhere", two, "answered", ["Orders"]);
+
+  // 3. The next question begins with nothing.
+  const three = tag("KEPT"), third = await ask(three);
+  await s.c.request("session.answer", { id: a.mainSession, callId: third.callId, answers: { [third.parts]: "Orders" } }, 30_000);
+  await end(third.callId);
+  await quiet("her turn after the last answer ended");
+  return `two choices and own words stood after another bot and the Plugins page were open, and Send gave the bot ${JSON.stringify(want)}; a question answered from elsewhere stood answered with "Orders" when they came back, with nothing of the two choices begun, and the next one began empty`;
 }
 
 async function archiveRow(s: UnitState): Promise<string> {
@@ -1536,12 +1679,14 @@ async function glassRow(s: UnitState): Promise<string> {
     { name: "prefers-contrast", value: reduced ? "more" : "no-preference" },
     { name: "forced-colors", value: "none" },
   ] }, await w.main());
-  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; header: string; composer: string; edge: string }>(`(() => ({
+  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; plain: boolean; header: string; composer: string; composerGround: string; edge: string }>(`(() => ({
     reduced: matchMedia("(prefers-reduced-transparency: reduce)").matches,
     contrast: matchMedia("(prefers-contrast: more)").matches,
     forced: matchMedia("(forced-colors: active)").matches,
+    plain: document.documentElement.hasAttribute("data-opaque"),
     header: [...document.querySelectorAll(".soft-edge--top > i")].map((i) => getComputedStyle(i).backdropFilter).find((f) => f !== "none") ?? "none",
     composer: getComputedStyle(document.querySelector(".composer__box")).backdropFilter,
+    composerGround: getComputedStyle(document.querySelector(".composer__box")).backgroundColor,
     edge: [...document.querySelectorAll(".soft-edge--foot > i")].map((i) => getComputedStyle(i).backdropFilter).find((f) => f !== "none") ?? "none"
   }))()`);
   const scrollUnderGlass = async () => {
@@ -1565,7 +1710,9 @@ async function glassRow(s: UnitState): Promise<string> {
     await scrollUnderGlass();
     const native = await materials();
     console.log("MOSS_MATERIAL native " + JSON.stringify(native));
-    if (!(native.reduced || native.contrast || native.forced) && !native.header.includes("blur")) x.fail("the conversation's top has no blur with transparency enabled");
+    // The app's own word decides the look (bar-look.ts): soft and frosted with graphics, opaque without them.
+    const nativeLook = native.reduced || native.contrast || native.forced ? undefined : edgeProblem("the conversation's top", { plain: native.plain, filter: native.header });
+    if (nativeLook !== undefined) x.fail(nativeLook);
     // Run the unchanged glass checks under the normal preference, and independently require
     // solid controls when accessibility requests them. The runner may start in either state.
     await media(true);
@@ -1592,7 +1739,9 @@ async function glassRow(s: UnitState): Promise<string> {
     await scrollUnderGlass();
     const normal = await materials();
     console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
-    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || !normal.edge.includes("blur")) x.fail("no blur at the top, in the message box or at the foot with transparency enabled");
+    const normalLook = edgeProblem("the conversation's top", { plain: normal.plain, filter: normal.header }) ?? edgeProblem("the conversation's foot", { plain: normal.plain, filter: normal.edge })
+      ?? barProblem("the message box", { plain: normal.plain, filter: normal.composer, ground: normal.composerGround });
+    if (normalLook !== undefined) x.fail(normalLook);
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
       const g = await geometry();
@@ -1635,17 +1784,18 @@ async function glassRow(s: UnitState): Promise<string> {
     // under it are sharp below the soft edge and gone at the window's; a message there is one of the page's own and takes its presses.
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
-      const u = await w.eval<{ over: number; frost: string[]; through: boolean; edge: number; left: number; top: number; dpr: number }>(`(() => {
+      const u = await w.eval<{ over: number; frost: string[]; plain: boolean; through: boolean; edge: number; left: number; top: number; dpr: number }>(`(() => {
         const br = document.querySelector('.conversation__head').getBoundingClientRect(), r = document.querySelector('[data-glass-under]').getBoundingClientRect();
         const edge = document.querySelector('.soft-edge--top'), er = edge.getBoundingClientRect(), pane = document.querySelector('.conversation').getBoundingClientRect();
         const p = document.createElement("div");
         p.dataset.blurProbe = "";
         p.style.cssText = "position:fixed;pointer-events:none;left:" + (pane.left + 24) + "px;top:" + pane.top + "px;width:72px;height:220px;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
         document.querySelector('.conversation__head').before(p);
-        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), frost: [...edge.children].map((i) => getComputedStyle(i).backdropFilter),
+        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), frost: [...edge.children].map((i) => getComputedStyle(i).backdropFilter), plain: document.documentElement.hasAttribute("data-opaque"),
           through: getComputedStyle(edge).pointerEvents === "none", edge: er.bottom, left: pane.left + 60, top: pane.top, dpr: devicePixelRatio }; })()`);
       if (u.over < 30 || u.over > 70) x.fail(`the message couldn't be scrolled half under the head (${u.over}% of it is under)`);
-      if (u.frost.length === 0 || !u.frost.every((f) => f.includes("blur"))) x.fail(`the message under the head doesn't go soft (backdrop-filter: ${u.frost.join("; ")})`);
+      const soft = u.frost.length === 0 ? "the message under the head has no soft edge over it" : u.frost.map((f) => edgeProblem("the edge over the message", { plain: u.plain, filter: f })).find((p) => p !== undefined);
+      if (soft !== undefined) x.fail(soft);
       if (!u.through) x.fail("the soft edge takes the presses of the message under it");
       await sleep(250);
       const img = await shoot(`moss-glass-bar-${which}`);
@@ -1657,21 +1807,23 @@ async function glassRow(s: UnitState): Promise<string> {
       notes.push(`${which}: the message ${u.over}% under the head, stripes ${below} below the soft edge and ${at} at the window's top`);
     }
     // Distinguish real sampling from a translucent fill with an ignored filter.
-    // The high-frequency stripes behind each surface should disappear with blur.
+    // The high-frequency stripes behind each surface should disappear with blur, and not show at all through the opaque ground of an app that draws without
+    // graphics; there the reference takes the ground away as well, or it would show no stripes to compare with. (They lie UNDER the box, as the messages do: beside
+    // it in the same layer they were drawn over a box that has no blur, which has no layer of its own.)
     const probes = await w.eval<{ x: number; y: number; name: string; dpr: number }[]>(`[".composer__box"].map(name => {
       const target = document.querySelector(name);
       const r = target.getBoundingClientRect();
       const p = document.createElement("div");
       p.dataset.blurProbe = "";
       const x = Math.round(r.left + r.width * 0.62), y = Math.round(r.top + r.height / 2);
-      p.style.cssText = "position:fixed;pointer-events:none;left:" + (x-70) + "px;top:" + (y-20) + "px;width:140px;height:40px;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
+      p.style.cssText = "position:fixed;pointer-events:none;left:" + (x-70) + "px;top:" + (y-20) + "px;width:140px;height:40px;z-index:-1;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
       target.before(p);
       return { x, y, name, dpr: devicePixelRatio };
     })`);
     try {
       await sleep(250);
       const blurred = await shoot("moss-material-stripes");
-      await w.eval(`document.querySelectorAll(".composer__box").forEach(e => e.style.setProperty("backdrop-filter","none","important"))`);
+      const opaque = await w.eval<boolean>(`(() => { const plain = document.documentElement.hasAttribute("data-opaque"); document.querySelectorAll(".composer__box").forEach(e => { e.style.setProperty("backdrop-filter","none","important"); if (plain) e.style.setProperty("background","transparent","important"); }); return plain; })()`);
       await sleep(250);
       const plain = await shoot("moss-material-stripes-reference");
       for (const probe of probes) {
@@ -1681,11 +1833,12 @@ async function glassRow(s: UnitState): Promise<string> {
           return Math.max(...values) - Math.min(...values);
         };
         const before = range(plain), after = range(blurred);
-        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}`);
-        if (before < 4 || after > before / 2) x.fail(`${probe.name}: backdrop did not blur the stripe pattern (${before} to ${after})`);
+        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}${opaque ? " (opaque)" : ""}`);
+        if (before < 4 || after > before / 2) x.fail(`${probe.name}: ${opaque ? "the opaque ground did not cover" : "backdrop did not blur"} the stripe pattern (${before} to ${after})`);
+        if (opaque && after >= 4) x.fail(`${probe.name}: the stripe pattern shows through the opaque ground (${after} of 255)`);
       }
     } finally {
-      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".composer__box").forEach(e => e.style.removeProperty("backdrop-filter"))`);
+      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".composer__box").forEach(e => { e.style.removeProperty("backdrop-filter"); e.style.removeProperty("background"); })`);
     }
     if (process.platform === "darwin") await scrollMaterials(w);
     // The newest: scrolled to the end it stands clear above the composer (the bar covers the top only).

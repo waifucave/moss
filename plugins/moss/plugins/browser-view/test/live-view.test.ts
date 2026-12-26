@@ -50,6 +50,24 @@ describe("LiveView", () => {
     expect(log).toEqual(["show a browser 400x300", "shown a", "hide a", "hidden a", "show b browser 400x300", "shown b"]);
   });
 
+  test("a tab is held once its show was answered, and no longer from the moment it is sent back", async () => {
+    const { api } = slowBrowser(10);
+    const held: (string | null)[] = [];
+    const view = new LiveView(api, "browser", { onError: () => undefined, onTab: () => undefined, onHeld: (id) => held.push(id) }, 20);
+    view.set({ id: "a", size: { width: 400, height: 300 } });
+    expect(held).toEqual([]);
+    await view.settled();
+    expect(held).toEqual(["a"]);
+    view.set(null);
+    expect(held).toEqual(["a", null]);
+    // In again, out and in: only the last show's answer holds it.
+    view.set({ id: "a", size: { width: 400, height: 300 } });
+    view.set(null);
+    view.set({ id: "a", size: { width: 300, height: 300 } });
+    await view.settled();
+    expect(held).toEqual(["a", null, null, "a"]);
+  });
+
   test("the same tab at another size waits for the resize to settle, then shows once at the last size", async () => {
     const { view, log } = make(0, 30);
     view.set({ id: "a", size: { width: 400, height: 300 } });

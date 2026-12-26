@@ -121,6 +121,9 @@ const colouredHtml = (cut: readonly { text: string; is?: Piece }[]): string =>
   cut.map((p) => (p.is === undefined ? esc(p.text) : `<span data-code="${p.is}">${esc(p.text)}</span>`)).join("");
 /** The caps of the key that allows a card, drawn as marks: Command or Ctrl, then Return. */
 const RETURN = `<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.6 1.8v2.4a1.6 1.6 0 0 1-1.6 1.6H1.6M3.7 3.6 1.5 5.8l2.2 2.2"/></svg>`;
+/** Where one line ends and the next begins, in words shown on one line. Drawn, never written: on Windows the letter for it comes from a font of its own,
+ *  and the first time a computer needs that font the window stands still for seconds. */
+const LINE_END = `<span class="line-end" role="img" aria-label="new line" style="display:inline-block;margin:0 .5em;vertical-align:-.05em;color:var(--seal-muted)">${RETURN}</span>`;
 
 export interface SealedButton { option: string; kind: "approve" | "deny"; label: string; look?: SealedLook; /** A glyph's mark. */ glyph?: string; quiet?: boolean; review?: boolean; /** What a menu's row does, under its label. */ says?: string; mac?: boolean }
 
@@ -142,6 +145,9 @@ export function commandLineHtml(line: string): string {
   const shown = sealedEscape(line);
   return colouredHtml(pieces(shown, "sh") ?? [{ text: shown }]);
 }
+
+/** A command of several lines on one line, the end of each drawn between them. */
+export const commandInOneLineHtml = (command: string): string => commandLinesHtml(command.split("\n")).join(LINE_END);
 
 /** The lines of one command, each as `commandLineHtml` draws one, read together: words in quotes over several lines keep their colour in every one. */
 export function commandLinesHtml(lines: readonly string[]): string[] {
@@ -339,6 +345,9 @@ const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
   fit();
 });`;
 
+/** The same sign for a style sheet, which can't hold markup. */
+const LINE_END_MASK = `url("data:image/svg+xml,${encodeURIComponent(RETURN.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ').replace("currentColor", "#000"))}")`;
+
 /** For a frame a part gives less room than its words need (`lines`): the page says so itself, inside the frame, where nothing lies over it. One line
  *  (a question, or the start of a command with its line ends as marks) runs out at its end; more lines of a reason run out at their last one. The
  *  page goes on telling its whole height, so more room brings every word back. */
@@ -349,7 +358,7 @@ export const CUT_LOOK = `<style>
 [data-cut="one"] :is(.codeblock, .diff, .plainblock, .rowsblock) { white-space: nowrap; overflow: hidden }
 [data-cut="one"] :is(.line, .row, .line .text, .line .prompt, .row .v) { display: inline; white-space: pre; background: none }
 [data-cut="one"] .line:first-child .prompt::after { content: " " }
-[data-cut="one"] :is(.line + .line, .row + .row)::before { content: " \\21B5 "; color: var(--seal-muted) }
+[data-cut="one"] :is(.line + .line, .row + .row)::before { content: ""; display: inline-block; width: 1.9em; height: 10px; vertical-align: -.05em; background: var(--seal-muted); mask: ${LINE_END_MASK} center / 10px 10px no-repeat }
 [data-cut="one"][data-over] :is(.ask, .codeblock, .diff, .plainblock, .rowsblock) { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent) }
 .seal-reason[data-cut] :is(.text, .code) { box-sizing: border-box; height: 100vh; overflow: hidden; white-space: normal; mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent) }
 </style>

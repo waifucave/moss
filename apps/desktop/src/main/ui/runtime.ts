@@ -123,6 +123,8 @@ interface Mount {
   layersWait?: true;
   /** A window's document loading again, whose root keeps the old one on the screen until this one has drawn (`awaitDrawn`): the wait's own mark. */
   drawing?: object;
+  /** The engine its document was drawn with is gone, and another one answers. */
+  outlived?: true;
   /** Its hold is one whose work comes back by itself (`useHoldAwake(held, { survivesQuit: true })`): it keeps the frame awake
    *  but is nothing to ask about before a quit, a restart or a close. */
   heldSurvivesQuit?: true;
@@ -221,6 +223,9 @@ export interface UiSettingsLike extends UiChoices, ThemeChoices {
   packs?: Readonly<Record<string, string>>;
 }
 
+/** A part of MOSS Code itself, drawn in its own layer. */
+const isOwn = (p: UiPlugin | undefined): p is UiPlugin => p !== undefined && p.source === "bundled" && p.topId === "moss" && p.layer === "moss";
+
 export class UiRuntime {
   private plugins: UiPlugin[] = [];
   private choices: UiSettingsLike = { ...NO_CHOICES };
@@ -316,15 +321,31 @@ export class UiRuntime {
         continue;
       }
       const module = this.assets({ ...m, plugin: now }).module;
-      if (module === m.servedModule) continue;
+      if (module === m.servedModule) {
+        // What it followed ended with the engine it had (`engineBack`): a draft comes back by itself, unsaved work waits.
+        if (m.outlived === true && !this.asksDeep(m)) this.refreshDocument(m, "the engine it had is gone, another one is here");
+        continue;
+      }
       if (this.heldDeep(m)) {
         this.log(`layers: ${m.id} (${m.plugin.id}): its client changed, but it holds unsaved work; it keeps its document until it lets go`);
         continue;
       }
+      const first = m.servedModule === undefined;
       m.plugin = now;
       m.servedModule = module;
-      this.refreshDocument(m, "its plugin's client changed");
+      this.refreshDocument(m, first ? "its plugin's client is built" : "its plugin's client changed", first);
     }
+  }
+
+  /** Another engine answers than the one the windows were drawn with (it stopped and started again): everything a document followed (its sessions, the
+   *  conversation on screen, its lists) ended with the old one, and it would show what was for good. Each window's document loads again unseen and takes
+   *  the place once it has drawn; one with work that isn't saved keeps its document until it lets go. */
+  engineBack(): void {
+    for (const m of this.mounts.values()) {
+      if (m.kind !== "frame" || m.parent === undefined || (m.tokenState !== "served" && m.tokenState !== "bound")) continue;
+      if (this.docOf(this.mounts.get(m.parent)!)?.kind === "root") m.outlived = true;
+    }
+    this.syncFrames();
   }
 
   setChoices(choices: UiSettingsLike): void {
@@ -755,7 +776,7 @@ export class UiRuntime {
 
   /** A document served before a layer it now has to frame was installed: Chromium holds the frame's navigation to the
    *  document's own allowlist, so the document is loaded again (a fresh single-use token), and its parent swaps it in. */
-  private refreshDocument(doc: Mount, why = "to frame a layer installed after it was served"): void {
+  private refreshDocument(doc: Mount, why = "to frame a layer installed after it was served", first = false): void {
     if (doc.kind !== "frame" || doc.parent === undefined) return;
     const parent = this.mounts.get(doc.parent);
     const parentDoc = parent === undefined ? undefined : this.docOf(parent);
@@ -769,7 +790,7 @@ export class UiRuntime {
     this.log(`layers: ${doc.id} loads again ${why === "to frame a layer installed after it was served" ? why : `(${why})`}`);
     this.opts.windowChanged?.(doc.windowId, false, doc.frame);
     // The frame's flags go with it: a parent that builds the frame again (the core root) gives the new one the same `allow`.
-    this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc) });
+    this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc), ...(first ? { first: true as const } : {}) });
     this.awaitDrawn(doc, parentDoc);
   }
 
@@ -879,7 +900,8 @@ export class UiRuntime {
       props: m.props,
       tokens: m.tokens,
       context: this.context(m),
-      ...(a.module !== undefined ? { module: a.module } : {}),
+      // (A plugin whose build failed has no view, so no mount; an entry the core doesn't build is named, and is none a page can load.)
+      ...(a.module !== undefined ? { module: a.module } : m.plugin !== undefined && m.plugin.clientEntry === undefined ? { preparing: true as const } : {}),
       css: a.css,
       ...(this.tabOf(m) !== undefined ? { tab: this.tabOf(m)! } : {}),
       ...(this.styledOf(m) ? { styled: true } : {}),
@@ -1210,6 +1232,7 @@ export class UiRuntime {
   private reissue(m: Mount): string {
     this.opts.onGone?.(m.id);
     delete m.layersWait;
+    delete m.outlived;
     for (const id of [...m.children.values()]) this.drop(id);
     m.children.clear();
     // A new document holds nothing yet.
@@ -1768,6 +1791,11 @@ export class UiRuntime {
     return this.sealed?.boundOf(token);
   }
 
+  /** The boxes ticked on the app's own card page now: that card's next page is drawn with them. */
+  keepTicks(token: string, children: readonly string[]): void {
+    this.sealed?.keepTicks(token, children);
+  }
+
   /** The scheme's serving: the page's own HTML for one token, once (the store marks it), with its own headers. */
   serveSeal(token: string): { html: string; headers: Readonly<Record<string, string>> } | undefined {
     if (this.sealed === undefined) return undefined;
@@ -1820,7 +1848,7 @@ export class UiRuntime {
     if (element === "own") {
       const summary = this.summaryOf(card);
       const always = this.alwaysOf(card);
-      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
+      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
     }
     return undefined;
   }
@@ -1945,6 +1973,19 @@ export class UiRuntime {
     const part = this.actInThisLayer(frame, mountId);
     if (part.spot !== "app.root" || part.plugin === undefined) return undefined;
     return { windowId: part.windowId };
+  }
+
+  /** One of the app's own parts in the document `frame` (throws if the mount isn't in it): its window and plugin; undefined for any other plugin's. */
+  ownPart(frame: FrameRef, mountId: string): { windowId: number; pluginId: string } | undefined {
+    const part = this.actInThisLayer(frame, mountId);
+    return isOwn(part.plugin) ? { windowId: part.windowId, pluginId: part.plugin.id } : undefined;
+  }
+
+  /** The window of the app's own document `frame` (throws if it is none of the app's documents); undefined for any other plugin's. For what is said a moment
+   *  late: the part that says it may have left the page by then. */
+  ownDocument(frame: FrameRef): { windowId: number } | undefined {
+    const doc = this.requireDoc(frame);
+    return isOwn(doc.plugin) ? { windowId: doc.windowId } : undefined;
   }
 
   /** The composer entry the core mounted in the document `frame` (throws if the mount isn't in it), or undefined for a

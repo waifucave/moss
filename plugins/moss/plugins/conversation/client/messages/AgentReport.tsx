@@ -30,6 +30,7 @@ export function AgentReport({ item, ctx }: { item: AgentReportItem; ctx: Message
         title={from.nested === true ? S.messageFromNested : S.messageFrom[from.kind]}
         name={{ text: from.name, ...(openAgent ? { onOpen: () => openAgent(from.id) } : {}) }}
         facts={facts.join(" · ")}
+        {...(ctx.found !== undefined && ctx.found.seq === item.seq ? { found: ctx.found.ask } : {})}
       >
         {from.kind === "plugin" ? (
           // A plugin wrote it, so it shows as the plain text it is, as a plugin's note does.

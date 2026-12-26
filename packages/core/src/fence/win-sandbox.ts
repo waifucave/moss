@@ -14,7 +14,6 @@
 import { win32 } from "node:path";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { dlopen, FFIType } from "bun:ffi";
 import { callerPlaces } from "./per-caller";
 import type { CallerPlaces } from "./per-caller";
@@ -23,21 +22,27 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { BOT_READ_DENIED, fenceContextFor } from "../contracts/fence";
 import { SRT_WIN_PINS, launcherDigest, launcherProblem, srtWinArch, srtWinPath, type SrtWinArch } from "./windows-launcher";
 import { blocking } from "../loop-watch";
+import { programAnswer, programAnswerLater } from "../platform/program-answer";
 import { openLeaseLater } from "./win-profile";
+
+/** What a line of Windows PowerShell prints; throws when it fails or says nothing in a minute (its first start on a busy computer takes tens of seconds). */
+async function askPowershell(script: string, env?: Readonly<Record<string, string | undefined>>): Promise<string> {
+  const r = await programAnswerLater("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", script], { limitMs: 60_000, ...(env === undefined ? {} : { env }) });
+  if (r.code !== 0) throw new Error(r.code === null ? "Windows PowerShell gave no answer" : `Windows PowerShell failed (exit ${r.code})`);
+  return r.stdout.trim();
+}
 
 /** The protected copy location for elevated sandbox commands, per user SID.
  *  Uses `[Environment]::GetFolderPath("ProgramFiles")` to find Program Files.
  *  Path: `%ProgramFiles%\MOSS Sandbox\<user SID>\moss-core.exe` */
 export async function protectedCopyPath(): Promise<string> {
-  const { execFileSync } = await import("node:child_process");
   const ps = `
     $ProgressPreference = 'SilentlyContinue'
     $pf = [Environment]::GetFolderPath("ProgramFiles")
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     Write-Output "$pf\\MOSS Sandbox\\$sid\\moss-core.exe"
   `.trim();
-  const out = blocking("powershell protected copy path (child process)", () => execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", ps], { encoding: "utf8", windowsHide: true }));
-  return String(out).trim();
+  return await askPowershell(ps);
 }
 
 /** Whether the current process is running from a protected copy: `%ProgramFiles%\MOSS Sandbox\<SID>\moss-core.exe`
@@ -47,8 +52,7 @@ export async function protectedCopyPath(): Promise<string> {
 export async function isProtectedCopy(execPath: string = process.execPath): Promise<boolean> {
   const sid = installerTargetSid(execPath);
   if (sid === null) return false;
-  const { execFileSync } = await import("node:child_process");
-  const pf = String(blocking("powershell Program Files path (child process)", () => execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", "[Environment]::GetFolderPath('ProgramFiles')"], { encoding: "utf8", windowsHide: true, env: minimalChildEnv() }))).trim();
+  const pf = await askPowershell("[Environment]::GetFolderPath('ProgramFiles')", minimalChildEnv());
   return win32.normalize(execPath).toUpperCase() === win32.join(pf, "MOSS Sandbox", sid, "moss-core.exe").toUpperCase();
 }
 
@@ -861,13 +865,9 @@ export function readLeasesDirSecurity(leasesDir: string): LeasesDirSecurity | nu
       "@{ userSid=$user; ownerSid=$owner; allows=$allows } | ConvertTo-Json -Compress -Depth 4",
     ].join("; ");
     // The minimal environment: a PowerShell 7 parent's PSModulePath would hide Windows PowerShell's own Get-Acl.
-    const out = blocking("powershell Get-Acl (child process)", () => execFileSync("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", script], {
-      encoding: "utf8",
-      windowsHide: true,
-      timeout: 15_000,
-      env: minimalChildEnv(),
-    })) as string;
-    const o = JSON.parse(out) as { userSid?: unknown; ownerSid?: unknown; allows?: unknown };
+    const r = blocking("powershell Get-Acl (child process)", () => programAnswer("powershell", ["-NoProfile", "-NoLogo", "-NonInteractive", "-Command", script], { limitMs: 15_000, env: minimalChildEnv() }));
+    if (r.code !== 0) return null;
+    const o = JSON.parse(r.stdout) as { userSid?: unknown; ownerSid?: unknown; allows?: unknown };
     if (typeof o.userSid !== "string" || typeof o.ownerSid !== "string" || !Array.isArray(o.allows)) return null;
     const allows: { sid: string; allow: boolean }[] = [];
     for (const e of o.allows as Record<string, unknown>[]) {

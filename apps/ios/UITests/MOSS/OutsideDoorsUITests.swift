@@ -26,8 +26,10 @@ final class OutsideDoorsUITests: XCTestCase {
         XCTAssertTrue(alpha.waitForExistence(timeout: 10), springboard.debugDescription)
         XCTAssertTrue(springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New message'")).firstMatch.exists)
         alpha.tap()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
-        top(app, says: "Alpha")
+        // One wait for both, as long as the two were one after the other.
+        let name = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
+        let there = NSPredicate { _, _ in app.state == .runningForeground && name.exists && name.label == "Alpha" }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: there, object: nil)], timeout: 50), .completed, "the app is \(app.state.rawValue)")
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {

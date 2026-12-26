@@ -11,6 +11,7 @@ import com.waifucave.moss.phone.client.MessageBoxNotOffered
 import com.waifucave.moss.phone.client.MessagePage
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.PrefsBarStore
+import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.vm.PrefsPinStore
 import com.waifucave.moss.phonecore.AnswerKeyHolder
 import com.waifucave.moss.phonecore.CardView
@@ -22,6 +23,7 @@ import com.waifucave.moss.phonecore.CoreException
 import com.waifucave.moss.phonecore.GroupChange
 import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.LinkState
+import com.waifucave.moss.phonecore.PhoneFolder
 import com.waifucave.moss.phonecore.Reach
 import com.waifucave.moss.phonecore.environmentOfCode
 import com.waifucave.moss.phonecore.Pairing
@@ -224,7 +226,10 @@ class CoreEngineClient(
         PhoneCore(
             PrefixedSecretStorage(store, prefix),
             CoreConfig(config.deviceName, AnswerKeyHolder.KEYSTORE_WRAPPED, PhoneOs.ANDROID, config.relay, null),
-        )
+        ).also {
+            // The files on this phone the person's agents may use: one folder, the MOSS app's.
+            if (app == PhoneApp.moss) it.serveFolder(PhoneFolder(MossFolder.root(ctx).path, MossFolder.arriving(ctx).path, emptyList()))
+        }
     }
 
     /** Loads the encrypted host index from [store], transparently upgrading a single legacy pairing with zero user step. */
@@ -1236,6 +1241,11 @@ class CoreEngineClient(
         val link = lock.withLock { conn?.takeIf { app == PhoneApp.moss && it.state() == LinkState.UP } } ?: throw NotSaved()
         try { link.secretSave(name, purpose, value) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
     }
+    override suspend fun saveSettingKey(computer: String, id: String, value: String?): SettingsEntry = io {
+        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
+        if ("settings.secret" !in link.features()) throw KeyNeedsUpdate()
+        try { Typed.settingsEntry(link.settingsSecret(computer, id, value)) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
+    }
     override suspend fun saveProviderKey(plugin: String, index: Int, key: String): Boolean = io {
         val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
         try { link.providerKey(plugin, index.toUInt(), key) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
@@ -1326,11 +1336,17 @@ class CoreEngineClient(
         when (act) {
             // A conversation is made short in its own time, longer than a call waits: it goes on there.
             BoxAct.Compact -> try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null }
-            // A side chat or a version whose answer never came is looked for among the session's own: never begun twice.
-            BoxAct.SideChat, is BoxAct.Anew -> {
-                suspend fun beside() = sessions().filter { if (act == BoxAct.SideChat) it.sideOf == session else it.version?.from == session }.map { it.id }
+            // A side chat, a version or a new session whose answer never came is looked for among the session's own: never begun twice.
+            BoxAct.SideChat, is BoxAct.Anew, is BoxAct.Branch -> {
+                suspend fun beside() = sessions().filter { when (act) {
+                    BoxAct.SideChat -> it.sideOf == session
+                    is BoxAct.Anew -> it.version?.from == session
+                    else -> it.branchOf == session && it.version == null
+                } }.map { it.id }
                 val before = beside()
-                ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
+                try {
+                    ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
+                } catch (e: EngineRpcError) { throw if (act !is BoxAct.Branch || e.words.isBlank()) e else EnvironmentRefused(e.words) }
             }
             is BoxAct.Folder -> try { boxed { calls.act(session, act) } }
                 catch (_: MessageBoxNotOffered) { throw EnvironmentRefused("Update MOSS on your environment to change folders from here.") }

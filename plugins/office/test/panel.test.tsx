@@ -169,7 +169,7 @@ describe("the download card", () => {
     (w.api.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
     const editor = new FakeEditor(slides);
     const runtime = runtimeWith({ api: () => w.api });
-    const { container } = render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={slides} editor={editor} /></TestLayer>);
+    const { container } = render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={slides} editor={editor} bundle={null} /></TestLayer>);
     await act(() => settle());
     expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
     expect(screen.getByText(`Starting ${slides.title}…`)).toBeTruthy();
@@ -223,9 +223,9 @@ describe("the download card", () => {
     const w = world({ fetch: () => new Promise((r) => (finish = r)) });
     const editor = new FakeEditor(slides);
     const runtime = runtimeWith({ api: () => w.api });
-    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={slides} editor={editor} /></TestLayer>);
+    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={slides} editor={editor} bundle={null} /></TestLayer>);
     await act(() => settle());
-    expect(screen.getByText(/about 14 MB, from github\.com\/waifucave\/moss-craft/)).toBeTruthy();
+    expect(screen.getByText("Slides runs a presentation editor in this panel.")).toBeTruthy();
     expect(screen.getByText(/Based on DeckCraft 0\.20\.0 by the ArtCraft team \(MIT or Apache-2\.0\), in MOSS's own build of it/)).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Get the editor" })); await settle(); });
     w.setStatus({ state: "fetching", size: sheets.size, got: 7_226_000 });

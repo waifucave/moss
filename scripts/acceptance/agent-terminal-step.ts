@@ -64,6 +64,8 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     const box = await press("the box", ".cl-agent-tab[data-place=main] .cl-composer textarea");
     await cdp.send("Input.insertText", { text: "While it works I write" }, box);
 
+    // (Its program there is a PowerShell line, which the reviewer reads, and this run has no model for one. On the others it is harmless.)
+    if (process.platform === "win32") await rpc.request("session.setLevel", { id: session, level: "automatic", confirmed: true });
     await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "open", title: TITLE, command: PROGRAM })}`);
     const tab = await until("the agent's terminal in the engine", 90_000, async () => (await view()).terminals?.[0], async () => `the last answer: ${ctx.requests().at(-1)?.toolResult?.text ?? "none"}`);
     if (tab.title !== TITLE) fail(`the tab is called ${JSON.stringify(tab.title)}`);

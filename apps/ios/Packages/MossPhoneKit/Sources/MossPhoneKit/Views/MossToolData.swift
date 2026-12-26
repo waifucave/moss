@@ -65,7 +65,7 @@ enum MossToolData {
         case "creativestatus", "creativeopen", "creativecommands", "creativeinspect", "creativeexecute", "creativerequest", "creativesave", "creativescreenshot": return .design
         case "sceneadd", "sceneaddmodel", "sceneclear", "scenedecimate", "sceneexport", "scenelook", "scenepaint", "scenepose", "sceneposereset", "sceneread", "sceneremove", "scenerename", "scenereparent", "scenerig", "scenesetmaterial", "scenesetvisible", "scenetransform": return .cube
         case "mochistatus", "mochidescribe", "mochiquery", "mochihistory", "mochirun", "mochigenerate", "mochiedit", "mochiexecute", "mochipreview", "mochiundo", "mochiredo", "mochidiff", "mochirender", "mochisweep", "mochievaluate", "mochivalidate", "mochiexport", "mochiexportmovie": return .mochi
-        case "previewdevices", "previewboot", "previewinstall", "previewlaunch", "previewscreenshot", "previewtap", "previewswipe", "previewtype", "previewkey": return .preview
+        case "simulator", "previewdevices", "previewboot", "previewinstall", "previewlaunch", "previewscreenshot", "previewtap", "previewswipe", "previewtype", "previewkey": return .preview
         case "enterworktree", "exitworktree": return .worktree
         case "skill", "listskills": return .library
         case "pushnotification", "readnotifications": return .bell

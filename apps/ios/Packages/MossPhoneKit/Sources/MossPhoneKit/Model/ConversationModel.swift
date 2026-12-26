@@ -16,6 +16,9 @@ public final class ConversationModel {
         return above.isEmpty ? held : held.filter { !above.contains($0.id) }
     }
     private var held: [ChatMessage] = []
+    /// Counts the person's own messages as they are sent, one that waits over the box too: the conversation goes to its end for each, wherever
+    /// they were reading.
+    public private(set) var sentRevision = 0
     /// The same identity is used for drawing, VoiceOver and the real-engine receipt check.
     public var seenMessageID: String? {
         guard kind == .bot, let newest = held.last(where: { $0.role == .user && !$0.takenBack }),
@@ -140,7 +143,9 @@ public final class ConversationModel {
     @ObservationIgnored private(set) var sessionID: String
     @ObservationIgnored private let draftSessionID: String
     @ObservationIgnored private let hostID: String
-    @ObservationIgnored private let draftStore: HostDraftStore?
+    @ObservationIgnored let draftStore: HostDraftStore?
+    /// What is picked and written on the question that waits here: with the drafts, else for as long as this conversation is held.
+    @ObservationIgnored private let works: HostDraftStore
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private let makeID: () -> String
     @ObservationIgnored private let autoSend: String?
@@ -155,7 +160,7 @@ public final class ConversationModel {
         self.autoSend = autoSend
         self.source = source; self.client = client; self.makeID = makeID
         keptFiles = KeptFiles(client: client)
-        self.hostID = hostID; self.draftStore = draftStore
+        self.hostID = hostID; self.draftStore = draftStore; works = draftStore ?? HostDraftStore()
         switch source {
         case .bot(let b): sessionID = b.mainSession
         case .session(let s): sessionID = s.id; level = s.level; computerName = s.computer
@@ -312,7 +317,7 @@ public final class ConversationModel {
         case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _) where subject == sessionID,
              .toolActivity(let subject, _, _) where subject == sessionID, .delivered(let subject, _, _) where subject == sessionID,
              .corrected(let subject, _, _) where subject == sessionID, .reacted(let subject, _, _, _, _) where subject == sessionID,
-             .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _) where subject == sessionID:
+             .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _, _) where subject == sessionID:
             if pace.isEmpty { apply(event); return }
             pace.come(event, letters: 0, at: now)
         default:
@@ -360,6 +365,7 @@ public final class ConversationModel {
                 reread()
             } else {
                 hear(m)
+                if m.role == .user { sentRevision += 1 }
             }
         case .eventsMissed:
             toolMarks.removeAll()
@@ -424,8 +430,8 @@ public final class ConversationModel {
             }
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
-        case .questionResolved(let subject, let callId, let state) where subject == sessionID:
-            if let i = held.firstIndex(where: { $0.question?.callId == callId }) { held[i].question?.state = state }
+        case .questionResolved(let subject, let callId, let state, let given) where subject == sessionID:
+            if let i = held.firstIndex(where: { $0.question?.callId == callId }) { held[i].question?.state = state; held[i].question?.given = given }
         case .sessionChanged(let row) where row.id == sessionID:
             // The computer's own answer for this session: the Mac and the phone show the same values.
             level = row.level; computerName = row.computer
@@ -578,7 +584,7 @@ public final class ConversationModel {
 
     private func markGone() {
         gone = true
-        question = nil
+        asks(nil)
         turnLine = nil
         toolMarks.removeAll()
         errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
@@ -730,7 +736,7 @@ public final class ConversationModel {
 
     /// The commands for what is typed after a `/`.
     var commandRows: [SlashCommand] { SlashCommands.found(draft, in: commands) }
-    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat) }?.filter { !isChat || $0.name != "diff" } ?? [] }
+    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat, agent: opensSessions && !gone ? agent : nil) }?.filter { !isChat || $0.name != "diff" } ?? [] }
 
     /// Reads it again: a turn began or ended, a message began or stopped waiting. One that said it has none is asked again only with `asking`.
     func refreshBox(asking: Bool = false) {
@@ -748,7 +754,36 @@ public final class ConversationModel {
         catch { return }
         let can = canHint
         if hint.map({ !can.contains($0) }) ?? true || (can.contains(.compact) && !could.contains(.compact)) { nextHint() }
+        await readAgent()
     }
+
+    // MARK: Going on from an answer in a new session
+
+    /// The session's agent, as its own environment knows it: what it can do beside the session is that one's to say. `nil` until it is read.
+    private(set) var agent: AgentBackend?
+    /// Another session can be shown from where this conversation stands (the session's own screen; not where a bot's conversation shows it).
+    var opensSessions = false
+    /// The person asked for it: from the answer at `seq`, or from the last one.
+    struct Branching: Equatable { var seq: Int64?; let token = UUID() }
+    var branching: Branching?
+
+    private func readAgent() async {
+        guard agent == nil, box != nil, !isSideChat, case .session(let s) = source, let id = s.backend else { return }
+        // Where that environment can't be asked, this one's own word: the same agent, and the new session's start says the rest.
+        var known = try? await client.backends(on: s.computer)
+        if known == nil { known = try? await client.backends(on: nil) }
+        agent = known?.first { $0.id == id }
+    }
+    /// What this session's agent offers; `nil`: nothing.
+    var branches: BranchesFrom? {
+        guard opensSessions, !isSideChat, !gone, box != nil, case .session(let s) = source, s.kind == "coding" else { return nil }
+        return agent?.branches
+    }
+    func canBranch(_ m: ChatMessage) -> Bool {
+        guard let from = branches else { return false }
+        return Branches.can(m, in: messages, running: isRunning, from: from) { seq(of: $0.id) }
+    }
+    func branch(from m: ChatMessage) { if canBranch(m), let at = seq(of: m.id) { branching = Branching(seq: at) } }
 
     private var canHint: [BoxHint] { BoxHint.can(box: box, commands: commands, running: isRunning, chat: isChat) }
     private func nextHint() {
@@ -793,11 +828,13 @@ public final class ConversationModel {
     private func run(_ command: SlashCommand, _ rest: String) async -> Bool {
         let typed = draft
         func done() { if draft == typed { draft = "" }; errorText = nil; nextHint() }
+        if let off = command.off { errorText = off; return false }
         do {
             switch command.does {
             case .model: opens = .model
             case .permissions: opens = .permissions
             case .changes: opens = .changes
+            case .branch: branching = Branching(seq: nil)
             case .plugin(let id): try await client.runCommand(session: sessionID, command: id)
             case .compact:
                 guard !isRunning else { errorText = "It can be compacted when this turn ends."; return false }
@@ -870,8 +907,12 @@ public final class ConversationModel {
     @discardableResult
     /// Resolve only a coding session returned by this paired environment.
     func linkedConversation(_ id: String) async -> ConversationModel? {
-        guard kind == .bot, let rows = try? await client.sessions(),
-              let row = rows.first(where: { $0.id == id && $0.kind == "coding" }), !Task.isCancelled else { return nil }
+        guard kind == .bot else { return nil }
+        return await Self.ofSession(id, client: client, hostID: hostID, draftStore: draftStore)
+    }
+    /// A coding session of this environment, to show beside what points to it.
+    static func ofSession(_ id: String, client: EngineClient, hostID: String, draftStore: HostDraftStore?) async -> ConversationModel? {
+        guard let rows = try? await client.sessions(), let row = rows.first(where: { $0.id == id && $0.kind == "coding" }), !Task.isCancelled else { return nil }
         return ConversationModel(source: .session(row), client: client, hostID: hostID, draftStore: draftStore)
     }
 
@@ -903,7 +944,8 @@ public final class ConversationModel {
         if chosen.needsConfirmation && !confirmed { return }
         do {
             let result = try await client.setSessionLevel(session: sessionID, level: chosen.level, confirmed: chosen.needsConfirmation && confirmed)
-            level = chosen.level
+            // Planning, it goes on with the level it has now; the computer's row says so too.
+            level = chosen == .plan ? ["plan", PermissionLevel.of(level: level).flatMap { $0 == .plan ? nil : $0.level }].compactMap { $0 }.joined(separator: ":") : chosen.level
             if result.appliesWhenTurnEnds { permissionNote = "Applies when this turn ends." }
         } catch let e as LevelNotOffered {
             permissionNote = e.errorDescription
@@ -912,11 +954,20 @@ public final class ConversationModel {
         }
     }
 
+    /// The level a session that plans goes on with once its plan is started: said beside the plan, and changed there.
+    func setPlanThen(_ chosen: PermissionLevel, confirmed: Bool = false) async {
+        if chosen.needsConfirmation && !confirmed { return }
+        do {
+            _ = try await client.setSessionLevel(session: sessionID, level: "plan:\(chosen.level)", confirmed: chosen.needsConfirmation)
+            level = "plan:\(chosen.level)"
+        } catch { errorText = "That didn't work." }
+    }
+
     private func noteChange(_ duringTurn: Bool) { changeNote = duringTurn ? "Takes effect from the next message." : nil }
 
     public func loadComposer() async {
         offers = try? await client.composerOffers(session: sessionID, kind: kind)
-        question = try? await client.pendingQuestion(session: sessionID)
+        do { asks(try await client.pendingQuestion(session: sessionID)) } catch { question = nil }
         refreshBox(asking: true)
     }
     public func setEffort(_ effort: String) async {
@@ -1072,7 +1123,7 @@ public final class ConversationModel {
     /// switch answers nothing): an answer only ever goes to the question it was chosen for.
     public func answerQuestion(_ answers: [String: String], to asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
-        do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { question = nil }; return true }
+        do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { asks(nil) }; return true }
         catch { await failedOn(q); return false }
     }
     /// Whether the open question can be skipped: a bot's always (it holds nobody), an agent's where its environment takes a skip.
@@ -1083,7 +1134,7 @@ public final class ConversationModel {
     public func skipQuestion(_ asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
         guard canSkipQuestion else { return false }
-        do { try await client.skipQuestion(session: sessionID, question: q); if question?.callId == q.callId { question = nil }; return true }
+        do { try await client.skipQuestion(session: sessionID, question: q); if question?.callId == q.callId { asks(nil) }; return true }
         catch { await failedOn(q); return false }
     }
     private func replaced() -> Bool {
@@ -1099,7 +1150,26 @@ public final class ConversationModel {
     }
     /// Re-reads the open question (asked, or closed here or elsewhere). A read that fails keeps what is shown.
     public func refreshQuestion() async {
-        do { question = try await client.pendingQuestion(session: sessionID) } catch {}
+        do { asks(try await client.pendingQuestion(session: sessionID)) } catch {}
+    }
+    /// The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes.
+    private func asks(_ q: AskQuestion?) {
+        question = q
+        if works.work(host: hostID, session: draftSessionID).map({ $0.callId != q?.callId }) == true { works.setWork(nil, host: hostID, session: draftSessionID) }
+    }
+    /// What the person has picked and written on `q` so far: its card goes on from there when they come back to this conversation.
+    func work(on q: AskQuestion) -> QuestionWork? {
+        works.work(host: hostID, session: draftSessionID).flatMap { $0.callId == q.callId && $0.draft.question.questions == q.questions ? $0 : nil }
+    }
+    func keep(_ work: QuestionWork) {
+        guard question?.callId == work.callId else { return }
+        works.setWork(work, host: hostID, session: draftSessionID)
+    }
+    /// The words written on a finished plan.
+    func keep(words: String, on q: AskQuestion) {
+        var draft = QuestionDraft(q)
+        draft.other[0] = words
+        keep(QuestionWork(draft: draft))
     }
 
     /// Sends the message that failed again.

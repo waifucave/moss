@@ -5,7 +5,9 @@
 //
 // The check here is the one these systems can make: the PEER's executable FILE (by identity, `platform/image-identity.ts`, never by
 // path) is the installed host's. Where the pid comes from:
-//   Linux    the socket's peer credentials (SO_PEERCRED), read by the server (`MossConn.peerPid`); its file is `stat /proc/<pid>/exe`.
+//   Linux    the socket's peer credentials (SO_PEERCRED), read by the server (`MossConn.peerPid`); its file is `stat /proc/<pid>/exe`, and the
+//            path it was started from is that link's own text: MOSS's window program and the host it carries are one file under two names in a
+//            deb and an rpm, and only the host's name is the host.
 //   Windows  the pipe's client process, found by the server from its own pipe handles (`WindowsPipePeers`); its full image path is
 //            `QueryFullProcessImageNameW` through `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` (`processIdentity`, win-pipe.ts), then
 //            the file's id.
@@ -57,7 +59,8 @@ export function hostImageCheck(input: HostImageInput): (peerImageId: string | un
   const identity = input.identityOf ?? fileIdentity;
   const longName = input.longName ?? ((p: string) => longPathName(p) ?? p);
   // The program itself, or (an AppImage runs from a mount of its own file) the file its program is mounted from.
-  const matches = (a: string, id: string): boolean => { const w = identity(a); if (w === null) return false; const p = imageIdParts(id); return w === p.exe || (isAppImage(a) && w === p.mountedFrom); };
+  const mounted = (a: string, id: string): boolean => { const w = identity(a); return w !== null && isAppImage(a) && w === imageIdParts(id).mountedFrom; };
+  const matches = (a: string, id: string): boolean => { const w = identity(a); return w !== null && (w === imageIdParts(id).exe || mounted(a, id)); };
   return (peerImageId, peerImageName) => {
     if (input.os !== "linux" && input.os !== "win32") return { ok: true }; // macOS: the signed program, named at the hello
     const installed = (input.installed ?? (() => hostExecutables(input.home, input.os).map((h) => h.bin)))();
@@ -70,11 +73,16 @@ export function hostImageCheck(input: HostImageInput): (peerImageId: string | un
       return { ok: true };
     }
     if (peerImageId === undefined) return { ok: false, kind: "unknown", why: "the connection's program could not be identified" };
+    if (input.os === "linux" && peerImageName === undefined) return { ok: false, kind: "unknown", why: "the path the connection's program was started from could not be read" };
     // The name the process was created under is the installed path in either spelling: as recorded (8.3 expanded), or its final path when
     // the recorded one runs through a junction or link (the system resolves the link when it starts the image). A stand-in's own name is
     // neither, and a name swapped for a link AFTER its start still reads as the stand-in's own.
     const sameName = (path: string): boolean => {
-      if (input.os !== "win32") return true;
+      if (input.os === "linux") {
+        // An AppImage's program has a path in its mount, never the file's own: its mount named it (`matches`).
+        if (mounted(path, peerImageId) || peerImageName === path) return true;
+        try { return peerImageName === (input.finalName ?? ((p: string) => realpathSync.native(p)))(path); } catch { return false; }
+      }
       if (peerImageName === undefined) return false;
       const have = foldWindowsPath(peerImageName);
       const named = longName(path);

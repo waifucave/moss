@@ -34,8 +34,11 @@ targets:
         MossCommit: "$(MOSS_COMMIT)"
         MossBuiltAt: "$(MOSS_BUILT_AT)"
         MossPairingGroup: $(AppIdentifierPrefix)com.waifucave.moss.pairing
-        # Any file, as the message box takes any: the share sheet then offers to open it here. The app gets a copy of its own.
-        LSSupportsOpeningDocumentsInPlace: false
+        # Any file, as the message box takes any: the share sheet then offers to open it here.
+        # Needed beside UIFileSharingEnabled for the MOSS folder to show in Files; a file from another app is copied before it is used.
+        LSSupportsOpeningDocumentsInPlace: true
+        # The app's documents folder is the MOSS folder in the Files app (`MossFolder.swift`): nothing of the app's own is kept there.
+        UIFileSharingEnabled: true
         CFBundleDocumentTypes:
           - CFBundleTypeName: File
             CFBundleTypeRole: Viewer

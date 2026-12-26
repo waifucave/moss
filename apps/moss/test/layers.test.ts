@@ -45,6 +45,8 @@ describe("the renders", () => {
     expect(named("strip")[0]?.run).toContain("iframe[data-card-frame]");
     expect(named("strip-two")[0]?.go).toMatchObject({ bot: "maple" });
     expect(named("strip-two")[0]?.run).toContain(".strip");
+    // On a Mac the same cards wait behind the bell, and every one of these scenes reads that instead.
+    for (const n of ["strip", "strip-two", "strip-composer", "three-strip-closed", "three-strip-opened", "long-strip", "long-strip-open"]) expect([n, named(n)[0]?.run?.includes(".bell__list")]).toEqual([n, true]);
     expect(named("three-strip-closed")[0]?.cards).toBe("three");
     expect(named("three-strip-opened")[0]?.cards).toBe("three");
     expect(named("long-strip-open")[0]?.cards).toBe("long");

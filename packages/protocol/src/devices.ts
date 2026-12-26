@@ -264,6 +264,10 @@ export const DeliveryId = utf16(128, 8).regex(/^[A-Za-z0-9_-]+$/);
  *  the notice without it. */
 export const LINK_FEATURE_APPROVAL_NOTE = "session-deliver.approval";
 
+/** The same for a failed report's and a failed run's `said`: the sentence the person reads in place of `text`, which the
+ *  model reads. Without it the receiver words the text itself. */
+export const LINK_FEATURE_SAID = "session-deliver.said";
+
 export const PhonePush = z.object({
   v: z.literal(1), front: z.boolean().optional(), off: z.boolean().optional(),
   registration: z.object({
@@ -293,6 +297,9 @@ export const DEVICES_METHODS = {
       /** Devices of the person's that this computer alone removed, before their devices were one group: the others have them, and
        *  `device.addBack` brings one back here. Beside the list, so a client that doesn't know them shows none. */
       removedHere: z.array(DeviceView).max(64).optional(),
+      /** Devices this environment's list names that its MOSS never confirmed (the list was changed from outside): none of
+       *  them is let in. Paired again, one is back; `device.revoke` takes it out of the list. Beside the list, as those above. */
+      unconfirmed: z.array(DeviceView).max(64).optional(),
     }),
     doc: "Every device of the person's, phones and browsers included, with its link: the same list on each of their environments (§8.1).",
   }),
@@ -527,13 +534,13 @@ export const DEVICES_METHODS = {
          *  refuses them, and the result is shown as it is instead (`#postRoutineResult`). */
         z.strictObject({
           from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional(),
-          notify: z.boolean().optional(), at: Timestamp.optional(), note: utf16(2_000).optional(),
+          notify: z.boolean().optional(), at: Timestamp.optional(), note: utf16(2_000).optional(), said: utf16(1_000_000).optional(),
         }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
           from: z.literal("task-notification"), agent: utf16(128, 1), backend: utf16(128, 1),
           stopReason: z.enum(["end_turn", "refusal", "cancelled", "stopped", "stalled", "sign-in", "crashed", "error"]),
-          text: utf16(1_000_000), transcript: utf16(4096),
+          text: utf16(1_000_000), said: utf16(1_000_000).optional(), transcript: utf16(4096),
           usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
         }),
       ]),

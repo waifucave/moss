@@ -131,6 +131,15 @@ public enum SampleData {
     /// The approval level each sample session stores (`session.list`'s `level`).
     static let levels: [String: String] = ["c1": "accept-edits", "c2": "ask-risky", "c3": "ask", "c4": "read-only"]
     public static var sessions: [SessionRow] { baseSessions.map { var r = $0; r.level = levels[r.id]; return r } }
+    /// The sessions with two of them put under another: "c3" under "c2", and "c4" under "c3".
+    static var nested: [SessionRow] {
+        sessions.map { row in
+            var r = row
+            r.needsYou = nil
+            if let over = ["c3": "c2", "c4": "c3"][r.id] { r.placed = true; r.under = over }
+            return r
+        }
+    }
     static let baseSessions: [SessionRow] = [
         SessionRow(id: "c1", computer: computerName, title: "Fix the flaky pairing test", status: .prompting, startedAt: ago(1800), updatedAt: ago(20),
                    backend: "claude-code", model: "claude-opus", root: "home/Studio/moss", branch: "lane/pairing", changes: 4),
@@ -374,6 +383,19 @@ public enum SampleData {
         """, at: ago(120))
     ]
 
+    /// Commands, paths and links inside sentences (Android's `codeWords`).
+    static let codeWords = [
+        ChatMessage(id: "cw1", role: .user, text: "Did the tests pass?", at: ago(600)),
+        ChatMessage(id: "cw2", role: .agent, text: """
+        I ran `bun test` in `packages/core` and all of it passed.
+
+        The [review notes](https://example.com/review) say why, and `docs/pairing.md` has the steps.
+
+        - Run `pnpm install` once.
+        - Then open [the guide](https://example.com/guide) before you change `settings.json`.
+        """, at: ago(560)),
+    ]
+
     public static func sessionMessages(for id: String) -> [ChatMessage] {
         switch id {
         case "c1":
@@ -471,7 +493,7 @@ public enum SampleData {
     /// Connecting the person's own apps on a Mac, and a service with a sign-in, as the engine sends them (`registry/ok-cards.ts`' `connectCard`).
     public static let connectCards: [Card] = [
         Card.read(json: #"""
-        {"id": "card_connect0007", "kind": "plugin-ok", "computer": "Beta", "session": "s_alpha", "bot": "alpha", "origin": "user", "issuedAt": 1, "expiresAt": null, "access": "app", "accessRow": "connector:apple-calendar", "hash": "7777777777777777777777777777777777777777777777777777777777777777", "fields": {"title": {"type": "text", "text": "Connect Apple Calendar?"}, "reason": {"type": "text", "text": "macOS asks next. Choose Allow Full Access."}, "detail": {"type": "text", "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."}, "computer": {"type": "text", "text": "Beta"}}, "options": [{"id": "approve", "kind": "approve", "label": "Connect"}, {"id": "deny", "kind": "deny", "label": "Not now"}], "say": {"ask": "Connect Apple Calendar?", "labels": {"title": "Request", "reason": "Next", "detail": "What it does"}, "said": ["computer", "title"], "title": "Connect Apple Calendar?", "line": "Alpha wants to find an evening when you are free.", "acts": ["reason"], "words": "Alpha wrote the reason above."}}
+        {"id": "card_connect0007", "kind": "plugin-ok", "computer": "Beta", "session": "s_alpha", "bot": "alpha", "origin": "user", "issuedAt": 1, "expiresAt": null, "access": "app", "accessRow": "connector:apple-calendar", "hash": "7777777777777777777777777777777777777777777777777777777777777777", "fields": {"title": {"type": "text", "text": "Connect Apple Calendar?"}, "reason": {"type": "text", "text": "macOS asks next, on Beta. Choose Allow Full Access."}, "detail": {"type": "text", "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."}, "computer": {"type": "text", "text": "Beta"}}, "options": [{"id": "approve", "kind": "approve", "label": "Connect"}, {"id": "deny", "kind": "deny", "label": "Not now"}], "say": {"ask": "Connect Apple Calendar?", "labels": {"title": "Request", "reason": "Next", "detail": "What it does"}, "said": ["computer", "title"], "title": "Connect Apple Calendar?", "line": "Alpha wants to find an evening when you are free.", "acts": ["reason"], "words": "Alpha wrote the reason above."}}
         """#)!,
         Card.read(json: #"""
         {"id": "card_connect0008", "kind": "plugin-ok", "computer": "Beta", "session": "s_alpha", "bot": "alpha", "origin": "user", "issuedAt": 1, "expiresAt": null, "access": "app", "accessRow": "connector:imessage-history", "hash": "8888888888888888888888888888888888888888888888888888888888888888", "fields": {"title": {"type": "text", "text": "Connect iMessage history?"}, "reason": {"type": "text", "text": "This switch lets MOSS Connect read your whole disk."}, "detail": {"type": "text", "text": "Reads the messages kept on your Mac. System Settings opens next, at Full Disk Access: switch on MOSS Connect there. The switch is for all your files; MOSS Connect reads only your messages. This is on Beta."}, "computer": {"type": "text", "text": "Beta"}}, "options": [{"id": "approve", "kind": "approve", "label": "Connect"}, {"id": "deny", "kind": "deny", "label": "Not now"}], "say": {"ask": "Connect iMessage history?", "labels": {"title": "Request", "reason": "Next", "detail": "What it does"}, "said": ["computer", "title"], "title": "Connect iMessage history?", "line": "Alpha wants to see what Lin wrote about Friday.", "acts": ["reason"], "words": "Alpha wrote the reason above."}}
@@ -480,9 +502,20 @@ public enum SampleData {
         {"id": "card_connect0009", "kind": "plugin-ok", "computer": "Beta", "session": "s_alpha", "bot": "alpha", "origin": "user", "issuedAt": 1, "expiresAt": null, "access": "app", "accessRow": "connector:linear", "hash": "9999999999999999999999999999999999999999999999999999999999999999", "fields": {"title": {"type": "text", "text": "Connect Linear?"}, "reason": {"type": "text", "text": "You sign in at Linear next."}, "detail": {"type": "text", "text": "Finds, writes and updates your Linear issues, projects and comments."}}, "options": [{"id": "approve", "kind": "approve", "label": "Connect"}, {"id": "deny", "kind": "deny", "label": "Not now"}], "say": {"ask": "Connect Linear?", "labels": {"title": "Request", "reason": "Next", "detail": "What it does"}, "said": ["computer", "title"], "title": "Connect Linear?", "line": "Alpha wants to read the issue you named.", "acts": ["reason"], "words": "Alpha wrote the reason above."}}
         """#)!,
         Card.read(json: #"""
-        {"id": "card_connect0010", "kind": "plugin-ok", "computer": "Beta", "session": "s_alpha", "bot": "alpha", "origin": "user", "issuedAt": 1, "expiresAt": null, "access": "app", "accessRow": "connector:google", "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "fields": {"title": {"type": "text", "text": "Set up Google?"}, "reason": {"type": "text", "text": "The steps are on Beta: MOSS, Settings, Plugins, Google."}, "detail": {"type": "text", "text": "Gmail, Google Calendar and Google Drive, through a Google app of your own. Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing. This is on Beta."}}, "options": [{"id": "approve", "kind": "approve", "label": "Set up"}, {"id": "deny", "kind": "deny", "label": "Not now"}], "say": {"ask": "Set up Google?", "labels": {"title": "Request", "reason": "Next", "detail": "What it does"}, "said": ["computer", "title"], "title": "Set up Google?", "line": "Alpha wants to read your calendar for tomorrow.", "acts": ["reason"], "words": "Alpha wrote the reason above."}}
+        {"id": "card_connect0010", "kind": "plugin-ok", "computer": "Beta", "session": "s_alpha", "bot": "alpha", "origin": "user", "issuedAt": 1, "expiresAt": null, "access": "app", "accessRow": "connector:google", "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "fields": {"title": {"type": "text", "text": "Set up Google?"}, "reason": {"type": "text", "text": "The steps are in Settings, Plugins, Google, on Beta."}, "detail": {"type": "text", "text": "Gmail, Google Calendar and Google Drive, through a Google app of your own. Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing. This is on Beta."}}, "options": [{"id": "approve", "kind": "approve", "label": "Set up"}, {"id": "deny", "kind": "deny", "label": "Not now"}], "say": {"ask": "Set up Google?", "labels": {"title": "Request", "reason": "Next", "detail": "What it does"}, "said": ["computer", "title"], "title": "Set up Google?", "line": "Alpha wants to read your calendar for tomorrow.", "acts": ["reason"], "words": "Alpha wrote the reason above."}}
         """#)!,
     ]
+    /// A service with a token of the person's own, proposed while they are away from their computer.
+    public static let setUpTokenCard = Card.read(json: #"""
+    {"id": "card_connect0011", "kind": "plugin-ok", "computer": "Studio", "session": "s_alpha", "bot": "alpha", "origin": "user", "issuedAt": 1, "expiresAt": null, "access": "app", "accessRow": "connector:github", "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "fields": {"title": {"type": "text", "text": "Set up GitHub?"}, "reason": {"type": "text", "text": "The steps are in Settings, Plugins, GitHub, on Studio."}, "detail": {"type": "text", "text": "Your repositories, issues and pull requests on GitHub, with a token of your own. You make a token on GitHub's page, which is filled in already, and paste it here. This is on Studio."}}, "options": [{"id": "approve", "kind": "approve", "label": "Set up"}, {"id": "deny", "kind": "deny", "label": "Not now"}], "say": {"ask": "Set up GitHub?", "labels": {"title": "Request", "reason": "Next", "detail": "What it does"}, "said": ["computer", "title"], "title": "Set up GitHub?", "line": "Alpha wants to search your GitHub repository.", "acts": ["reason"], "words": "Alpha wrote the reason above."}}
+    """#)!
+    /// The same of a bot on Laptop, seen from a phone that is with Studio.
+    public static let setUpThereCard: Card = {
+        var card = setUpTokenCard
+        card.computer = "Laptop"
+        card.fields["reason"] = .text("The steps are in Settings, Plugins, GitHub, on Laptop.")
+        return card
+    }()
     /// Made-up pictures for the two apps: a calendar's and a speech bubble's.
     static let connectIcons = ["connector:apple-calendar": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABUElEQVR42u3XwY3DIBAFULfgarjntKKEHFINRVDOlMNhC/ABiRBpvPJa8QSyGyXM/MO/JfL8h4Fk+v46TZYzAQAAXV9wNaGGalJNrilvTuZZiGdzrwDw/IAySIhn/heAOFDxfeJfAObBVl16G+ZnADSU3yJ0AURF5cXtcHTgFaXxLQCkGIAeATjF5dc4CSAYAAgSABkAIAkgGQBIEkA2AJAlgGIkAAAAABhgWZZtipH8dAYAAAAAAAD0ApzPl1/5lM8AAAAAwCEIAAAAAAC4BQAAAADgEAQAAAAAANwCAAAAADoBsoEDMEsAyQBAkgDIAABJAMEAQJAAnAEAJwE0bYOBbwHa970H4BWvvm8BuCUqLB/vdT0C0HYj0FFPCWBWgkDcpRtAw3aIj/q1AKwHIw226r6lWyvA9ndC4AekD/nvkHkW4tlcT6deAHUBgHWAK+E9ITvbNaqBAAAAAElFTkSuQmCC",
                                "connector:imessage-history": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABLElEQVR42u3bwQ2DMAxAUVZgmtx7ZIaOwxAZx4cOwxBINIcgVZVIC60TJ/mWfESNX1sEiT3cHveh5xwAAODUBS7kHFJCLiHXkFvhXONaJK7NaQBM8QO2SlLimv8C4Csq/D39LwBjZd966tcwXgFoofhXhFMAvqHik3+Hoxve1mhO3wBIwwDyCcA1XPyeLgUwdwAwpwCkAwBJASwdACwpAJVn+6uh+O5wCGCi8AwQugBaYR4gV5gEyB2mAEqFCYDSURTASgBQAsBaAJATwGoAAAAAAAAAAM8BAPAuAAD7AewIsSfIrnCDAN2eC1RzMnS0eGNng7pHY5kKAMA8gPEeAV2ACpok8jZIGMuVFhmapGiTo1GSVlmapWmXZ2CCkRmGphibY3CS0VkAOgd4AhcKVs/8rnoAAAAAAElFTkSuQmCC",
@@ -627,7 +660,7 @@ public enum SampleData {
                 CardOption(id: "allow_always", kind: .approve, label: "Always allow", rememberAlways: true),
                 CardOption(id: "deny", kind: .deny, label: "Deny"),
              ]),
-        Card(id: "card_9f8e7d6c", kind: "tool", computer: computerName, session: "c2", origin: "agent",
+        Card(id: "card_9f8e7d6c", kind: "agent-permission", computer: computerName, session: "c2", origin: "agent",
              issuedAt: ago(600), expiresAt: now + 900_000, hash: String(repeating: "b", count: 64),
              fields: [
                 "title": .text("Delete a folder?"),
@@ -655,8 +688,8 @@ public enum SampleData {
     ]
 
     public static let backends: [AgentBackend] = [
-        AgentBackend(id: "moss-code", name: "MOSS Code"), AgentBackend(id: "claude-code", name: "Claude Code"),
-        AgentBackend(id: "codex", name: "Codex"), AgentBackend(id: "gemini", name: "Gemini"), AgentBackend(id: "opencode", name: "OpenCode"),
+        AgentBackend(id: "moss-code", name: "MOSS Code", branches: .answer), AgentBackend(id: "claude-code", name: "Claude Code", branches: .answer),
+        AgentBackend(id: "codex", name: "Codex", branches: .answer), AgentBackend(id: "gemini", name: "Gemini"), AgentBackend(id: "opencode", name: "OpenCode", branches: .end),
     ]
     public static func options(for backend: String) -> BackendOptions {
         switch backend {

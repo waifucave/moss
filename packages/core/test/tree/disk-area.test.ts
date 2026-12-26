@@ -45,7 +45,7 @@ const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const refusal = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as { code?: string; message?: string });
 
-function setup(o: { rules?: string[] } = {}) {
+function setup(o: { rules?: string[]; /** Holds a session of another environment to its folders whatever the level (`ClusterOptions.held`). */ held?: boolean } = {}) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-disk-area-")));
   temps.push(base);
   const home = join(base, "u");
@@ -62,6 +62,7 @@ function setup(o: { rules?: string[] } = {}) {
   writeFileSync(join(mossHome, "settings.json"), "{}");
   const h = new LocalHolder({
     clock: { now: () => Date.now() }, name: () => "Studio", home, os: hostOs(), mossHome, fence: new MossFence({ home, mossHome }), level: () => "automatic", fileIdKey: new Uint8Array(32).fill(7),
+    ...(o.held === true ? { opensOn: () => "none" as const } : {}),
     ...(o.rules === undefined ? {} : { personReads: () => personReadRules({ user: o.rules!, userHome: home, sdkHome: join(mossHome, "sdk") }) }),
   });
   const disk = (real: string) => toDiskTreePath("Studio", hostOs(), real)!;
@@ -136,7 +137,7 @@ describe("the holder serves a disk path to another environment's call, as it jud
   });
 
   test("a write to a run-later place is refused with the fence's reason, by the disk path as by the home one", async () => {
-    const { h, home, disk, peer } = setup();
+    const { h, home, disk, peer } = setup({ held: true });
     const viaDisk = await refusal(h.write(disk(join(home, "proj", ".git", "hooks", "pre-commit")), { encoding: "utf8", text: "#!/bin/sh\n" }, { as: peer, level: "automatic" }));
     const viaHome = await refusal(h.write("home/Studio/proj/.git/hooks/pre-commit", { encoding: "utf8", text: "#!/bin/sh\n" }, { as: peer, level: "automatic" }));
     expect(viaDisk?.code).toBe("fenced");

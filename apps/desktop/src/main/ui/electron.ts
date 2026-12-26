@@ -1,6 +1,7 @@
 // The Electron half of the plugin runtime: the app's schemes, the UI session's hardening, the protocol handlers that
 // serve the core root and the layers, the IPC the preload's bridge speaks, and the crash census. Spike S9's measured
 // design, with decision 94 (stock Electron) and the E-M0 review: the WebRTC UDP policy on every window, no PAC.
+import { Answers } from "@waifucave/moss-app-release/leaving";
 import { browserReach, browserRefusal } from "./browser-calls";
 import { readFileSync } from "node:fs";
 import type { FrameWatches } from "./frame-watches";
@@ -19,7 +20,7 @@ import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { forPage } from "./not-yet";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
 import { FileGrants, PICK_METHODS, grantResponse, readHanded, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
-import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
+import { PickTokens, routeCall, type KeyTarget, type PickUse, type TreeRoute } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
 import { routeComposer, type FullyAutomaticQuestion } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
@@ -42,12 +43,16 @@ export function registerSchemes(): void {
   })));
 }
 
+/** The answers going out to the app's own pages, which the app's end waits for (leaving.ts). */
+export const pageAnswers = new Answers();
+
 /** Every session the app has, the default one included (S9, and the E-M0 review's S2): no permission, an explicit
  *  proxy (no WPAD lookups), no spellchecker. On Windows and Linux Chromium's spellchecker loads a dictionary for the
  *  app's language as soon as the session exists, downloading it from Google's CDN, which no request filter sees and
  *  turning it off doesn't stop (the UI test's net log caught it on Linux): so the session gets no languages at all,
  *  first thing, and a download URL on loopback in case one starts anyway. Call it right after the session is made. */
 export async function hardenSession(ses: Session, log: (line: string) => void): Promise<void> {
+  pageAnswers.watch(ses);
   if (process.platform !== "darwin") {
     ses.setSpellCheckerLanguages([]);
     ses.setSpellCheckerDictionaryDownloadURL("http://127.0.0.1:9/");
@@ -464,6 +469,15 @@ export interface IpcHooks {
   shellState?(windowId: number, state: ShellState): void;
   /** A window's shell asks about a session in a window of its own (session-windows.ts), checked to come from that window's shell. */
   sessionWindow?(windowId: number, ask: unknown): void;
+  /** What a window had open and what stands in its boxes (kept-windows.ts), asked by the app's own parts alone; none: nothing is kept. */
+  kept?: {
+    here(windowId: number): unknown;
+    window(windowId: number, state: unknown): void;
+    box(box: string, words: string, files: readonly string[]): void;
+    /** The word for a file the person attached: its place, or its grant's token with the plugin that holds it. */
+    file(at: { path: string } | { token: string; pluginId: string }): string | undefined;
+    files(box: string): unknown;
+  };
   /** How many tabs the window's shell could close now (the panel's and the session strip's): what the close chord asks. */
   shellTabs?(windowId: number, tabs: { panel: number; sessions: number }): void;
   /** The root's measured title-bar area, for the frame's variables. */
@@ -480,6 +494,8 @@ export interface IpcHooks {
   open(pluginId: string, target: OpenTarget): Promise<void>;
   /** Opens a checked http or https address in the person's browser for a part of the plugin `pluginId`. */
   openLink?(pluginId: string, url: string): void;
+  /** Whether the engine that runs now has private chats. */
+  privateChats?(): boolean;
   /** Where a part's native view goes in the window (undefined: nowhere now); `used` when the person just used it. */
   viewFrame(windowId: number, mount: string, name: string, bounds: Rect | undefined, used: boolean): void;
   /** A part's plugin-API call, on its plugin's own connection to the core. */
@@ -522,8 +538,12 @@ export interface IpcHooks {
   openKey?(target: KeyTarget): Promise<boolean>;
   /** Opens the setup guide again (`app.openSetup`, the person's press in Settings). */
   openGuide?(): Promise<void>;
+  /** Brings MOSS Code forward at a session: this process's window, or the program the engine starts for its host. */
+  showSession?(session: string): Promise<void>;
   /** What the last update changed (`app.news`). */
   news?: { page(): string | undefined; looked(): void };
+  /** The downloaded update (`app.update`, `app.installUpdate`). */
+  appUpdate?: TreeRoute["appUpdate"];
   /** Main's own native question before Settings raises an environment's level to Fully automatic (`settings.set`). */
   confirmFullyAutomatic?(windowId: number, q: FullyAutomaticQuestion): Promise<boolean>;
   /** A key press or paste in a terminal part's element, to write what the main process derives from its own input;
@@ -540,8 +560,10 @@ export interface IpcHooks {
   /** Where a web page part's view goes in the window (undefined: hidden). */
   webFrame(windowId: number, mount: string, web: { plugin: UiPlugin; web: Readonly<Record<string, unknown>> }, bounds: Rect | undefined): void;
   /** Where the page of an MCP tool call goes in the window (undefined: hidden), `key` naming the placement; `note` carries what
-   *  the window hears of it (its height, or that no page could be shown). The state the view is in now. */
-  appFrame?(windowId: number, key: string, call: { session: string; callId: string }, bounds: Rect | undefined, note: (n: AppNote) => void): "pending" | "shown" | "hidden";
+   *  the window hears of it (its height, or that no page could be shown). `larger`: whether that place is its larger one (undefined: it has none). The state the view is in now. */
+  appFrame?(windowId: number, key: string, call: { session: string; callId: string }, bounds: Rect | undefined, note: (n: AppNote) => void, larger?: boolean): "pending" | "shown" | "hidden";
+  /** What is known of that page already (its height, whether it can be shown larger), for a place that draws it anew. */
+  appKnown?(key: string): { height?: number; can?: true };
   /** Its place is no longer drawn: the page closes (a file of the library; a tool call's stays behind, for when it is scrolled back to). */
   appGone?(key: string): void;
   /** Shows a checked menu at a point in the window; the id picked, or null. */
@@ -830,21 +852,23 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const frame = s.frame;
     const note = (n: AppNote) => {
       try {
-        runtime.send(frame, { type: "app-view", session, callId, ...(n.state === "unavailable" ? { unavailable: true } : n.height !== undefined ? { height: n.height } : {}) });
+        runtime.send(frame, { type: "app-view", session, callId, ...(n.state === "unavailable" ? { unavailable: true } : { ...(n.height !== undefined ? { height: n.height } : {}), ...(n.can !== undefined ? { can: n.can } : {}), ...(n.asks !== undefined ? { asks: n.asks } : {}) }) });
       } catch { /* the frame went */ }
     };
     const call = { session, callId };
+    const larger = typeof a.larger === "boolean" ? a.larger : undefined;
+    const placed = (bounds: Rect | undefined, windowId: number) => { const state = hooks.appFrame!(windowId, key, call, bounds, note, larger); return { state, ...hooks.appKnown?.(key) }; };
     const r = a.rect === null ? undefined : rect(a.rect);
     if (r === undefined) {
       appSeq.delete(key);
       if (a.gone === true && madePageOf(callId) !== undefined && hooks.appGone !== undefined) { hooks.appGone(key); return { state: "hidden" }; }
-      return { state: hooks.appFrame(s.windowId, key, call, undefined, note) };
+      return placed(undefined, s.windowId);
     }
     const place = runtime.placeOf(s.frame);
     const chain = await Promise.all(place.steps.map((step) => askRect(step.parent, step.child)));
     if (appSeq.get(key) !== seq) return { state: "pending" };
     const bounds = chain.some((c) => c === undefined) ? undefined : viewRect(r, chain as Rect[]);
-    return { state: hooks.appFrame(place.windowId, key, call, bounds, note) };
+    return placed(bounds, place.windowId);
   });
   // The Plugins page's picked folders, as one-use tokens (tree-calls.ts): their paths stay in main.
   const pickTokens = new PickTokens();
@@ -911,9 +935,12 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       ...(hooks.pickFiles ? { saveAs: async (w: number, suggestedName: string, filters: readonly { name: string; extensions: string[] }[]) => (await hooks.pickFiles!(w, { kind: "save", multiple: false, forWriting: true, suggestedName, filters: filters.map((f) => ({ name: f.name, extensions: [...f.extensions] })) }))[0] } : {}),
       ...(hooks.openKey ? { openKey: (target: KeyTarget) => hooks.openKey!(target) } : {}),
       ...(hooks.openGuide ? { openGuide: () => hooks.openGuide!() } : {}),
+      ...(hooks.showSession ? { showSession: (session: string) => hooks.showSession!(session) } : {}),
       ...(hooks.news ? { news: hooks.news } : {}),
+      ...(hooks.appUpdate ? { appUpdate: hooks.appUpdate } : {}),
       ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: { environment: string; self: boolean; choice: string }) => hooks.confirmFullyAutomatic!(w, q) } : {}),
       ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
+      ...(hooks.privateChats ? { privateChats: hooks.privateChats } : {}),
       // The key press or click must have come to THIS frame: its own transient activation (read in the preload) AND a press the
       // main process saw land in this frame (F2); a refused call spends nobody's gesture.
       takeGesture: (w: number) => press(w) || (method === "screen.remote.watch" && hooks.watchAgain?.(a.params) === true),
@@ -1032,6 +1059,32 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     }
     hooks.sessionWindow?.(s.windowId, a.ask);
   });
+  /** The app's own document that asks; nothing for any other's, or one that is gone. */
+  const keeper = (event: IpcMainEvent | IpcMainInvokeEvent) => {
+    if (hooks.kept === undefined) return undefined;
+    try { return runtime.ownDocument(sender(event).frame); } catch { return undefined; }
+  };
+  on("moss:kept", (event) => {
+    // A window waits for the answer, so there is one whatever comes of it; said once: the first value set is what is sent.
+    let here: unknown;
+    try { const by = keeper(event); if (by !== undefined) here = hooks.kept!.here(by.windowId); } finally { event.returnValue = here; }
+  });
+  on("moss:keep", (event, a) => {
+    const by = keeper(event);
+    const what = typeof a.what === "object" && a.what !== null ? (a.what as Record<string, unknown>) : {};
+    if (by === undefined) return;
+    if (typeof what.box === "string") {
+      if (typeof what.words === "string" && Array.isArray(what.files)) hooks.kept!.box(what.box, what.words, what.files.filter((f): f is string => typeof f === "string"));
+    } else if (what.window !== undefined) hooks.kept!.window(by.windowId, what.window);
+  });
+  handle("moss:keep-file", (event, a) => {
+    if (keeper(event) === undefined) return undefined;
+    const path = str(a.path, 4_096), token = str(a.token, 128), mount = str(a.mount, 32);
+    if (path !== undefined) return hooks.kept!.file({ path });
+    const by = token === undefined || mount === undefined ? undefined : runtime.ownPart(sender(event).frame, mount);
+    return by === undefined ? undefined : hooks.kept!.file({ token: token!, pluginId: by.pluginId });
+  });
+  handle("moss:kept-files", (event, a) => (keeper(event) === undefined || typeof a.box !== "string" ? [] : hooks.kept!.files(a.box)));
   handle("moss:terminal-input", (event, a) => {
     const s = sender(event);
     const mount = str(a.mount, 32);
@@ -1262,6 +1315,15 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
     hooks.sealedSize(token, height);
   });
+  // The person ticked or unticked a box on the app's own card page: like the size, only its own window's main frame, on its own token.
+  on("moss:sealed-ticks", (event, a) => {
+    const f = event.senderFrame;
+    if (f === null || f.detached || f.parent !== null || !f.url.startsWith("moss-sealed://") || inRender(event)) return;
+    const token = str(a.token, 128);
+    if (token === undefined || !Array.isArray(a.children) || !a.children.every((c: unknown) => typeof c === "string")) return;
+    if (new URL(f.url).searchParams.get("token") !== token || runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
+    runtime.keepTicks(token, a.children as readonly string[]);
+  });
   // The Review on the app's own card page: like the size, only its own window's main frame, on its own token, bound to
   // that frame (a plugin's sealed frame, a part's, can't ask for a review's report).
   handle("moss:sealed-review", (event, a) => {
@@ -1296,8 +1358,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   });
 
   return () => {
-    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh", "moss:sleep"]) ipcMain.removeHandler(c);
-    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:session-window", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
+    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh", "moss:sleep", "moss:keep-file", "moss:kept-files"]) ipcMain.removeHandler(c);
+    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:sealed-ticks", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:session-window", "moss:kept", "moss:keep", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
   };
 }
 

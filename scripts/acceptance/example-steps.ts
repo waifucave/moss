@@ -84,8 +84,8 @@ export interface ExampleCtx {
    *  with `type` one event of a held key (its down, an auto-repeat, its up); only the runs that set the file give one. */
   pressKey?(key: string, modifiers: string[], type?: "down" | "repeat" | "up"): void;
   /** Quits the app and starts it again on the same engine; `cdp`, `rpc` and the logs of this ctx are the new app's afterwards.
-   *  Only a run that owns its app gives one. */
-  restartApp?(): Promise<void>;
+   *  Only a run that owns its app gives one. `closed` runs while neither the app nor its engine does. */
+  restartApp?(closed?: () => Promise<void>): Promise<void>;
   /** Says whether MOSS's window is in front (the app's test seam: a headless window is never the focused one). */
   setMainFront?(front: boolean): void;
   /** Asks the test build's window seam to say in the app's log how Electron has the main window (window-read.ts); runs that start the
@@ -412,6 +412,9 @@ export async function listedNote(ctx: Pick<ExampleCtx, "rpc">, tool: string): Pr
 }
 
 /** One turn on a session: its one tool call (the fake's ACCEPTANCE-CALL) and its result, and the cards it raised. */
+/** An editor tool's answer without its first line, which names the document (`In A.xlsx (the Sheets panel):`). */
+export const answerOf = (text: string): string => text.replace(/^In .*?\((?:the [^)]*|without the panel)\):\s+/, "");
+
 export async function callTurn(ctx: ExampleCtx, session: string, tool: string, input: Record<string, unknown>, opts: { always?: boolean; deny?: boolean; pressAlways?: boolean; answer?: (card: Card) => string } = {}): Promise<{ called: string; result: { text: string; isError: boolean }; cards: string[]; changes: string[]; events: Ev[] }> {
   const seen = ctx.requests().length;
   // A directive inside the input (an agent's brief, `ACCEPTANCE-CHILD …`) is written as JSON's escape, so the fake reads

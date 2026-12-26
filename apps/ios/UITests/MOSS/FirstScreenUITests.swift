@@ -111,7 +111,9 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertFalse(rail.exists)
         swipe(-110, 0)
         XCTAssertFalse(rail.exists)
-        if app.buttons["Cancel reply"].exists { app.buttons["Cancel reply"].tap() }
+        // (Over a message that swipe opens its thread, which would take the next one: begun anew.)
+        app.launch()
+        XCTAssertTrue(drawer.waitForExistence(timeout: 30))
         swipe(130, 0)
         XCTAssertTrue(rail.waitForExistence(timeout: 10))
         middle.tap()
@@ -121,7 +123,24 @@ final class FirstScreenUITests: XCTestCase {
         let closed = chat.frame.minX
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 45, dy: 0)), withVelocity: .default, thenHoldForDuration: 1)
         XCTAssertTrue(rail.waitForExistence(timeout: 10))
-        XCTAssertEqual(chat.frame.minX - closed, 76, accuracy: 2)
+        let open = NSPredicate { _, _ in abs(chat.frame.minX - closed - 76) <= 2 }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: open, object: nil)], timeout: 10), .completed, "from \(closed) to \(chat.frame.minX)")
+    }
+
+    /// A finger that swipes presses nothing: the side panel opens over the card it began on, and the card's session stays closed. A press still opens it.
+    func testASwipeThatBeginsOnACardDoesNotPressIt() {
+        let app = launch(["-screen", "conversation"])
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Move the settings page")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30))
+        let close = app.buttons["Close the side panel"], opened = app.buttons["Done"]
+        let from = card.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 130, dy: 0)))
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertFalse(opened.waitForExistence(timeout: 3), "the swipe pressed the card too")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        card.tap()
+        XCTAssertTrue(opened.waitForExistence(timeout: 15))
     }
 
     func testSearchOpensTheMessageItFound() {

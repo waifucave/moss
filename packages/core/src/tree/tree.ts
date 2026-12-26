@@ -51,8 +51,14 @@ export interface TreeDirectory {
   byDevice?(device: string): TreeComputer | undefined;
 }
 
+/** A phone of the person's that serves its MOSS folder, as the tree needs it: `home/<name>/…` is that folder. It is no computer:
+ *  it has no home, no bots, no shell and no level of its own. */
+export interface TreePhone { name: string; device: string; online: boolean; alias?: string }
+
 export interface CoreTreeOptions {
   directory: TreeDirectory;
+  /** The phone `name` names, or undefined. A computer's name always wins. */
+  phone?(name: string): TreePhone | undefined;
   /** The holder for a computer: this one's `LocalHolder`, another's `RemoteHolder`. */
   holder(computer: string): Holder;
   /** Which computer runs `bot` (its `bots/<bot>/` lives there). */
@@ -131,7 +137,11 @@ export class CoreTree implements Tree {
     }
     if (parts.area === "home") {
       const c = this.#o.directory.get(parts.name);
-      if (!c) throw new ContractError("not_found", `no environment ${parts.name}`);
+      if (!c) {
+        const phone = this.#o.phone?.(parts.name);
+        if (phone !== undefined) return { computer: phone.name, path: `/${parts.rest}`, area: "home" };
+        throw new ContractError("not_found", `no environment ${parts.name}`);
+      }
       if (c.home === undefined) throw new ContractError("computer_offline", `${c.name} hasn't said where its home folder is yet`, { computer: c.name });
       // `home/<Computer>/.moss/` is that computer's MOSS home, wherever it is on its disk.
       const [first, ...below] = parts.rest.split("/");
@@ -328,7 +338,12 @@ export class CoreTree implements Tree {
     const computers = [...new Set(paths.map((p) => this.#computerOf(p)))];
     const levels: Level[] = [];
     for (const name of computers) {
-      const c = this.#o.directory.get(name)!;
+      const c = this.#o.directory.get(name);
+      if (c === undefined) {
+        // A phone: whether it can be reached is asked of it (`phone-link.ts`), and its files go by this environment's level.
+        levels.push(this.#o.directory.get(this.#o.directory.self())?.level ?? DEFAULT_LEVEL);
+        continue;
+      }
       if (!c.online) throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
       levels.push(c.level ?? DEFAULT_LEVEL);
     }

@@ -10,7 +10,7 @@ MOSS shows tokens and cost for its own turns, and for the person's own Codex, Cl
 |---|---|
 | MOSS's own turns, one row for each model and turn, with the bot and the session | `packages/core/src/usage/counter.ts`, `ledger.ts` (`<home>/usage/moss.db`) |
 | What the other programs used, and turns of the older kinds of session | `usage/db.ts` (`<home>/usage/usage.db`), `usage/service.ts` |
-| Prices | `usage/pricing.ts` |
+| Prices | `usage/pricing.ts`; what costs the person nothing, `usage/free.ts` |
 | Plan readings: how old, how stale | `usage/plan.ts` |
 | Calling the sources, and checking what they answer | `usage/sources.ts`, `usage/wiring.ts` |
 | The four readers | `plugins/usage-codex`, `plugins/usage-claude-code`, `plugins/usage-antigravity`, `plugins/usage-opencode` |
@@ -34,6 +34,8 @@ How each program is read, with its traps, is at the top of its reader: Codex's r
 - `input` never includes cache reads and writes. They have columns of their own, because the savings matter.
 - `reasoning` is part of the output for the sources that report it, and is never added to a total.
 - **A cost says where it comes from** (`cost_basis`): `list`, the catalog's price; `estimate`, what a subscription's tokens would cost at list price; `reported`, the program's own figure; `unknown`. Only an official price in the catalog counts. There is no guess.
+- **Free is a cost of 0, not a missing one** (`usage/free.ts`): MOSS Cloud, a model server on the person's own computer and the small model MOSS runs. The page says "Free", and beside paid use only the paid sum. Free use beside a model without a price has no cost: "not priced".
+- **Open:** AI Horde, NVIDIA and uncloseai are marked free in the catalog, and nobody has checked what they really charge. Until then they have no price.
 - A row read twice counts once: each has a unique `dedupe` key. Only two kinds of row are ever replaced: estimates made from Claude Code's statistics, and OpenCode's days.
 - In `usage.db` MOSS's own rows carry the source `winter`. That is stored data; leave it.
 

@@ -97,15 +97,15 @@ struct NewBotSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardList {
                 Section {
-                    TextField("Name", text: $model.name).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
-                } footer: { Text("The bot is made on \(computer ?? "your computer") and its conversation opens here.") }
+                    TextField("Name", text: $model.name, prompt: Text("Name").foregroundStyle(Theme.subtle)).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
+                } footer: { Text("The bot is made on \(computer ?? "your computer") and its conversation opens here.").foregroundStyle(Theme.subtle).cardNote() }
                 Section {
-                    TextField("What should it do?", text: $model.task, axis: .vertical).lineLimit(3...8)
+                    TextField("What should it do?", text: $model.task, prompt: Text("What should it do?").foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(3...8).padding(.vertical, 8)
                         .accessibilityLabel("What should it do?").accessibilityIdentifier("new-bot-task")
-                } footer: { Text("Optional. You can change it later in its settings.") }
-                Section("Model") {
+                } footer: { Text("Optional. You can change it later in its settings.").foregroundStyle(Theme.subtle).cardNote() }
+                Section {
                     if model.loading { DaybreakConnecting(loading: "Loading models", compact: true, retry: { await model.load() }) }
                     else if let o = model.options, !o.models.isEmpty {
                         // Each model once; a model with faster modes offers them in a Speed choice under it.
@@ -123,9 +123,9 @@ struct NewBotSheet: View {
                             .pickerStyle(.segmented)
                         }
                     }
-                }
+                } header: { FormHeader("Model") }
                 if let e = model.errorText {
-                    Section { Label(e, moss: .alert).font(.footnote).foregroundStyle(.secondary) }
+                    Section { Label(e, moss: .alert).foregroundStyle(Theme.subtle).cardNote() }
                 }
             }
             .navigationTitle("New bot")
@@ -153,7 +153,7 @@ struct NeedsYouSheet: View {
         NavigationStack {
             CardsScreen(model: cards, who: who, only: only, accent: accent)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(action: onDone) { MossGlyph(.close, size: 22) }.accessibilityLabel("Close") } }
         }
     }
 }

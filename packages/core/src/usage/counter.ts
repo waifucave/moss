@@ -15,6 +15,8 @@
 // they add in ONE transaction and lets the loop run before the next. (A transaction per turn held the app for 38 s at start
 // over 5,000 turns on a slow disk.) A session still behind is counted by the catch-up alone: a live record of it is already
 // in its log and is read there, so its cursor never passes a turn that isn't counted.
+import { randomUUID } from "node:crypto";
+import { PRIVATE_CHATS_USAGE } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../contracts/session-host";
 import type { Unsubscribe } from "../contracts/common";
 import { isCopiedRecord, type DurableSessionHost } from "../sessions/durable-host";
@@ -59,12 +61,15 @@ function providerOf(model: string | undefined): string | undefined {
 }
 
 interface SessionInfo {
+  /** A private chat: only its amount is kept. */
+  private?: true;
   bot?: string;
   model?: string;
   /** A side thread of a bot's look (bots/own-work.ts): all of it is counted as what the bot did by itself. */
   own?: true;
 }
-const infoOf = (view: { bot?: string; model?: string; routine?: string }): SessionInfo => ({
+const infoOf = (view: { bot?: string; model?: string; routine?: string; private?: boolean }): SessionInfo => ({
+  ...(view.private === true ? { private: true as const } : {}),
   ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.model === undefined ? {} : { model: view.model }), ...(isOwnWork(view.routine) ? { own: true as const } : {}),
 });
 
@@ -123,7 +128,7 @@ export class MossUsageCounter {
       const behind = this.#behind.get(record.sessionId);
       if (behind !== undefined) { behind.ended = false; return; }
       this.#count(record, infoOf(view));
-    });
+    }, { private: true });
     this.#off = off;
     this.#piece();
     return this.#behind.size === 0 ? Promise.resolve() : this.#catchUp(off);
@@ -216,6 +221,8 @@ export class MossUsageCounter {
   #read(record: SessionRecord, info: SessionInfo): Found {
     // A copy from the computer that ran the turn (sessions' `ingest`) is counted there; only the cursor moves here.
     const rows = isCopiedRecord(record) ? [] : this.#rowsFor(record, info);
+    // Of a private chat neither its session nor the time of day is written, and no cursor: it isn't there to be caught up.
+    if (info.private === true) return { record, rows: rows.map((r) => ({ ...r, dedupe: `${PRIVATE_CHATS_USAGE}:${randomUUID()}`, session: PRIVATE_CHATS_USAGE, at: new Date(r.at).setHours(0, 0, 0, 0) })) };
     // The cursor moves at a turn's end, so a catch-up never starts inside a turn.
     return record.type === "turn_ended" ? { record, rows, cursor: { session: record.sessionId, seq: record.seq, ts: record.ts } } : { record, rows };
   }

@@ -103,6 +103,8 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   const [devices, setDevices] = useState<Record<string, DeviceChoice>>({});
   // The tab this panel last had in the view, and its last picture once another panel took the view (R8).
   const [liveHere, setLiveHere] = useState<string | null>(null);
+  // The tab the browser answered it put in this view, none while it is on its way in or out (live-view.ts `onHeld`).
+  const [held, setHeld] = useState<string | null>(null);
   const [still, setStill] = useState<{ id: string; picture: string } | null>(null);
 
   // Tabs this panel closed: a late report about one never brings it back.
@@ -209,6 +211,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
       if (tab.place === "shown") setLiveHere(tab.id);
       setTabs((cur) => (cur.some((t) => t.id === tab.id) ? upsert(cur, tab) : cur));
     },
+    onHeld: setHeld,
   });
 
   // Paused: this panel had the tab in the view, and it has left (another panel took the live view, R8).
@@ -216,8 +219,9 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   const pausedId = paused ? active.id : undefined;
 
   // The page acts like the device chosen, on the tab shown here and no other, while the view is at the size it wants
-  // (a tab on its way to another size or out of the view gets nothing).
-  usePresenting(api, active !== undefined && size !== null && liveHere === active.id && active.place === "shown" && !away ? active.id : null, choice.kind, (e) => fail(S.failed.device, e));
+  // (a tab on its way to another size or out of the view gets nothing, and one on its way in waits for the browser's
+  // answer: the app refuses a device's calls for a tab it hasn't seen put in this view yet).
+  usePresenting(api, active !== undefined && size !== null && held === active.id && active.place === "shown" && !away ? active.id : null, choice.kind, (e) => fail(S.failed.device, e));
 
   // R8: becoming the panel the person used last takes the live view back, if another panel has it.
   const wasUsedLast = useRef(usedLast);

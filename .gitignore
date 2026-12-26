@@ -85,7 +85,9 @@ apple/Winter/vendor/libreoffice/
 # next open) but must never be committed as tracked-tree noise.
 .~lock.*#
 
-# MOSS builds of the Craft editors (vendor/craft): the CI work tree, and the editors staged into the Office plugin
+# MOSS builds of the Craft editors (vendor/craft): the CI work tree, and the editors staged into the plugins
 .craft-work/
 plugins/office/editors/
 plugins/creative/editors/
+plugins/media/editors/
+plugins/mochi-maker/editors/

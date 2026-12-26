@@ -1,7 +1,9 @@
 // What a person can't do from elsewhere when no one is at this computer, said before they rely on it: with the display list, in the words the
 // viewer shows under "When no one is there". Only what this computer's own settings make true now; each reader answers `undefined` when it can't
 // tell, and nothing is said of it. Reads only, never a prompt, nothing changed.
+import { basename } from "node:path";
 import type { ScreenOs } from "@waifucave/moss-protocol";
+import { answerOf } from "../platform/program-answer";
 
 export interface AwayFacts {
   os: ScreenOs;
@@ -52,8 +54,8 @@ export const runTool = async (argv: string[], ms = TOOL_MS): ReturnType<RunTool>
     const p = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true });
     const timer = setTimeout(() => p.kill(), ms);
     try {
-      const text = await new Response(p.stdout).text();
-      return { code: await p.exited, text };
+      const { code, stdout: text } = await answerOf(p, basename(argv[0]!));
+      return { code, text };
     } finally {
       clearTimeout(timer);
     }

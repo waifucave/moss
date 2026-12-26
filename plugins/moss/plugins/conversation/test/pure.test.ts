@@ -81,7 +81,7 @@ describe("format", () => {
 
 describe("tool phrases", () => {
   test("core tools, shipped tools, plugin tools and unknown names", () => {
-    expect(toolFragment("mcp__SendMessage", 1)).toBe("sent a message");
+    expect(toolFragment("mcp__SendMessage", 1)).toBe("messaged an agent");
     expect(["Suggest", "McpResources", "NotifyPerson", "ListSessions"].map((t) => toolFragment(`mcp__${t}`, 1))).toEqual(["looked for a connector", "looked through a connector", "sent you a notification", "checked running sessions"]);
     expect(toolFragment("Bash", 1)).toBe("ran a command");
     expect(toolFragment("Bash", 3)).toBe("ran 3 commands");
@@ -99,16 +99,16 @@ describe("tool phrases", () => {
     const js = (args: Record<string, unknown>, name = "mcp__opensky__js") => call(name, toolFacts(name, JSON.stringify(args)));
     expect(toolSentence([js({ code: "await cua.getApp('Notes')", title: "find the shopping list" })])).toBe("Find the shopping list");
     expect(toolSentence([js({ code: "const b = await cua.getBrowser('chrome')" })])).toBe("Used your browser");
-    expect(toolSentence([js({ code: "await app.click(4)" }), js({ code: "await app.type('x')" }), js({}, "opensky__js_reset")])).toBe("Used the computer 2 times and cleared its computer use");
+    expect(toolSentence([js({ code: "await app.click(4)" }), js({ code: "await app.type('x')" }), js({}, "opensky__js_reset")])).toBe("Used the computer 2 times, cleared its computer use");
     // Another connector's title is what it works on, not what the step does.
     expect(toolSentence([call("mcp__linear__create_issue", toolFacts("mcp__linear__create_issue", '{"title":"Fix the login"}'))])).toBe("Used Linear's create issue");
   });
 
   test("a coding agent's own tools read as what they did, by the word the call gives", () => {
     const own = (tool: string, args: object, more = {}) => call(`mcp__${tool}`, { ...toolFacts(`mcp__${tool}`, JSON.stringify(args)), ...more });
-    expect(toolSentence([own("Settings", { do: "search", query: "level" }), own("Settings", { do: "set", id: "x", value: true })])).toBe("Looked up a setting and changed a setting");
-    expect(toolSentence([own("Sessions", { do: "archive" }), own("Sessions", { do: "archive" }), own("Sessions", { do: "unarchive" })])).toBe("Archived 2 sessions and brought back a session");
-    expect(toolSentence([own("Workspace", { do: "awake" }), own("Workspace", { do: "remove_worktrees" }, { status: "running" })])).toBe("Kept this environment awake and cleaning up worktrees");
+    expect(toolSentence([own("Settings", { do: "search", query: "level" }), own("Settings", { do: "set", id: "x", value: true })])).toBe("Looked up a setting, changed a setting");
+    expect(toolSentence([own("Sessions", { do: "archive" }), own("Sessions", { do: "archive" }), own("Sessions", { do: "unarchive" })])).toBe("Archived 2 sessions, brought back a session");
+    expect(toolSentence([own("Workspace", { do: "awake" }), own("Workspace", { do: "remove_worktrees" }, { status: "running" })])).toBe("Kept this environment awake, cleaning up worktrees");
     expect(toolSentence([own("Panel", { do: "show", what: "changes", title: "x" })])).toBe("Put something beside the conversation");
     expect(toolSentence([own("Workspace", { do: "else" })])).toBe("Used Workspace");
   });
@@ -118,7 +118,7 @@ describe("tool phrases", () => {
     expect(stretches(calls).map((s) => [s.name, s.calls.length])).toEqual([
       ["Read", 3], ["Glob", 1], ["Bash", 3],
     ]);
-    expect(toolSentence(calls)).toBe("Read 3 files, looked for files, and ran 3 commands");
+    expect(toolSentence(calls)).toBe("Read 3 files, looked for files, ran 3 commands");
   });
 
   test("a call still going reads in the present, one whose card waits too; done ones stay past", () => {
@@ -129,11 +129,31 @@ describe("tool phrases", () => {
     expect(toolFragment("Edit", 2, "doing")).toBe("making 2 edits");
     expect(toolFragment("mcp__moss__WebSearch", 1, "doing")).toBe("searching the web");
     expect(toolFragment("mcp__blender__Render", 1, "doing")).toBe("using Blender's Render");
-    expect(toolSentence([call("Bash"), call("Bash"), call("Bash", { status: "running" })])).toBe("Ran 2 commands and running a command");
+    expect(toolSentence([call("Bash"), call("Bash"), call("Bash", { status: "running" })])).toBe("Ran 2 commands, running a command");
     expect(toolSentence([call("Bash", { status: "waiting" })])).toBe("Running a command");
     expect(toolSentence([call("Bash", { status: "waiting", about: "create an empty test file in your home folder" })])).toBe("Creating an empty test file in your home folder");
     expect(["Run the tests", "Commit it", "edit the page", "See what is there", "Get the log", "Rebuild it", "Nothing new"].map(goingOn)).toEqual(["running the tests", "committing it", "editing the page", "seeing what is there", "getting the log", "rebuilding it", "Nothing new"]);
-    expect(toolSentence([call("Edit"), call("Bash", { status: "interrupted" })])).toBe("Made an edit and stopped running a command");
+    expect(toolSentence([call("Edit"), call("Bash", { status: "interrupted" })])).toBe("Made an edit, ran a command (1 stopped)");
+    expect(toolSentence([call("Bash"), call("Bash", { status: "interrupted" }), call("Bash")])).toBe("Ran 3 commands (1 stopped)");
+    expect(toolSentence([call("Agent", { status: "running" }), call("Agent", { status: "running" })])).toBe("Running 2 agents");
+  });
+
+  test("agents sent off together stay one row as they begin to work, and it says how many are back", () => {
+    const one = call("Agent"), two = call("Agent", { children: [call("Read")] });
+    const rows = (...calls: ToolCall[]) => buildTimeline(calls.map((c, i) => tool(at(0, 9, i), c)), NOW, FORMAT).flatMap((u) => (u.type === "tools" ? [u.calls.length] : []));
+    expect([rows(one, one), rows(one, two), rows(two, two), rows(two, call("Read"))]).toEqual([[2], [2], [2], [2]]);
+    // A script's own steps stand in its row's place: it has one alone.
+    expect(rows(call("exec", { children: [call("Read")] }), call("Read"))).toEqual([1, 1]);
+    const works = (...calls: ToolCall[]) => toolSentence([one, two], false, new Set(calls.map((c) => c.callId)));
+    expect([works(one, two), works(two), works()]).toEqual(["Running 2 agents", "Running 2 agents (1 finished)", "Started 2 agents"]);
+    expect(toolSentence([call("EnterPlanMode"), call("Read"), call("ExitPlanMode", { status: "running" })])).toBe("Started to plan, read a file, writing a plan");
+  });
+
+  test("a task of many agents is one row that says how many there are, are back and what they used; other calls stand beside it", () => {
+    const many = call("Workflow"), at = (running: number, finished: number, tokens?: number) => ({ call: many.callId, running, finished, ...(tokens === undefined ? {} : { tokens }) });
+    const says = (m?: ReturnType<typeof at>, ...more: ToolCall[]) => toolSentence([...more, many], false, new Set(m === undefined ? [] : [m.call]), m);
+    expect([says(at(1, 0)), says(at(12, 0, 900)), says(at(8, 4, 412_000)), says()]).toEqual(["Running an agent", "Running 12 agents · 900 tokens", "Running 12 agents (4 finished) · 412k tokens", "Sent off many agents"]);
+    expect(says(at(3, 0), call("Read"))).toBe("Read a file, running 3 agents");
   });
 
   test("a run's status: still going outranks failed outranks interrupted", () => {
@@ -220,14 +240,14 @@ describe("summary lines and days (review items 10 and the run summary)", () => {
   test("past three kinds, the rest count as calls: \"…, and N more\"", () => {
     const calls = [call("Bash"), call("Edit"), call("Edit"), call("Read"), call("Grep"), call("Bash")];
     expect(toolSentence(calls)).toBe("Ran 2 commands, made 2 edits, and 2 more");
-    expect(toolSentence([call("Bash"), call("Edit"), call("Read")])).toBe("Ran a command, made an edit, and read a file");
-    expect(toolSentence([call("Bash"), call("Edit"), call("Read"), call("Bash")])).toBe("Ran 2 commands, made an edit, and read a file");
+    expect(toolSentence([call("Bash"), call("Edit"), call("Read")])).toBe("Ran a command, made an edit, read a file");
+    expect(toolSentence([call("Bash"), call("Edit"), call("Read"), call("Bash")])).toBe("Ran 2 commands, made an edit, read a file");
     expect(toolSentence([call("Bash")])).toBe("Ran a command");
   });
 
-  test("an interrupted call never reads as one that ran", () => {
+  test("an interrupted call is told as stopped", () => {
     expect(formOf("interrupted")).toBe("stopped");
-    expect(toolSentence([call("Bash", { status: "interrupted" })])).toBe("Stopped running a command");
+    expect(toolSentence([call("Bash", { status: "interrupted" })])).toBe("Ran a command (1 stopped)");
   });
 
   test("days only move forward: a late arrival from yesterday stays under today, and no day shows twice", () => {

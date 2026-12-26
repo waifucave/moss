@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
+import { hashOf } from "../shared/last-saved";
 import { keyOf, lastWrite, sameFile, SaveGuards } from "../host/files";
 import { servePanel } from "../host/index";
 import { FALLBACK_NOTE, refusalLine, refusalText, SAVE_REFUSED_LINE, UNCHECKED_LINE, UNREADABLE_NOTE } from "../shared/save-guard";
@@ -76,7 +77,7 @@ describe("the office tools", () => {
     const s = JSON.parse(textOf(r));
     expect(s.sheets.downloaded).toBe("comes with MOSS");
     expect(s.sheets.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "Budget.xlsx", savesTo: "home/S/Budget.xlsx", unsaved: true }]);
-    expect(s.documents).toMatchObject({ downloaded: "absent", panels: [] });
+    expect(s.documents).toMatchObject({ downloaded: "comes with MOSS", panels: [] });
   });
 
   test("no panel open: the answer says so and names its button", async () => {
@@ -94,10 +95,13 @@ describe("the office tools", () => {
     expect(p.asked).toEqual([]);
   });
 
-  test("the editor not downloaded, or still starting", async () => {
+  test("an editor this copy of MOSS doesn't have, one the panel is still looking for, and one still starting", async () => {
     const frames = new Frames();
-    await panel(frames, "deckcraft", { state: { fetched: "absent", ready: false } });
-    expect(textOf(await runTool(deps(frames), "OfficeInspect", { app: "slides" }))).toContain(`press "Get the editor" in the Slides panel`);
+    await panel(frames, "deckcraft", { state: { fetched: "failed", ready: false } });
+    expect(textOf(await runTool(deps(frames), "OfficeInspect", { app: "slides" }))).toBe("Slides's editor comes with MOSS, and this copy of MOSS doesn't have it.");
+    const f1 = new Frames();
+    await panel(f1, "deckcraft", { state: { fetched: "absent", ready: false } });
+    expect(textOf(await runTool(deps(f1), "OfficeInspect", { app: "slides" }))).toContain("still starting");
     const f2 = new Frames();
     await panel(f2, "deckcraft", { state: { fetched: "ready", ready: false } });
     expect(textOf(await runTool(deps(f2), "OfficeInspect", { app: "slides" }))).toContain("still starting");
@@ -115,8 +119,11 @@ describe("the office tools", () => {
     const cmds = textOf(await runTool(deps(frames), "OfficeCommands", { app: "sheets", search: "cell" }));
     expect(cmds).toStartWith(`1 of 3 commands matching "cell":`);
     expect(cmds).toContain("cell.set");
-    expect(JSON.parse(textOf(await runTool(deps(frames), "OfficeInspect", { app: "sheets" })))).toEqual({ ok: "docInspect" });
-    expect(JSON.parse(textOf(await runTool(deps(frames), "OfficeInspect", { app: "sheets", what: "ui" })))).toEqual({ ok: "uiInspect" });
+    const said = async (args: Record<string, unknown>) => textOf(await runTool(deps(frames), "OfficeInspect", args)).split("\n");
+    expect((await said({ app: "sheets" }))[0]).toBe("In a document with no file yet (the Sheets panel):");
+    expect(JSON.parse((await said({ app: "sheets" })).slice(1).join("\n"))).toEqual({ ok: "docInspect" });
+    p.asked.pop();
+    expect(JSON.parse((await said({ app: "sheets", what: "ui" })).slice(1).join("\n"))).toEqual({ ok: "uiInspect" });
     await runTool(deps(frames), "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A1", input: "42" } });
     await runTool(deps(frames), "OfficeRequest", { app: "gridcraft", method: "cell.get", params: { cell: "A1" } });
     expect(p.asked.map((a) => a.m)).toEqual([
@@ -132,7 +139,7 @@ describe("the office tools", () => {
     const frames = new Frames();
     await panel(frames, "wordcraft", { answer: () => ({ result: { data: "iVBORw0KGgo=" } }) });
     const r = await runTool(deps(frames), "OfficeScreenshot", { app: "documents" });
-    expect(r.content).toEqual([{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }]);
+    expect(r.content).toEqual([{ type: "text", text: "In a document with no file yet (the Documents panel):" }, { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }]);
   });
 
   test("Screenshot falls back to the editor's ui.render when no frame was presented", async () => {
@@ -149,7 +156,7 @@ describe("the office tools", () => {
     });
     await pair.ui.request({ op: "state", state: state("deckcraft") });
     const r = await runTool(deps(frames), "OfficeScreenshot", { app: "slides" });
-    expect(r.content).toEqual([{ type: "image", data: "UkVOREVS", mimeType: "image/png" }]);
+    expect(r.content.slice(1)).toEqual([{ type: "image", data: "UkVOREVS", mimeType: "image/png" }]);
     expect(asked).toEqual([{}, "ui.render"]);
   });
 
@@ -262,7 +269,7 @@ describe("opening and saving", () => {
     servePanel(pair.host, () => files);
     const bytes = big(4 * 1024 * 1024 + 7);
     const a = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/p/Budget.xlsx" } }, bytes);
-    expect(a.msg).toEqual({ ok: true, bytes: bytes.length });
+    expect(a.msg).toEqual({ ok: true, bytes: bytes.length, was: hashOf(bytes) });
     expect(Buffer.from(files.store.get("home/S/p/Budget.xlsx")!).equals(Buffer.from(bytes))).toBe(true);
     await pair.ui.request({ op: "write", to: { kind: "grant", token: "grant:abc" } }, big(10));
     expect(files.store.has("grant:abc")).toBe(true);
@@ -275,7 +282,7 @@ describe("opening and saving", () => {
     const big = new Uint8Array(40 * 1024 * 1024).map((_, i) => (i * 31 + 7) & 0xff);
     const r = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/big.xlsx" } }, big);
     console.log(`40 MB save: ${files.pieced.calls.writePiece} pieces, ${files.store.get("home/S/big.xlsx")?.length} bytes on the fake disk`);
-    expect(r.msg).toEqual({ ok: true, bytes: big.length });
+    expect(r.msg).toEqual({ ok: true, bytes: big.length, was: hashOf(big) });
     expect(files.pieced.calls).toEqual({ writeBegin: 1, writePiece: 42, writeEnd: 1 });
     expect(Buffer.from(files.store.get("home/S/big.xlsx")!).equals(Buffer.from(big))).toBe(true);
     expect(files.pieced.open.size).toBe(0);
@@ -302,7 +309,7 @@ describe("opening and saving", () => {
     expect(files.store.get("home/S/bot/Out.xlsx")!.length).toBe(bytes.length);
     const old = new TextEncoder().encode("OLD");
     const bad = fakeFiles({ "home/S/bot/Out.xlsx": old }, { failPiece: 2 });
-    const r = await runTool(deps(frames, bad), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx" });
+    const r = await runTool(deps(frames, bad), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx", replace: true });
     expect(r.isError).toBe(true);
     expect(textOf(r)).toBe("Not saved: the fake disk failed writePiece #2");
     expect(bad.store.get("home/S/bot/Out.xlsx")).toEqual(old);
@@ -327,12 +334,12 @@ describe("opening and saving", () => {
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);
     // The panel's own Save.
-    expect((await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/Small.xlsx" } }, small)).msg).toEqual({ ok: true, bytes: small.length });
+    expect((await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/Small.xlsx" } }, small)).msg).toEqual({ ok: true, bytes: small.length, was: hashOf(small) });
     expect(files.pieced.calls).toEqual({ writeBegin: 1, writePiece: expect.any(Number), writeEnd: 1 });
     expect(files.pieced.calls.writePiece).toBeGreaterThan(0);
     expect(Buffer.from(files.store.get("home/S/Small.xlsx")!).equals(Buffer.from(small))).toBe(true);
-    expect(lastWrite()).toEqual({ via: "pieced", bytes: small.length });
-    // A bot's OfficeSave of a copy, and OfficeStatus says how the last one was written.
+    expect(lastWrite()).toEqual({ path: "home/S/Small.xlsx", bytes: small.length, by: "", at: expect.any(Number) });
+    // A bot's OfficeSave of a copy, and OfficeStatus says which file was written last.
     const frames = new Frames();
     const copy = zipBytes(2 * 1024 * 1024);
     await panel(frames, "gridcraft", { answer: (m) => (m.op === "copy" ? copy : { ok: true }) });
@@ -340,8 +347,8 @@ describe("opening and saving", () => {
     expect(textOf(await runTool(deps(frames, bot), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx" }))).toContain(`Saved Out.xlsx (${copy.length} bytes)`);
     expect(bot.pieced.calls.writeBegin).toBe(1);
     expect(bot.store.get("home/S/bot/Out.xlsx")!.length).toBe(copy.length);
-    const st = JSON.parse(textOf(await runTool(deps(frames, bot), "OfficeStatus", {}))) as { lastSave?: { wrote: string } };
-    expect(st.lastSave?.wrote).toBe(`${copy.length} bytes by the pieced write`);
+    const st = JSON.parse(textOf(await runTool(deps(frames, bot), "OfficeStatus", {}))) as { lastSave?: unknown };
+    expect(st.lastSave).toEqual({ file: "home/S/bot/Out.xlsx", bytes: copy.length, by: "a panel", ago: "0 s" });
   });
 
   test("a small save that fails leaves the original and says Not saved: with the engine's own reason", async () => {
@@ -373,7 +380,7 @@ describe("opening and saving", () => {
     const r = await runTool(deps(frames, files), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx" });
     expect(textOf(r)).toBe("Saved Out.xlsx (2000 bytes) at home/S/bot/Out.xlsx. The document's Save now writes there.");
     expect(files.store.get("home/S/bot/Out.xlsx")).toEqual(copy);
-    expect(p.asked.map((a) => a.m)).toEqual([{ op: "copy", format: "xlsx", name: "Out.xlsx" }, { op: "adopt", path: "home/S/bot/Out.xlsx" }]);
+    expect(p.asked.map((a) => a.m)).toEqual([{ op: "copy", format: "xlsx", name: "Out.xlsx" }, { op: "adopt", path: "home/S/bot/Out.xlsx", was: hashOf(files.store.get("home/S/bot/Out.xlsx")!) }]);
     const csv = await runTool(deps(frames, files), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.pdf" });
     expect(csv.isError).toBe(true);
     expect(textOf(csv)).toContain("can save a copy as .xlsx, .csv, .tsv, .json, .html");
@@ -384,7 +391,7 @@ describe("opening and saving", () => {
     const files = fakeFiles();
     const p = await panel(frames, "wordcraft", { state: { target: "home/S/Report.docx", name: "Report.docx" }, answer: (m) => (m.op === "copy" ? new TextEncoder().encode("%PDF-1.7") : { ok: true }) });
     const r = await runTool(deps(frames, files), "OfficeSave", { app: "documents", path: "home/S/bot/Report.pdf" });
-    expect(textOf(r)).toBe("Saved Report.pdf (8 bytes) at home/S/bot/Report.pdf. The open document keeps its own file.");
+    expect(textOf(r)).toBe("Saved Report.pdf (8 bytes) at home/S/bot/Report.pdf. Report.docx stays the open document.");
     expect(p.asked.map((a) => a.m.op)).toEqual(["copy"]);
   });
 });
@@ -631,7 +638,7 @@ describe("the save guard on the host half", () => {
     const d = deps(frames, files, { guards });
     await runTool(d, "OfficeOpen", { path: PATH });
     const r = await runTool(d, "OfficeSave", { app: "documents", path: "home/S/p/Report-copy.docx" });
-    expect(textOf(r)).toBe(`Saved Report-copy.docx (${lossy.length} bytes) at home/S/p/Report-copy.docx. The open document keeps its own file.`);
+    expect(textOf(r)).toBe(`Saved Report-copy.docx (${lossy.length} bytes) at home/S/p/Report-copy.docx. Report.docx stays the open document.`);
     expect(files.store.get("home/S/p/Report-copy.docx")).toEqual(lossy);
     expect(files.store.get(PATH)).toBe(original);
   });

@@ -44,7 +44,9 @@ public struct ComputerDisplay: Identifiable, Hashable, Sendable {
 public struct ComputerDisplays: Hashable, Sendable {
     public var displays: [ComputerDisplay]
     public var reason: String?
-    public init(displays: [ComputerDisplay], reason: String? = nil) { self.displays = displays; self.reason = reason }
+    /// What can't be done from elsewhere while no one is at that computer, one sentence each: its own words.
+    public var away: [String]
+    public init(displays: [ComputerDisplay], reason: String? = nil, away: [String] = []) { self.displays = displays; self.reason = reason; self.away = away }
 }
 
 /// The computer's engine doesn't offer its screen to this phone (an older engine).
@@ -72,6 +74,14 @@ public enum ScreenInput: Sendable, Equatable {
     /// Typed characters (the system keyboard's committed text), 1 to 1024 UTF-16 units.
     case text(String)
 
+    /// A press after which the picture should change.
+    var asksForAPicture: Bool {
+        switch self {
+        case .down, .keyDown, .wheel, .text: true
+        case .move, .up, .keyUp: false
+        }
+    }
+
     /// The input as the protocol's JSON object, one line of the control stream without its newline.
     public var json: String {
         var o: [String: Any]
@@ -93,14 +103,20 @@ public enum ScreenInput: Sendable, Equatable {
     }
 }
 
-/// What the computer says about its pointer (`ScreenControlEvent`).
+/// What the computer says beside its pictures (`ScreenControlEvent`): its pointer, and the watch itself.
 public enum ScreenCursorEvent: Sendable, Equatable {
     /// Where the pointer is, in the display's points (it may lie outside the display), and its shape's id.
     case cursor(x: Double, y: Double, shapeId: String)
-    /// A shape's picture (PNG; its pixels are the display's points) and its hotspot, once, before the first `cursor` naming it.
-    case shape(id: String, png: Data, hotspot: CGPoint)
-    /// One plain sentence from the computer (input it can't carry out, for one): shown until the next one or the end.
-    case notice(String)
+    /// A shape's picture (PNG; `scale` of its pixels are a point of the display) and its hotspot in points, once, before the first `cursor` naming it.
+    case shape(id: String, png: Data, hotspot: CGPoint, scale: CGFloat = 1)
+    /// One plain sentence from the computer (input it can't carry out, for one): shown until the next one or the end; a brief one for a moment.
+    case notice(String, brief: Bool = false)
+    /// What it offers and what is on its screen, when that changes.
+    case session(ScreenSession)
+    /// The stream's time when `mark` arrived.
+    case mark(id: UInt32, at: Int64)
+    /// What the person copied there.
+    case copied(ScreenClip)
 }
 
 /// A display being watched (`ScreenWatch` in the core). Every frame is acknowledged, shown or dropped, in order.
@@ -117,8 +133,20 @@ public protocol ScreenWatching: AnyObject, Sendable {
     /// Throws when the input isn't one or the control stream isn't open. Moves and wheel steps may be dropped when the link
     /// is slow; clicks, keys and text never are.
     func sendInput(_ input: ScreenInput) throws
-    /// The next thing the computer says about its pointer; nil once the watch has ended or was stopped.
+    /// The next thing the computer says about its pointer or the watch; nil once the watch has ended or was stopped.
     func nextCursorEvent() async -> ScreenCursorEvent?
+    // What follows is only for a computer that said it knows it (`ScreenSession`).
+    /// The next Opus packet of what the computer plays, waiting while the sound is off; nil once the watch has ended or was stopped.
+    func nextSound() async -> Data?
+    func setSound(_ on: Bool)
+    /// This phone puts what is copied there on the person's clipboard: the computer sends it from now on, after his own press.
+    func takeCopies()
+    /// Something the person pastes: on the computer's clipboard before what is sent after it. Throws `ScreenRefused` with the words that say why not.
+    func paste(_ clip: ScreenClip) throws
+    /// Asks for the stream's time, right after an input.
+    func mark(_ id: UInt32)
+    /// This phone's figures, for the computers' logs.
+    func report(_ numbers: ScreenNumbers)
     /// Stops watching: what was queued is written, then the computer is told; `nextPiece` returns nil.
     func stop()
 }
@@ -359,6 +387,10 @@ public struct ScreenPointer: Sendable, Equatable {
 /// (`UIKey.keyCode`), which names the physical key: the computer's own layout turns the position into a character, as the
 /// desktop's viewer does with `KeyboardEvent.code`. A key this table doesn't have is not sent.
 public enum ScreenKeys {
+    public static let c: UInt16 = 8
+    public static let v: UInt16 = 9
+    /// Insert, on a Mac's keyboard Help.
+    public static let insert: UInt16 = 114
     public static let returnKey: UInt16 = 36
     public static let tab: UInt16 = 48
     public static let space: UInt16 = 49

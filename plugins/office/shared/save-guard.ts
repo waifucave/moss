@@ -11,6 +11,7 @@
 // is read here (the central directory, stored and deflated entries) with the web's DecompressionStream and SHA-256, so
 // the module runs in the host half and in a panel alike and adds no dependency.
 
+import type { Changed } from "./last-saved";
 import { SAVE_REFUSED_LINE } from "./save";
 export { SAVE_REFUSED_LINE };
 
@@ -558,17 +559,20 @@ export const TOO_BIG_NOTE = "This document is too large for MOSS to check what a
 /** Said when the editor's round trip of the document couldn't be made: each save is compared with the original instead. */
 export const FALLBACK_NOTE = "MOSS couldn't check what the editor kept, so a save that removes anything is refused here: use Save as.";
 /** The refusal when a save can't be compared with the original at all. */
+/** The file isn't what was opened or last saved here (shared/last-saved.ts, whose refusal for a bot says who changed it). */
+export const CHANGED_LINE = "The file was changed since it was opened or last saved here, and saving would undo that: open it again, or use Save as";
 export const UNCHECKED_LINE = "MOSS couldn't check this save against the original, so it wasn't written: use Save as";
 const REMOVED_START = "This save would remove content the original has";
 
 /** The refusal of a save: what it is, as `check` and the host half give it. `how` is absent for a document whose editor
  *  can't keep its content (the gate line); "removed" for a save, compared with the original, that drops content (the
  *  editor's round trip couldn't be made, so a deliberate removal is refused too); "unchecked" for one that couldn't be compared. */
-export interface Refused { kinds: string; how?: "removed" | "unchecked" }
+export interface Refused { kinds: string; how?: "removed" | "unchecked" | "changed"; /** With `changed`: who saved what the file holds now. */ by?: Changed }
 
 /** The refusal as one line, for the note under the panel's header. */
 export function refusalLine(r: Refused): string {
   if (r.how === "unchecked") return UNCHECKED_LINE;
+  if (r.how === "changed") return CHANGED_LINE;
   if (r.how === "removed") return `${REMOVED_START} (${r.kinds}): if you removed it on purpose, use Save as`;
   return SAVE_REFUSED_LINE;
 }

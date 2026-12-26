@@ -26,6 +26,8 @@ export interface Projection {
   turn: TurnState;
   /** The event (`seq`) each item came with, by the item's id; a step's by its call's too. */
   came: ReadonlyMap<string, number>;
+  /** The person's own last message, one that waits over the box too: a higher number is a message they just sent. 0: none here. */
+  sent: number;
   /** The session's title, once the core gave it one. */
   title?: string;
 }
@@ -92,6 +94,8 @@ function pictureUrl(e: CoreEvent): string | undefined {
 }
 
 /** The longest command a call keeps for its opened row. */
+/** After its wait an asked-again provider either fails again (the next word of it) or answers: with nothing said for this long, it answers. */
+const RETRY_ANSWERS_MS = 5_000;
 const COMMAND_MAX = 8_000;
 
 /** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
@@ -225,7 +229,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   /** A message as the log first showed it: its `disposition` (the protocol's `MessageDisposition`; this view reads core events as plain
    *  records, as it does every other field, and imports no protocol type). `queued` is the only one that marks; later events change the mark (`turn_started`, `message_delivery`). */
   const mark = <T extends ConversationItem & { delivery?: Delivery }>(item: T, seq: number | undefined, e: CoreEvent): T => {
-    if (seq !== undefined) marked.set(seq, item);
+    if (seq !== undefined) {
+      marked.set(seq, item);
+      if (item.kind === "agent-report") item.seq = seq;
+    }
     if (e.disposition === "queued") item.delivery = { state: "queued" };
     return item;
   };
@@ -284,6 +291,28 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (open && open.kind === "bot") { open.text += delta; takeThread(open); }
         else if (delta.trim() !== "") {
           const item = add<BotItem>({ id: `s${++streams}`, kind: "bot", at, text: delta, streaming: true });
+          takeThread(item);
+          streaming = item.id;
+        }
+        turn = { running: true, phase: "working" };
+        break;
+      }
+      // The provider is asked again. (The first time is over in a moment: only from the second on is it worth a word.)
+      case "provider_retry": {
+        const attempt = num(e.attempt), maxRetries = num(e.maxRetries);
+        if (!turn.running || attempt === undefined || attempt < 2 || maxRetries === undefined) break;
+        turn = { running: true, phase: "retrying", retry: { attempt, maxRetries, status: num(e.status) ?? null, forMs: (num(e.retryDelayMs) ?? 0) + RETRY_ANSWERS_MS } };
+        break;
+      }
+      // The answer so far, told once as the window starts to follow a session that writes: what it holds from its first word. Never less than what
+      // is there already (a bot's own bubbles come beside its words, and a second view of the same session is told again).
+      case "reply_bubble": {
+        const text = str(e.text) ?? "";
+        if (e.first !== true || text.trim() === "") break;
+        const open = streaming ? byId.get(streaming) : undefined;
+        if (open && open.kind === "bot") { if (text.length > open.text.length) open.text = text; takeThread(open); }
+        else {
+          const item = add<BotItem>({ id: `s${++streams}`, kind: "bot", at, text, streaming: true });
           takeThread(item);
           streaming = item.id;
         }
@@ -446,6 +475,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
               ...(str(o.preview) ? { preview: str(o.preview)! } : {}),
             })),
             multiSelect: q.multiSelect === true,
+            ...(str(q.plan) ? { plan: str(q.plan)! } : {}),
           })),
         });
         turn = { running: true, phase: "waiting" };
@@ -603,5 +633,6 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
   const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";
   const visible = nested.size || options.waitingAbove ? items.filter((item) => !waits(item) && (item.kind !== "tool" || !nested.has(item.call))) : items;
-  return { items: visible, came, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
+  const sent = items.reduce((n, i) => (i.kind === "user" && i.seq !== undefined && i.seq > n ? i.seq : n), 0);
+  return { items: visible, came, sent, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
 }

@@ -7,19 +7,15 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ROOT } from "./prepare";
 
-export interface Published { url: string; sha256: string; root: string }
+export interface Published { url: string; sha256: string }
 
 const read = (path: string) => JSON.parse(readFileSync(join(ROOT, "plugins", path), "utf8"));
 
-/** The file the plugins pin for `editor`'s panel: a build that ships in the installer, or one downloaded on first use. */
+/** The file the plugins pin for `editor`'s panel. */
 export function publishedBuild(editor: string): Published {
-  for (const plugin of ["office", "creative"]) {
+  for (const plugin of ["office", "creative", "media"]) {
     const entry = read(`${plugin}/moss.build.json`).fetch.all.find((e: { into: string }) => e.into === `editors/${editor}-web`);
-    if (entry) return { url: entry.url, sha256: entry.sha256, root: "" };
-  }
-  for (const plugin of ["office", "media"]) {
-    const entry = read(`${plugin}/moss.json`).downloads?.[editor];
-    if (entry) return { url: entry.url, sha256: entry.sha256, root: entry.root ?? "" };
+    if (entry) return { url: entry.url, sha256: entry.sha256 };
   }
   throw new Error(`No plugin pins a web build of ${editor}`);
 }
@@ -39,5 +35,5 @@ if (import.meta.main) {
   const unzip = Bun.spawnSync(["unzip", "-q", zip, "-d", folder]);
   if (unzip.exitCode !== 0) throw new Error(`unzip: ${unzip.stderr.toString().slice(0, 500)}`);
   console.log(`[published] ${editor} ${pin.url} (${bytes.length} bytes, SHA-256 checked)`);
-  if (process.env.GITHUB_ENV) writeFileSync(process.env.GITHUB_ENV, `PUBLISHED_DIST=${resolve(folder, pin.root)}\n`, { flag: "a" });
+  if (process.env.GITHUB_ENV) writeFileSync(process.env.GITHUB_ENV, `PUBLISHED_DIST=${resolve(folder)}\n`, { flag: "a" });
 }

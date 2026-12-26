@@ -255,12 +255,16 @@
   cursor: pointer;
 }
 
+.cv-start__pill[aria-pressed="true"] {
+  background: var(--moss-color-selected);
+}
+
 .cv-start__pill > svg {
   flex: none;
 }
 
-/* In a small window the choices stand closer, so their words stay whole. */
-@media (max-width: 860px) {
+/* Where the window's main column is narrow the choices stand closer, so their words stay whole. */
+@container (max-width: 580px) {
   .cv-start__under .cv-start__pill {
     gap: 4px;
     padding: 0 6px;

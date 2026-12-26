@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui
 
+import com.waifucave.moss.phone.model.PermissionLevel
+import androidx.compose.ui.draw.clipToBounds
 import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -510,14 +512,11 @@ fun ConversationScreen(
         destination != null
     }
     KeepSessions(model.messages, model.linkedSessions)
-    linked?.let { destination ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { linked = null },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-            ConversationScreen(destination, cards, onBack = { linked = null })
-        }
-    }
+    LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions,
+    CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
+        // A card in a bot's conversation leads to its agent's session; one in that session is there already.
+        LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
         LocalHolding provides holding, LocalOpenedSessions provides remember(model.messages) { model.messages.filter { it.opened != null }.asReversed().associate { it.opened!! to it.id } }) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
@@ -582,8 +581,8 @@ fun ConversationScreen(
                                             onOpenReplyFile = { f -> scope.launch { openAttachment(appCtx, model, item.m, f) } })
                                     }
                                 }
-                            } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
+                            } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null, if (model.canBranch(item.m)) ({ model.branch(item.m) }) else null) {
+                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
@@ -641,10 +640,11 @@ fun ConversationScreen(
                     if (model.gone) {
                         Spacer(Modifier.height(4.dp))
                     } else if (q != null) key(q.callId) {
-                        // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
                         // Answers and a skip carry the call the composer drew: the model refuses them for another one.
-                        QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
-                            onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
+                        val plan = q.questions.firstOrNull()?.plan
+                        if (plan != null) PlanComposer(q, plan, PermissionLevel.then(model.level), onThen = { model.setPlanThen(it, confirmed = it.needsConfirmation) }, onAnswer = { callId, answers -> model.answerQuestion(callId, answers) }, run = model.codeRunOf(q))
+                        else CodeQuestion(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
+                            onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null, run = model.codeRunOf(q))
                     } else if (bot != null && (boxCard != null || boxed)) {
                         PermissionBox(boxCard, boxHold, cards, replyAccent) { boxed = false; if (backToKeys) { backToKeys = false; keysAgain++ } }
                     } else {
@@ -703,6 +703,8 @@ fun ConversationScreen(
         sideWaits?.let { chat -> SideChatWaits(chat) { sideChats = SideChatsAt(chat.id) } }
         if (showProject && sessions != null) ProjectMembers(row, sessions, cards, onOpenSession)
     }
+    LaunchedEffect(model, sessions != null) { model.opensSessions = sessions != null }
+    if (sessions != null && row != null) BranchesOff(model, row, sessions) { model.opens = BoxPanel.Version(it, null, null) }
     sideChats?.let { at -> if (sessions != null && row != null) SideChatsPanel(row.id, sessions, cards, at.chat) { sideChats = null } }
     if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
@@ -845,6 +847,14 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                 }
                 if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text("Move") }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
                     onClick = { menu = false; moving = true })
+                if (sessions != null && model.branches != null && session.archived != true) DropdownMenuItem({ Text(Branches.MENU) }, leadingIcon = { Icon(MossIcon.Branch.vector, null) },
+                    onClick = { menu = false; model.branching = ConversationModel.Branching(null) })
+                if (sessions != null) {
+                    if (SessionNest.upper(session, sessions.rows) != null) DropdownMenuItem({ Text("Move to top level") }, leadingIcon = { Icon(MossIcon.Outdent.vector, null) },
+                        onClick = { menu = false; action = CodeAction.TopLevel })
+                    if (SessionNest.places(session, sessions.rows).isNotEmpty()) DropdownMenuItem({ Text("Nest under") }, leadingIcon = { Icon(MossIcon.Indent.vector, null) },
+                        onClick = { menu = false; action = CodeAction.NestUnder })
+                }
                 DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
                     menu = false
                     context.getSystemService(android.content.ClipboardManager::class.java)
@@ -859,7 +869,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                         onClick = { menu = false; action = CodeAction.Archive })
                     HorizontalDivider()
                     // A chat has files of its own, and no changes to a project.
-                    if (!session.chat) DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
+                    if (!session.chat) DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.FileDiff.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
                     if (com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text("Folders") }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
                         onClick = { menu = false; foldering = true })
@@ -904,6 +914,8 @@ internal fun MessageRow(
     onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
     accent: String? = null,
     answerActions: Boolean = false,
+    /** A new session can go on from this answer, now. */
+    onBranch: (() -> Unit)? = null,
 ) {
     val c = MossTheme.colors
     // A bot's conversation speaks in the messages' size; a coding session keeps its own.
@@ -988,7 +1000,7 @@ internal fun MessageRow(
                 }
                 if (answerActions) {
                     val context = LocalContext.current
-                    // The two drawings stand 27 dp apart, and each still takes the touch on a whole square of its own.
+                    // The two drawings stand 27 dp apart, and each still takes the touch on a whole square of its own. With a third they stand evenly.
                     val ink = if (c.dark) androidx.compose.ui.graphics.Color(0xFFCCCCCC) else c.secondary
                     Row(Modifier.offset(x = (-26).dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
@@ -998,7 +1010,8 @@ internal fun MessageRow(
                         IconButton(onClick = {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message.text)
                             context.startActivity(Intent.createChooser(send, "Share answer"))
-                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.offset(x = (-10.5).dp).size(20.dp)) }
+                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.offset(x = if (onBranch != null) 0.dp else (-10.5).dp).size(20.dp)) }
+                        if (onBranch != null) IconButton(onClick = onBranch, modifier = Modifier.testTag("branch-answer")) { Icon(MossIcon.Branch.vector, Branches.TITLE, tint = ink, modifier = Modifier.offset(x = (-10.5).dp).size(20.dp)) }
                         Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.offset(x = (-13).dp))
                     }
                 }
@@ -1018,7 +1031,7 @@ internal fun MessageRow(
             } else Text(message.text, style = MossType.footnote, color = c.secondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
-        MessageRole.question -> message.question?.let { AskedQuestionRow(it, speaker, modifier) }
+        MessageRole.question -> message.question?.let { if (it.given != null) AnsweredQuestionRow(it, speaker, modifier) else AskedQuestionRow(it, speaker, modifier) }
         MessageRole.thinking -> message.thinking?.let { ThinkingRow(it, LocalReplyInterface.current?.running ?: false, modifier) }
     }
 }
@@ -1125,6 +1138,59 @@ internal fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: 
             // The plugin's id, small and as plain text.
             status?.detail?.let { FadingText(it, MossType.small, c.secondary, maxLines = 1, softWrap = false) }
         }
+    }
+}
+
+/**
+ * A coding session's question that is over, where it was asked: a thin frame, the question in grey, and what the person gave in a filled
+ * row of its own under it, with a tick in its middle. Several choices and own words are one text; without an answer the row says why in grey.
+ */
+@Composable
+internal fun AnsweredQuestionRow(question: AskedQuestion, asker: String, modifier: Modifier = Modifier) {
+    val c = MossTheme.colors
+    val given = question.given.orEmpty()
+    val parts = question.parts.ifEmpty { given.map { AskedQuestion.Part(text = it.question) } }
+    val rows = parts.map { p -> given.firstOrNull { it.question == p.text }?.answer?.takeIf { it.isNotEmpty() }?.let(p::given) }
+    val answered = rows.any { it != null }
+    val ended = question.state.status?.title ?: "Closed"
+    // Why there is none: at each question left out of an answer, or once under the last.
+    fun none(i: Int) = when { parts.getOrNull(i)?.plan != null && rows[i] == null -> "Not started"; rows.getOrNull(i) != null -> null; answered -> "Skipped"; i >= parts.lastIndex -> ended; else -> null }
+    // A long answer is kept short in the conversation; a press shows the rest of it.
+    var whole by rememberSaveable(question.callId) { mutableStateOf(false) }
+    val said = if (parts.isEmpty()) ended else parts.indices.joinToString(" ") { i -> parts[i].text + " " + (rows[i] ?: none(i) ?: "") }
+    Column(
+        modifier.widthIn(max = 480.dp).fillMaxWidth().border(1.dp, c.text.copy(alpha = if (c.dark) .12f else .1f), RoundedCornerShape(18.dp))
+            .testTag("answered-question")
+            .clickable(interactionSource = null, indication = null, onClickLabel = if (whole) "Show less" else "Show all of it") { whole = !whole }
+            .semantics(mergeDescendants = true) { contentDescription = "$asker asked: $said" }
+            .padding(start = 6.dp, top = 12.dp, end = 6.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (parts.isEmpty()) AnswerRow(ended, given = false, whole)
+        parts.forEachIndexed { i, part ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // A plan that is over: its first part, and the rest at a press. Its headings are as they were while it waited, the words' own size.
+                if (part.plan != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).then(if (whole) Modifier else Modifier.heightIn(max = 140.dp)).clipToBounds()) { MarkdownText(part.plan, bubble = true) }
+                else Text(part.text, style = MossType.body, color = c.secondary, modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp))
+                rows[i]?.let { AnswerRow(it, given = true, whole) }
+                none(i)?.let { AnswerRow(it, given = false, whole) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnswerRow(text: String, given: Boolean, whole: Boolean) {
+    val c = MossTheme.colors
+    Row(
+        Modifier.fillMaxWidth().background(c.text.copy(alpha = if (c.dark) .1f else .06f), RoundedCornerShape(12.dp))
+            // One line is 45 high, two are 54.
+            .heightIn(min = 45.dp).padding(start = 10.dp, top = 6.dp, end = 14.dp, bottom = 6.dp)
+            .testTag(if (given) "answer-given" else "answer-none"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FadingText(text, MossType.body, if (given) c.text else c.secondary, Modifier.weight(1f), maxLines = if (whole) Int.MAX_VALUE else 8)
+        if (given) Icon(MossIcon.Check.vector, null, tint = c.secondary, modifier = Modifier.size(17.dp))
     }
 }
 
@@ -1295,4 +1361,13 @@ internal fun view(context: android.content.Context, file: java.io.File, picture:
     catch (_: android.content.ActivityNotFoundException) { failure("No app can open this file.") }
     catch (_: IllegalArgumentException) { failure("Couldn’t open this file.") }
     catch (_: SecurityException) { failure("Couldn’t open this file.") }
+}
+
+/** A coding session over what points to it: the whole screen, with a way back. */
+@Composable
+internal fun LinkedSession(session: ConversationModel?, cards: CardsModel, onBack: () -> Unit) {
+    if (session != null) androidx.compose.ui.window.Dialog(onDismissRequest = onBack,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+        ConversationScreen(session, cards, onBack = onBack)
+    }
 }

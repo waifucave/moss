@@ -102,7 +102,7 @@ struct BotLookEditor: View {
             else if shownTab == "instructions", let instructions { BotInstructionsForm(name: name, model: instructions) }
             else if shownTab == "memory" { BotMemoryPage(bot: bot.id, name: name, client: model.client) }
             else if let group = tabs.first(where: { $0.id == shownTab }) {
-                Form {
+                CardList {
                     ForEach(group.entries) { entry in
                         SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) })
                     }
@@ -111,7 +111,7 @@ struct BotLookEditor: View {
                 .task(id: bot.id + group.id) { if group.id == "conversation" { await OwnWorkLooks.follow(bot, model) { looks = $0 } } }
             }
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Color.cardsPage)
         .navigationTitle(only ? "Customize" : name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -143,7 +143,7 @@ struct BotLookEditor: View {
     }
 
     private var look: some View {
-        Form {
+        CardList {
             Section {
                 HStack {
                     BotFaceView(name: name, face: face, mood: .listening, size: 78, tracksScroll: true)
@@ -163,7 +163,7 @@ struct BotLookEditor: View {
                 }.padding(.vertical, 8)
             }
             if field("shape") == nil {
-                Text("Update MOSS on the environment to edit all face traits.").foregroundStyle(Theme.subtle)
+                Text("Update MOSS on the environment to edit all face traits.").foregroundStyle(Theme.subtle).cardNote()
             }
             ForEach(BotLook.traits, id: \.self) { key in
                 if let entry = field(key), let choices = entry.choices {
@@ -257,10 +257,10 @@ private struct BotInstructionsForm: View {
     @Bindable var model: BotInstructionsModel
 
     var body: some View {
-        Form {
+        CardList {
             Section {
                 if model.saved != nil {
-                    TextField("What should \(name) do?", text: $model.draft, axis: .vertical).lineLimit(6...20)
+                    TextField("What should \(name) do?", text: $model.draft, prompt: Text("What should \(name) do?").foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(6...20).padding(.vertical, 8)
                         .accessibilityLabel("What should \(name) do?").accessibilityIdentifier("bot-instructions")
                         .disabled(model.saving)
                 } else if model.note == nil {
@@ -270,8 +270,8 @@ private struct BotInstructionsForm: View {
                     Button("Save instructions") { Task { await model.save() } }.disabled(!model.changed || model.saving)
                 }
             } footer: {
-                if let note = model.note { Text(note).accessibilityIdentifier("bot-instructions-note") }
-                else if model.saved != nil { Text("\(name) follows this from the next message.") }
+                if let note = model.note { Text(note).foregroundStyle(Theme.subtle).accessibilityIdentifier("bot-instructions-note").cardNote() }
+                else if model.saved != nil { Text("\(name) follows this from the next message.").foregroundStyle(Theme.subtle).cardNote() }
             }
         }
         .contentMargins(.top, 8, for: .scrollContent)

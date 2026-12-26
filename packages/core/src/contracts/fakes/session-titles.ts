@@ -11,7 +11,7 @@ export class FakeSessionTitles implements SessionTitles {
     private readonly lightModelFor: (model: string | undefined) => string,
   ) {}
 
-  async turnEnded(s: { session: string; kind: "bot" | "side-thread" | "agent" | "coding"; model?: string; firstMessage?: string }): Promise<void> {
+  async wanted(s: { session: string; kind: "bot" | "side-thread" | "agent" | "coding"; model?: string; firstMessage?: string }): Promise<void> {
     if (s.kind !== "coding" && s.kind !== "agent") return;
     if (this.#titles.has(s.session) || s.firstMessage === undefined || s.firstMessage.trim() === "") return;
     let made: string;

@@ -14,11 +14,13 @@ extension EnvironmentValues {
 
 /// Decide once, before the page starts moving. A horizontal scroller with room to
 /// travel in this direction, an editor, or an active text selection keeps its pan.
+/// With `past` one keeps it at its end too: who swipes through photos and goes on once more means the photos.
 /// How far a swipe went counts from where the finger went down: the system's own distance begins only where it recognised the
 /// swipe, and what the finger did before is missing from it, most of a quick swipe when the app was busy just then.
 struct HorizontalPan: UIGestureRecognizerRepresentable {
     let leftward: Bool
     let enabled: Bool
+    var past = false
     /// `moved` since the swipe was recognised, for what moves with the finger; `gone` since the finger went down, for what it decides.
     let changed: (_ moved: CGFloat, _ gone: CGFloat) -> Void
     /// `gone` as above, and where its speed would take it.
@@ -27,16 +29,27 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var leftward = false
         var enabled = true
+        var past = false
+        /// When it went down, by the finger's own time. The app's is behind when it was busy just then, and a quick swipe looked like a slow one.
         var began: TimeInterval = 0
         /// Where the finger went down, in the window: what it lies on may move.
         var down: CGFloat = 0
+        private weak var touch: UITouch?
+
+        /// The finger swipes, so it presses nothing: what waits for its press (a card's button, a link, a hold) lets go of it. What moves with
+        /// a finger (a list, the system's own swipes) keeps it.
+        func pressNothing(but own: UIGestureRecognizer) {
+            for other in touch?.gestureRecognizers ?? [] where other !== own && other.isEnabled && !(other is UIPanGestureRecognizer) && other.view != nil && !(other.view is UIWindow) {
+                other.isEnabled = false
+                other.isEnabled = true
+            }
+        }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard enabled else { return false }
-            began = ProcessInfo.processInfo.systemUptime
-            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x }
+            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x; began = touch.timestamp; self.touch = touch }
             #if DEBUG
-            if leftward { TouchHold.shared.hold() }
+            DispatchQueue.main.async { TouchHold.shared.hold() }
             #endif
             var ancestor = touch.view
             while let view = ancestor {
@@ -47,7 +60,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
                     let left = -inset.left
                     let right = scroll.contentSize.width + inset.right - scroll.bounds.width
                     let canScroll = leftward ? scroll.contentOffset.x < right - 1 : scroll.contentOffset.x > left + 1
-                    if right > left + 1, canScroll {
+                    if right > left + 1, canScroll || past {
                         return false
                     }
                 }
@@ -57,8 +70,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
-                  ProcessInfo.processInfo.systemUptime - began < 0.35 else { return false }
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let touch, touch.timestamp - began < StillPress.time else { return false }
             let v = pan.velocity(in: pan.view)
             return (leftward ? -v.x : v.x) > abs(v.y) * 1.4
         }
@@ -81,12 +93,16 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.leftward = leftward
         context.coordinator.enabled = enabled
+        context.coordinator.past = past
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
         let gone = recognizer.location(in: nil).x - context.coordinator.down
         switch recognizer.state {
-        case .began, .changed: changed(recognizer.translation(in: recognizer.view).x, gone)
+        case .began:
+            context.coordinator.pressNothing(but: recognizer)
+            changed(recognizer.translation(in: recognizer.view).x, gone)
+        case .changed: changed(recognizer.translation(in: recognizer.view).x, gone)
         case .ended: ended(gone, gone + recognizer.velocity(in: recognizer.view).x * 0.15)
         case .cancelled, .failed: ended(0, 0)
         default: break

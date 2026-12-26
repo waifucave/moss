@@ -178,6 +178,7 @@ export function SessionView(props: SessionViewProps) {
   const environment = code ? props.environment : undefined;
   const connectors = code ? props.connectors : undefined;
   const changes = code ? props.changes : undefined;
+  const changed = changes !== undefined && (changes.files > 0 || changes.added > 0 || changes.removed > 0);
   const openTasks = code ? props.onOpenTasks : undefined;
   const task = (a: SessionTaskRow) => (
     <li key={a.id} className="cl-session__task">
@@ -310,16 +311,17 @@ export function SessionView(props: SessionViewProps) {
         </Section>
       )}
 
-      {changes && (
+      {/* Nothing changed is no row ("+0 −0" says nothing), and with nothing else to say no section. */}
+      {changes && (changed || changes.onCreatePr !== undefined || changes.problem !== undefined || changes.prs.length > 0) && (
         <Section title={S.changes}>
           <div className="cl-session__changes">
-            <button type="button" className="cl-session__row cl-session__diffstat" onClick={changes.onOpenDiff} title={changes.label} aria-label={`${changes.label}: ${S.diffStatLabel(changes.files, changes.added, changes.removed)}`}>
+            {changed && <button type="button" className="cl-session__row cl-session__diffstat" onClick={changes.onOpenDiff} title={changes.label} aria-label={`${changes.label}: ${S.diffStatLabel(changes.files, changes.added, changes.removed)}`}>
               <IconDiffRow />
               {/* The folder's name; the branch is in the tooltip, and in its own row above. */}
               <span className="cl-session__name">{changes.name ?? changes.label}</span>
               <span className="cl-session__added">+{changes.added.toLocaleString("en-US")}</span>
               <span className="cl-session__removed">−{changes.removed.toLocaleString("en-US")}</span>
-            </button>
+            </button>}
             {changes.onCreatePr && <CreatePr creating={changes.creating === true} onCreate={changes.onCreatePr} />}
           </div>
           {changes.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{changes.problem}</p>}

@@ -104,8 +104,18 @@ class ChatRowsTest {
     @Test fun aChatHasItsOwnWordsForTheLevels() {
         assertEquals(listOf("read-only", "ask", "ask-risky", "automatic"), PermissionLevel.choices(true, null).map { it.id })
         assertEquals(listOf("read-only", "ask", "accept-edits", "automatic"), PermissionLevel.choices(true, PermissionLevel.AcceptEdits).map { it.id })
-        assertEquals(PermissionLevel.values().toList(), PermissionLevel.choices(false, PermissionLevel.Ask))
-        assertEquals(listOf("Read only", "Ask before every tool", "Ask when needed", "Ask when needed", "Fully automatic"), PermissionLevel.values().map { it.title(true) })
+        assertEquals(PermissionLevel.values().drop(1), PermissionLevel.choices(false, PermissionLevel.Ask))
+        // Plan stands first where the session's agent has that mode, and never in a chat.
+        assertEquals(PermissionLevel.values().toList(), PermissionLevel.choices(false, PermissionLevel.Ask, plans = true))
+        assertEquals(false, PermissionLevel.Plan in PermissionLevel.choices(true, null, plans = true))
+        assertEquals(listOf("Plan", "Read only", "Ask before every tool", "Ask when needed", "Ask when needed", "Fully automatic"), PermissionLevel.values().map { it.title(true) })
+    }
+
+    @Test fun aLevelThatMeansSomethingElseForTheAgentSaysSo() {
+        val notes = mapOf("ask-risky" to "Codex has no mode for this: MOSS answers what it asks.")
+        assertEquals(notes["ask-risky"], PermissionLevel.AskRisky.detail(false, notes))
+        assertEquals(PermissionLevel.Ask.detail(false), PermissionLevel.Ask.detail(false, notes))
+        assertEquals(listOf(true, false), listOf(false, true).map { PermissionLevel.OWN_MODE_LINE in PermissionLevel.more(it) })
     }
 
     @Test fun theStartIsAChatOrInAFolder() {

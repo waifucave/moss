@@ -55,6 +55,36 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
   return { routes, core, picks };
 }
 
+test("a downloaded update shows a row over the account, which a press installs; pressed it says what it waits for, and with nothing ready it is gone", async () => {
+  let now: Record<string, unknown> = { state: "none" };
+  const { core } = await mount(undefined, { calls: { "app.update": () => now, "app.installUpdate": () => { now = { state: "waiting", agents: 1, bots: 2 }; return now; } } });
+  const row = () => document.querySelector<HTMLElement>(".cl-sidebar__update");
+  const changed = () => act(async () => { core.emit("moss.update.changed", { type: "moss.update.changed" }); await settle(); });
+  expect(row()).toBeNull();
+  now = { state: "ready" };
+  await changed();
+  const button = screen.getByRole("button", { name: "Relaunch to update" });
+  expect(button.compareDocumentPosition(document.querySelector(".cl-sidebar__footer")!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  fireEvent.click(button);
+  await changed();
+  expect([row()?.textContent, row()?.getAttribute("aria-disabled")]).toEqual(["Waiting for 1 agent and 2 bots", "true"]);
+  fireEvent.click(row()!);
+  expect(core.calls.filter((c) => c.method === "app.installUpdate")).toHaveLength(1);
+  for (const [why, words] of [["answer", "Waiting for your answer"], ["unsaved", "Waiting for unsaved work"], ["engine", "Waiting for MOSS"]]) {
+    now = { state: "waiting", agents: 0, bots: 0, for: why };
+    await changed();
+    expect(row()?.textContent).toBe(words!);
+  }
+  now = { state: "none" };
+  await changed();
+  expect(row()).toBeNull();
+});
+
+test("a window that loads anew shows the update again at once, with no event", async () => {
+  await mount(undefined, { calls: { "app.update": () => ({ state: "ready" }) } });
+  expect(document.querySelector(".cl-sidebar__update")?.textContent).toBe("Relaunch to update");
+});
+
 test("Library leads to the page with what the sessions made, and is marked while it shows", async () => {
   const { routes } = await mount();
   fireEvent.click(screen.getByRole("button", { name: "Library" }));
@@ -82,6 +112,15 @@ describe("a row's branch and pull requests", () => {
     const two = screen.getByLabelText("2 pull requests, open, checks failed");
     expect([two.textContent, two.getAttribute("data-state"), two.getAttribute("data-checks")]).toEqual(["2", "open", "failed"]);
     expect(screen.getByLabelText("1 pull request, draft").textContent).toBe("");
+  });
+
+  test("sessions in worktrees stand under their project, each with the branch's sign, and with its name where two rows share a title", async () => {
+    const at = (id: string, name: string, title: string) => ({ ...s(id, { kind: "coding", root: `home/Studio/MOSS/worktrees/moss/${name}`, title }), branch: `moss/${name}`, worktree: true });
+    await mount(undefined, { list: async () => [SESSIONS.find((x) => x.id === "code-1")!, at("t1", "soft-comet", "The limiter"), at("t2", "quiet-reef", "The limiter"), at("t3", "warm-dune", "The menu")] });
+    expect([...document.querySelectorAll(".cl-sidebar__project-name")].map((e) => e.textContent)).toEqual(["moss"]);
+    const marks = [...document.querySelectorAll<HTMLElement>(".cl-sidebar__tree")];
+    expect(marks.map((e) => [e.closest<HTMLElement>("[data-session]")!.dataset.session, e.getAttribute("aria-label"), e.textContent])).toEqual([
+      ["t1", "In a worktree of its own, on moss/soft-comet", "soft-comet"], ["t2", "In a worktree of its own, on moss/quiet-reef", "quiet-reef"], ["t3", "In a worktree of its own, on moss/warm-dune", ""]]);
   });
 
   test("a session whose folder has no git shows neither", async () => {
@@ -228,7 +267,7 @@ describe("the sidebar entry", () => {
       await mount(undefined, { computers: TWO });
       expect(await openMenu("code-1")).toContain("Move");
       fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
-      expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Laptop"]);
+      expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Laptop", "New project"]);
       cleanup();
       await mount(undefined, { computers: TWO });
       expect(await openMenu("agent-1")).not.toContain("Move");
@@ -319,10 +358,12 @@ describe("the sidebar entry", () => {
     test("a chat another environment runs can be brought here, while that one can be reached", async () => {
       const chat = (id: string, computer: string) => s(id, { kind: "coding", chat: {}, computer, root: `home/${computer}/.moss-chats/${id}`, title: id });
       await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [chat("chat-1", "Laptop"), chat("chat-2", "Attic")] });
-      expect(await openMenu("chat-2")).not.toContain("Move");
-      expect(await openMenu("chat-1")).toContain("Move");
-      fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
-      expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Studio"]);
+      const places = () => { fireEvent.click(screen.getByRole("menuitem", { name: "Move" })); return [...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent); };
+      await openMenu("chat-2");
+      expect(places()).toEqual(["New project"]);
+      for (const _ of [1, 2]) fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      await openMenu("chat-1");
+      expect(places()).toEqual(["Studio", "New project"]);
     });
 
     test("a refusal is shown in the engine's words and the page stays; Escape closes it and stops nothing", async () => {
@@ -389,7 +430,7 @@ describe("the sidebar entry", () => {
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
     await act(() => settle());
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Label", "Save as a file", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Label", "Move", "Save as a file", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
     // A row with more to it has a menu of its own.
     fireEvent.click(screen.getByRole("menuitem", { name: "More" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Copy session ID", "Copy branch name"]);
@@ -901,6 +942,15 @@ test("a project is one row for all its sessions: it says what any of them needs,
   cleanup();
   await mount({ route: "agent", params: { session: "ui" } }, { list });
   expect(screen.getByText("Store").closest("button")!.getAttribute("aria-current")).toBe("page");
+});
+
+test("with no project yet a session's Move makes one that takes it in", async () => {
+  const { routes } = await mount(undefined, { list: async () => [s("alone", { kind: "coding", title: "Alone" })], calls: { "projects.list": () => ({ projects: [] }) } });
+  await act(() => settle());
+  fireEvent.click(document.querySelector('button[data-session-menu="alone"]')!);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "New project" }));
+  expect(routes).toEqual([{ route: "projects", params: { new: "1", join: "alone" } }]);
 });
 
 test("a session goes into a project from its row's menu, and a refusal is said; one in a project and a finished project aren't offered", async () => {

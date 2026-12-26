@@ -1,6 +1,6 @@
 // FIRST import, on purpose — see packages/core/test/per-process-tmp.ts: one fresh temp root for this test
 // process, `TMPDIR` pointed at it, the whole tree removed at exit.
-import "../../core/test/per-process-tmp";
+import { leftInSharedTemp } from "../../core/test/per-process-tmp";
 // Then a throwaway home for every test, and the real home's app folders guarded (packages/core/test/throwaway-home.ts).
 import "../../core/test/throwaway-home";
 import { mkdtempSync } from "node:fs";
@@ -50,10 +50,7 @@ await import("../../core/test/test-keychain");
 process.env.WINTER_HOME = mkdtempSync(join(tmpdir(), "moss-test-sdk-home-"));
 process.env.WINTER_TMPDIR = mkdtempSync(join(tmpdir(), "moss-test-sdk-tmp-"));
 process.env.WINTER_TEST_KEYCHAIN = "memory";
-// The C0 check: an ambient `MOSS_TMPDIR` (the developer's own) would take every session's scratch folder
-// (`agent/session-tmp.ts`) out of this run's temp root. Unset here, so it falls back to `os.tmpdir()`, which is that
-// root, for this process and every daemon it spawns; a test of the variable sets it itself.
-delete process.env.MOSS_TMPDIR;
+// (`MOSS_TMPDIR`, where a session's scratch folder and the runtime's temp folder go, is this run's own root: per-process-tmp.ts sets it.)
 // Login-shell PATH: the SAME switch packages/core/test/preload.ts sets — a CLI test that spawns
 // `daemon run` (or boots `startDaemon()` in-process) must never run the developer's real login shell.
 process.env.MOSS_LOGIN_SHELL_PATH = "off";
@@ -65,4 +62,14 @@ process.env.MOSS_LOGIN_SHELL_PATH = "off";
   process.env.MOSS_USAGE_SOURCES = "off";
   // No background plan checks either (the 30-min beat, the alarms' fast beats): a test that wants them starts them.
   process.env.MOSS_USAGE_BACKGROUND = "off";
+}
+// The runtime's temp folder of every session a test runs lies in the run's own root, never in the one the person's own MOSS uses (as in core's preload).
+{
+  const { afterAll } = await import("bun:test");
+  try {
+    afterAll(() => {
+      const left = leftInSharedTemp();
+      if (left.length > 0) throw new Error(`${left.length} temp folder(s) of this run's sessions lie in the shared folder: ${left.slice(0, 5).join(", ")}; a program started without this run's environment (MOSS_TMPDIR) made them`);
+    });
+  } catch { /* not inside the test runner */ }
 }

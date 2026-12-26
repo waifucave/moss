@@ -30,7 +30,8 @@ struct ReplyLine: View {
             }
             .font(.footnote.weight(.medium)).foregroundStyle(Theme.subtle)
             .padding(.horizontal, ChatRhythm.horizontal + 2).padding(.top, 10).padding(.bottom, 2)
-            .contentShape(.rect)
+            // As far as the gap to the message on either side goes.
+            .contentShape(.rect.inset(by: -ChatRhythm.sameSpeaker))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Reply to: \(words)").accessibilityHint("Shows the whole thread")
@@ -113,7 +114,6 @@ struct ThreadOver: View {
     @State private var settled = false
     @State private var seats = ThreadFlight()
     @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.escapeCloses) private var escapeCloses
 
     var body: some View {
         GeometryReader { g in
@@ -151,10 +151,10 @@ struct ThreadOver: View {
                 .inReadingColumn()
                 .frame(minHeight: g.size.height, alignment: .bottom)
                 // Beside the messages a tap closes it; to VoiceOver, Voice Control and a switch the same place is a button with a name, after the
-                // messages. Escape does it wherever the cursor is, unless something beside the page is open: that closes first.
+                // messages. Escape does it too (`AttachedKeyboard.threads`).
                 .background {
                     Button { model.closeThread() } label: { Color.clear.contentShape(.rect) }
-                        .buttonStyle(.plain).keyboardShortcut(escapeCloses ? nil : KeyboardShortcut(.escape, modifiers: []))
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Close thread").accessibilitySortPriority(-1)
                 }
                 .animation(still ? nil : .smooth(duration: 0.32), value: messages.map(\.id))
@@ -166,6 +166,7 @@ struct ThreadOver: View {
         .environment(\.replyInterface, context).environment(\.replyStyle, .bubbles)
         .background { Rectangle().fill(.regularMaterial).overlay(Color(uiColor: .systemBackground).opacity(0.45)).ignoresSafeArea().opacity(ground ? 1 : 0) }
         .task { await open() }
+        .onAppear { AttachedKeyboard.shared.threads = model }
         .onChange(of: messages.map(\.id)) { _, ids in if here { model.flight.inThread = Set(ids); model.flight.linesAway = Set(ids) } }
         .onChange(of: model.saidBeside) { _, beside in if beside != nil { model.closeThread() } }
         .onChange(of: model.threadCloses) { _, closes in if closes { close() } }

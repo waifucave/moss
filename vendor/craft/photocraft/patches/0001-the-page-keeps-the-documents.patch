@@ -1,0 +1,186 @@
+diff --git a/apps/photocraft-web/Cargo.toml b/apps/photocraft-web/Cargo.toml
+index 8171db5..b85003a 100644
+--- a/apps/photocraft-web/Cargo.toml
++++ b/apps/photocraft-web/Cargo.toml
+@@ -19,6 +19,7 @@ name = "photocraft-web"
+ path = "src/main.rs"
+ 
+ [dependencies]
++craft = { workspace = true, features = ["web-host"] }
+ photocraft-engine = { workspace = true }
+ photocraft-io = { workspace = true }
+ photocraft-codecs = { workspace = true }
+diff --git a/apps/photocraft-web/src/host.rs b/apps/photocraft-web/src/host.rs
+new file mode 100644
+index 0000000..71e4db2
+--- /dev/null
++++ b/apps/photocraft-web/src/host.rs
+@@ -0,0 +1,80 @@
++//! The page that runs the editor: it opens documents in it and keeps what it saves, instead of the browser downloading
++//! the file. The messages are craft-web-host's (`photocraft:ready`, `open`, `save`, `dirty`, `failed`), as in the other
++//! Craft web builds. With no such page (no `data-host="page"` on the canvas, no `?host=parent`) nothing changes.
++//!
++//! `save` carries `saveAs`: false for a file the page opened or was given before under that name, true for a new one.
++
++use std::cell::RefCell;
++use std::collections::HashSet;
++use std::rc::Rc;
++
++use craft::web_host::web::{FileData, Host, Message};
++
++/// The app id in the messages.
++const APP: &str = "photocraft";
++/// The name of a document the page sent without one.
++const DEFAULT_NAME: &str = "Untitled.psd";
++/// The largest document taken from the page, refused before it is copied.
++const MAX_OPEN_BYTES: f64 = (1u64 << 30) as f64;
++
++#[derive(Clone)]
++pub struct Bridge {
++    host: Rc<Host>,
++    /// The names the page knows as a document's file.
++    names: Rc<RefCell<HashSet<String>>>,
++}
++
++impl Bridge {
++    /// `None` when no page runs the editor this way.
++    pub fn detect(canvas: &web_sys::HtmlCanvasElement) -> Option<Self> {
++        Some(Self { host: Rc::new(Host::connect(APP, canvas)?), names: Rc::default() })
++    }
++
++    /// Hears the documents the page sends. `open` gets a name and the bytes; it is called outside a frame.
++    pub fn listen(&self, open: impl Fn(String, Vec<u8>) + 'static) {
++        let (host, names) = (self.host.clone(), self.names.clone());
++        self.host.listen(move |message| {
++            let Message::Open { name, data } = message else { return };
++            let name = name.unwrap_or_else(|| DEFAULT_NAME.to_string());
++            let FileData::Bytes(bytes) = &data else {
++                let _ = host.post_failed(&format!("{name}: send its bytes"), None);
++                return;
++            };
++            if data.size() > MAX_OPEN_BYTES {
++                let _ = host.post_failed(&format!("{name} is too large to open here"), None);
++                return;
++            }
++            names.borrow_mut().insert(name.clone());
++            open(name, bytes.to_vec());
++        });
++    }
++
++    /// Hands the page a file the editor would download.
++    pub fn save(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
++        let name = std::path::Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().to_string());
++        let save_as = !self.names.borrow().contains(&name);
++        self.host.post_save(&name, bytes, None, save_as)?;
++        self.names.borrow_mut().insert(name);
++        Ok(())
++    }
++
++    /// Hands the page a file it asked for itself (`app.save` with a name): the message carries an `id`, which the
++    /// person's own Save never does.
++    pub fn answer(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
++        self.host.post_save(path, bytes, Some("asked"), true)
++    }
++
++    /// Whether a document has unsaved changes; a state already told isn't told again.
++    pub fn dirty(&self, dirty: bool) {
++        self.host.post_dirty(dirty);
++    }
++
++    pub fn ready(&self) {
++        let _ = self.host.post_ready(env!("CARGO_PKG_VERSION"), false);
++    }
++
++    /// The editor couldn't start.
++    pub fn failed(&self, error: &str) {
++        let _ = self.host.post_failed(error, None);
++    }
++}
+diff --git a/apps/photocraft-web/src/main.rs b/apps/photocraft-web/src/main.rs
+index 6084619..bac1b89 100644
+--- a/apps/photocraft-web/src/main.rs
++++ b/apps/photocraft-web/src/main.rs
+@@ -24,6 +24,9 @@ mod diagnostics;
+ #[cfg(any(target_arch = "wasm32", test))]
+ mod preset_bridge;
+ 
++#[cfg(target_arch = "wasm32")]
++mod host;
++
+ #[cfg(target_arch = "wasm32")]
+ mod indexed_presets;
+ 
+diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
+index fe25657..30f43bd 100644
+--- a/apps/photocraft-web/src/web.rs
++++ b/apps/photocraft-web/src/web.rs
+@@ -84,6 +84,9 @@ pub fn start() {
+             }
+         };
+         let pen_target = canvas.clone();
++        // The page that runs the editor, if it opens and keeps the documents itself.
++        let page = crate::host::Bridge::detect(&canvas);
++        let app_page = page.clone();
+         let runner = eframe::WebRunner::new();
+         // After the runner's own panic handler, so the message is kept and the runner's handler
+         // still runs (a panic aborts the module).
+@@ -105,6 +108,19 @@ pub fn start() {
+                     preset_warnings.extend(warnings);
+                     let drag = listen_drag(&pen_target);
+                     let mut services = services(inbox.clone(), place_inbox.clone(), drag_pos_service(pen_target.clone(), drag));
++                    if let Some(page) = &app_page {
++                        let (queue, wake) = (inbox.clone(), cc.egui_ctx.clone());
++                        page.listen(move |name, bytes| {
++                            queue.lock().unwrap_or_else(PoisonError::into_inner).push((name, bytes));
++                            wake.request_repaint();
++                        });
++                        let keeper = page.clone();
++                        services.write = Some(Box::new(move |path: &str, bytes: &[u8]| keeper.save(path, bytes)));
++                        let asked = page.clone();
++                        services.automation_write = Some(Box::new(move |path: &str, bytes: &[u8]| asked.answer(path, bytes)));
++                        // The page has the file once it is posted.
++                        services.write_unconfirmed = false;
++                    }
+                     let mut initial = Some(load_initial_preferences(&presets, database.is_some() && !session.actions().list.actions().is_empty()));
+                     services.load_prefs = Some(Box::new(move || initial.take().unwrap_or_else(stored_preferences)));
+                     let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), session, services);
+@@ -129,6 +145,7 @@ pub fn start() {
+                     guard_unload(unsaved.clone());
+                     Ok(Box::new(WebShell {
+                         app,
++                        page: app_page,
+                         inbox,
+                         place_inbox,
+                         unsaved,
+@@ -142,6 +159,12 @@ pub fn start() {
+                 }),
+             )
+             .await;
++        if let Some(page) = &page {
++            match &result {
++                Ok(()) => page.ready(),
++                Err(e) => page.failed(&format!("{e:?}")),
++            }
++        }
+         if let Some(el) = document.get_element_by_id("photocraft_loading") {
+             match result {
+                 Ok(()) => el.remove(),
+@@ -370,6 +393,8 @@ async fn fetch_bytes(url: &str, integrity: Option<&str>) -> Result<Vec<u8>, Stri
+ /// so the app's own drop path can't handle them) and feed them through the inboxes.
+ struct WebShell {
+     app: Box<PhotocraftApp>,
++    /// The page that keeps the documents, when there is one.
++    page: Option<crate::host::Bridge>,
+     /// Dropped files to open as documents.
+     inbox: Inbox,
+     /// Dropped files to place on the active document's canvas.
+@@ -414,6 +439,9 @@ impl WebShell {
+             });
+         }
+         self.unsaved.store(self.app.has_unsaved_work() || self.presets.unsaved(), Ordering::Relaxed);
++        if let Some(page) = &self.page {
++            page.dirty(self.app.has_unsaved_work());
++        }
+     }
+ 
+     /// Fetches the served families asked for (picked in a font menu, or needed by a layout) and

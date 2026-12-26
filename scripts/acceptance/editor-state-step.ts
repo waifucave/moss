@@ -721,10 +721,16 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
     let quitCard = false;
     let quitting = true;
     const watching = (async () => { while (quitting && !quitCard) { quitCard = await leaveCardShown(ctx).catch(() => false); await sleep(300); } })();
-    await restart().finally(() => { quitting = false; });
+    // Round 2: the port the server had is held by the row, as another program would hold it, from while the app is closed (the window comes back with the
+    // editor's panel open, whose server starts at once) until the editor is up, so the server must start on another; everything the person had must come back
+    // on it (the editor's user data is on the server, patch 0008, not in the page's origin). Released in a finally, failed or not.
+    const old = opened.port ?? st.port!;
+    let held: Server | string | undefined;
+    const release = async (): Promise<void> => { const h = held; held = undefined; if (typeof h === "object") await new Promise<void>((r) => h.close(() => r())); };
+    try { await restart(round === 2 ? async () => { held = await holdPort(old); } : undefined); } catch (err) { await release(); throw err; } finally { quitting = false; }
     await watching;
     out(`state_app_restarted=true round=${round} leave_card_at_quit=${quitCard}`);
-    if (LEAVE_CARD_EXPECTED === false && quitCard) fail("MOSS asked before quitting though hot exit keeps the editor's unsaved work");
+    if (LEAVE_CARD_EXPECTED === false && quitCard) { await release(); fail("MOSS asked before quitting though hot exit keeps the editor's unsaved work"); }
     if (round === 1) {
       // Round 1, a clean restart: the engine starts the server again on its last port when that port is free (831e665c41).
       opened = await editorOn(ctx, st.code!, TRUSTED_FOLDER);
@@ -732,17 +738,12 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
       out(`state_sidebar_stored after_round1=${sideBarStored(ctx)}`);
       continue;
     }
-    // Round 2: the port the server had is held by the row, as another program would hold it, from the restart until the editor's
-    // server is up (it starts when its panel opens), so the server must start on another; everything the person had must come back
-    // on it (the editor's user data is on the server, patch 0008, not in the page's origin). Released in a finally, failed or not.
-    const old = opened.port ?? st.port!;
-    const held = await holdPort(old);
-    if (typeof held === "string") fail(`port ${old} couldn't be held by the row after the restart: ${held}`);
+    if (typeof held !== "object") fail(`port ${old} couldn't be held by the row while the app was closed: ${held ?? "never tried"}`);
     out(`state_port_held port ${old} held by the row, as another program would; the server must start on another`);
     try {
       opened = await editorOn(ctx, st.code!, TRUSTED_FOLDER);
     } finally {
-      await new Promise<void>((r) => (held as Server).close(() => r()));
+      await release();
     }
     out(`state_port_after round=2 port=${opened.port} before=${old} (held)`);
     out(`state_sidebar_stored after_restart=${sideBarStored(ctx)}`);

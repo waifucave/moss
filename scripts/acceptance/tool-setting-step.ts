@@ -141,18 +141,19 @@ export async function toolSettingStep(ctx: ExampleCtx, session: string): Promise
     if (!kept.result.text.includes(PONG) || kept.result.isError) fail(`set on demand, the conversation that had Echo no longer had it: ${kept.result.text.slice(0, 160)} (requests since the setting: ${requestShapes(ctx, fromKept)})`);
     done.push("on demand: the conversation that already had it keeps it, answered");
 
-    // The conversation starts over: deferred, not callable until loaded, found by a Glossary search, and loaded through
-    // Glossary it is called.
+    // The conversation starts over: deferred, found and loaded by a Glossary search, and then called.
     await startOver();
     const found = await callTurn(ctx, session, "Glossary", { query: "Echo" });
     if (found.result.isError || !found.result.text.includes(`${server}__Echo`)) fail(`on demand, a Glossary search for Echo didn't name it (${found.result.text.slice(0, 200) || "nothing"})`);
+    // The one tool that plainly fits, so the search loads it: the bot calls it with no load of its own.
+    if (!(/Loaded, callable now: (.*)/.exec(found.result.text)?.[1] ?? "").split(", ").some((t) => t.endsWith(`${server}__Echo`))) fail(`on demand, a Glossary search for Echo found it and didn't load it (${found.result.text.slice(-300)})`);
     from = ctx.requests().length;
     const loaded = await callTurn(ctx, session, "Echo", { text: "loaded" });
     const freshOffer = offeredEcho(ctx, from);
     if (!freshOffer.deferred) fail(`after the conversation started over, the request did not list Echo deferred (${freshOffer.listed ? "listed loaded" : "not listed"})`);
-    if (!freshOffer.glossary) fail("on demand, in a fresh conversation, the bot called Echo without finding and loading it through Glossary first");
+    if (freshOffer.glossary) fail("the search had loaded Echo, and the bot went through Glossary for it once more");
     if (!loaded.result.text.includes(PONG) || loaded.result.isError) fail(`the on-demand call after Glossary loaded it answered ${loaded.result.text.slice(0, 160)}`);
-    done.push("on demand, fresh conversation: deferred, found by a Glossary search, loaded through it and then answered");
+    done.push("on demand, fresh conversation: deferred, found and loaded by a Glossary search, and then answered");
 
     // Off: at once, whatever the conversation has: not offered, a direct call finds no such tool, the plugin never runs.
     await setTo(server, "off");

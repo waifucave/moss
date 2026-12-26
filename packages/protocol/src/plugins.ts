@@ -145,6 +145,14 @@ export const PluginSummary = z.object({
   /** The small labels for what it brings (Bot, Tools, Island tab…), from its contributions; a top-level plugin's include its
    *  children's, a child's are its own. The one derivation is the plugin SDK's `contributionLabels`. */
   labels: z.array(utf16(40)).max(40).optional(),
+  /** What the person does once, by hand, before it works, for a client that can't read its manifest (a phone's Settings): its steps, the id its
+   *  connector has on a card (`access.row`, after `connector:`), and `signIn` where a sign-in follows. That one ends on this environment. */
+  setUp: z.object({
+    steps: z.array(z.object({ text: Text, url: z.string().url().max(4096).optional() })).min(1).max(16),
+    connector: utf16(64, 1), signIn: z.literal(true).optional(),
+  }).optional(),
+  /** One of the person's own apps on this Mac: macOS asks here, on this environment, before it works. */
+  macAsks: z.literal(true).optional(),
   /** A development folder (§5.6), on this computer only. */
   dev: z.boolean(),
   /** Its removal stopped part-way (the "removing" mark is kept for this install): it is switched off, and removing it again finishes the job. */
@@ -451,7 +459,7 @@ export function defaultAvailability(declared: "preload" | "on-demand"): ToolAvai
 
 export const ToolSettingsChangedEvent = coreEvent("tool_settings_changed", {
   server: utf16(256, 1),
-  /** One tool, or absent for every tool the plugin lists now. */
+  /** One tool, or absent for several or every tool the plugin lists now. */
   tool: utf16(256, 1).optional(),
   permission: z.enum(["allow", "ask", "deny"]).optional(),
   availability: ToolAvailability.optional(),
@@ -460,10 +468,11 @@ export const ToolSettingsChangedEvent = coreEvent("tool_settings_changed", {
 export const PLUGINS_METHODS = {
   pluginList: defineMethod({
     name: "plugin.list", owner: "B", roles: ["app", "cli", "remote"],
-    params: Empty,
+    params: z.object({ /** Another environment's own; without it, this one's. */ computer: ComputerName.optional() }),
     /** `adultConfirmed`: the user already confirmed they are 18 or older (§5.7), so Settings needn't ask again before an
      *  adult plugin is switched on (lane F's ask). The registry always sends it; absent reads as not confirmed. */
-    result: z.object({ plugins: z.array(PluginSummary), adultConfirmed: z.boolean().optional() }),
+    /** `computer`: the environment that answered, where one was asked for by name. An older MOSS leaves it out: what it lists is its own. */
+    result: z.object({ plugins: z.array(PluginSummary), adultConfirmed: z.boolean().optional(), computer: ComputerName.optional() }),
     doc: "Every plugin and child plugin on this computer, with its state and reason, and whether the user confirmed they are 18 or older.",
   }),
   pluginGet: defineMethod({
@@ -485,9 +494,11 @@ export const PLUGINS_METHODS = {
       /** `app`: only the plugin's parts beside its bot (§5.5), keeping the bot; the plugin's own switch is untouched.
        *  Refused for a plugin with no such parts. */
       part: z.literal("app").optional(),
+      /** The environment whose switch it is; without it, this one's. The others hear of it as of any switch. */
+      computer: ComputerName.optional(),
     }),
     /** A paired phone's Settings has the plugin's own switch and nothing else of this call. */
-    roleParams: { remote: z.strictObject({ id: AnyPluginId, enabled: z.boolean() }) },
+    roleParams: { remote: z.strictObject({ id: AnyPluginId, enabled: z.boolean(), computer: ComputerName.optional() }) },
     result: ChangeResult,
     doc: "Switches a plugin or child on or off, or with `part: \"app\"` only its parts beside its bot; switching a parent off switches its children off (§5.1); a found plugin's switch is its OK card.",
   }),
@@ -578,40 +589,53 @@ export const PLUGINS_METHODS = {
     result: z.object({
       plugins: z.array(z.object({
         pluginId: AnyPluginId,
-        /** The plugin's own name, for the group heading. */
+        /** The plugin's own name, for the group heading; a plugin with several servers says the server's. */
         name: utf16(200),
         /** The server's key as a bot sees it in a tool's name (`mcp__<server>__<tool>`). */
         server: utf16(256, 1),
+        /** A connector (a service on the web, a server the person brought, one of their own apps): its read-only tools start at Always allow, the
+         *  rest at Ask, and Ask is a card at every level below fully automatic. Absent: a plugin's own tools, where the level decides Ask. */
+        connector: z.boolean().optional(),
+        /** A connector whose server says of none of its tools whether it only reads: all of them start at Ask, and its page says why. */
+        unmarked: z.boolean().optional(),
         tools: z.array(z.object({
           /** The tool's own name (`Export`), never `mcp__<server>__Export`. */
           name: utf16(256, 1),
           title: utf16(200).optional(),
-          /** This computer's value for every bot: `ask` (the default) is what happens with no value stored. */
+          /** This computer's value for every bot: what the person set, else its start value (`ask`, or for a connector's read-only tool `allow`). */
           permission: z.enum(["allow", "ask", "deny"]),
-          /** A tool that was not listed when the user last set a value for this plugin: it starts at `ask`. */
+          /** The server marks it as changing nothing (`readOnlyHint: true`): which of the two groups it stands in. Absent from an engine that
+           *  doesn't say it, which takes no `tools` in `tool.setPermission` either. */
+          readOnly: z.boolean().optional(),
+          /** A tool that was not listed when the user last set a value for this plugin, or when a connector first listed its tools here. */
           isNew: z.boolean().optional(),
           /** The tool setting (§6.7, lane TS): this computer's value, and what the manifest declares, which gives the
            *  default. Absent from an engine that doesn't serve the setting yet. */
           availability: ToolAvailability.optional(),
           declared: z.enum(["preload", "on-demand"]).optional(),
-          /** What a card's "Always allow" saved for one bot, on which computers: taken back one bot at a time. */
-          cardRules: z.array(z.object({ bot: BotId, computers: z.array(ComputerName).max(64) })).max(256),
+          /** What a card's "Always allow" saved for one bot, on which computers: taken back one bot at a time. No bot: the person's own coding
+           *  sessions, all of them. */
+          cardRules: z.array(z.object({ bot: BotId.optional(), computers: z.array(ComputerName).max(64) })).max(256),
         })).max(1024),
       })).max(512),
+      /** The connectors here that list no tools (off, not signed in, not reached yet): their own page says their tools show once they are connected. */
+      unconnected: z.array(z.object({ pluginId: AnyPluginId, name: utf16(200) })).max(512).optional(),
     }),
-    doc: "Settings' Tools tab: every installed plugin that gives bots tools, each with its tools, this computer's value for each (Always allow, Ask, Always block) and the card rules saved for single bots. The user's own view: a plugin, a bot or an agent never reads it.",
+    doc: "Settings' Tools tab and a connector's own page: every installed plugin that gives bots tools, each with its tools (whether it only reads, this computer's value: Always allow, Ask, Always block) and the card rules saved for single bots. The user's own view: a plugin, a bot or an agent never reads it.",
   }),
   toolSetPermission: defineMethod({
     name: "tool.setPermission", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "tool.setPermission" },
     params: z.object({
       server: utf16(256, 1),
-      /** One tool, or absent for every tool the plugin lists now (a tool added later starts at Ask). */
+      /** One tool, or absent for every tool the plugin lists now (a tool added later starts by the rule). */
       tool: utf16(256, 1).optional(),
+      /** Several at once, one of the two groups say. Only to an engine whose rows say `readOnly`: an older one doesn't know the field. */
+      tools: z.array(utf16(256, 1)).min(1).max(1024).optional(),
       permission: z.enum(["allow", "ask", "deny"]),
     }),
     result: Ok,
-    doc: "Always allow (no card, whatever the call is given), Ask (what the approval level decides) or Always block (refused, with no card, and the bot is told the user blocked it in Settings), for every bot on this computer. Takes effect on the next call. Only the user sets it.",
+    doc: "Always allow (no card, whatever the call is given), Ask (what the approval level decides; for a connector a card at every level below fully automatic) or Always block (refused, with no card, and the bot is told the user blocked it in Settings), for every bot on this computer. Takes effect on the next call. Only the user sets it.",
   }),
   toolSetAvailability: defineMethod({
     name: "tool.setAvailability", owner: "TS", roles: ["app", "cli", "remote"], userOnly: true,
@@ -628,13 +652,13 @@ export const PLUGINS_METHODS = {
   toolTakeBackRule: defineMethod({
     name: "tool.takeBackRule", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "tool.takeBackRule" },
-    params: z.object({ server: utf16(256, 1), tool: utf16(256, 1), bot: BotId }),
+    params: z.object({ server: utf16(256, 1), tool: utf16(256, 1), /** Absent: the rule of the person's own coding sessions. */ bot: BotId.optional() }),
     result: z.object({ removed: z.number().int().nonnegative() }),
     doc: "Takes back what a card's \"Always allow\" saved for one bot's use of one tool.",
   }),
   pluginAuthList: defineMethod({
     name: "plugin.auth.list", owner: "A", roles: ["app", "cli", "remote"],
-    params: IdParams, result: z.object({
+    params: IdParams.extend({ /** As that environment has them; without it, this one. */ computer: ComputerName.optional() }), result: z.object({
       auth: z.array(PluginAuthView).max(32),
       /** A plugin that serves a local server (2026-11-24): whether it answers now, and how many models it lists. */
       local: z.object({ running: z.boolean(), models: z.number().int().nonnegative().max(100_000) }).optional(),

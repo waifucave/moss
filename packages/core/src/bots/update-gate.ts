@@ -3,8 +3,8 @@
 // Coded against #198's surface (head c27dc9c5b: `register`, `beforeTurn`, `onReopen`; `RunningDaemon.updateGate`
 // hands it in) before it is on main.
 //
-// * **Busy:** the turns running in this computer's sessions are a busy source (`bot-turns`), so an update waits for
-//   them to end.
+// * **Busy:** the turns running in this computer's sessions are two busy sources (`bot-turns` for the bots' conversations and side
+//   threads, `agent-turns` for the coding agents), so an update waits for them to end.
 // * **No new turn while closed:** the host's start gate (`mayStart`) asks `beforeTurn` before every turn, whatever
 //   starts it: the user's message, a fold that would start one, a bot's or an agent's message, a routine's run. What
 //   arrives is recorded and waits; `onReopen` starts it again, so a routine fired meanwhile runs then.

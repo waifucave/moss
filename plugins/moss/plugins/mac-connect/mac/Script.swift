@@ -1,4 +1,4 @@
-// Apple's own scripting of Mail, Notes and Messages. The scripts are the ones in this app; what a call says goes in as a value, never as a word
+// Apple's own scripting of Mail, Notes, Messages and Music. The scripts are the ones in this app; what a call says goes in as a value, never as a word
 // of a script.
 import AppKit
 

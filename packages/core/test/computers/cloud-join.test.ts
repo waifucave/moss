@@ -108,13 +108,19 @@ describe("a cloud environment joins its main environment", () => {
     expect(await cloud.reconcile([folder])).toMatchObject({ created: ["Cloud1"] });
     const dir = etcMoss(provider.userData[0]!);
     expect(readCloudJoinFiles(dir)).toMatchObject({ name: "Cloud1" });
+    // The names in the main's list each time a person there is told that the pairing is done.
+    const listed: (string | undefined)[][] = [];
+    cleanup.push(main.pairing.watch((c) => { if (c.type === "changed" && c.pairing.status === "paired") listed.push(main.registry.list().map((d) => d.computer)); }));
 
     await joinCloudComputer({ pairing: vm.pairing, ticket: readCloudJoinFiles(dir)!.join, dir });
 
-    expect(main.registry.list().map((d) => d.computer)).toContain("Cloud1");
+    // The VM's own end is done here; the main writes its end down by itself, when the VM's confirm has reached it.
     expect(vm.registry.list().map((d) => d.computer)).toContain("Studio");
     await until(() => cloud.get("Cloud1")?.state === "paired");
     expect(cloud.get("Cloud1")).toMatchObject({ state: "paired", device: vm.key.id });
+    // The main never says "paired" while its list lacks the VM.
+    expect([...new Set(listed.map((names) => names.includes("Cloud1")))]).toEqual([true]);
+    expect(main.registry.list().map((d) => d.computer)).toContain("Cloud1");
     expect(provider.calls).toContain("paired");
     // What production asks: the create card only. The make-main question isn't built (no lease call makes another computer
     // the main), so it isn't claimed here; `cloud.test.ts` covers the door's card with an injected `makeMain`.
@@ -172,6 +178,7 @@ describe("a cloud environment joins its main environment", () => {
     const dir = etcMoss(provider.userData[0]!);
     const ticket = readCloudJoinFiles(dir)!.join;
     await joinCloudComputer({ pairing: vm.pairing, ticket, dir: mkdtempSync(join(tmpdir(), "moss-cc-x-")) });
+    await until(() => cloud.get("Cloud1")?.state === "paired"); // the main's end is written down too
     await expect(copy.pairing.join(ticket)).rejects.toThrow();
     expect(main.registry.list().filter((d) => d.computer?.startsWith("Cloud1"))).toHaveLength(1);
   });

@@ -107,7 +107,9 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
       const session = bots.mainSession(id);
       const stands = host.standing?.(session), opts = { kind: "bot" as const, sealed: !readsSealed(ctx.caller), ...(stands === undefined ? {} : { stands }) };
       // What this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
-      const { events: page, hasMore } = conversationPage(host, session, { ...(before === undefined ? {} : { before }), limit }, opts, SCAN_STEP);
+      // A phone draws none of a turn's work here: hundreds of calls after the last message must not leave its page without one. Everybody
+      // else gets the log as it is.
+      const { events: page, hasMore } = conversationPage(host, session, { ...(before === undefined ? {} : { before }), limit, reach: isPhoneCaller(ctx.caller) }, opts, SCAN_STEP);
       return { session, events: page as Record<string, unknown>[], hasMore };
     }),
     ...(deps.pluginSettingViews === undefined ? {} : {

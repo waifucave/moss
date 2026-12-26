@@ -28,8 +28,8 @@ S
 q() { bun "$T/ask.ts" "$T/h.sock" "$1" "${2:-60000}"; }
 st() { local a; a=$(q '{"op":"status","service":"'"$1"'"}'); say "status_$1=$a"; }
 call() { local a; a=$(q '{"op":"call","call":"'"$1"'","args":{"words":"nobody"}}'); say "call_$1=$a"; }
-for s in calendar reminders contacts history mail notes messages; do st "$s"; done
-for c in calendar.events reminders.find contacts.find history.chats mail.find notes.find messages.send history.messages shell.run; do call "$c"; done
+for s in calendar reminders contacts history mail notes messages music; do st "$s"; done
+for c in calendar.events reminders.find contacts.find history.chats mail.find notes.find messages.send history.messages music.find shell.run; do call "$c"; done
 say "asked_macos_before_the_press=$(log show --last 5m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "Prompting"' 2>/dev/null | grep -c moss.connect)"
 # Now it is told to ask, as the press on Connect does. The question stays: nobody answers it here.
 q '{"op":"ask","service":"calendar"}' 15000 > "$T/asked.txt" &
@@ -42,8 +42,8 @@ say "the_press_unanswered=$(cat "$T/asked.txt")"
 # The words of every script of its own, read against the apps' own dictionaries: compiled, never run.
 bun -e '
 const { readFileSync, writeFileSync } = await import("node:fs");
-for (const f of ["Mail", "Notes", "Messages"]) { const s = readFileSync(`mac/${f}.swift`, "utf8"); writeFileSync(`'"$T"'/${f}.applescript`, /Script\("""\n([\s\S]*?)\n"""\)/.exec(s)[1]); }'
-for f in Mail Notes Messages; do say "script_$f=$(osacompile -o "$T/$f.scpt" "$T/$f.applescript" 2>&1 && echo reads)"; done
+for (const f of ["Mail", "Notes", "Messages", "Music"]) { const s = readFileSync(`mac/${f}.swift`, "utf8"); writeFileSync(`'"$T"'/${f}.applescript`, /Script\("""\n([\s\S]*?)\n"""\)/.exec(s)[1]); }'
+for f in Mail Notes Messages Music; do say "script_$f=$(osacompile -o "$T/$f.scpt" "$T/$f.applescript" 2>&1 && echo reads)"; done
 kill -TERM "$P"; for _ in $(seq 1 25); do kill -0 "$P" 2>/dev/null || break; sleep 0.2; done
 say "ended=$(kill -0 "$P" 2>/dev/null && echo no || echo yes)"
 say done

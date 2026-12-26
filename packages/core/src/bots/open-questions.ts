@@ -34,6 +34,7 @@ export function openQuestionsOf(held: readonly HeldQuestion[], canSkip: (callId:
       if (question === undefined) continue;
       const header = text(q["header"]);
       const placeholder = text(q["placeholder"]);
+      const plan = text(q["plan"]);
       const options = (Array.isArray(q["options"]) ? q["options"] : []).slice(0, 4).flatMap((o) => {
         const opt = o as Record<string, unknown>;
         const label = text(opt["label"]);
@@ -49,6 +50,7 @@ export function openQuestionsOf(held: readonly HeldQuestion[], canSkip: (callId:
         options: options.length === 1 ? [] : options,
         multiSelect: q["multiSelect"] === true,
         ...(placeholder === undefined ? {} : { placeholder: clip(placeholder, 80) }),
+        ...(plan === undefined ? {} : { plan: clip(plan, 20_000) }),
       });
     }
     if (questions.length > 0) out.push({ callId: h.callId, seq: h.seq, askedAt: h.askedAt, questions, ...(canSkip(h.callId) ? { canSkip: true as const } : {}) });

@@ -6,6 +6,7 @@
 // there yet: the first list of folders tells (`wide`). Without them the page offers this computer, its recent folders and the app's own
 // folder dialog, as before.
 import type { AgentOptions, BackendRow, FolderToken, RecentStart } from "./preselect";
+import { S } from "./strings";
 
 export const RENEW_MS = 4 * 60_000;
 
@@ -63,6 +64,15 @@ export class Refused extends Error {
   constructor(readonly refusal: Refusal) { super(refusal.why); }
 }
 
+/** The window's own word for a press it did not see: nothing was asked of the engine, so nothing chosen on the page is spent. */
+export const notPressed = (err: unknown): boolean => /goes only right after the user's own key press or click/.test(err instanceof Error ? err.message : String(err));
+/** Why something the page asked for didn't happen, as a person reads it: the engine's own sentence. */
+export function plainReason(err: unknown): string {
+  if (notPressed(err)) return S.pressAgain;
+  const text = (err instanceof Error ? err.message : String(err)).replace(/^the engine said:\s*/, "").trim();
+  return text === "" ? S.notStarted : text;
+}
+
 /** What goes along with the first message, as the app takes it: the bytes themselves. */
 export interface StartImage { mediaType: string; data: Uint8Array }
 export interface StartFile { name: string; data: Uint8Array }
@@ -72,6 +82,8 @@ export interface StartRequest {
   /** A chat has a folder of its own: one named here is added to it. */
   folder?: FolderToken;
   chat?: true;
+  /** A private one: deleted when it is closed. */
+  private?: true;
   computer?: string;
   worktree?: { base?: string };
   model?: string;
@@ -167,7 +179,7 @@ export function startSource(call: Call): StartSource {
     cloneStop: async (computer, clone) => { await asked("agent.cloneStop", { computer, clone }); },
     start: async (r) => {
       const got = await asked<{ session?: string; unsent?: string; note?: string }>("agent.start", {
-        backend: r.agent, ...(r.chat ? { chat: true } : {}), ...(r.folder !== undefined ? { root: r.folder.token } : {}),
+        backend: r.agent, ...(r.chat ? { chat: true } : {}), ...(r.private ? { private: true } : {}), ...(r.folder !== undefined ? { root: r.folder.token } : {}),
         ...(wide && r.computer !== undefined ? { computer: r.computer, ...(r.worktree !== undefined ? { worktree: r.worktree } : {}), ...(r.images?.length ? { images: r.images } : {}), ...(r.files?.length ? { files: r.files } : {}) } : {}),
         ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}),
         ...(r.prompt !== undefined && r.prompt !== "" ? { prompt: r.prompt } : {}), ...(r.projectName !== undefined ? { projectName: r.projectName } : {}),

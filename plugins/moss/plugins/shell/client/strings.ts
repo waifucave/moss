@@ -156,6 +156,9 @@ export const S = {
   /** The question before a tab switch that would drop a panel with unsaved work. */
   unsavedLeave: (title: string) => `Leave this tab? ${title} has changes that aren't saved.`,
   leaveAnyway: "Leave anyway",
+  /** A private chat's tab was closed, and the engine couldn't delete it. */
+  privateNotClosed: "The private chat couldn't be deleted now, so it's still open.",
+  closeAgain: "Try again",
   keepOpen: "Keep open",
   closeAnyway: "Close anyway",
   panel: "Panel",

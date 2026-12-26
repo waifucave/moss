@@ -1,9 +1,9 @@
 // The live screen: baguette's chunks drawn on a canvas inside the device's frame. A press and release on one point is a tap, a drag is a swipe,
 // and a printable key is typed; each goes to the host half as a point of the picture's own pixels (the host half turns them into the device's points).
 import { browserDecoders, displayPoint, type Decoders } from "@waifucave/moss-plugin-sdk/screen-viewer";
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type MouseEvent } from "react";
 import { AvccFramingError, AvccReader } from "../shared/avcc";
-import { KEY_CODES, type Device } from "../shared/protocol";
+import { KEY_CODES, type AgentEvent, type Device } from "../shared/protocol";
 import { FrameDecoder } from "./decode";
 
 /** The decoders the screen uses: the browser's own; tests give theirs. */
@@ -23,7 +23,30 @@ export function fitScreen(width: number, height: number, availableWidth: number,
   return { width: width * scale, height: height * scale, scale };
 }
 
+const QUARTER: Readonly<Record<string, number>> = { "landscape-left": 90, "portrait-upside-down": 180, "landscape-right": 270 };
+
+/** A part of the picture's width and height as the part of the turned screen, which a person sees. */
+export function seenPart(p: { x: number; y: number }, degrees: number): { x: number; y: number } {
+  return degrees === 90 ? { x: 1 - p.y, y: p.x } : degrees === 180 ? { x: 1 - p.x, y: 1 - p.y } : degrees === 270 ? { x: p.y, y: 1 - p.x } : p;
+}
+
+/** Where a click on the turned picture is, in the picture's own pixels. */
+export function picturePoint(box: { left: number; top: number; width: number; height: number }, size: { width: number; height: number }, degrees: number, clientX: number, clientY: number) {
+  if (degrees === 0) return displayPoint(box, size, clientX, clientY);
+  const x = clientX - box.left, y = clientY - box.top;
+  if (degrees === 180) return displayPoint({ left: 0, top: 0, width: box.width, height: box.height }, size, box.width - x, box.height - y);
+  const flat = { left: 0, top: 0, width: box.height, height: box.width };
+  return degrees === 90 ? displayPoint(flat, size, y, box.width - x) : displayPoint(flat, size, box.height - y, x);
+}
+
+/** How long a mark of an agent's touch fades. */
+const MARK_MS = 600;
+
 export interface ScreenProps {
+  /** How the simulator's screen is turned: the picture itself comes unturned. */
+  turn?: string;
+  /** An agent's touch, shown where it is. */
+  touch?: AgentEvent["touch"];
   device: Device | undefined;
   liveInput: boolean;
   stream: ReadableStream<Uint8Array>;
@@ -40,9 +63,14 @@ export interface ScreenProps {
   cantType(chars: string): string;
 }
 
-export function Screen({ device, liveInput, stream, udid, label, call, onPicture, onEnded, onProblem, onNotice, cantType }: ScreenProps) {
+export function Screen({ turn, touch: agent, device, liveInput, stream, udid, label, call, onPicture, onEnded, onProblem, onNotice, cantType }: ScreenProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const glass = useRef<HTMLDivElement>(null);
   const size = useRef({ width: 0, height: 0 });
+  const available = useRef({ width: Infinity, height: Infinity });
+  // A picture that is wide already is turned already.
+  const degrees = useRef(0);
+  const turned = () => (size.current.width > size.current.height && turn !== "portrait-upside-down" ? 0 : QUARTER[turn ?? ""] ?? 0);
   const down = useRef<{ x: number; y: number } | null>(null);
   const ended = useRef(onEnded);
   const notice = useRef(onNotice);
@@ -51,33 +79,53 @@ export function Screen({ device, liveInput, stream, udid, label, call, onPicture
   ended.current = onEnded;
   problem.current = onProblem;
 
+  const fit = () => {
+    const el = canvas.current, box = glass.current;
+    if (!el || !box || !size.current.width) return;
+    const { width: w, height: h } = size.current;
+    const native = device?.points ? Math.min(device.points.width, device.points.height) / Math.min(w, h) : 1 / (device?.scale ?? 3);
+    const by = degrees.current = turned();
+    const across = by === 90 || by === 270;
+    const seen = fitScreen((across ? h : w) * native, (across ? w : h) * native, available.current.width, available.current.height);
+    box.style.width = seen.width + "px";
+    box.style.height = seen.height + "px";
+    el.style.width = (across ? seen.height : seen.width) + "px";
+    el.style.height = (across ? seen.width : seen.height) + "px";
+    el.style.transform = by === 0 ? "" : `translate(-50%, -50%) rotate(${by}deg)`;
+    el.style.position = by === 0 ? "" : "absolute";
+    el.style.left = el.style.top = by === 0 ? "" : "50%";
+    el.style.borderRadius = (device?.radius ?? 0) * seen.scale + "px";
+  };
+  const layout = useRef(fit);
+  layout.current = fit;
+  useEffect(() => layout.current(), [turn]);
+
+  const [mark, setMark] = useState<AgentEvent["touch"]>();
+  useEffect(() => {
+    setMark(agent);
+    if (agent === undefined) return;
+    // The last mark of a touch fades; one whose end never came goes too.
+    const timer = setTimeout(() => setMark(undefined), agent.up ? MARK_MS : 12_000);
+    return () => clearTimeout(timer);
+  }, [agent]);
+
   useEffect(() => {
     const el = canvas.current;
     const ctx = el?.getContext("2d") ?? null;
-    const layout = (width: number, height: number) => {
-      if (!el || !size.current.width) return;
-      const { width: w, height: h } = size.current;
-      const native = device?.points ? Math.min(device.points.width, device.points.height) / Math.min(w, h) : 1 / (device?.scale ?? 3);
-      const fit = fitScreen(w * native, h * native, width, height);
-      el.style.width = fit.width + "px";
-      el.style.height = fit.height + "px";
-      el.style.borderRadius = (device?.radius ?? 0) * fit.scale + "px";
-    };
-    let available = { width: Infinity, height: Infinity };
     const observer = new ResizeObserver(([entry]) => {
       if (entry) {
-        available = entry.contentRect;
-        layout(available.width, available.height);
+        available.current = entry.contentRect;
+        layout.current();
       }
     });
-    if (el?.parentElement) observer.observe(el.parentElement);
+    if (glass.current?.parentElement) observer.observe(glass.current.parentElement);
     const decoder = new FrameDecoder(
       screenDecoders.current(),
       (p) => {
         if (!size.current.width) onPicture();
         if (p.width !== size.current.width || p.height !== size.current.height) {
           size.current = { width: p.width, height: p.height };
-          layout(available.width, available.height);
+          layout.current();
         }
         if (el !== null) {
           if (el.width !== p.width) el.width = p.width;
@@ -120,7 +168,7 @@ export function Screen({ device, liveInput, stream, udid, label, call, onPicture
   /** Where a mouse event is on the picture, in the picture's own pixels. */
   const at = (e: MouseEvent<HTMLCanvasElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
-    return displayPoint({ left: box.left, top: box.top, width: box.width, height: box.height }, size.current, e.clientX, e.clientY);
+    return picturePoint(box, size.current, degrees.current, e.clientX, e.clientY);
   };
 
   const finger = useRef<number | null>(null);
@@ -135,7 +183,7 @@ export function Screen({ device, liveInput, stream, udid, label, call, onPicture
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.max(rect.left, Math.min(rect.right - 0.01, e.clientX));
     const y = Math.max(rect.top, Math.min(rect.bottom - 0.01, e.clientY));
-    const pt = displayPoint(rect, size.current, x, y);
+    const pt = picturePoint(rect, size.current, degrees.current, x, y);
     if (pt) void call("touch", { udid, phase, x: pt.x, y: pt.y, frameWidth: size.current.width, frameHeight: size.current.height });
   };
 
@@ -154,7 +202,7 @@ export function Screen({ device, liveInput, stream, udid, label, call, onPicture
       void call("tap", { udid, x: to.x, y: to.y, ...frame });
       return;
     }
-    const start = displayPoint(e.currentTarget.getBoundingClientRect(), size.current, from.x, from.y);
+    const start = picturePoint(e.currentTarget.getBoundingClientRect(), size.current, degrees.current, from.x, from.y);
     if (start !== undefined) void call("swipe", { udid, fromX: start.x, fromY: start.y, toX: to.x, toY: to.y, ...frame });
   };
 
@@ -197,10 +245,15 @@ export function Screen({ device, liveInput, stream, udid, label, call, onPicture
     flush();
   };
 
-  return <canvas ref={canvas} className="pv__screen" data-preview="screen" role="img" aria-label={label} tabIndex={0} width={0} height={0}
+  return <div ref={glass} className="pv__glass"><canvas ref={canvas} className="pv__screen" data-preview="screen" role="img" aria-label={label} tabIndex={0} width={0} height={0}
     onPointerDown={liveInput ? (e) => touch(e, "down") : undefined}
     onPointerMove={liveInput ? (e) => touch(e, "move") : undefined}
     onPointerUp={liveInput ? (e) => touch(e, "up") : undefined}
     onPointerCancel={(e) => touch(e, "up")} onLostPointerCapture={(e) => touch(e, "up")}
-    onMouseDown={liveInput ? undefined : onMouseDown} onMouseUp={liveInput ? undefined : onMouseUp} onKeyDown={onKeyDown} />;
+    onMouseDown={liveInput ? undefined : onMouseDown} onMouseUp={liveInput ? undefined : onMouseUp} onKeyDown={onKeyDown} />
+    {mark?.points.map((p, i) => {
+      const at = seenPart(p, degrees.current);
+      return <span key={i} className="pv__touch" data-preview="agent-touch" data-up={mark.up} aria-hidden="true" style={{ left: `${at.x * 100}%`, top: `${at.y * 100}%` }} />;
+    })}
+  </div>;
 }
