@@ -201,11 +201,13 @@ private struct OutputLink: View {
             }
         } label: {
             HStack {
-                Label(Sealed.visible(item.name), moss: AttachmentSymbol.forName(item.name)).fadesWhenLong()
-                Spacer()
+                MossGlyph(AttachmentSymbol.forName(item.name), size: 20)
+                Text(verbatim: Sealed.visible(item.name)).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if getting { ProgressView(); Text("Stop") }
             }.frame(minHeight: 44)
         }
+        .accessibilityLabel(Sealed.visible(item.name))
         .quickLookPreview($file)
         .alert("Couldn’t open this output", isPresented: $failed) { Button("OK") {} }
     }

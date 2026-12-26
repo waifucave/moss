@@ -10,16 +10,20 @@ struct StartLocationLinks: View {
     private var computer: String { model.environment ?? model.hostName }
 
     var body: some View {
-        Group {
+        // An empty Group has no child on which SwiftUI can start either discovery task.
+        // Keep one stable parent while each result arrives independently.
+        VStack(alignment: .leading, spacing: 12) {
             if let home {
                 NavigationLink {
                     StartFolderBrowser(model: model, client: client, computer: computer, first: home, close: close)
-                } label: { Label("Browse folders", moss: .folderOpen).frame(minHeight: 44) }.accessibilityIdentifier("browse-start-folders")
+                } label: { Label("Browse folders", moss: .folderOpen).labelStyle(.titleAndIcon).frame(minHeight: 44) }
+                    .accessibilityLabel("Browse folders").accessibilityIdentifier("browse-start-folders")
             }
             if let repositories {
                 NavigationLink {
                     RepositoryPicker(model: model, client: client, computer: computer, list: repositories, close: close)
-                } label: { Label("GitHub repositories", moss: .download).frame(minHeight: 44) }.accessibilityIdentifier("start-repositories")
+                } label: { Label("GitHub repositories", moss: .download).labelStyle(.titleAndIcon).frame(minHeight: 44) }
+                    .accessibilityIdentifier("start-repositories")
             }
         }
         .task(id: computer) {
@@ -91,7 +95,8 @@ private struct StartFolderBrowser: View {
         ForEach(rows) { folder in
             Button { read(folder.root) } label: {
                 HStack {
-                    Label(Sealed.visible(folder.name), moss: .folder).fadesWhenLong()
+                    MossGlyph(.folder, size: 19)
+                    Text(verbatim: Sealed.visible(folder.name)).fadesWhenLong()
                     Spacer()
                     if let branch = folder.branch { Text(Sealed.visible(branch)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong() }
                     MossGlyph(.chevronRight, size: 15).foregroundStyle(Theme.subtle)

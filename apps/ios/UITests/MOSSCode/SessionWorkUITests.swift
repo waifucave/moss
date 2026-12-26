@@ -14,13 +14,18 @@ final class SessionWorkUITests: XCTestCase {
         place.tap()
         let browse = app.buttons["browse-start-folders"]
         XCTAssertTrue(browse.waitForExistence(timeout: 20))
+        XCTAssertEqual(browse.label, "Browse folders")
         browse.tap()
-        app.buttons["shop"].firstMatch.tap()
+        let shop = app.buttons["shop"].firstMatch
+        XCTAssertTrue(shop.waitForExistence(timeout: 10))
+        shop.tap()
         let checkout = app.switches["start-worktree"].firstMatch
         XCTAssertTrue(checkout.waitForExistence(timeout: 20))
         checkout.tap()
-        XCTAssertTrue(app.buttons["Use new worktree"].waitForExistence(timeout: 10))
-        app.buttons["Use new worktree"].tap()
+        let use = app.buttons["start-use-folder"]
+        XCTAssertTrue(use.waitForExistence(timeout: 10))
+        XCTAssertEqual(use.label, "Use new worktree")
+        use.tap()
         XCTAssertTrue(place.waitForExistence(timeout: 10))
         XCTAssertTrue(place.label.contains("shop"))
     }

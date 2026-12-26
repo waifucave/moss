@@ -10,11 +10,22 @@ struct RepositorySection: View {
     @State private var failed = false
     @State private var unlink: RepositoryChanges.Pull?
     @State private var creating = false
-    @State private var loaded = false
+    @State private var loadedRevision: Int?
 
     var body: some View {
         Group {
-            if !loaded { ProgressView("Checking branch") }
+            if loadedRevision != revision {
+                ProgressView("Checking branch").task(id: revision) {
+                    let requested = revision
+                    async let work = try? sessions.repository.repositoryChanges(session)
+                    async let refs = try? sessions.repository.branches(session)
+                    async let restore = try? sessions.repository.filePoints(session)
+                    let result = await (work, refs, restore)
+                    guard !Task.isCancelled, revision == requested else { return }
+                    (summary, branches, points) = result
+                    loadedRevision = requested
+                }
+            }
             if let summary {
                 Section {
                     if let repo = summary.repository { Text(verbatim: Sealed.visible(repo)).textSelection(.enabled) }
@@ -65,13 +76,6 @@ struct RepositorySection: View {
                     }.navigationTitle("Restore files")
                 }
             }
-        }
-        .task(id: revision) {
-            async let work = try? sessions.repository.repositoryChanges(session)
-            async let refs = try? sessions.repository.branches(session)
-            async let restore = try? sessions.repository.filePoints(session)
-            (summary, branches, points) = await (work, refs, restore)
-            if !Task.isCancelled { loaded = true }
         }
         .confirmationDialog("Unlink pull request?", isPresented: Binding(get: { unlink != nil }, set: { if !$0 { unlink = nil } }), presenting: unlink) { pull in
             Button("Unlink", role: .destructive) {
