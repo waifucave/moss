@@ -49,11 +49,12 @@ export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in
 export const MOSS_SET_UP_STEP = "MOSS: her bot proposes a service the person sets up by hand (Suggest): a small card asks \"Set up Google?\"; a press on Set up opens Google's own page in MOSS's Settings, with its steps, its two fields and Turn on, and turns nothing on";
 export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window, looks at another app, finds the boxes as they left them and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
+export const MOSS_SMALL_STEP = "MOSS's small window: while her turn works with the whole screen MOSS's window is 380 by 520 with her conversation, its box and Stop; Stop pressed there ends the turn at once, and the window is back at its own size (Linux and Windows runners: a Mac asks for a permission none has)";
 export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through neither the strip of bots nor the conversation, in light and dark, each on its own solid ground; what scrolls under the conversation's head goes soft towards the window's edge and can't be read there, light and dark; the first message and the newest keep clear of the head; where the window has none, the strip is the same solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_SMALL_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -149,6 +150,7 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_MESSAGE_STEP, () => messageRow(s));
     // Before any row that fails a session: the engine's feed keeps a bot "stuck" while any of its sessions has failed.
     await row(MOSS_STATUS_STEP, () => statusRow(s));
+    await row(MOSS_SMALL_STEP, () => smallRow(s));
     await row(MOSS_QUESTION_STEP, () => questionRow(s));
     await row(MOSS_UNDER_SETTINGS_STEP, () => underSettingsRow(s));
     await row(MOSS_CARD_STEP, () => cardRow(s));
@@ -1554,6 +1556,37 @@ async function dropRow(s: UnitState): Promise<string> {
   const copy = join(s.x.userHome, named!.split("/").slice(2).join("/"));
   if (!existsSync(copy) || readFileSync(copy, "utf8") !== body) s.x.fail(`the bot's copy at ${copy} is missing or differs from the dropped file`);
   return `a PDF dropped on the composer is named there, Send carries it, and the bot's turn names ${named}, a copy with the file's bytes`;
+}
+
+/** The window that goes small while a bot works with the whole screen (packages/app-release/src/small-window.ts), and its own Stop (MOSS Code's: small-window-step.ts). */
+async function smallRow(s: UnitState): Promise<string> {
+  if (process.platform === "darwin" || process.env.CI !== "true") return "not run: a picture of the whole screen is taken only on a runner of Linux or Windows";
+  const offered = async () => (await s.c.request<{ plugins: { tools: { name: string }[] }[] }>("tool.permissions", {})).plugins.some((p) => p.tools.some((t) => t.name === "js"));
+  if (!(await s.x.until("a plugin to list js (tool.permissions)", 30_000, async () => ((await offered()) ? true : undefined), 500).catch(() => false))) return "not run: no OpenSky plugin lists js in this run";
+  const a = await alpha(s.c);
+  await openBot(s, "alpha", "MOSS");
+  const here = (await s.c.request<{ computers: { self: boolean; computer: string }[] }>("settings.list", {})).computers.find((c) => c.self)?.computer ?? s.x.fail("settings.list names no environment of its own");
+  const look = () => s.w.eval<{ size: string; small: boolean; stop: boolean; box: boolean }>("(() => { const has = (q) => (document.querySelector(q)?.getClientRects().length ?? 0) > 0; return { size: innerWidth + 'x' + innerHeight, small: document.querySelector('.window')?.hasAttribute('data-small') === true, stop: has('.small-stop'), box: has('.composer__box') }; })()");
+  const own = await look();
+  if (own.small || own.stop) s.x.fail(`before anything the window is ${JSON.stringify(own)}`);
+  await s.c.request("settings.set", { computer: here, id: "opensky:foreground", value: "always" });
+  try {
+    await sendInMoss(s, "MOSS", callText("js", { code: "await cua.screen.getScreenshot({ emit: false }); await new Promise((r) => setTimeout(r, 60_000)); nodeRepl.write('LOOKED');", timeout_ms: 90_000 }));
+    const small = await s.x.until("MOSS's window small", 40_000, async () => { const now = await look(); return now.small && now.size !== own.size ? now : undefined; }, 250);
+    if (small.size !== "380x520" || !small.stop || !small.box) s.x.fail(`small, the window is ${JSON.stringify(small)}`);
+    const running = async () => (await s.c.request<{ session?: { status?: string } }>("session.get", { id: a.mainSession })).session?.status;
+    if (await running() !== "prompting") s.x.fail(`the turn isn't running before Stop (${await running()})`);
+    await s.w.click(".small-stop");
+    const pressed = Date.now();
+    await s.x.until("her turn over after Stop in the small window", 15_000, async () => ((await running()) === "idle" ? true : undefined), 200)
+      .catch(async (e: unknown) => s.x.fail(`${s.x.why(e)}; the window says: ${await s.w.eval<string>("document.querySelector('.composer__why')?.textContent ?? 'nothing'")}`));
+    const took = Date.now() - pressed;
+    await s.x.until("MOSS's window back at its own size", 20_000, async () => { const now = await look(); return !now.small && now.size === own.size ? true : undefined; }, 250);
+    return `${own.size}, then ${small.size} with her conversation, its box and Stop while she had the screen; Stop pressed there ended the turn after ${took} ms, and the window was ${own.size} again`;
+  } finally {
+    await s.c.request("settings.set", { computer: here, id: "opensky:foreground", value: "ask" }).catch(() => undefined);
+    await s.c.request("session.interrupt", { id: a.mainSession }).catch(() => undefined);
+  }
 }
 
 /** A turn that keeps running (the fake model's ACCEPTANCE-SLOW): the conversation's one status line, then its end. */

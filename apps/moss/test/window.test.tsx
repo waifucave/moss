@@ -1795,6 +1795,10 @@ test("small in a corner, the window's top has Stop and the way back to its size 
     expect([...top.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Stop", "Make the window large again"]);
     for (const b of top.querySelectorAll("button")) await act(async () => { fireEvent.click(b); });
     expect(calls.map((c) => c.split(" ")[0])).toEqual(["stop", "enlarge"]);
+    // A Stop that wasn't taken is said at once, over the message box.
+    api.stopScreenWork = async () => ({ ok: false, why: "The turn could not be stopped." });
+    await act(async () => { fireEvent.click(top.querySelector("button")!); });
+    expect(r.container.querySelector(".composer__why")?.textContent).toContain("The turn could not be stopped.");
   } finally { r.unmount(); }
 });
 

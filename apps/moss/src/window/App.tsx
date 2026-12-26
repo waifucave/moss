@@ -294,8 +294,9 @@ export function App() {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
   }, [botId]);
   const small = view.small === true && bot !== undefined;
+  const smallStop = useRef<(() => void) | undefined>(undefined);
   const corner = small ? <>
-    <button type="button" className="small-stop" onClick={() => { void bridge().stopScreenWork?.(bot.id); }}><MossIcon name="stop" size={14} selected />Stop</button>
+    <button type="button" className="small-stop" onClick={() => smallStop.current?.()}><MossIcon name="stop" size={14} selected />Stop</button>
     <button type="button" className="icon-button" aria-label="Make the window large again" title="Make the window large again" onClick={() => bridge().enlarge?.()}><MossIcon name="expand" size={17} /></button>
   </> : <><Bell notices={shownView.notices} cards={bellCards} bots={shownView.bots} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
   if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
@@ -319,7 +320,7 @@ export function App() {
         {front !== undefined ? <FilePage key={front.key} open={front} {...(bot !== undefined ? { corner } : {})} strip={strip} /> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} />
           : bot !== undefined ? <>
-            <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation onCustomize={() => setLook(bot.id)} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={corner}
+            <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation {...(small ? { smallStop } : {})} onCustomize={() => setLook(bot.id)} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={corner}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} {...(shownView.setup?.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>

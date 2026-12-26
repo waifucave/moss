@@ -5,7 +5,7 @@ import { callTurn, clickTree, fail, pluginsListing, toSessionTab, treeDocs, unti
 import { scaled } from "./time-scale";
 import { ensureCodingSession, toCodingSession } from "./ui-steps";
 
-export const SMALL_WINDOW_STEP = "the small window: while a coding session's agent works with the whole screen, MOSS Code's window that shows it is 380 by 520 with the conversation, its box and Stop, and is back at its own size with its list and tabs once the turn is over; made large by a press it stays large for that turn; with the switch in Settings off it stays as it is";
+export const SMALL_WINDOW_STEP = "the small window: while a coding session's agent works with the whole screen, MOSS Code's window that shows it is 380 by 520 with the conversation, its box and Stop, and is back at its own size with its list and tabs once the turn is over; its Stop pressed there ends the turn at once; made large by a press it stays large for that turn; with the switch in Settings off it stays as it is";
 
 const ROW = "opensky:foreground", SWITCH = "computer.smallWindow";
 /** One look at the screen, and then the turn's own work for a while. */
@@ -50,6 +50,22 @@ export async function smallWindowStep(ctx: ExampleCtx, first: string): Promise<s
       if (now.size !== "380x520" || !now.stop || !now.box || now.list || now.tabs) fail(`small, the window is ${JSON.stringify(now)}`);
     });
     await back();
+    // Its Stop, pressed for real: the call that would go on for a minute ends, and the next one works.
+    const began = Date.now();
+    const stopped = ctx.answerTurn!(session, `ACCEPTANCE-CALL js ${JSON.stringify({ code: lookFor(60_000), timeout_ms: 90_000 })}`, 120_000, () => "refuse").then(() => undefined, (e: unknown) => e as Error);
+    const pressed = await small().then(async (now) => {
+      if (!now.stop) fail("the small window has no Stop while the turn runs");
+      await clickTree(ctx.cdp, "the small window's Stop", ".cl-small__stop");
+      return Date.now();
+    }).catch((e: unknown) => e as Error);
+    const ended = await stopped;
+    if (pressed instanceof Error) throw pressed;
+    if (ended !== undefined) fail(`the turn stopped in the small window didn't end: ${ended.message.slice(0, 300)}`);
+    if (Date.now() - began > 45_000) fail(`Stop in the small window did nothing: the turn ended ${Math.round((Date.now() - pressed) / 1000)} s after it`);
+    const stopTook = Date.now() - pressed;
+    await back();
+    const next = await callTurn(ctx, session, "js", { code: 'nodeRepl.write("NEXT WORKS");' });
+    if (!next.result.text.includes("NEXT WORKS")) fail(`the call after Stop said: ${next.result.text.slice(0, 300)}`);
     await during(10_000, async () => {
       await small();
       await clickTree(ctx.cdp, "the way back to its size", ".cl-small__large");
@@ -63,7 +79,7 @@ export async function smallWindowStep(ctx: ExampleCtx, first: string): Promise<s
       const end = Date.now() + 2_500;
       while (Date.now() < end) { if ((await look())?.small === true) fail("with the switch off the window went small"); await new Promise((r) => setTimeout(r, 200)); }
     });
-    return `${own.size}, then ${was} with the conversation, its box and Stop while the agent had the screen, then ${own.size} again with its list and tabs; made large by a press it stayed large; with the switch off it stayed ${own.size}`;
+    return `${own.size}, then ${was} with the conversation, its box and Stop while the agent had the screen, then ${own.size} again with its list and tabs; Stop pressed in it ended the turn after ${stopTook} ms, and the next call works; made large by a press it stayed large; with the switch off it stayed ${own.size}`;
   } finally {
     await set(SWITCH, true).catch(() => undefined);
     await set(ROW, "ask").catch(() => undefined);
