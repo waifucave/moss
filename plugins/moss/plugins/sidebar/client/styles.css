@@ -1037,9 +1037,9 @@
   color: var(--moss-color-text-muted);
 }
 
-/* Small, with a pen of one point. */
+/* Small, with a pen of one point: the least a sign in the window has. */
 .cl-sidebar__account-names > .cl-sidebar-icon path {
-  stroke-width: 2.2;
+  stroke-width: 2.3;
 }
 
 .cl-sidebar__account-names > .cl-sidebar__title {
