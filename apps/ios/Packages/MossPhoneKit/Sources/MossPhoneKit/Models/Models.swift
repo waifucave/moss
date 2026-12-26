@@ -256,7 +256,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// The person sent it from this phone, just now.
     var sent = false
     /// Something only the bot is told (an agent's end or message, another session's or bot's words): its chat doesn't show it.
-    var forBot = false
+    public internal(set) var forBot = false
     /// The coding session this message says the bot started (`agent_opened`): its block stands here, and not again where the bot names it.
     var opened: String?
 
@@ -640,8 +640,10 @@ public struct AgentBackend: Identifiable, Hashable, Sendable {
     public var canOrchestrate: Bool
     /// Where a new session can go on from; `nil`: it can't copy its conversation.
     public var branches: BranchesFrom?
-    public init(id: String, name: String, canOrchestrate: Bool = false, branches: BranchesFrom? = nil) {
-        self.id = id; self.name = name; self.canOrchestrate = canOrchestrate; self.branches = branches
+    /// It can hold a side chat beside a session.
+    public var sideChats: Bool
+    public init(id: String, name: String, canOrchestrate: Bool = false, branches: BranchesFrom? = nil, sideChats: Bool = false) {
+        self.id = id; self.name = name; self.canOrchestrate = canOrchestrate; self.branches = branches; self.sideChats = sideChats
     }
 }
 

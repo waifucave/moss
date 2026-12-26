@@ -298,7 +298,7 @@ fun ConversationScreen(
     @Suppress("NAME_SHADOWING") val scrollTo = scrollTo ?: model.startsAtMessage
     val aims = scrollTo != null || model.startsAt != null
     val openAtCard = listed.isNotEmpty() && !startsAtTop && !aims
-    val emptyRow = model.messages.isEmpty() && model.errorText == null
+    val emptyRow = model.messages.isEmpty() && !model.hasEarlier && model.errorText == null
     val itemCount = rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0)
     val list = rememberLazyListState(
         initialFirstVisibleItemIndex = if (openAtCard) itemCount - 1 else 0,
@@ -497,6 +497,7 @@ fun ConversationScreen(
     // A typed command's panel of the session (its changes open in the header).
     LaunchedEffect(model.opens) {
         (model.opens as? BoxPanel.Version)?.let { model.opens = null; onOpenVersion(it); return@LaunchedEffect }
+        (model.opens as? BoxPanel.Ask)?.let { model.opens = null; sideChats = SideChatsAt(null, it.about); return@LaunchedEffect }
         val panel = model.opens as? BoxPanel.SideChat ?: return@LaunchedEffect
         model.opens = null
         panel.unsent?.let { sessions?.unsent?.put(panel.id, it) }
@@ -551,7 +552,7 @@ fun ConversationScreen(
                             Text("Show earlier messages", style = MossType.footnote, color = c.text)
                         }
                     }
-                    if (model.messages.isEmpty() && model.errorText == null) item("empty") {
+                    if (emptyRow) item("empty") {
                         Text(
                             if (model.source is ConversationModel.Source.OfBot) "This is the start of your conversation with ${model.title}." else "Nothing has been said in this session yet.",
                             style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().padding(top = 40.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -581,7 +582,7 @@ fun ConversationScreen(
                                             onOpenReplyFile = { f -> scope.launch { openAttachment(appCtx, model, item.m, f) } })
                                     }
                                 }
-                            } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null, if (model.canBranch(item.m)) ({ model.branch(item.m) }) else null) {
+                            } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null, if (model.asksBeside && (item.m.role == MessageRole.agent || item.m.role == MessageRole.bot) && item.m.text.isNotBlank()) ({ model.opens = BoxPanel.Ask(item.m.text) }) else null, if (model.canBranch(item.m)) ({ model.branch(item.m) }) else null) {
                                 MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
@@ -699,13 +700,13 @@ fun ConversationScreen(
     if (bot != null) BotTop(bot, mood, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
     else if (row != null) Column(if (showProject || sideWaits != null) Modifier.background(c.background) else Modifier) {
         ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) },
-            onSideChats = if (beside?.of(row.id).isNullOrEmpty()) null else ({ sideChats = SideChatsAt(null) }))
+            onSideChats = if (beside?.of(row.id).isNullOrEmpty() && !model.asksBeside) null else ({ sideChats = SideChatsAt(null) }))
         sideWaits?.let { chat -> SideChatWaits(chat) { sideChats = SideChatsAt(chat.id) } }
         if (showProject && sessions != null) ProjectMembers(row, sessions, cards, onOpenSession)
     }
     LaunchedEffect(model, sessions != null) { model.opensSessions = sessions != null }
     if (sessions != null && row != null) BranchesOff(model, row, sessions) { model.opens = BoxPanel.Version(it, null, null) }
-    sideChats?.let { at -> if (sessions != null && row != null) SideChatsPanel(row.id, sessions, cards, at.chat) { sideChats = null } }
+    sideChats?.let { at -> if (sessions != null && row != null) SideChatsPanel(row.id, sessions, cards, at.chat, remember(at) { if (model.asksBeside) sessions.asking(row.id, at.about) else null }) { sideChats = null } }
     if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
     }
@@ -802,7 +803,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
 }
 
 /** The open panel of a session's side chats: at one chat, or at the list. */
-private data class SideChatsAt(val chat: String?)
+private data class SideChatsAt(val chat: String?, /** The answer a new one is asked about. */ val about: String? = null)
 
 // Reserve the extra room for text by reducing the decorative shard at accessibility sizes.
 @Composable

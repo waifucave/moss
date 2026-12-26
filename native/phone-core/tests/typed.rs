@@ -525,6 +525,8 @@ fn a_session_names_the_one_it_goes_on_from() {
 #[test]
 fn an_agent_says_from_where_a_new_session_can_go_on() {
     let from = |more: Value| engine::backend(&json!({ "id": "codex", "userStartable": true, "branches": more })).unwrap().branches;
+    let holds = |more: Value| engine::backend(&json!({ "id": "codex", "userStartable": true, "sideChats": more })).unwrap().side_chats;
+    assert_eq!([holds(json!(true)), holds(json!(false)), holds(Value::Null)], [true, false, false]);
     assert_eq!([from(json!("answer")), from(json!("end")), from(Value::Null), from(json!("elsewhere"))], [Some("answer".to_string()), Some("end".to_string()), None, None]);
 }
 

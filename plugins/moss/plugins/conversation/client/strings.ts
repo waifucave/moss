@@ -65,7 +65,7 @@ export const S = {
   agentAway: "In the background",
   agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
   /** The person is using an app the agent needs: it goes on by itself when they stop. */
-  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
+  waitsForApp: (app: string, locked?: boolean) => (locked === true ? `Waiting until you unlock ${app}` : `Waiting until you stop using ${app}`),
   commandsRunning: (count: number) => n(count, "1 background command running", "# background commands running"),
   turnUnreachable: (attempt: number, max: number) => `Can't reach the provider, trying again (${attempt} of ${max})`,
   turnRetrying: (attempt: number, max: number) => `Provider busy, retrying (${attempt} of ${max})`,

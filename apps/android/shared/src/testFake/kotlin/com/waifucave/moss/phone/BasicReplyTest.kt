@@ -24,6 +24,7 @@ import com.waifucave.moss.phone.ui.MarkdownParser
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.ReplyPiece
 import com.waifucave.moss.phone.ui.replyPieces
+import com.waifucave.moss.phone.ui.said
 import com.waifucave.moss.phone.ui.basicPart
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlin.math.abs
@@ -155,6 +156,12 @@ class BasicReplyTest {
         assertEquals("each paragraph a bubble", listOf("One.", "Two."), pieces("One.\n\nTwo."))
         assertNull("one bubble", pieces("One."))
         assertNull("a malformed block is words in the bubble", pieces("Pick one.\n\n" + fenced("""{"type":"choices","items":[]}""")))
+    }
+
+    /** A blank line begins a bubble; a single line break stays one inside it. */
+    @Test fun aSingleLineBreakStaysInsideTheBubble() {
+        assertEquals(listOf("Name: Luna\nPlace: Porto", "Shall I book it?"), replyPieces(MarkdownParser.segments("Name: **Luna**\nPlace: Porto\n\nShall I book it?"))?.map { it.said })
+        assertNull("one bubble", replyPieces(MarkdownParser.segments("Name: Luna\nPlace: Porto")))
     }
 
     /** The table every surface keeps (bubble-cases.json): the same bubbles on the desktop, the iPhone and here. */

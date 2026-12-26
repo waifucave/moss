@@ -10,6 +10,10 @@ fn main() {
             std::process::exit(moss_screen::clipboard::copy_input(kind));
         }
     }
+    // The display on while a bot or an agent works on the screen here, until the engine lets go (`moss-screen --awake`).
+    if std::env::args().nth(1).as_deref() == Some("--awake") {
+        return moss_screen_core::awake::run(moss_screen::awake::Session::new(), std::io::BufReader::new(std::io::stdin()), std::io::stdout());
+    }
     // Otherwise the engine starts the helper with no arguments. These two switches are for the CI harness (native/screen/windows/README.md).
     let mut opts = Options::default();
     for arg in std::env::args().skip(1) {

@@ -87,6 +87,8 @@ describe("the first start, with the model still to come", () => {
       const token = readFileSync(join(home, "run", "app.token"), "utf8");
       apps = [await appConn(daemon.socketPath, token, "MOSS"), await appConn(daemon.socketPath, token, "MOSS Code")];
       await until(async () => (await apps[0]!.line()) !== undefined);
+      // Settings reads the files themselves; setup has the model, or why not, once the service has followed them.
+      await until(async () => { const now = await apps[0]!.request("setup.state", {}); return (now.localModel ?? now.localNotHere) !== undefined; });
       return apps as [(typeof apps)[0], (typeof apps)[0]];
     };
     return { s, home, start, folder: modelFolder(home, model) };
@@ -120,8 +122,10 @@ describe("the first start, with the model still to come", () => {
     s.slowMs = 3;
     s.breakAfter(120_000);
     await Promise.all([moss.set("model.localFiles", "on"), code.set("model.localFiles", "on")]);
-    await until(async () => /^Downloading, \d+% of/.test((await code.line()) ?? ""));
-    expect(await code.line()).toMatch(/^Downloading, \d+% of 439\.5 KB$/);
+    // What the wait saw: the connection breaks soon after, and the line then says so for a moment.
+    let coming = "";
+    await until(async () => (coming = (await code.line()) ?? "").startsWith("Downloading"));
+    expect(coming).toMatch(/^Downloading, \d+% of 439\.5 KB$/);
     await until(async () => (await code.line())?.startsWith("On this environment") === true);
     expect(await Promise.all([moss.line(), code.line()])).toEqual(["On this environment, 439.5 KB", "On this environment, 439.5 KB"]);
     // Once: what the connection had brought before it broke wasn't asked for again.
@@ -129,7 +133,9 @@ describe("the first start, with the model still to come", () => {
     expect(readdirSync(modelsRoot(home))).toHaveLength(1);
     expect(readFileSync(join(folder, "small.gguf")).equals(WEIGHTS)).toBe(true);
 
-    const now = await moss.request("setup.state", {});
+    // The files are here a moment before the model can answer: its door is opened first, and setup offers it then.
+    let now = await moss.request("setup.state", {});
+    await until(async () => (now = await moss.request("setup.state", {})).localModel !== undefined);
     expect([now.localModel?.name, now.localNotHere]).toEqual([model.displayName, undefined]);
     if (process.platform !== "win32") expect(await say(moss, "and now")).toBe("Local: and now");
 

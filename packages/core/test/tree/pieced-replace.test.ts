@@ -10,6 +10,7 @@ import { filesApiRoutes } from "../../src/computers/api";
 import { holdersOfFile } from "../../src/tree/holders-of";
 import { PiecedWrites } from "../../src/files-pieced/pieced";
 import { Cluster } from "./cluster-support";
+import { holdOpen, letGoOnceRefused } from "./held-open";
 
 const win = process.platform === "win32";
 const winTest = win ? test : test.skip;
@@ -47,24 +48,7 @@ async function begin(files: Routes, bytes: Uint8Array): Promise<string> {
 }
 const commit = (files: Routes, handle: string) => files["files.writeEnd"]!([handle, { commit: true }], who);
 
-/** A PowerShell that opens `file` for reading with sharing Read only (no delete), says READY, holds it `holdMs` (0: until killed). */
-async function holdOpen(file: string, holdMs: number): Promise<{ kill(): void; pid: number }> {
-  const script = `$f=[IO.File]::Open($env:HELD_FILE,'Open','Read','Read'); [Console]::Out.WriteLine('READY'); [Console]::Out.Flush(); ` +
-    (holdMs > 0 ? `Start-Sleep -Milliseconds ${holdMs}; $f.Close()` : "Start-Sleep -Seconds 120");
-  const proc = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], { stdout: "pipe", stderr: "ignore", stdin: "ignore", env: { ...process.env, HELD_FILE: file } });
-  holders.push(proc);
-  const reader = proc.stdout.getReader();
-  let seen = "";
-  const deadline = Date.now() + 60_000;
-  while (!seen.includes("READY")) {
-    if (Date.now() > deadline) throw new Error("the PowerShell that holds the file never said READY");
-    const { value, done } = await reader.read();
-    if (done) throw new Error("the PowerShell that holds the file ended before READY");
-    seen += Buffer.from(value).toString("utf8");
-  }
-  reader.releaseLock();
-  return proc;
-}
+const hold = async (file: string) => { const held = await holdOpen(file); holders.push(held); return held; };
 
 describe("a pieced write over a file", () => {
   test("the holder line says 'holder unknown' where Windows can't be asked", () => {
@@ -103,7 +87,7 @@ describe("a pieced write over a file", () => {
   winTest("a target another program holds open without sharing delete: the write fails saying so, the target is unchanged and no temp is left", async () => {
     const { files, dir, file } = await setup();
     const handle = await begin(files, NEW);
-    const held = await holdOpen(file, 0);
+    const held = await hold(file);
     const started = Date.now();
     const lines: string[] = [];
     const was = console.error;
@@ -143,10 +127,8 @@ describe("a pieced write over a file", () => {
   winTest("the same handle released within the retry window: the write lands whole and no temp is left", async () => {
     const { files, dir, file } = await setup();
     const handle = await begin(files, NEW);
-    await holdOpen(file, 600);
-    const started = Date.now();
-    await commit(files, handle);
-    console.log(`held 600 ms elsewhere: the write landed after ${Date.now() - started} ms`);
+    const { lines, error } = await letGoOnceRefused(await hold(file), () => commit(files, handle));
+    expect([error?.message, lines.filter((l) => l.startsWith("tree: replacing ")).length]).toEqual([undefined, 1]); // refused once, then through
     expect(Buffer.compare(readFileSync(file), NEW)).toBe(0);
     expect(temps(dir)).toEqual([]);
   }, 60_000);

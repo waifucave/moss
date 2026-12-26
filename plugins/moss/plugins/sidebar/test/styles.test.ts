@@ -115,6 +115,13 @@ describe("the account row keeps the gear in view", () => {
       rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
     expect([decl(".cl-sidebar__account-detail", "flex"), decl(".cl-sidebar__account-detail", "min-width"), decl(".cl-sidebar__account-detail", "overflow")]).toEqual(["0 100 auto", "0", "hidden"]);
     expect(decl(".cl-sidebar__account", "min-width")).toBe("0");
+    // The chevron's line is within the window's, 1 to 1.36 points as drawn (the gallery's inspectIconControls).
+    const size = Number(/IconAccountChevron = iconComponent\("chevron-down", ([\d.]+)/.exec(readFileSync(join(import.meta.dir, "../client/icons.tsx"), "utf8"))![1]);
+    const line = (Number(decl(".cl-sidebar__account-names > .cl-sidebar-icon path", "stroke-width")) * size) / 24;
+    expect([line >= 1, line <= 1.36]).toEqual([true, true]);
+    // A plan's word keeps its width, and the name gives way.
+    expect([decl(".cl-sidebar__account-plan", "flex"), decl(".cl-sidebar__account-names > .cl-sidebar__title", "flex")]).toEqual(["none", "0 1 auto"]);
+    expect(css.indexOf(".cl-sidebar__account-plan {")).toBeGreaterThan(css.indexOf(".cl-sidebar__account-detail {"));
     expect(decl(".cl-sidebar__icon-button", "flex")).toBe("none");
     expect(rules.some((r) => r.prelude.split(",").map((x) => x.trim()).includes(".cl-sidebar__account-detail[data-cut]"))).toBe(true);
   });

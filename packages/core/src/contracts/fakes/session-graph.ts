@@ -17,6 +17,8 @@ interface Node {
   idle: boolean;
   tasks: Set<string>;
   app?: string;
+  /** `app` is an environment whose screen is locked. */
+  locked?: true;
   subagents: SessionSubagent[];
 }
 
@@ -71,6 +73,7 @@ export class FakeSessionGraph implements SessionGraph {
     n.ended = true;
     n.tasks.clear();
     delete n.app;
+    delete n.locked;
     this.#kept = this.#kept.filter((l) => l.to.session !== session && (l.from.end !== "session" || l.from.session !== session));
     this.#changed(session);
     const starter = this.#starterOf(n);
@@ -86,11 +89,12 @@ export class FakeSessionGraph implements SessionGraph {
     if (starter !== undefined) this.#changed(starter);
   }
 
-  waitsForApp(session: string, app: string | undefined): void {
+  waitsForApp(session: string, app: string | undefined, locked = false): void {
     const n = this.#node(session);
     if (n.ended) return;
-    if (app === undefined) delete n.app;
-    else n.app = app;
+    delete n.app;
+    delete n.locked;
+    if (app !== undefined) { n.app = app; if (locked) n.locked = true; }
     this.#changed(session);
   }
 
@@ -168,7 +172,7 @@ export class FakeSessionGraph implements SessionGraph {
     const tasks = n.tasks.size;
     return {
       startedBy: n.by,
-      ...(tasks + children > 0 || n.app !== undefined ? { waiting: { tasks, children, ...(n.app === undefined ? {} : { app: n.app }) } } : {}),
+      ...(tasks + children > 0 || n.app !== undefined ? { waiting: { tasks, children, ...(n.app === undefined ? {} : { app: n.app }), ...(n.locked === true ? { locked: true as const } : {}) } } : {}),
       ...(n.subagents.length > 0 ? { subagents: n.subagents.map((s) => ({ ...s })) } : {}),
     };
   }

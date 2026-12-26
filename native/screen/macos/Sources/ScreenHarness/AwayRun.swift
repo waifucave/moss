@@ -1,5 +1,6 @@
 import AppKit
 import CoreVideo
+import ScreenCaptureKit
 import ScreenCore
 
 /// What a person who watches this Mac from elsewhere has when nobody is at it (`screen-harness away`, a runner only): the display asleep, before a
@@ -9,13 +10,35 @@ enum AwayRun {
 
     static func run(card: Card) {
         guard let exe = Bundle.main.executableURL else { row("result", "can't run: no executable path"); exit(1) }
-        Watchdog.start(runSeconds: 330)
+        Watchdog.start(runSeconds: 420)
         Watchdog.enter("away (start)", seconds: 60)
         let v: Viewer
         do { v = try Viewer(card: card, helper: exe.deletingLastPathComponent().appendingPathComponent("moss-screen")) } catch { row("result", "can't run: \(error)"); exit(1) }
         v.require("ready", phase: "away (start)")
         var failed = false
         func check(_ k: String, _ ok: Bool, _ detail: String = "") { row(k, "\(ok)\(detail.isEmpty ? "" : " (\(detail))")"); if !ok { failed = true } }
+
+        let program = exe.deletingLastPathComponent().appendingPathComponent("moss-screen")
+        Watchdog.enter("away: the display asleep as an agent needs it", seconds: 90)
+        row("idle_seconds_before", idleSeconds())
+        row("display_slept_for_the_agent", sleepDisplay())
+        row("window_picture_while_the_display_sleeps", windowPicture(card))
+        row("screen_picture_while_the_display_sleeps", screenPicture())
+        row("in_front_while_it_sleeps", front())
+        row("marked_locked_while_it_sleeps", LoginSession.current().locked)
+        if let used = Keeper(program) {
+            let first = used.line(12)
+            check("an_agent_wakes_the_display", first == #"{"awake":true,"ev":"screen","locked":false}"# && Awake.displayAwake(), "\(first ?? "nothing") after \(used.age) s")
+            row("screen_picture_right_after", screenPicture())
+            check("it_is_no_input_of_the_persons", idleSeconds() > 2, "\(idleSeconds()) s since the last input")
+            row("held_for_the_agent", assertions().contains("Used by MOSS"))
+            row("display_slept_during_the_work", sleepDisplay())
+            used.look()
+            let again = used.line(12)
+            check("its_next_act_wakes_it_again", again == first && Awake.displayAwake(), again ?? "nothing")
+            used.end()
+            check("let_go_after_the_work", waitUntil(5) { !assertions().contains("Used by MOSS") }, assertions())
+        } else { check("an_agent_wakes_the_display", false, "the helper didn't start") }
 
         Watchdog.enter("away: the display asleep before the watch", seconds: 60)
         // Several times: a display that woke without anyone at it showed nothing now and then.
@@ -67,6 +90,16 @@ enum AwayRun {
         row("helper_says_locked", v.freshStats()?["locked"] as? Bool ?? false)
         if locked { check("the_lock_screen_is_seen", shut.spread > 4 && v.wait("stopped", seconds: 0.1) == nil) }
 
+        // An agent that needs the screen while it is locked: said at once, and the display isn't held for it.
+        if locked, let used = Keeper(program) {
+            let said = used.line(12)
+            check("an_agent_hears_that_it_is_locked", said == #"{"awake":true,"ev":"screen","locked":true}"#, "\(said ?? "nothing") after \(used.age) s")
+            row("held_while_locked", assertions().contains("named: \"Used by MOSS\""))
+            row("in_front_while_locked", front())
+            row("window_picture_while_locked", windowPicture(card))
+            used.end()
+        }
+
         // A watch begun while it is locked.
         v.send(["op": "stop"])
         _ = v.wait("stopped", seconds: 8)
@@ -91,6 +124,76 @@ enum AwayRun {
         _ = v.finish()
         row("result", failed ? "fail" : "pass")
         exit(failed ? 1 : 0)
+    }
+
+    /// `moss-screen --awake`, as the engine starts it.
+    private final class Keeper {
+        private let p = Process(), to = Pipe(), from = Pipe(), lock = NSLock()
+        private var lines: [String] = [], rest = ""
+        private let began = Date()
+        var age: String { String(format: "%.1f", Date().timeIntervalSince(began)) }
+        var running: Bool { p.isRunning }
+
+        init?(_ program: URL) {
+            p.executableURL = program; p.arguments = ["--awake"]; p.environment = [:]
+            p.standardInput = to; p.standardOutput = from
+            from.fileHandleForReading.readabilityHandler = { [weak self] h in
+                guard let self = self else { return }
+                self.lock.lock(); defer { self.lock.unlock() }
+                self.rest += String(decoding: h.availableData, as: UTF8.self)
+                while let nl = self.rest.firstIndex(of: "\n") { self.lines.append(String(self.rest[..<nl])); self.rest = String(self.rest[self.rest.index(after: nl)...]) }
+            }
+            do { try p.run() } catch { return nil }
+            Watchdog.register(p)
+        }
+
+        func line(_ seconds: Double) -> String? {
+            var found: String?
+            _ = waitUntil(seconds) { self.lock.lock(); defer { self.lock.unlock() }; if !self.lines.isEmpty { found = self.lines.removeFirst() }; return found != nil }
+            return found
+        }
+        func look() { to.fileHandleForWriting.write(Data("look\n".utf8)) }
+        func end() { try? to.fileHandleForWriting.close(); p.waitUntilExit(); Watchdog.unregister(p) }
+    }
+
+    private static func idleSeconds() -> Double {
+        (CGEventType(rawValue: ~0).map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) } ?? -1).rounded()
+    }
+    private static func front() -> String { NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none" }
+
+    /// The card's own window, taken as an agent's picture of an app is.
+    private static func windowPicture(_ card: Card) -> String {
+        let id = CGWindowID(Harness.onMain { card.window.windowNumber })
+        return picture { content in content.windows.first { $0.windowID == id }.map { SCContentFilter(desktopIndependentWindow: $0) } }
+    }
+    private static func screenPicture() -> String {
+        picture { content in content.displays.first.map { SCContentFilter(display: $0, excludingWindows: []) } }
+    }
+    private static func picture(_ of: @escaping @Sendable (SCShareableContent) -> SCContentFilter?) -> String {
+        let done = DispatchSemaphore(value: 0), box = ResultBox<String>()
+        Task.detached {
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                if let filter = of(content) {
+                    let c = SCStreamConfiguration(); c.width = 400; c.height = 300
+                    let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: c)
+                    box.r = .success("\(image.width)x\(image.height), \(shades(image)) shades")
+                } else { box.r = .success("none: nothing to take it of") }
+            } catch { box.r = .success("none: \(error.localizedDescription)") }
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + 10) == .success, case .success(let s)? = box.r else { return "none: no answer in 10 s" }
+        return s
+    }
+    /// How many different greys a picture has: an empty one has one.
+    private static func shades(_ image: CGImage) -> Int {
+        var bytes = [UInt8](repeating: 0, count: 100 * 75)
+        let drawn = bytes.withUnsafeMutableBytes { b -> Bool in
+            guard let c = CGContext(data: b.baseAddress, width: 100, height: 75, bitsPerComponent: 8, bytesPerRow: 100, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            c.draw(image, in: CGRect(x: 0, y: 0, width: 100, height: 75))
+            return true
+        }
+        return drawn ? Set(bytes).count : 0
     }
 
     private static func start(_ v: Viewer) {
