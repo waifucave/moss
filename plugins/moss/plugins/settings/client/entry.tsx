@@ -54,24 +54,24 @@ export interface SettingsEntryProps {
 
 /** What each capability lets a plugin do, in plain words, as its OK says. */
 const OK_WORDS: Record<string, string> = {
-  "conversation.read": "Reads your bots' conversations",
-  "conversation.post": "Posts notes and messages to bots",
-  "memory.read": "Reads your bots' memories",
-  "bots.read": "Sees your bots",
-  "routines.read": "Sees your routines",
-  "computers.read": "Sees your environments",
-  "computers.control": "Controls the screen and input of your environments",
-  approvals: "Restyles approval cards",
-  files: "Reads and writes files in your folders",
-  terminal: "Runs commands on your environments",
-  browser: "Drives the MOSS Browser",
-  "usage.read": "Reads your usage",
-  "logs.read": "Reads MOSS's logs",
-  notify: "Sends you notifications",
-  audio: "Can hear your microphone",
-  "devices.read": "Sees your devices",
-  "devices.manage": "Pairs and removes your devices when you press its controls (each still asks on MOSS's own card)",
-  "devices.relay": "Chooses the relay your devices connect through when you press its controls (a relay sees which devices are online, which talk and how much)",
+  get "conversation.read"() { return windowText("moss.ok.settings.read"); },
+  get "conversation.post"() { return windowText("moss.ok.settings.post"); },
+  get "memory.read"() { return windowText("moss.ok.settings.memory"); },
+  get "bots.read"() { return windowText("moss.ok.settings.bots"); },
+  get "routines.read"() { return windowText("moss.ok.settings.routines"); },
+  get "computers.read"() { return windowText("moss.ok.settings.environments"); },
+  get "computers.control"() { return windowText("moss.ok.settings.control"); },
+  get approvals() { return windowText("moss.ok.settings.approvals"); },
+  get files() { return windowText("moss.ok.settings.files"); },
+  get terminal() { return windowText("moss.ok.settings.terminal"); },
+  get browser() { return windowText("moss.ok.settings.browser"); },
+  get "usage.read"() { return windowText("moss.ok.settings.usage"); },
+  get "logs.read"() { return windowText("moss.ok.settings.logs"); },
+  get notify() { return windowText("moss.ok.settings.notify"); },
+  get audio() { return windowText("moss.ok.settings.audio"); },
+  get "devices.read"() { return windowText("moss.ok.settings.devices"); },
+  get "devices.manage"() { return windowText("moss.ok.settings.manage"); },
+  get "devices.relay"() { return windowText("moss.ok.settings.relay"); },
 };
 
 /** The OK card's line for a plugin with `botCode`, word for word the SDK's `BOT_CODE_LINE` (a test pins it). Written
@@ -82,13 +82,13 @@ export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHost
   const out: string[] = [];
   for (const c of detail.capabilities) {
     if (c.startsWith("network:")) continue;
-    if (c.startsWith("call:")) out.push(`Runs ${c.slice(5)}'s commands`);
+    if (c.startsWith("call:")) out.push(windowText("moss.ok.settings.commands", { plugin: c.slice(5) }));
     else out.push(OK_WORDS[c] ?? c);
   }
-  for (const h of detail.networkHosts) out.push(`Reaches ${h}`);
+  for (const h of detail.networkHosts) out.push(windowText("moss.ok.settings.reaches", { host: h }));
   // A runtime that runs code the bot writes (the manifest's `botCode`), as its OK card says.
   const botCode = detail.manifest?.botCode;
-  if (Array.isArray(botCode) && botCode.length > 0) out.push(BOT_CODE_WORDS);
+  if (Array.isArray(botCode) && botCode.length > 0) out.push(windowText("moss.ok.settings.botCode"));
   return out;
 }
 
@@ -381,9 +381,9 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
           e.id.startsWith("push.") && !e.id.startsWith("push.bot.") && e.change === "yes" && typeof e.value === "boolean"
             ? [{ id: e.id, title: e.title, help: e.help, value: e.value }] : []) });
         const holder = r.botsRun?.heldBy;
-        const name = holder?.kind === "self" ? mine?.computer ?? "this environment" : holder?.computer;
-        setBotsRun(r.botsRun?.paused ? `Bots paused. Can't reach ${name ?? "the other environment"}`
-          : holder ? `Bots running on ${name ?? "another environment"}` : undefined);
+        const name = holder?.kind === "self" ? mine?.computer ?? windowText("moss.settings.dynamic.here") : holder?.computer;
+        setBotsRun(r.botsRun?.paused ? windowText("moss.settings.dynamic.paused", { name: name ?? windowText("moss.settings.dynamic.other") })
+          : holder ? windowText("moss.settings.dynamic.running", { name: name ?? windowText("moss.settings.dynamic.another") }) : undefined);
         const design = mine?.entries?.find((x) => x.id === SHARD_ID);
         setShard(mine && design?.change === "yes" ? { computer: mine.computer, value: readShard(design.value) } : undefined);
         const type = mine?.entries?.find((x) => x.id === "coding.toolType");
