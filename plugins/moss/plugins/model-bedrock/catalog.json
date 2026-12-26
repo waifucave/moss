@@ -3698,7 +3698,7 @@
         "observedAt": "2026-12-26T00:00:00Z"
       },
       "successor": {
-        "value": "us.anthropic.claude-opus-4-8",
+        "value": "global.anthropic.claude-opus-4-8",
         "source": "official-doc",
         "sourceRef": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-4-1.html — next active version with the same geography. See https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards-anthropic.html",
         "confidence": "inferred",
