@@ -211,7 +211,10 @@ public final class PersonWatch: @unchecked Sendable {
     private var tap: CFMachPort?
     private var loop: CFRunLoop?
 
-    public init() {}
+    private let onUse: () -> Void
+
+    /// `onUse` hears the first of it, on this watch's own thread.
+    public init(onUse: @escaping () -> Void = {}) { self.onUse = onUse }
     public var hasUsed: Bool { lock.lock(); defer { lock.unlock() }; return used }
 
     /// False when macOS doesn't let this program listen: then nobody can say whether the person uses it.
@@ -246,6 +249,9 @@ public final class PersonWatch: @unchecked Sendable {
 
     /// An event a program made names that program; one from a keyboard or a mouse names none.
     public static func isPersons(_ madeBy: Int64) -> Bool { madeBy == 0 }
-    private func mark() { lock.lock(); used = true; lock.unlock() }
+    private func mark() {
+        lock.lock(); let first = !used; used = true; lock.unlock()
+        if first { onUse() }
+    }
     private func again() { if let t = tap { CGEvent.tapEnable(tap: t, enable: true) } }
 }

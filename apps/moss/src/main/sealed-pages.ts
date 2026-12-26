@@ -702,7 +702,9 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
         setTimeout(() => { delete b2.dataset.again; b2.removeAttribute("title"); if (state !== null && state.textContent === ${JSON.stringify(PRESS_AGAIN_TEXT)}) state.textContent = ""; }, 1800);
         return null;
       }
-      return b.answer(b2.dataset.option, picked, press, given ?? undefined).then((r) => {
+      const answered = b.answer(b2.dataset.option, picked, press, given ?? undefined);
+      unlockEmpty();
+      return answered.then((r) => {
         unlockOver(r?.accepted === true);
         if (r !== null && typeof r === "object" && r.accepted === true) { document.body.dataset.answered = "yes"; if (state !== null) state.textContent = ""; }
         else refused(r);

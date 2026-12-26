@@ -242,7 +242,7 @@ struct AccessCard: View {
             }
         }
         .disabled(busy)
-        .onChange(of: phase) { _, state in if state == .background { input.clear() } }
+        .onChange(of: phase) { _, state in if state != .active { input.clear() } }
         .onDisappear { input.clear() }
     }
 

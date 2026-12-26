@@ -72,7 +72,7 @@ export class ScreenLock {
   readonly #o: ScreenLockOptions;
   readonly #waiting = new Map<string, Waiting>();
   /** The agents it was opened for; the timer runs until one uses it, and once its turn is over. */
-  readonly #users = new Map<string, { used: boolean; far: boolean; timer?: ReturnType<typeof setTimeout> }>();
+  readonly #users = new Map<string, { used: boolean; far: boolean; bot?: string; timer?: ReturnType<typeof setTimeout> }>();
   /** Who was told "Not now": whether a turn of theirs ended since. */
   readonly #declined = new Set<string>();
   #opening: Promise<void> | undefined;
@@ -142,6 +142,7 @@ export class ScreenLock {
   }
   botGone(bot: string): void {
     for (const w of [...this.#waiting.values()]) if (w.who.bot === bot) this.sessionEnded(w.who.session);
+    for (const [session, u] of [...this.#users]) if (u.bot === bot) this.#leaves(session, 0);
   }
 
   /** The agent's call is over. True while the screen was opened for it: the display stays on through its turn then, or it would lock itself. */
@@ -254,16 +255,16 @@ export class ScreenLock {
 
   // ---- locked again after
 
-  #comes({ session, there }: AccessAsker): void {
+  #comes({ session, there, bot }: AccessAsker): void {
     clearTimeout(this.#users.get(session)?.timer);
-    this.#users.set(session, { used: false, far: there !== undefined });
+    this.#users.set(session, { used: false, far: there !== undefined, ...(bot === undefined ? {} : { bot }) });
     this.#leaves(session, USE_MS);
   }
-  #uses({ session, there }: AccessAsker): void {
+  #uses({ session, there, bot }: AccessAsker): void {
     const u = this.#users.get(session);
     if (u === undefined && !this.#ours) return;
     clearTimeout(u?.timer);
-    this.#users.set(session, { used: true, far: there !== undefined });
+    this.#users.set(session, { used: true, far: there !== undefined, ...(bot === undefined ? {} : { bot }) });
   }
   #leaves(session: string, ms: number): void {
     const u = this.#users.get(session)!;

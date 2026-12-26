@@ -243,6 +243,31 @@ describe("locked again after", () => {
   });
 });
 
+describe("the screen is locked again at every end", () => {
+  const open = async () => {
+    const mac = new FakeMac(), e = environment("Delta", mac);
+    mac.saved = PASSWORD;
+    await e.lock.ready(APP, bot);
+    await e.answer(e.cards[0]!, "unlock");
+    return { mac, e };
+  };
+  test("the turn over, stopped, or its conversation deleted or failed, and the bot removed", async () => {
+    for (const end of [(e: ReturnType<typeof environment>) => e.access.turnEnded("s_alpha"), (e: ReturnType<typeof environment>) => e.lock.sessionEnded("s_alpha"), (e: ReturnType<typeof environment>) => e.lock.botGone("alpha")]) {
+      const { mac, e } = await open();
+      await e.lock.ready(APP, bot);
+      end(e);
+      await Bun.sleep(15);
+      expect([mac.locked, mac.steps.at(-1)]).toEqual([true, "lock"]);
+    }
+  });
+  test("its conversation gone before it used the screen", async () => {
+    const { mac, e } = await open();
+    e.lock.sessionEnded("s_alpha");
+    await Bun.sleep(10);
+    expect(mac.locked).toBe(true);
+  });
+});
+
 describe("where nobody can be asked", () => {
   test("an environment that nothing can open keeps the plain line, and so does a routine's own run", async () => {
     const mac = new FakeMac(), e = environment("Delta");

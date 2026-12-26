@@ -220,7 +220,10 @@ export const UNLOCK_ENTRY_SCRIPT = `
     if (field.value === "") { const hint = document.querySelector(".state"); if (hint !== null) hint.textContent = box.dataset.empty; field.focus(); return undefined; }
     return { password: field.value, keep: box.querySelector(".unlock-keep input").checked };
   };
-  const unlockOver = (accepted) => { const field = unlockEntry()?.querySelector(".unlock-password"); if (field) { field.value = ""; if (!accepted) field.focus(); } };
+  // Emptied as it is sent, and when the card goes.
+  const unlockEmpty = () => { const field = unlockEntry()?.querySelector(".unlock-password"); if (field) field.value = ""; };
+  addEventListener("pagehide", unlockEmpty);
+  const unlockOver = (accepted) => { if (!accepted) unlockEntry()?.querySelector(".unlock-password")?.focus(); };
   // Return in the field presses Unlock (the browser's own click on the form's button); the form itself goes nowhere.
   document.addEventListener("submit", (e) => e.preventDefault(), true);`;
 /** What an app's main process sends for it, checked: never logged, kept or put in an error. */

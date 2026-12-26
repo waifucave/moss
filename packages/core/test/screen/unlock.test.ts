@@ -22,11 +22,14 @@ process.stdin.on("data", (d) => { buf += d; const lines = buf.split("\\n"); buf 
   else if (m.op === "forget") { kept = false; say("kept"); } } });
 process.stdin.on("end", () => process.exit(0));
 `;
+/** Ends by itself once it has opened the screen; the one started after it knows of that only what it is told. */
+const DIES_ONCE = STAND_IN.replace('held = false; }', 'held = false; setTimeout(() => process.exit(1), 10); }').replace('else if (m.op === "lock") say("locked");', 'else if (m.op === "watch") say("watching"); else if (m.op === "lock") say(m.opened ? "locked" : "theirs");');
+const until = async (ok: () => boolean): Promise<void> => { const end = Date.now() + 5_000; while (!ok()) { if (Date.now() > end) throw new Error("timed out"); await Bun.sleep(5); } };
 function opener(script = STAND_IN, stepMs?: number) {
   const dir = mkdtempSync(join(tmpdir(), "moss-unlock-")), file = join(dir, "stand-in.mjs"), log: string[] = [], noted: boolean[] = [];
   writeFileSync(file, script);
   let starts = 0;
-  const o = new MossScreenOpener({ start: (io) => { starts++; return spawnProcess([process.execPath, file], io); }, log: (l) => log.push(l), noted: (k) => noted.push(k), ...(stepMs === undefined ? {} : { stepMs }) });
+  const o = new MossScreenOpener({ start: (io) => { starts++; return spawnProcess([process.execPath, file], io); }, log: (l) => log.push(l), noted: (k) => noted.push(k), againMs: 5, ...(stepMs === undefined ? {} : { stepMs }) });
   closing.push(() => o.close());
   return { o, log, noted, starts: () => starts };
 }
@@ -52,6 +55,29 @@ describe("the steps", () => {
     await expect(ends.o.enter("made up", true)).rejects.toThrow("didn't take the password");
     const silent = opener("process.stdin.resume()", 80);
     expect(await silent.o.unlock()).toBe("unexpected");
+  });
+
+  test("MOSS Screen ends while the screen is open: another one goes on watching, and locks it when the agent is done", async () => {
+    const { o, log, starts } = opener(DIES_ONCE);
+    expect(await o.enter("made up", true)).toBe(true);
+    expect(await o.unlock()).toBe("unlocked");
+    await until(() => starts() === 2);
+    await o.lock();
+    expect(log).toEqual(["[unlock] unlocked", "[unlock] MOSS Screen ended while the screen was open: started again", "[unlock] locked again"]);
+  });
+
+  test("once the person uses the Mac nothing is locked under their hands; a lock that didn't take is tried again", async () => {
+    const theirs = opener(STAND_IN.replace('say(held || kept ? "unlocked" : "none");', 'say(held || kept ? "unlocked" : "none"); say("used");'));
+    await theirs.o.enter("made up", true);
+    await theirs.o.unlock();
+    await Bun.sleep(20);
+    await theirs.o.lock();
+    expect(theirs.log).toEqual(["[unlock] unlocked"]);
+    const slow = opener(STAND_IN.replace('else if (m.op === "lock") say("locked");', 'else if (m.op === "lock") say((globalThis.n = (globalThis.n ?? 0) + 1) < 3 ? "open" : "locked");'));
+    await slow.o.enter("made up", true);
+    await slow.o.unlock();
+    await slow.o.lock();
+    expect(slow.log).toEqual(["[unlock] unlocked", "[unlock] locked again"]);
   });
 
   test("only a Mac with MOSS Screen has it", () => {

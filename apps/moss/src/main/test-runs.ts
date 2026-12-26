@@ -891,6 +891,9 @@ export const SCENES: readonly Scene[] = [
   { name: "app-access-more", cards: "app", go: { bot: "juniper", panel: false, strip: false }, card: `document.querySelector(".access-more").open = true` },
   { name: "app-access-commands", cards: "app", go: { bot: "kite", panel: false, strip: false } },
   { name: "app-access-mouse", cards: "app", go: { bot: "cobalt", panel: false, strip: false } },
+  { name: "unlock-field", cards: "unlock", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "unlock-kept", cards: "unlock", go: { bot: "kite", panel: false, strip: false } },
+  { name: "unlock-wrong", cards: "unlock", go: { bot: "cobalt", panel: false, strip: false } },
   { name: "app-access-list", cards: "app", go: { page: "settings", section: "opensky", strip: false } },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
   // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line

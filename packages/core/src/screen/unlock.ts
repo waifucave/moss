@@ -23,6 +23,8 @@ export interface ScreenOpener {
 
 /** How long a step may take: the lock screen has 5 s to come up and 12 to open. */
 const STEP_MS = 30_000;
+const LOCK_TRIES = 3;
+const AGAIN_MS = 5_000;
 /** How long the program stays after a step that leaves nothing open. */
 const REST_MS = 90_000;
 
@@ -30,15 +32,19 @@ export class MossScreenOpener implements ScreenOpener {
   readonly #start: (io: HelperIo) => HelperProcess | undefined;
   readonly #log: (line: string) => void;
   readonly #stepMs: number;
+  readonly #againMs: number;
   #process: HelperProcess | undefined;
   #heard: ((e: Record<string, unknown> | undefined) => void) | undefined;
   #turn: Promise<unknown> = Promise.resolve();
   #opened = false;
+  /** How often MOSS Screen was started again for a screen it had opened. */
+  #again = 0;
   #rest: ReturnType<typeof setTimeout> | undefined;
   readonly #noted: ((kept: boolean) => void) | undefined;
 
   /** `noted`: whether a password is kept, as MOSS Screen last said it. */
-  constructor(o: { start(io: HelperIo): HelperProcess | undefined; noted?(kept: boolean): void; log?(line: string): void; stepMs?: number }) {
+  constructor(o: { start(io: HelperIo): HelperProcess | undefined; noted?(kept: boolean): void; log?(line: string): void; stepMs?: number; againMs?: number }) {
+    this.#againMs = o.againMs ?? AGAIN_MS;
     this.#noted = o.noted;
     this.#start = o.start;
     this.#log = o.log ?? (() => {});
@@ -57,16 +63,22 @@ export class MossScreenOpener implements ScreenOpener {
   async unlock(): Promise<UnlockEnd> {
     const e = await this.#step({ op: "unlock" });
     const end = UNLOCK_ENDS.find((x) => x === e?.ev) ?? "unexpected";
-    if (end === "unlocked") this.#opened = true;
+    if (end === "unlocked") this.#again = 0;
     if (e?.watched === false) this.#log("[unlock] macOS doesn't let MOSS Screen see whether the person uses this Mac: it is locked again in any case");
     this.#log(`[unlock] ${end}`);
     return end;
   }
   async lock(): Promise<void> {
     if (!this.#opened) return;
-    const e = await this.#step({ op: "lock" });
+    for (let n = 1; ; n++) {
+      const e = await this.#step({ op: "lock", opened: true });
+      // (The person began to use it meanwhile, or it is being opened anew.)
+      if (!this.#opened) return;
+      if (e?.ev === "locked" || e?.ev === "theirs") { this.#log(`[unlock] ${e.ev === "locked" ? "locked again" : "left as it is"}`); break; }
+      if (n === LOCK_TRIES) { this.#log("[unlock] it couldn't be locked again; macOS locks it with its display"); break; }
+      await new Promise<void>((r) => { setTimeout(r, this.#againMs); });
+    }
     this.#opened = false;
-    this.#log(`[unlock] ${e?.ev === "locked" ? "locked again" : "left as it is"}`);
     this.#idle();
   }
   async forget(): Promise<void> {
@@ -117,10 +129,23 @@ export class MossScreenOpener implements ScreenOpener {
         for (const l of lines) {
           let e: unknown;
           try { e = JSON.parse(l); } catch { continue; }
+          // At once: what comes right after it on the same line-up is about the open screen already.
+          if ((e as { ev?: unknown } | null)?.ev === "unlocked") this.#opened = true;
+          if ((e as { ev?: unknown } | null)?.ev === "used") { this.#opened = false; this.#idle(); continue; }
           if (typeof e === "object" && e !== null) this.#heard?.(e as Record<string, unknown>);
         }
       },
-      exit: () => { if (this.#process === mine) this.#gone(); },
+      exit: () => {
+        if (this.#process !== mine) return;
+        const was = this.#opened;
+        this.#gone();
+        if (!was) return;
+        // It ended by itself with the screen open: another one goes on watching for the person, and locks it when the agent is done.
+        this.#opened = true;
+        if (++this.#again > LOCK_TRIES) return;
+        this.#log("[unlock] MOSS Screen ended while the screen was open: started again");
+        void this.#step({ op: "watch" });
+      },
     });
     return mine;
   }
