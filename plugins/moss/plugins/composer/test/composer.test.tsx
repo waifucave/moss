@@ -418,6 +418,15 @@ describe("model, voice and actions", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  test("while a card waits the box takes a dropped and a pasted file, and shows what it holds, as at any time", () => {
+    const came: string[][] = [];
+    const { container } = render(<Composer botName="Alpha" value="" onChange={() => undefined} onSend={() => undefined} cardPending attachments={ATTACHMENTS} onRemoveAttachment={() => undefined} onAddFiles={(f) => { came.push(f.map((x) => x.name)); }} />);
+    expect(container.querySelectorAll(".cl-composer__box .cl-composer__attachment")).toHaveLength(ATTACHMENTS.length);
+    fireEvent.drop(container.querySelector(".cl-composer")!, { dataTransfer: { types: ["Files"], files: [new File(["x"], "report.pdf")] } });
+    fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files: [new File(["x"], "tide.png")], getData: () => "" } });
+    expect(came).toEqual([["report.pdf"], ["tide.png"]]);
+  });
+
   test("a press on Send leaves the cursor in the box, so the next words go there; a finger's press doesn't bring the keyboard up", () => {
     setup({ value: "and use staging" });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));

@@ -130,9 +130,9 @@ class BotTopEdgeTest(private val dark: Boolean) {
             while (x < text.right.toInt()) { far = maxOf(far, abs(luma(px[x, y]) - page)); x += 1 }
             y += 1
         }
-        // Full contrast: at least 60% of what the theme's quietest text colour (secondary, 0xFF8A8A8E / 0xFF8D8D93) gives on this
+        // Full contrast: at least 60% of what the theme's quietest text colour (secondary, 0xFF5C5C5C / 0xFFADADAD) gives on this
         // page; a small caption's smoothed glyphs reach about 75%, and the old fade left about 1%.
-        val need = 0.6f * abs((if (dark) 0x8D else 0x8A) / 255f - page)
+        val need = 0.6f * abs((if (dark) 0xAD else 0x5C) / 255f - page)
         println("EDGES last-contrast ${if (dark) "dark" else "light"}: last text ${text.top / density}-${text.bottom / density} dp, page ${"%.3f".format(page)}, farthest from the page ${"%.3f".format(far)}, needed ${"%.3f".format(need)}")
         assertTrue("the last message's last text reads at full contrast ($far, needed $need)", far >= need)
     }
