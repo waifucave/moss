@@ -13,6 +13,8 @@
 //   stopped or failed, or its turn on the notification failed — is the raw result posted as it was (`routine_result`),
 //   once. A run a crash cut off says it was interrupted when its bot loads again, and ends. The routine
 //   engine that decides when runs happen is M3's; `runSideThread` is its door.
+// * **Tasks** (§6.4): `Fork` gives a copy of the bot, which knows the conversation, one task beside it (`fork`), in a side thread that names no routine. Its report comes
+//   as an agent's does.
 // * **A bot that breaks its own files** (§6.1 lets it edit its plugin folder) keeps running on its last good version,
 //   so it can still fix them; the reason is logged.
 // * **The user layer** (user-layer.ts) wins field by field over the plugin; model, effort and instructions apply at
@@ -52,13 +54,16 @@ import type { DurableSessionHost, PersonsInput } from "../sessions/durable-host"
 import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
 import { isOwnWork } from "./own-work";
+import type { CopyPoint } from "../runtime-sdk/turn-loop/copied-chat";
+import { EXCHANGE_DEPTH_LIMIT } from "../sessions/exchange-depth";
 import { visualAnswersOn } from "./visual-answers";
 import { withBotReplies } from "./basic-replies";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
 import { newSessionShellMode, type ShellMode } from "../tree/route";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { seedMemory } from "./memory";
 import { sweepOwnTempFiles } from "../fence/own-files";
 import { livePlaceOf } from "../fence/live-mounts";
@@ -69,7 +74,7 @@ import { outdirPath } from "../sessions/outdir";
 import { botEntries, loadPluginBot, type PluginBot } from "./plugin-bot";
 import { parseUserLayerPatch, userLayerFields, UserLayerStore, type UserLayer, type UserLayerField } from "./user-layer";
 import type { BotProviderConsent, ProviderConsent } from "./provider-consent";
-import { BotOrder } from "@waifucave/moss-protocol";
+import { BotOrder, FORK_BACKEND, isForkedTask } from "@waifucave/moss-protocol";
 import type { ArchivedBot, BotFace, BotMaker, BotMoveJournal, BotPatch, BotRecordView, BotSummary } from "@waifucave/moss-protocol";
 import { projectRecords } from "../sessions/wire";
 import { readJson as readJsonFile } from "../sessions/atomic-file";
@@ -126,6 +131,8 @@ export interface BotSessionContext {
   readonly parentSession?: string;
   /** The bot's conversation this session begins as a copy of (a routine's run that is to know it, `runtime-sdk/turn-loop/copied-chat.ts`). */
   readonly copyOf?: string;
+  /** With `copyOf`: the task it does (`BotService.fork`), and the step of the conversation that gave it. Without it, it is a routine's run. */
+  readonly task?: { title: string; point?: CopyPoint };
   /** That copy is of what MOSS keeps of the conversation, in words, not of what the model has read. */
   readonly copyInWords?: true;
   /** The device an attached session acts on, as recorded for it (`attachedComputer` of its meta); absent: its own computer. */
@@ -365,6 +372,11 @@ export const HAND_BACK_MAX_MS = 10 * 60_000;
 /** The longest result a side thread posts into the main conversation (`RoutineRunView.summary`'s cap). */
 export const SIDE_THREAD_RESULT_MAX_CHARS = 4_000;
 
+/** How many of a bot's tasks run at once (`BotService.fork`): each of its steps reads the whole conversation again, out of the cache. */
+export const FORKS_MOST = 3;
+/** The longest report of a task its conversation is handed; a longer one is kept whole in a file it names. */
+export const FORK_REPORT_MAX = 8_000;
+
 /** How far back a record bot's conversation is read for its last line (`bot.summaries`), and how much at a time. */
 const SUMMARY_SCAN = 2_000;
 const SUMMARY_PAGE = 200;
@@ -434,6 +446,8 @@ export class BotService {
   /** By side thread, the model its routine's file named (checked at the run's start): `ctx.current()` runs on it
    *  instead of the bot's own for that run alone. */
   readonly #sideModels = new Map<string, { model: string; effort?: string }>();
+  /** The sessions that began as a copy of their bot's conversation (`isCopy`). */
+  readonly #copies = new Set<string>();
   /** The level each running routine works at (`runLevel`). */
   readonly #sideLevels = new Map<string, Level>();
   /** The routine results whose notification a turn has yet to answer (by side thread): watched until that turn ends,
@@ -520,6 +534,7 @@ export class BotService {
     this.#routineWatchers.clear();
     this.#sideModels.clear();
     this.#sideLevels.clear();
+    this.#copies.clear();
     await this.#sync;
     for (const live of this.#bots.values()) live.offSummary?.();
     for (const live of this.#bots.values()) {
@@ -819,6 +834,70 @@ export class BotService {
     return this.#layers.get(id);
   }
 
+  /** Whether a session began as a copy of its bot's conversation: it has its tools, each of them. */
+  isCopy(sessionId: string): boolean { return this.#copies.has(sessionId); }
+
+  /** The tasks of a bot that run now, by the copies of it that do them. */
+  forks(id: string): SessionView[] {
+    return this.#o.host.list({ bot: id, kind: "side-thread" }).filter((v) => isForkedTask(v) && v.status !== "stopped" && v.status !== "failed" && !this.#o.host.runsElsewhere(v.id));
+  }
+
+  /** `Fork`: a copy of the bot, which knows its conversation up to the step that calls it, does one task beside it, on the model and effort of that turn. Answers as
+   *  soon as the copy has its task. Its end comes to the conversation as an agent's does (`DurableSessionHost`, which owes it, a stop's, a restart's and a crash's too). */
+  async fork(caller: string, task: { title: string; text: string; point?: CopyPoint }): Promise<{ session: string }> {
+    const host = this.#o.host, view = host.get(caller), live = view?.bot === undefined ? undefined : this.#bots.get(view.bot);
+    if (live === undefined || live.mainSession !== caller) throw new ContractError("refused", "only a bot's own conversation starts a copy of itself");
+    if (this.#remoteRunner() !== undefined) throw new ContractError("refused", `${live.id} runs on another environment now`);
+    if (this.forks(live.id).length >= FORKS_MOST) throw new ContractError("refused", `${FORKS_MOST} of your tasks run already, which is the most at once: wait for one, or stop one with TaskStop`);
+    const { model, effort } = this.#current(live, caller);
+    const session = mintSessionId("side-thread", { home: this.#o.home }), shellMode = this.#newShellMode(), computer = this.#o.computer;
+    // What it runs on stays what it began with, whatever the bot is set to meanwhile.
+    this.#sideModels.set(session, { model, ...(effort === undefined ? {} : { effort }) });
+    this.#copies.add(session);
+    const readOver = this.#o.copyReads?.(caller);
+    let off: Unsubscribe = () => {};
+    const over = (used: boolean): void => { off(); readOver?.(used); this.#sideModels.delete(session); this.#copies.delete(session); };
+    try {
+      host.open({
+        id: session, kind: "side-thread", bot: live.id, parent: caller, computer, title: task.title, model, ...(effort === undefined ? {} : { effort }), shellMode,
+      }, this.#driver(live, this.#context(live, session, "side-thread", computer, undefined, shellMode, undefined, "copy", { title: task.title, ...(task.point === undefined ? {} : { point: task.point }) })));
+      off = host.subscribe(session, (r) => { if (r.type === "status" && (r.status === "stopped" || r.status === "failed")) over(true); });
+      await host.deliver(session, { from: "bot", bot: live.id, session: caller, text: task.text, depth: Math.min(host.depths.depthOf(caller) + 1, EXCHANGE_DEPTH_LIMIT) });
+    } catch (err) {
+      over(false);
+      if (host.get(session) !== undefined) await host.stop(session, "it couldn't begin").catch(() => {});
+      throw err;
+    }
+    host.recordCore(caller, { type: "agent_opened", agent: session, backend: FORK_BACKEND, computer, title: task.title });
+    return { session };
+  }
+
+  /** `TaskStop` on a task of the bot whose conversation asks; false when `id` is none of its. */
+  async stopFork(caller: string, id: string): Promise<boolean> {
+    const v = this.#o.host.get(id);
+    if (v === undefined || !isForkedTask(v) || v.parent !== caller) return false;
+    await this.#o.host.stop(id, "stopped");
+    return true;
+  }
+
+  /** What a copy's last words are to its conversation (`DurableSessionHostOptions.forkReport`). Undefined: its task goes on, as something it started still runs. */
+  forkReport(id: string, text: string, goesOn: boolean): string | undefined {
+    const ending = endingOf(text), said = ending !== undefined && "report" in ending ? ending.report : text.trim();
+    if (goesOn && !(ending !== undefined && "report" in ending)) return undefined;
+    // What it wanted to send the person and couldn't is never lost.
+    const wanted = ending !== undefined ? "" : wantedToSay(this.#o.host.history(id));
+    const whole = [said, wanted].filter((p) => p !== "").join("\n\n");
+    if (whole.length <= FORK_REPORT_MAX) return whole === "" ? "It ended without a report." : whole;
+    const bot = this.#o.host.get(id)?.bot, name = `report-${id}.md`;
+    let rest = "the rest was too long to keep";
+    if (bot !== undefined) {
+      const path = join(botPaths(this.#o.home, bot).scratch, name);
+      try { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, `${whole}\n`, { mode: 0o600 }); rest = `the whole report is in ${path}`; }
+      catch (err) { this.#warn(`the report of ${id} wasn't kept whole: ${err instanceof Error ? err.message : String(err)}`); }
+    }
+    return `${whole.slice(0, FORK_REPORT_MAX).toWellFormed()}\n\n[Cut after ${FORK_REPORT_MAX} of ${whole.length} characters: ${rest}.]`;
+  }
+
   /** The level a routine's run works at, while it runs; undefined for a bot's own conversation, which follows its environment. */
   runLevel(sessionId: string): Level | undefined { return this.#sideLevels.get(sessionId); }
 
@@ -836,6 +915,7 @@ export class BotService {
     const chosen = await this.#routineModel(live, eff, session, run);
     if (chosen.model !== eff.model || chosen.effort !== eff.effort) this.#sideModels.set(session, { model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }) });
     if (run.level !== undefined) this.#sideLevels.set(session, run.level);
+    if (run.chat === true) this.#copies.add(session);
     const startedAt = this.#o.clock.now();
     const shellMode = this.#newShellMode();
     // A copy of a conversation that is nearly full would shorten itself, at every run anew: the conversation is shortened first, once, for itself too. Where that
@@ -895,6 +975,7 @@ export class BotService {
     await host.stop(session, "the run ended");
     this.#sideModels.delete(session);
     this.#sideLevels.delete(session);
+    this.#copies.delete(session);
     return {
       routine: run.routine, session, startedAt, endedAt: this.#o.clock.now(),
       outcome: failed ? "failed" : "done", summary: nothing ? "Nothing to report." : said ?? text, ...(nothing ? { nothing: true as const } : {}),
@@ -1693,7 +1774,7 @@ export class BotService {
             routine: s.routine, name: s.title ?? s.routine, sideThread: s.id, text: sideThreadResult({ reason: "interrupted" }), failed: true, at: s.updatedAt,
           });
         }
-        await host.stop(s.id, "the daemon restarted");
+        await host.stop(s.id, isForkedTask(s) ? "MOSS started again while it was at work, and it isn't resumed" : "the daemon restarted");
       } catch (err) {
         this.#warn(`the side thread ${s.id} wasn't ended: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -1897,7 +1978,7 @@ export class BotService {
     return newSessionShellMode(this.#o.shellMode?.());
   }
 
-  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string, copy?: "copy" | "words"): BotSessionContext {
+  #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string, copy?: "copy" | "words", task?: BotSessionContext["task"]): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
     // A bot's conversation moves with the environment that runs the bots, and its context lives on: read now, never as it was when it
@@ -1914,7 +1995,7 @@ export class BotService {
       visitedChanged: (visited: readonly string[]) => {
         try { this.#o.host.setAttachedVisited?.(sessionId, visited); } catch { /* a session that has ended records nothing */ }
       },
-      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}), ...(copy === undefined ? {} : { copyOf: live.mainSession, ...(copy === "words" ? { copyInWords: true as const } : {}) }),
+      ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}), ...(copy === undefined ? {} : { copyOf: live.mainSession, ...(copy === "words" ? { copyInWords: true as const } : {}), ...(task === undefined ? {} : { task }) }),
       botId: live.id,
       sessionId,
       kind,

@@ -83,6 +83,8 @@ const TITLES = TOOL_TITLES;
  *  controller's ruling on the confused deputy); to any other, a card that names it. Any other core tool is judged as
  *  a tool. */
 export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Map([
+  // A copy of the bot (bots/fork-tool.ts) works at the bot's own level: each thing it does is judged when it does it.
+  ["Fork", "read"],
   ["ListAgents", "read"], ["SendMessage", "contained"], ["TaskStop", "contained"], ["Agent", "contained"],
   // A bot's talk with its own person (bots/messages/tools.ts): sending a message, correcting it, reacting, and looking up their own conversation. It was
   // never on a card when a bot's words were shown as it wrote them, and isn't now.

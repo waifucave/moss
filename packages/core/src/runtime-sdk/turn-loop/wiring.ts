@@ -61,7 +61,7 @@ export function botCoreTools(o: BotCoreToolsOptions): NonNullable<BotDriverDeps[
         ...(o.agents.opened === undefined ? {} : { opened: () => o.agents!.opened!(ctx) }),
         botModel: () => ctx.current().model,
         ...(o.stopTask === undefined ? {} : {
-          stopRuntimeTask: async (id: string) => (await o.stopTask!(ctx, id)) ?? { text: `TaskStop: none of your background agents or commands has the id ${id}`, isError: true },
+          stopRuntimeTask: async (id: string) => (await o.side.bots.stopFork(ctx.sessionId, id) ? { text: `Stopped ${id}.`, isError: false } : await o.stopTask!(ctx, id)) ?? { text: `TaskStop: none of your background agents or commands has the id ${id}`, isError: true },
           ...(o.stopReaches === undefined ? {} : { stopReaches: o.stopReaches }),
         }),
         // Lane D's provider check: an agent on a provider the user didn't choose or allow for the bot asks first.
