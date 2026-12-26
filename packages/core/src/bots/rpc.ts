@@ -735,9 +735,11 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionRead.name]: handler(M.sessionRead, async ({ id, upTo }, ctx) => {
+    [M.sessionRead.name]: handler(M.sessionRead, async ({ id, upTo, dismissQuestion }, ctx) => {
       requireUser(ctx, "read a session");
-      if (upTo !== undefined || host.get(id)?.unread === true) host.setOwn(id, { unread: false, ...(upTo === undefined ? {} : { seen: upTo }) });
+      if (upTo !== undefined || dismissQuestion !== undefined || host.get(id)?.unread === true) host.setOwn(id, {
+        unread: false, ...(upTo === undefined ? {} : { seen: upTo }), ...(dismissQuestion === undefined ? {} : { dismissQuestion }),
+      });
       return { ok: true as const };
     }),
 

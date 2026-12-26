@@ -350,6 +350,12 @@ public func sessionMotion(status: SessionStatus, waiting: SessionWaiting?) -> Se
     }
 }
 
+/// Half-open UTF-16 range in the assistant message numbered `seq`.
+public struct InputQuestion: Codable, Hashable, Sendable {
+    public let seq, start, end: Int64
+    public init(seq: Int64, start: Int64, end: Int64) { self.seq = seq; self.start = start; self.end = end }
+}
+
 /// A session as `session.list` serves it (`SessionView`, the fields the phone draws).
 public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var id: String
@@ -387,6 +393,7 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var version: ChatVersion?
     /// The session whose agent started it: it stands under that one until the person puts it elsewhere.
     public var startedBy: String?
+    public var inputQuestion: InputQuestion?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
@@ -399,7 +406,8 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
                 needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil,
-                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, placed: Bool? = nil, under: String? = nil, seen: Int64? = nil, chat: Bool = false, version: ChatVersion? = nil, branchOf: String? = nil, startedBy: String? = nil) {
+                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, placed: Bool? = nil, under: String? = nil, seen: Int64? = nil, chat: Bool = false, version: ChatVersion? = nil, branchOf: String? = nil, startedBy: String? = nil, inputQuestion: InputQuestion? = nil) {
+        self.inputQuestion = inputQuestion
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou

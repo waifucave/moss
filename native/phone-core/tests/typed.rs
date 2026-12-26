@@ -562,6 +562,18 @@ fn a_session_says_whose_agent_started_it() {
 }
 
 #[test]
+fn a_question_in_a_reply_is_optional_and_does_not_count_as_a_card() {
+    let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });
+    assert_eq!(engine::session_row(&v).unwrap().input_question, None);
+    v["inputQuestion"] = json!({ "seq": 7, "start": 10, "end": 28 });
+    let row = engine::session_row(&v).unwrap();
+    assert_eq!(row.input_question, Some(engine::InputQuestion { seq: 7, start: 10, end: 28 }));
+    assert_eq!(row.needs_you, None);
+    v["inputQuestion"]["end"] = json!(9);
+    assert_eq!(engine::session_row(&v).unwrap().input_question, None);
+}
+
+#[test]
 fn a_session_says_how_far_the_person_has_seen_it() {
     let row = |more: Value| {
         let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });

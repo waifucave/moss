@@ -55,6 +55,19 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
   return { routes, core, picks };
 }
 
+test("a question in a reply has a quieter mark than a waiting card", async () => {
+  let change: ((s: SessionView) => void) | undefined;
+  await mount(undefined, { onWatch: (watch) => { change = watch; } });
+  const row = { ...SESSIONS[1]!, inputQuestion: { seq: 3, start: 0, end: 12 } };
+  const mark = () => document.querySelector('[data-session="code-1"] .cl-sidebar__state[data-status="needs-you"]');
+  await act(async () => change!(row));
+  expect(mark()?.hasAttribute("data-reminder")).toBe(true);
+  await act(async () => change!({ ...row, needsYou: { cards: 1, questions: 0 } }));
+  expect(mark()?.hasAttribute("data-reminder")).toBe(false);
+  await act(async () => change!(SESSIONS[1]!));
+  expect(mark()).toBeNull();
+});
+
 test("a downloaded update shows a row over the account, which a press installs; pressed it says what it waits for, and with nothing ready it is gone", async () => {
   let now: Record<string, unknown> = { state: "none" };
   const { core } = await mount(undefined, { calls: { "app.update": () => now, "app.installUpdate": () => { now = { state: "waiting", agents: 1, bots: 2 }; return now; } } });

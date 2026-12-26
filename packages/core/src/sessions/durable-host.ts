@@ -89,6 +89,7 @@ import {
   type Compacted,
 } from "../contracts/session-host";
 import { saidOf } from "./wire";
+import type { InputHint } from "./input-question";
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
 import { type FlushError, MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
@@ -326,6 +327,8 @@ export interface SessionMeta {
   unread?: true;
   /** `SessionView.seen`: the last of its records the person has seen. */
   seen?: number;
+  /** A question in a reply, or the last one put away. No copy of the person's conversation here. */
+  inputHint?: InputHint;
   awake?: true;
   pluginsOff?: string[];
   archived?: boolean;
@@ -357,10 +360,11 @@ const PIN_TEXT = 160;
 
 export interface SessionHanding { to: string; move: string; /** Notes that waited for its next turn (`letGo`). */ notes?: DeliveredInput[]; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "under", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "planning", "chat", "pluginsOff", "workBranches", "linkedPrs", "watchedPrs", "watchedSessions", "refusedSuggestions", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "under", "transcript", "pins", "seen", "inputHint", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "planning", "chat", "pluginsOff", "workBranches", "linkedPrs", "watchedPrs", "watchedSessions", "refusedSuggestions", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
+  inputHint?: InputHint;
   id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; label?: string; under?: string | null; transcript?: "short" | "all"; pins?: number[]; seen?: number; archived?: boolean; archivedWhy?: string;
   at: NonNullable<SessionMeta["organizedAt"]>;
   settings?: { model?: string; effort?: string; level?: string; planning?: SessionPlanning; awake?: true; /** The project it is in; null: none. */ project?: { id: string; name: string } | null };
@@ -1405,6 +1409,23 @@ export class DurableSessionHost implements SessionHost {
   get(id: string): SessionView | undefined {
     const s = this.#sessions.get(id);
     return s ? this.#viewOf(s) : undefined;
+  }
+
+  #inputQuestions = true;
+  get inputQuestions(): boolean { return this.#inputQuestions; }
+
+  /** A switch hides the reminders everywhere at once, without changing any waiting cards. */
+  showInputQuestions(on: boolean): void {
+    if (this.#inputQuestions === on) return;
+    this.#inputQuestions = on;
+    for (const s of this.#sessions.values()) if (s.meta.inputHint && !("closed" in s.meta.inputHint)) this.#emitView(s);
+  }
+
+  rememberInput(id: string, hint: InputHint): void {
+    const s = this.#must(id);
+    if (s.meta.kind !== "coding" || !newerHint(s, hint)) return;
+    this.#writeMeta(s, { inputHint: hint });
+    this.#emitView(s);
   }
 
   /** The record a user message with this `clientMessageId` became in this session, when this computer's host has it:
@@ -2581,13 +2602,14 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** What the person set of one session on this environment alone. */
-  setOwn(id: string, o: { unread?: boolean; seen?: number; awake?: boolean; plugin?: { id: string; on: boolean } }): void {
+  setOwn(id: string, o: { unread?: boolean; seen?: number; dismissQuestion?: number; awake?: boolean; plugin?: { id: string; on: boolean } }): void {
     const s = this.#must(id);
     if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
     const next: SessionMeta = { ...s.meta };
     for (const k of ["unread", "awake"] as const) { if (o[k] === true) next[k] = true; else if (o[k] === false) delete next[k]; }
     // Never past its last record, and never back: of two devices the one that read further says it.
     if (o.seen !== undefined) { const seen = Math.min(o.seen, this.#logOf(s).length - 1); if (seen > (next.seen ?? -1)) next.seen = seen; }
+    if (o.dismissQuestion !== undefined && next.inputHint?.seq === o.dismissQuestion) next.inputHint = { seq: o.dismissQuestion, closed: true };
     if (o.plugin !== undefined) {
       const { id: plugin, on } = o.plugin;
       const off = (next.pluginsOff ?? []).filter((p) => p !== plugin);
@@ -2698,6 +2720,7 @@ export class DurableSessionHost implements SessionHost {
     // (set aside again, which the runner's `appendLate` takes once) or in a kept file.
     writeJsonAtomic(this.#earlierPath(s, earlierId), { session: id, ...entry, list: records }, { mode: 0o600 });
     const meta: SessionMeta = { ...s.meta, earlier: [...(s.meta.earlier ?? []), entry] };
+    if (meta.inputHint !== undefined && meta.inputHint.seq >= fromSeq) delete meta.inputHint;
     writeJsonAtomic(sessionMetaPath(this.#home, meta.bot, meta.id), meta);
     s.meta = meta;
     log.cut(fromSeq);
@@ -3046,6 +3069,7 @@ export class DurableSessionHost implements SessionHost {
       if (copy.type === "turn_started" || copy.type === "turn_ended" || copy.type === "driver" && endsAnswer(copy.event, hosted.meta.id)) delete hosted.mirrored;
       this.#out(hosted, () => hosted.subscribers.emit(structuredClone(copy)));
       replay.apply(copy);
+      if (copy.type === "input" && copy.input.from === "user") this.#answeredInput(hosted, copy.seq);
       hosted.view = { ...hosted.view, updatedAt: copy.ts };
       appended++;
     }
@@ -3128,7 +3152,7 @@ export class DurableSessionHost implements SessionHost {
     const { meta } = this.#must(id);
     const { title, titleBy, pinned, label, under, transcript, pins, seen, archived, archivedWhy, model, effort, level, planning, awake } = meta;
     const plain = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-    return { id, ...plain({ title, titleBy, pinned, label, under, transcript, pins, seen, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: { ...plain({ model, effort, level, planning, awake }), project: meta.project === undefined ? null : { ...meta.project } } } : {}) };
+    return { id, ...plain({ title, titleBy, pinned, label, under, transcript, pins, seen, inputHint: meta.inputHint, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: { ...plain({ model, effort, level, planning, awake }), project: meta.project === undefined ? null : { ...meta.project } } } : {}) };
   }
 
   /** What `from` told of a session both have: the keeper's settings on its copy, and each of name, pin and archive that was changed
@@ -3157,6 +3181,7 @@ export class DurableSessionHost implements SessionHost {
     take("archived", { archived: t.archived, archivedWhy: t.archivedWhy });
     if (Object.keys(at).length > 0) patch.organizedAt = at;
     if (t.seen !== undefined && t.seen > (s.meta.seen ?? -1)) patch.seen = t.seen;
+    if (t.inputHint && newerHint(s, t.inputHint)) patch.inputHint = t.inputHint;
     if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, planning: t.settings.planning, awake: t.settings.awake, ...(t.settings.project === undefined ? {} : { project: t.settings.project ?? undefined }) });
     if (Object.entries(patch).every(([k, v]) => Bun.deepEquals(s.meta[k as keyof SessionMeta], v))) return;
     this.#writeMeta(s, patch);
@@ -4907,6 +4932,15 @@ export class DurableSessionHost implements SessionHost {
     }, REACTION_SETTLES_MS);
   }
 
+  /** A sent message counts even if queued or steered. A reminder write must never fail that send. */
+  #answeredInput(s: Hosted, seq: number): void {
+    const hint = s.meta.inputHint;
+    if (!hint || "closed" in hint || hint.seq >= seq) return;
+    s.meta.inputHint = { seq, closed: true };
+    try { this.#keepMeta(s, s.meta); }
+    catch { this.#warn(`session ${s.meta.id}: couldn't save the reminder change`); }
+  }
+
   #record(s: Hosted, body: SessionRecordBody, durableDriver = false): SessionRecord {
     // A blocking question the engine's going away withdrew says so (`cause`), whoever wrote the withdrawal: the person's Stop and a turn
     // that failed do not set `stopping` or `releasing`.
@@ -4934,6 +4968,7 @@ export class DurableSessionHost implements SessionHost {
       log.append(record, durable);
     }
     indexReport(s, record);
+    if (body.type === "input" && body.input.from === "user") this.#answeredInput(s, record.seq);
     const moved = body.type === "driver" && trackQuestion(s.questions, body.event, { seq: record.seq, ts: record.ts });
     this.#tell(s, record);
     if (moved) this.#emitView(s);
@@ -5053,9 +5088,11 @@ export class DurableSessionHost implements SessionHost {
   #viewOf(s: Hosted): SessionView {
     const graph = this.graph.has(s.meta.id) ? this.graph.fields(s.meta.id) : {};
     // The icon is the store's, never what a copied view carried: the one place every list, get and `session_changed` is built.
-    const { icon: _copied, turnTokens: _then, manyAgents: _many, ...was } = structuredClone(s.view);
+    const { icon: _copied, turnTokens: _then, manyAgents: _many, inputQuestion: _old, ...was } = structuredClone(s.view);
     const listed = s.meta.kept?.listed;
     const view = listed === undefined ? was : { ...was, status: listed.status, updatedAt: listed.at, listed: true as const };
+    const hint = s.meta.inputHint;
+    if (this.#inputQuestions && hint && !("closed" in hint)) Object.assign(view, { inputQuestion: { ...hint } });
     // So are a project's name and its main session's pin; a finished one's sessions stand alone, their copies here too.
     const about = view.project === undefined ? undefined : this.projects.get(view.project.id);
     if (about?.finishedAt !== undefined) delete view.project;
@@ -5080,6 +5117,13 @@ export class DurableSessionHost implements SessionHost {
 /** Whether the event is an answer someone gave a question: kept as a message is, before the agent has it. */
 const answersQuestion = (event: { type: string; [key: string]: unknown }): boolean =>
   event.type === "question_resolved" && !["aborted", "superseded", "timeout", "emit-failure"].includes(String(event["by"]));
+
+/** Later messages win across environments. At the same message an explicit dismissal wins. */
+function newerHint(s: Hosted, next: InputHint): boolean {
+  const old = s.meta.inputHint;
+  if (!("closed" in next)) for (const input of s.clientIds.values()) if (input.seq > next.seq) return false;
+  return !old || next.seq > old.seq || (next.seq === old.seq && "closed" in next && !("closed" in old));
+}
 
 function specPatchOf(spec: SessionSpec): Pick<SessionMeta, "computer"> & Partial<Pick<SessionMeta, "title" | "backend" | "model" | "effort" | "root" | "routine" | "definition">> {
   const out: Pick<SessionMeta, "computer"> & Partial<Pick<SessionMeta, "title" | "backend" | "model" | "effort" | "root" | "routine" | "definition">> = { computer: spec.computer };

@@ -627,6 +627,11 @@
   background: var(--moss-color-attention);
 }
 
+.cl-sidebar__state[data-status="needs-you"][data-reminder] {
+  background: transparent;
+  border: 1.5px solid var(--moss-color-attention);
+}
+
 /* A session that is running shows a small turning ring instead of the dot (the owner, 2026-12-21: running sessions get the
    ring on their rows). A session that needs the person or has failed keeps its mark below. */
 .cl-sidebar__state[data-mood="thinking"]:not([data-status]),

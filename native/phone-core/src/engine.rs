@@ -335,6 +335,17 @@ pub struct SessionRow {
     /// elsewhere. `None`: nobody's, or a member of a project, which stands in its project.
     #[uniffi(default = None)]
     pub started_by: Option<String>,
+    /// A sentence of a reply, independent of the counts of cards that really wait.
+    #[uniffi(default = None)]
+    pub input_question: Option<InputQuestion>,
+}
+
+/// Half-open UTF-16 range in the message numbered seq.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct InputQuestion {
+    pub seq: i64,
+    pub start: i64,
+    pub end: i64,
 }
 
 /// All versions of a chat are one chat to the person: they have `root` in common, the first one.
@@ -395,6 +406,12 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         placed: v.get("under").is_some_and(|u| u.is_null() || u.as_str().is_some_and(is_session_id)),
         under: raw_str(v, "under").filter(|id| is_session_id(id)).map(str::to_string),
         seen: int(v, "seen").filter(|n| *n >= 0),
+        input_question: get(v, "inputQuestion").and_then(|q| {
+            let seq = int(q, "seq")?;
+            let start = int(q, "start")?;
+            let end = int(q, "end")?;
+            (seq >= 0 && start >= 0 && end > start).then_some(InputQuestion { seq, start, end })
+        }),
         chat: get(v, "chat").is_some_and(Value::is_object),
         // A malformed one never hides the chat: it stands as a chat of its own.
         version: get(v, "chat").and_then(|c| get(c, "version")).and_then(|c| {

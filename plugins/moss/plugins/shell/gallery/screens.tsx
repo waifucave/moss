@@ -431,6 +431,8 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
 /** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
+  "look-input": ".cl-conv-input", "look-input-plan": [".cl-conv-input", ".cl-composer__plan"],
+  "look-input-later": ".cl-conv-input", "look-input-back": ".cl-conv-input",
   "browser-did-not-load": ".cl-browser__placeholder",
   "chrome-card": ".cl-conv__unit[data-pending]", "chrome-refused": ".cl-conv__unit[data-pending]", "chrome-permissions": ".cl-conv__unit[data-pending]", "chrome-in-use": ".cl-conv__viewport",
   "browser-servers": ".cl-browser__placeholder",
@@ -720,7 +722,49 @@ const noted = (id: string, text: string, asks: boolean): ScreenConfig => {
   };
 };
 const LONG_PERSON = "Alexandra Montgomery-Fairweather";
+/** The same decision at the end of a reply and further back while the rest of the work continues. */
+const inputStory = (scene: "alone" | "plan" | "later" | "back"): ScreenConfig => {
+  const { start, world } = showing(undefined), session = world!.extraSessions![0]!;
+  const question = "Should the index group the walks by distance or by starting point?";
+  const intro = "All twelve walks now have a trail map and a printable route card.\n\n";
+  const items = [
+    user(at(0, 15, 20), "Prepare the walking guide for print. Check the maps and leave the index for me to decide."),
+    bot(at(0, 15, 23), intro + question),
+  ];
+  if (scene !== "alone") {
+    items.push(bot(at(0, 15, 28), "I’ll check the map labels and page breaks while the index is open."));
+    for (const [i, line] of [
+      "### Map checks\n\nThe old towpath and the river path meet at the mill. Their arrows now lead to the same footbridge.",
+      "I moved the scale below the contour key so it stays visible when the page is folded.",
+      "The hill route has two trailheads. Both now appear in the small map on the back of the card.",
+      "### Route cards\n\nThe half-page cards fit in landscape. The longer directions on the marsh walk use both columns.",
+      "| Walk | Distance | Time |\n| --- | ---: | ---: |\n| Mill bridge | 3.2 km | 45 min |\n| Salt marsh | 5.6 km | 1 h 25 |\n| North ridge | 9.4 km | 2 h 40 |",
+      "Each route starts on a right-hand page, with its map opposite the notes for the walk.",
+      "### Black and white proof\n\nThe ferry stop now has its own symbol. It was hard to tell apart from the bus stop in grey.",
+      "I checked the elevation profiles against the route files. The ridge walk gains 320 metres.",
+      "The return leg of the harbour loop follows the breakwater. Its dashed line prints clearly now.",
+      "The station and market square labels no longer cross the street names on the town map.",
+      "### Final checks\n\nThe proof has all twelve maps. The print margins leave room for the binding on both sides.",
+      "- Every map has a north arrow and a scale.\n- All route numbers match the printed cards.\n- The cover and trail key are ready to print.",
+    ].entries()) items.push(bot(at(0, 15, 30 + i * 4), line));
+  }
+  return {
+    start,
+    world: {
+      transcripts: { [session.id]: { items, running: scene === "plan" } },
+      // The running scene also has a turn_started between the two messages (world.toEvents).
+      extraSessions: [{ ...session, title: "Riverside walking guide", root: "home/Studio/code/walks", inputQuestion: { seq: scene === "plan" ? 3 : 2, start: intro.length, end: intro.length + question.length } }],
+      ...(scene === "plan" ? { answers: { "usage.plans": () => ({ readings: [{ source: session.backend, computer: session.computer, plan: "Pro", window: "weekly", usedPercent: 94, readAt: NOW, resetsAt: NOW + 86_400_000 }] }) } } : {}),
+    },
+    // Return through this conversation's button. Escape would close a different story's dialog on the shared page.
+    ...(scene === "back" ? { act: { kind: "press", target: ".cl-conv-input__go", closes: ".cl-conv__jump" } } : {}),
+  };
+};
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "look-input", title: "A question in a reply", notes: "The reminder stands just over the box.", config: inputStory("alone") },
+  { id: "look-input-plan", title: "A question and the plan", notes: "The plan row sits between the reminder and the box.", config: inputStory("plan") },
+  { id: "look-input-later", title: "A question several messages back", notes: "Later work leaves the decision open.", config: inputStory("later") },
+  { id: "look-input-back", title: "Back at the question", notes: "A press brings the question into view. The way back to the end is above the reminder.", config: inputStory("back") },
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: { ...code(["session"], LONG_ITEMS), bell: [{ id: "agent-lint", title: "Lint warnings", minutes: 6 }] } },
   { id: "owner-files", title: "Like the annotated shot: the files panel open", notes: "1512 × 950. The conversation beside the files panel, no file open; the sidebar's material and the title bar's blur are what the annotations point at.", config: code(["files"], LONG_ITEMS) },
   ...([["update", "An update to install, over the account and its plan", { state: "ready" }], ["update-waiting", "The update waits for an agent", { state: "waiting", agents: 1, bots: 0 }]] as const).map(([id, title, update]) => (

@@ -1739,6 +1739,32 @@
                   ],
                   "additionalProperties": false
                 },
+                "inputQuestion": {
+                  "type": "object",
+                  "properties": {
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "start": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "end": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "seq",
+                    "start",
+                    "end"
+                  ],
+                  "additionalProperties": false
+                },
                 "rebasedAt": {
                   "type": "integer",
                   "minimum": 0,

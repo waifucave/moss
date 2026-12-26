@@ -14,6 +14,7 @@ import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../contracts/session-host";
 import { titleText } from "./session-titles";
 import { projectRecords } from "./wire";
+import { ASK_INSTRUCTION, type InputHint, prose, QUESTION_CHARS, readJudgement, SETTLE_INSTRUCTION, signAt } from "./input-question";
 
 export const NEXT_MESSAGES_MAX = 3;
 export const NEXT_MESSAGE_LENGTH = 80;
@@ -28,7 +29,7 @@ export const EARLIER_CHARS = 200;
 export const REPLY_CHARS = 120;
 /** All that is sent, whatever the conversation: the parts above, a title and the names of the parts. */
 export const SENT_CHARS = 4_600;
-/** Past this much no more is read: three short lines are far less. */
+/** The budget for the suggestions. A requested verbatim question gets up to QUESTION_CHARS more. */
 export const WRITTEN_CHARS = 400;
 export const FRESH_MS = 30 * 60_000;
 const TAIL = 200;
@@ -89,6 +90,9 @@ export interface NextMessagesDeps {
   /** The model whose family's light model writes them; undefined for an outside agent's own (as for titles). */
   modelOf(view: SessionView): string | undefined;
   light: LightWriter;
+  /** Shared with all the session's windows. A missing writer or a switched-off job makes no guesses. */
+  remember?(id: string, hint: InputHint): void;
+  enabled?(): boolean;
   now(): number;
   warn?(line: string): void;
 }
@@ -121,6 +125,8 @@ export function messagesOf(text: string, after: { asked?: string; answer?: strin
   return out;
 }
 
+interface Answer { seq: number; message: number; view: SessionView; answer: string }
+
 export class NextMessages {
   readonly #d: NextMessagesDeps;
   /** By session: the answer they were made for (its turn's end), and what came of it. */
@@ -134,18 +140,19 @@ export class NextMessages {
     const last = this.#answer(id);
     if (last === undefined) return [];
     const had = this.#made.get(id);
-    if (had !== undefined && had.seq === last.seq) return had.messages;
-    const messages = this.#write(id, last);
-    this.#made.delete(id);
-    this.#made.set(id, { seq: last.seq, messages });
-    while (this.#made.size > KEPT) this.#made.delete(this.#made.keys().next().value!);
-    const said = await messages;
+    if (had?.seq !== last.seq) {
+      this.#made.delete(id);
+      this.#made.set(id, { seq: last.seq, messages: this.#write(id, last) });
+      while (this.#made.size > KEPT) this.#made.delete(this.#made.keys().next().value!);
+    }
+    const said = await this.#made.get(id)!.messages;
     // Something was written or began meanwhile: they are for an answer that isn't the last one any more.
     return this.#answer(id)?.seq === last.seq ? said : [];
   }
 
   /** The last answer, when nothing came after it. */
-  #answer(id: string): { seq: number; view: SessionView; answer: string } | undefined {
+  #answer(id: string): Answer | undefined {
+    if (this.#d.enabled?.() === false) return undefined;
     const view = this.#d.view(id);
     if (view === undefined || view.kind !== "coding" || view.sideOf !== undefined || view.status !== "idle" || view.failure !== undefined || view.archived === true) return undefined;
     if ((view.needsYou?.cards ?? 0) + (view.needsYou?.questions ?? 0) > 0) return undefined;
@@ -154,14 +161,18 @@ export class NextMessages {
     const at = tail.findLastIndex((r) => r.type === "turn_ended");
     const end = tail[at];
     if (end?.type !== "turn_ended" || end.end.reason !== "end_turn" || this.#d.now() - end.ts > FRESH_MS || tail.slice(at).some((r) => r.type === "input" || r.type === "turn_started")) return undefined;
-    const said = projectRecords(tail.slice(0, at + 1), { kind: "coding" });
-    const answer = said.findLast((e) => e.type === "assistant_message")?.["text"];
+    // An empty background turn didn't ask again. A message the person sent after the agent's words already answered them.
+    const before = tail.slice(0, at);
+    const start = before.findLastIndex((r) => r.type === "turn_started" || r.type === "turn_ended" || (r.type === "input" && r.input.from === "user"));
+    const message = projectRecords(before.slice(start + 1), { kind: "coding" }).findLast((e) => e.type === "assistant_message");
+    if (!message) return undefined;
+    const answer = message["text"];
     if (typeof answer !== "string" || answer.trim() === "") return undefined;
-    return { seq: end.seq, view, answer: answer.trim() };
+    return { seq: end.seq, message: message.seq, view, answer };
   }
 
   /** The conversation up to this answer as the light model is told it. Read once an answer, a page at a time, no further back than `PAGES`. */
-  async #thread(id: string, last: { seq: number; view: SessionView; answer: string }): Promise<{ sent: string; asked: string }> {
+  async #thread(id: string, last: Answer, sign: number, pending: string): Promise<{ sent: string; asked: string }> {
     const said = (from: number, to: number) => projectRecords(this.#d.history(id, { afterSeq: from - 1, limit: to - from }), { kind: "coding" })
       .flatMap((e) => ((e.type === "user_message" || e.type === "assistant_message") && typeof e["text"] === "string" && e["text"].trim() !== "" ? [{ person: e.type === "user_message", text: e["text"] }] : []));
     const pairs = (lines: ReturnType<typeof said>): Earlier[] => {
@@ -184,19 +195,47 @@ export class NextMessages {
     const between = from > 0 || earlier.length > EARLIER;
     const first = !between ? undefined : from === 0 ? earlier[0] : pairs(said(0, Math.min(TAIL, from)))[0];
     const asked = all.at(-1)?.asked ?? "";
-    const sent = threadOf({
+    // Keep a question in the middle of a long reply in the same budget as its usual start and end.
+    let answer = last.answer;
+    if (answer.length > ANSWER_START_CHARS + ANSWER_CHARS && sign >= ANSWER_START_CHARS && sign < answer.length - ANSWER_CHARS + QUESTION_CHARS) {
+      const middle = answer.slice(Math.max(0, sign - QUESTION_CHARS), sign + QUESTION_CHARS);
+      answer = answer.slice(0, ANSWER_START_CHARS) + "\n(…)\n" + middle + "\n(…)\n" + answer.slice(-(ANSWER_CHARS - middle.length - 10));
+    }
+    const keep = pending ? EARLIER - 1 : EARLIER;
+    const sent = pending + threadOf({
       ...(last.view.title === undefined ? {} : { title: last.view.title }), ...(first === undefined ? {} : { first }),
-      earlier: earlier.slice(-EARLIER), between, asked, answer: last.answer,
+      earlier: earlier.slice(-keep), between: between || earlier.length > keep, asked, answer,
     });
     return { sent, asked };
   }
 
-  async #write(id: string, last: { seq: number; view: SessionView; answer: string }): Promise<string[]> {
+  async #write(id: string, last: Answer): Promise<string[]> {
     try {
+      const plain = prose(last.answer);
+      if (!plain.trim()) return [];
       const light = this.#d.light(this.#d.modelOf(last.view));
       if (light === undefined) return [];
-      const { sent, asked } = await this.#thread(id, last);
-      return messagesOf(await light.write(NEXT_MESSAGES_INSTRUCTION, sent, WRITTEN_CHARS), { asked, answer: last.answer });
+      const sign = this.#d.remember === undefined ? -1 : signAt(plain);
+      const check = sign >= 0;
+      const old = last.view.inputQuestion;
+      let pending = "";
+      if (old !== undefined && old.seq < last.message && this.#d.remember !== undefined) {
+        const reply = projectRecords(this.#d.history(id, { afterSeq: old.seq - 1, limit: 1 }), { kind: "coding" })[0];
+        const text = reply?.type === "assistant_message" ? reply["text"] : undefined;
+        if (typeof text === "string" && old.end <= text.length && old.end - old.start <= QUESTION_CHARS) pending = `PENDING\n${text.slice(old.start, old.end)}\n\n`;
+      }
+      const { sent, asked } = await this.#thread(id, last, sign, pending);
+      if (this.#d.enabled?.() === false) return [];
+      const instructions = NEXT_MESSAGES_INSTRUCTION + (check ? ASK_INSTRUCTION : "") + (pending ? SETTLE_INSTRUCTION : "");
+      const written = await light.write(instructions, sent, WRITTEN_CHARS + (check ? QUESTION_CHARS : 0));
+      const { messages, hint } = readJudgement(written, last.answer, plain, last.message, !!pending);
+      // Unlike suggestions, a question can outlive a background turn that began while the writer was busy.
+      // The session keeps only the newest decision. A person's message always wins, on any window.
+      if (hint && (check || "closed" in hint) && this.#d.enabled?.() !== false && this.#d.view(id)?.kind === "coding") {
+        const after = this.#d.length(id) - last.seq - 1;
+        if (after >= 0 && after <= TAIL && (after === 0 || !this.#d.history(id, { afterSeq: last.seq, limit: after }).some((r) => r.type === "input" && r.input.from === "user"))) this.#d.remember?.(id, hint);
+      }
+      return messagesOf(messages, { asked, answer: last.answer });
     } catch (err) {
       // Not tried again for the same answer: nothing is missing without them.
       this.#d.warn?.(`session ${id}: no next messages (${err instanceof Error ? err.message.slice(0, 200) : "the model failed"})`);
