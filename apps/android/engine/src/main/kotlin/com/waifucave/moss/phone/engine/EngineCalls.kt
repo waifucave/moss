@@ -172,6 +172,15 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun openPage(id: String, url: String, tab: String?) =
         requireNotNull(call("session.openPage", p("id" to id, "url" to url, "tab" to tab))["tab"]["id"].str())
 
+    private fun info(o: JsonElement?): TurnInfo {
+        val group = o["manyAgents"]
+        return TurnInfo(o["transcript"].str() ?: "standard", o["turnTokens"].long(), group["running"].long(),
+            group["finished"].long(), group["tokens"].long(), o["label"].str()?.let(clean), o["unread"].bool() == true)
+    }
+    override suspend fun turnInfo(id: String) = info(call("session.get", p("id" to id))["session"])
+    override suspend fun dismissQuestion(id: String, seq: Long) {
+        check(call("session.read", p("id" to id, "dismissQuestion" to seq))["ok"].bool() == true)
+    }
     private fun folder(o: JsonElement?): CodeFolder? {
         val root = o["root"].str() ?: return null
         return CodeFolder(root, clean(o["name"].str() ?: root), o["branch"].str()?.let(clean))
@@ -284,6 +293,9 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     /** Extra canvas fields the shared session row does not carry. Never read conversation text for a line. */
     suspend fun organizeSession(id: String, edit: SessionEdit) {
         val field = when (edit) {
+            is SessionEdit.Label -> "label" to JsonPrimitive(edit.value)
+            is SessionEdit.Transcript -> "transcript" to JsonPrimitive(edit.value)
+            SessionEdit.Unread -> "unread" to JsonPrimitive(true)
             is SessionEdit.Title -> "title" to JsonPrimitive(edit.value.trim())
             is SessionEdit.Pinned -> "pinned" to JsonPrimitive(edit.value)
             is SessionEdit.Archived -> "archived" to JsonPrimitive(edit.value)
@@ -404,7 +416,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 AgentRow(agent["id"].str() ?: return@agent null, clean(agent["name"].str().orEmpty()),
                     clean(agent["state"].str() ?: return@agent null), agent["model"].str()?.let(clean))
             }
-            id to SessionDetail(kind, parent, item["effort"].str()?.let(clean), agents)
+            id to SessionDetail(kind, parent, item["effort"].str()?.let(clean), agents, info(item))
         }.toMap()
         val pairs = read("session.links")["pairs"]
         val edges = pairs.arr().mapNotNull { item ->

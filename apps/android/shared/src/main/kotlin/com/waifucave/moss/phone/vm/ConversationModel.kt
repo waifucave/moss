@@ -823,6 +823,8 @@ class ConversationModel(
     /** What a command opens: the composer's sheets, or a panel of the session's. */
     var opens by mutableStateOf<BoxPanel?>(null)
     var page by mutableStateOf<CodePage?>(null)
+    var turnInfo by mutableStateOf(TurnInfo())
+    var targetSeq by mutableStateOf<Long?>(null)
     internal val engine get() = client
     suspend fun reloadBox() { box = client.messageBox(sessionID) }
     suspend fun compactNow() { client.act(sessionID, BoxAct.Compact); reloadBox() }

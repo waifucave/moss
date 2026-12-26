@@ -25,6 +25,7 @@ internal suspend fun <T> workReply(read: suspend () -> T): T? =
 /** Shared only by the open session's conversation and its sheet. Output never goes in the index. */
 internal class WorkBoard(val id: String, val client: EngineClient, private val scope: CoroutineScope) {
     var list by mutableStateOf<SessionWork?>(null)
+    var jump by mutableStateOf<Long?>(null)
     var pins by mutableStateOf<List<AnswerPin>?>(null)
     var pages by mutableStateOf(emptyList<WorkPage>())
     var busy by mutableStateOf(false)
@@ -224,7 +225,7 @@ private fun WorkList(root: WorkBoard, board: WorkBoard) {
         }
         if (ended.isNotEmpty()) {
             item { WorkHeading("Finished · ${list.finished}") }
-            items(ended, key = { it.id }) { TaskLink(root, board, it) }
+            items(ended.sortedWith(compareByDescending<WorkRow> { it.state == "failed" || it.failed > 0 }.thenByDescending { it.endedAt }), key = { it.id }) { TaskLink(root, board, it) }
             item { TextButton(onClick = { board.change { board.client.clearTasks(board.id) } }, enabled = !board.busy) { Text("Clear finished") } }
         }
     }

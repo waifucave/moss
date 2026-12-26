@@ -25,7 +25,7 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.io.RandomAccessFile
 
-internal enum class CodeAction { Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject, NestUnder, TopLevel }
+internal enum class CodeAction { Unread, Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject, NestUnder, TopLevel }
 
 @Composable
 internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, close: () -> Unit) {
@@ -38,6 +38,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
     var title by remember(action) { mutableStateOf(row.title.orEmpty()) }
     var edit by remember { mutableStateOf<SessionEdit?>(when (action) {
         CodeAction.Pin, CodeAction.Unpin -> SessionEdit.Pinned(action == CodeAction.Pin)
+        CodeAction.Unread -> SessionEdit.Unread
         CodeAction.Archive -> SessionEdit.Archived(true)
         CodeAction.TopLevel -> SessionEdit.Under(null)
         else -> null
@@ -51,7 +52,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
             try {
                 sessions.organize(row.id, change)
                 close()
-                if (action == CodeAction.Archive) archived()
+                if (action == CodeAction.Archive || action == CodeAction.Unread) archived()
             } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
         }
         action == CodeAction.Rename -> AlertDialog(onDismissRequest = close, title = { Text("Rename session") },

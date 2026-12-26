@@ -8,6 +8,9 @@ sealed interface SessionEdit {
     data class Title(val value: String) : SessionEdit {
         init { require(value.isNotBlank() && value.length <= 200) }
     }
+    data class Label(val value: String?) : SessionEdit
+    data class Transcript(val value: String) : SessionEdit
+    data object Unread : SessionEdit
     data class Pinned(val value: Boolean) : SessionEdit
     data class Archived(val value: Boolean) : SessionEdit
     /** Under another session in the list, or (none) at the top level. */
@@ -16,6 +19,7 @@ sealed interface SessionEdit {
 
 fun SessionRow.edited(edit: SessionEdit) = when (edit) {
     is SessionEdit.Title -> copy(title = edit.value.trim())
+    is SessionEdit.Label, is SessionEdit.Transcript, SessionEdit.Unread -> this
     is SessionEdit.Pinned -> copy(pinned = edit.value)
     is SessionEdit.Archived -> copy(archived = edit.value)
     is SessionEdit.Under -> copy(placed = true, under = edit.session, pinned = pinned && edit.session == null)

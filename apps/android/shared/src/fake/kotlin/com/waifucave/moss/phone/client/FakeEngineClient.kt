@@ -899,6 +899,13 @@ class FakeEngineClient(
     override suspend fun organizeSession(id: String, edit: SessionEdit) {
         maybeFail()
         val index = sessionList.indexOfFirst { it.id == id }
+        val turn = code.turnInfo(id)
+        code.turns[id] = when (edit) {
+            is SessionEdit.Transcript -> turn.copy(mode = edit.value)
+            is SessionEdit.Label -> turn.copy(label = edit.value)
+            SessionEdit.Unread -> turn.copy(unread = true)
+            else -> turn
+        }
         sessionList[index] = sessionList[index].edited(edit)
         emit(EngineEvent.SessionChanged(sessionList[index]))
     }

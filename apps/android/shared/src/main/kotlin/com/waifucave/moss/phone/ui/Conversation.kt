@@ -261,7 +261,16 @@ fun ConversationScreen(
     val boxCard = boxHold.shown(asking)
     var boxed by remember(model) { mutableStateOf(boxCard != null) }
     val read = remember(drawn.messages, bot != null) { if (bot != null) readQuestions(drawn.messages) else QuestionsRead(drawn.messages, emptyMap()) }
-    val visible = remember(read, expandedActions) { visibleActions(read.messages, expandedActions) }
+    val mode = model.turnInfo.mode
+    var unfolded by remember(model, mode) { mutableStateOf(emptySet<String>()) }
+    val actions = remember(read, expandedActions, mode) {
+        visibleActions(read.messages, if (mode == "all") read.messages.mapTo(mutableSetOf()) { it.id } else expandedActions)
+    }
+    val runs = remember(actions, mode) { if (bot == null) stepRuns(actions, mode) else emptyMap() }
+    val visible = remember(actions, runs, unfolded) {
+        val hidden = runs.filterKeys { it !in unfolded }.values.flatMap { it.drop(1) }.mapTo(hashSetOf()) { it.id }
+        if (hidden.isEmpty()) actions else actions.filterNot { it.id in hidden }
+    }
     val newestUser = model.messages.lastOrNull { it.role == MessageRole.user }?.id
     val fresh = model.fresh
     val firstNew = fresh?.shown?.line
@@ -483,6 +492,32 @@ fun ConversationScreen(
     val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
     val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
     val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
+    val front = inFront() && !model.reconnecting
+    LaunchedEffect(model, row, front, drawn.messages.lastOrNull()?.id) {
+        if (row != null && sessions != null && front) {
+            if (model.isRunning) kotlinx.coroutines.delay(300)
+            workReply { model.engine.code.turnInfo(row.id) }?.let { model.turnInfo = it }
+        }
+    }
+    val appCtxForJump = LocalContext.current
+    LaunchedEffect(work?.jump) { work?.jump?.let { model.targetSeq = it; work.jump = null } }
+    LaunchedEffect(model.targetSeq, rows.firstOrNull(), rows.size, model.hasEarlier) {
+        val target = model.targetSeq ?: return@LaunchedEffect
+        val index = rows.indexOfFirst { it is Item.Msg && EarlierShown.seqOfMessage(it.m.id) == target }
+        if (index >= 0) {
+            following = false
+            positioned = true
+            list.scrollToItem(index + if (model.hasEarlier) 1 else 0)
+            model.targetSeq = null
+        } else if (model.hasEarlier) {
+            val first = model.messages.firstOrNull()?.id
+            model.loadEarlier()
+            if (first == model.messages.firstOrNull()?.id) model.targetSeq = null
+        } else {
+            android.widget.Toast.makeText(appCtxForJump, "Message unavailable", android.widget.Toast.LENGTH_SHORT).show()
+            model.targetSeq = null
+        }
+    }
     // The list was read again after a gap: what another device saw meanwhile.
     LaunchedEffect(fresh, row?.seen) { fresh?.saw(row?.seen) }
     val showProject = sessions != null && row?.codingProject != null
@@ -571,10 +606,15 @@ fun ConversationScreen(
                                 val job = work?.list?.live(action.callId)
                                 val started = action.started?.let { id -> sessions?.rows?.firstOrNull { it.id == id } }
                                 Column {
-                                    ActionRow(action, item.m.id in expandedActions,
+                                    val run = runs[item.m.id]
+                                    if (run != null) TextButton(onClick = { unfolded = if (item.m.id in unfolded) unfolded - item.m.id else unfolded + item.m.id }) {
+                                        Text(if (item.m.id in unfolded) "Hide steps" else "${run.size} steps · ${run.first().action?.words}")
+                                    }
+                                    if (run == null || item.m.id in unfolded) ActionRow(action, mode == "all" || item.m.id in expandedActions,
                                         running = !model.reconnecting && waitingCards.isEmpty() && action.callId in model.runningActions) {
                                         expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                                     }
+                                    if (!model.reconnecting && action.callId in model.runningActions) ElapsedStep(item.m.at)
                                     if (job != null && work != null) TextButton(onClick = { work.open(job) }) { Text("View live output") }
                                     if (started != null) TextButton(onClick = { onOpenSession(started) }) { Text(started.title ?: started.untitled) }
                                 }
@@ -596,10 +636,13 @@ fun ConversationScreen(
                                     }
                                 }
                             } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null, if (model.asksBeside && (item.m.role == MessageRole.agent || item.m.role == MessageRole.bot) && item.m.text.isNotBlank()) ({ model.opens = BoxPanel.Ask(item.m.text) }) else null, if (model.canBranch(item.m)) ({ model.branch(item.m) }) else null) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.role == MessageRole.agent && item.m.text.isNotBlank(), onBranch = if (item.m.id == newestReply && model.canBranch(item.m)) ({ model.branch(item.m) }) else null, onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
+                                item.m.agent?.let { agent -> sessions?.rows?.firstOrNull { it.id == agent }?.let { child ->
+                                    TextButton({ onOpenSession(child) }) { Text(child.title ?: "Open agent conversation") }
+                                } }
                                 versions[item.m.id]?.let { place -> VersionsLine(place) { model.opens = BoxPanel.Version(it, place.at, null) } }
                             }
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
@@ -621,7 +664,10 @@ fun ConversationScreen(
                             Item.Status -> {
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
                                 if (bot != null) ThinkingBubble(model.stepLine ?: "Thinking", room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
-                                else TurnBubble(model.turnLine ?: "Session is ${mood.name}", afterUser)
+                                else {
+                                    TurnBubble(model.turnLine ?: "Session is ${mood.name}", afterUser)
+                                    TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at)
+                                }
                             }
                         }
                     }
@@ -649,6 +695,7 @@ fun ConversationScreen(
                             }
                         }
                     }
+                    if (bot == null && row != null && drawn.question == null && waitingCards.isEmpty()) QuestionReminder(row, model)
                     val q = drawn.question.takeIf { bot == null }
                     // The draft stays out of sight while a question or a permission card has the field's place.
                     if (!model.gone && (q != null || boxCard != null)) {
@@ -897,6 +944,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                 if (create != null) DropdownMenuItem({ Text(if (session.chat) "New chat" else "New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })
                 if (sessions != null) {
+                    if (!side) DropdownMenuItem({ Text("Mark unread") }, onClick = { menu = false; action = CodeAction.Unread })
                     if (!side) DropdownMenuItem({ Text("Session tools") }, leadingIcon = { Icon(MossIcon.Panel.vector, null) },
                         onClick = { menu = false; model.page = CodePage.Tools })
                     DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") },
@@ -1081,6 +1129,7 @@ internal fun MessageRow(
                         }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.offset(x = if (onBranch != null) 0.dp else (-10.5).dp).size(20.dp)) }
                         if (onBranch != null) IconButton(onClick = onBranch, modifier = Modifier.testTag("branch-answer")) { Icon(MossIcon.Branch.vector, Branches.TITLE, tint = ink, modifier = Modifier.offset(x = (-10.5).dp).size(20.dp)) }
                         val work = LocalWork.current
+                        ReadAnswer(message.text, ink)
                         val seq = EarlierShown.seqOfMessage(message.id)
                         if (work != null && work.pins != null && seq != null && !EarlierShown.isShown(seq)) {
                             val pinned = work.pins.orEmpty().any { it.seq == seq }

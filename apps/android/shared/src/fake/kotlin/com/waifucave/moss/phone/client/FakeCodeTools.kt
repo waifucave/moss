@@ -3,6 +3,11 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.*
 
 class FakeCodeTools : CodeTools {
+    val turns = mutableMapOf<String, TurnInfo>()
+    override suspend fun turnInfo(id: String) = turns[id] ?: TurnInfo()
+    override suspend fun dismissQuestion(id: String, seq: Long) { dismissed[id] = seq }
+    val dismissed = mutableMapOf<String, Long>()
+
     val styles = mutableMapOf<String, String>()
     val many = mutableMapOf<String, Boolean>()
     val thresholds = mutableMapOf<String, Long?>()

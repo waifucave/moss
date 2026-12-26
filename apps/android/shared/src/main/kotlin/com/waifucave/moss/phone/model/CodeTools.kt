@@ -29,13 +29,19 @@ data class DevServer(val title: String, val url: String, val inside: Boolean)
 data class DevServers(val servers: List<DevServer>, val notice: String?)
 
 enum class CodePage(val title: String) {
+    Turns("Answers"), Transcript("Transcript"), Label("Session label"), Icon("Session icon"),
     Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
     Rewind("Restore files"), Browser("Browser"), Help("Commands"), Copy("Copy last answer"),
     Tasks("Background tasks"), Overview("Overview"), Move("Move"), Folders("Folders"), New("New session"),
     Plugins("Plugins"), Connectors("Connectors"), Files("Files"), Options("Options")
 }
 
+data class TurnInfo(val mode: String = "standard", val tokens: Long? = null, val running: Long? = null, val finished: Long? = null,
+    val agentTokens: Long? = null, val label: String? = null, val unread: Boolean = false)
+
 interface CodeTools {
+    suspend fun turnInfo(id: String): TurnInfo
+    suspend fun dismissQuestion(id: String, seq: Long)
     suspend fun context(id: String): ContextReport
     suspend fun setStyle(id: String, style: String)
     suspend fun setMany(id: String, on: Boolean)

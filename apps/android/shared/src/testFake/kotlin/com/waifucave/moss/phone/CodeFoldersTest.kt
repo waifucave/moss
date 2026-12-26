@@ -22,6 +22,14 @@ class CodeFoldersTest {
         assertNull(model.worktree)
     }
 
+    @Test fun onlySuccessfulAdjacentCallsFold() {
+        fun step(id: String, failed: Boolean?) = ChatMessage(id, MessageRole.note, "", 1, action = ToolAction(id, null, "Read", failed))
+        val messages = listOf(step("a", false), step("b", false), step("c", true), step("d", false), step("e", null))
+        assertEquals(listOf("a"), stepRuns(messages, "standard").keys.toList())
+        assertEquals(listOf("a", "d"), stepRuns(messages, "short").keys.toList())
+        assertTrue(stepRuns(messages, "all").isEmpty())
+    }
+
     @Test fun theCloneCanBeStoppedOnItsEnvironment() = runBlocking {
         val tools = FakeEngineClient().code
         val id = tools.cloneRepo("Laptop", "sample/notes")

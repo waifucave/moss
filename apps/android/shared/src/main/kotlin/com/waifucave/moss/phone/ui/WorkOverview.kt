@@ -105,7 +105,7 @@ internal fun WorkOverview(row: SessionRow, board: WorkBoard, sessions: SessionsL
                     files.away?.let { away -> item { Text("$away is offline") } }
                 }
                 "changes" -> item { TextButton(onClick = { panel = CodeAction.Changes }) { Text("View changes") } }
-                "pins" -> items(board.pins.orEmpty()) { pin -> ListItem(headlineContent = { Text(pin.text) },
+                "pins" -> items(board.pins.orEmpty()) { pin -> ListItem(modifier = Modifier.clickable { board.pages = emptyList(); board.jump = pin.seq }, headlineContent = { Text(pin.text) },
                     trailingContent = { IconButton(onClick = { board.pin(pin.seq, false) }, enabled = !board.busy) { Icon(MossIcon.Unpin.vector, "Unpin answer") } }) }
                 "tasks" -> board.list?.let { list ->
                     items(list.top.filter { it.running }.take(3)) { TaskLink(board, board, it) }

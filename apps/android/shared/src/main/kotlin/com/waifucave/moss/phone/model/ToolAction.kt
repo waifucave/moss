@@ -70,3 +70,17 @@ internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>):
         }
     }
 }
+
+/** Completed steps can fold together. A failure, a running call or a session start always stands on its own. */
+internal fun stepRuns(messages: List<ChatMessage>, mode: String): Map<String, List<ChatMessage>> {
+    if (mode == "all") return emptyMap()
+    val runs = mutableMapOf<String, List<ChatMessage>>()
+    var start = 0
+    for (i in 0..messages.size) {
+        val a = messages.getOrNull(i)?.action
+        if (a != null && a.failed == false && !a.starts && a.depth == 0 && a.childCount == 0) continue
+        if (i - start >= (if (mode == "short") 1 else 2)) runs[messages[start].id] = messages.subList(start, i)
+        start = i + 1
+    }
+    return runs
+}

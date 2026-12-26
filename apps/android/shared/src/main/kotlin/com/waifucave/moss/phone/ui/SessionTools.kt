@@ -55,6 +55,16 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
         }
         return
     }
+    if (page == CodePage.Icon) {
+        fun set(icon: String?) = action.run {
+            model.engine.setSessionIcon(id, icon)
+            sessions.load()
+            close()
+        }
+        IconPickerSheet(row, SessionIcons.shown(row.icon, row.id), { set(it) }, { set(null) }, ::close)
+        if (action.notice != null) AlertDialog(onDismissRequest = ::close, title = { Text("Couldn’t change the icon") }, confirmButton = { TextButton(::close) { Text("Done") } })
+        return
+    }
     if (page == CodePage.Plugins) {
         Dialog(::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             val settings = remember(id) { SettingsModel(model.engine, "", PhoneApp.code, there = row.computer) }
@@ -74,6 +84,31 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
     BottomSheet(page.title, "tools-" + page.name, ::close) {
         action.Status()
         when (page) {
+            CodePage.Turns -> {
+                if (model.hasEarlier) TextButton(onClick = { action.run { model.loadEarlier() } }) { Text("Load earlier answers") }
+                model.messages.asReversed().filter { it.role == MessageRole.agent && it.text.isNotBlank() }.forEach { m ->
+                    EarlierShown.seqOfMessage(m.id)?.let { seq ->
+                        SheetRow(m.text.lineSequence().first().take(140), TimeText.stamp(m.at, nowMs()), false, "turn-jump") {
+                            model.targetSeq = seq; close()
+                        }
+                    }
+                }
+            }
+            CodePage.Transcript -> SheetGroup {
+                listOf("short" to "Short", "standard" to "Group steps", "all" to "Every step").forEach { (mode, title) ->
+                    SheetRow(title, null, model.turnInfo.mode == mode, "mode-" + mode, enabled = !action.busy) {
+                        action.run { sessions.organize(id, SessionEdit.Transcript(mode)); model.turnInfo = model.turnInfo.copy(mode = mode); close() }
+                    }
+                }
+            }
+            CodePage.Label -> {
+                var label by remember { mutableStateOf(model.turnInfo.label.orEmpty()) }
+                CodeField("Label", label, "session-label") { label = it }
+                TextButton(enabled = label.trim().length <= 40 && !action.busy, onClick = {
+                    val value = label.trim().ifEmpty { null }
+                    action.run { sessions.organize(id, SessionEdit.Label(value)); model.turnInfo = model.turnInfo.copy(label = value); close() }
+                }) { Text(if (label.isBlank()) "Remove label" else "Save") }
+            }
             CodePage.Tools -> {
                 var query by remember { mutableStateOf("") }
                 CodeField("Find an action", query, "action-search") { query = it }
@@ -82,7 +117,8 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                         CodePage.Branch.takeUnless { row.chat }, CodePage.Rewind.takeUnless { row.chat },
                         CodePage.Folders.takeIf { FoldersModel.can(row) && box?.folders != null },
                         CodePage.Move.takeIf { MoveModel.can(row) }, CodePage.Context,
-                        CodePage.Style.takeIf { !box?.styles.isNullOrEmpty() }, CodePage.Options, CodePage.Plugins, CodePage.Help)
+                        CodePage.Style.takeIf { !box?.styles.isNullOrEmpty() }, CodePage.Turns, CodePage.Transcript, CodePage.Label, CodePage.Icon,
+                        CodePage.Options, CodePage.Plugins, CodePage.Help)
                     pages.filter { it.title.contains(query, true) }.forEach { to ->
                         SheetRow(to.title, null, false, "tool-" + to.name) { show(to) }
                     }
