@@ -184,6 +184,7 @@ public struct AnswerPins: Decodable, Sendable {
 }
 
 public protocol SessionWorkClient: Sendable {
+    func retryFailedTurn(_ id: String) async throws -> Int64
     func simulators(_ id: String) async throws -> SimulatorList
     func watchSimulator(_ id: String, udid: String) async throws -> String
     func simulatorFrames(_ watch: String) async throws -> SimulatorStreamPart
@@ -214,6 +215,7 @@ public protocol SessionWorkClient: Sendable {
 }
 
 public extension SessionWorkClient {
+    func retryFailedTurn(_ id: String) async throws -> Int64 { throw SessionPanelUnavailable() }
     func simulators(_ id: String) async throws -> SimulatorList { throw SessionPanelUnavailable() }
     func watchSimulator(_ id: String, udid: String) async throws -> String { throw SessionPanelUnavailable() }
     func simulatorFrames(_ watch: String) async throws -> SimulatorStreamPart { throw SessionPanelUnavailable() }

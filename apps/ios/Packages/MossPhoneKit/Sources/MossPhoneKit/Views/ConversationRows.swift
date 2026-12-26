@@ -342,6 +342,15 @@ struct ConversationRows: View, Equatable {
                     .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
                 if let place = versions[m.id] { VersionsLine(place: place) { model.opens = .version($0, at: place.at, unsent: nil) } }
                 if !chat, board != nil, m.agent != nil || m.reportSession != nil { ReportSourceLink(message: m) }
+                if m.failedTurn, let board, board.canRetry(m) {
+                    if board.retryFailed == m.id {
+                        Text("The environment didn’t confirm the retry. Check the conversation before sending again.")
+                            .font(.footnote).foregroundStyle(Theme.subtle)
+                    } else if board.retried != m.id {
+                        Button("Try again", moss: .refresh) { Task { await board.retry(m) } }
+                            .buttonStyle(.plain).frame(minHeight: 44).disabled(board.retrying != nil)
+                    }
+                }
                 if m.role == .bot || m.role == .agent, !m.takenBack, let board, board.features.contains("terminals"), m.text.contains("~~~") || m.text.contains("\u{60}\u{60}\u{60}") {
                     CommandChoices(message: m, board: board)
                 }

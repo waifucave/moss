@@ -70,6 +70,8 @@ public enum LinkItem: Sendable, Equatable {
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
     case turnStarted(messages: [UInt64])
     case turnEnded
+    /// A failed turn is distinct from an interruption and an ordinary status update.
+    case turnFailed(ChatMessage)
     /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
     case turnStep(String?)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.

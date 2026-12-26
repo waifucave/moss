@@ -215,6 +215,8 @@ the coding session. `session.watchSimulator` takes the session ID and device UDI
 pieces from `session.simulatorFrames` or ends the watch with `session.stopSimulator`. There is no remote input or installation
 operation. The phone releases the watch when it leaves the picture.
 
+- A press on Try again calls `session.resend` with the session ID alone. The environment checks that the latest turn failed,
+  that it began with the person's own message and that no new message or turn followed. The original turn can be retried once.
 - `agent.startPrivate` starts a private chat on the linked environment. Never substitute an ordinary start. Only that phone's private IDs
   come back with its features. `session.closePrivate` names one of them. The last connection holding those chats may be away for one minute.
 - `terminal.open` takes the session, its environment and the size. The engine supplies the working folder. `terminal.join` follows an agent tab.

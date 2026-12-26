@@ -1394,6 +1394,12 @@ public actor FakeEngineClient: EngineClient {
         }
     }
     private(set) var outputReads = 0
+    private(set) var retries = [String]()
+    public func retryFailedTurn(_ id: String) async throws -> Int64 {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        retries.append(id)
+        return 13
+    }
     public func turnChanges(_ id: String, calls: [String]) async throws -> TurnChanges {
         guard scenario == .work else { throw SessionPanelUnavailable() }
         let diff = try await changes(session: id)

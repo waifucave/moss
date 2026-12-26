@@ -543,8 +543,11 @@ public actor CoreEngineClient: EngineClient {
             emit(.turnStep(subject: session, text: text))
         case .replyBubble(let text, let first, let answers):
             emit(.replyBubble(subject: session, text: text, first: first, answers: answers))
-        case .turnEnded:
+        case .turnEnded, .turnFailed:
             emit(.statusLine(subject: session, line: nil))
+            if case .turnFailed(let note) = item, bot == nil, app == .code {
+                emit(.message(subject: session, note))
+            }
             // Older hosts have no activity feed. Only use the numbered end event
             // for those conversations, never an empty status line on reconnect.
             if (bot != nil) == (app == .moss), activity[bot?.id ?? session] == nil,
@@ -628,6 +631,7 @@ public actor CoreEngineClient: EngineClient {
             let note: ChatMessage
             switch item.item {
             case .toolActivity(_, _, let row?) where !botSession && app == .code: note = row
+            case .turnFailed(let m) where !botSession && app == .code: note = m
             case .message(let m), .turnAborted(let m): note = m
             default: return nil
             }
@@ -1400,7 +1404,7 @@ public actor CoreEngineClient: EngineClient {
         if botSession { return isSaid(item, botSession: true) }
         switch item {
         case .message(let m): return !m.takenBack
-        case .turnAborted: return true
+        case .turnAborted, .turnFailed: return true
         default: return false
         }
     }
@@ -1954,6 +1958,10 @@ public actor CoreEngineClient: EngineClient {
     }
     public func clearTasks(_ id: String) async throws {
         _ = try await boxCall("session.clearTasks", ["id": id], link())
+    }
+    public func retryFailedTurn(_ id: String) async throws -> Int64 {
+        struct Sent: Decodable { let seq: Int64 }
+        return try JSONDecoder().decode(Sent.self, from: try await boxCall("session.resend", ["session": id], link())).seq
     }
     public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? {
         struct Answer: Decodable { let session: String? }

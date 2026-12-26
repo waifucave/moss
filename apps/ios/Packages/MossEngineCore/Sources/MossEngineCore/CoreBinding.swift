@@ -235,6 +235,11 @@ enum Records {
             guard let a = approval else { return m(.note, text) }
             return .message(ChatMessage(id: i.id, role: .note, text: text, at: i.at, approval: Self.approval(a)))
         case .turnEnded(let reason):
+            if reason == "error" {
+                var note = ChatMessage(id: i.id, role: .note, text: "The turn ended with an error.", at: i.at)
+                note.failedTurn = true
+                return .turnFailed(note)
+            }
             // Ended by the person's Stop: the "Interrupted" note.
             return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
         case .turnStarted(let messages): return .turnStarted(messages: messages)

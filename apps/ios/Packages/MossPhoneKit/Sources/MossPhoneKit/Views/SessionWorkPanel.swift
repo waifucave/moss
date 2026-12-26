@@ -53,6 +53,26 @@ final class WorkBoard {
         }
     }
     var tabs: [PanelChoice] = []
+    private(set) var retrying: String?
+    private(set) var retried: String?
+    private(set) var retryFailed: String?
+
+    func canRetry(_ message: ChatMessage) -> Bool {
+        guard message.failedTurn, !features.isEmpty, let conversation, !conversation.isRunning,
+              !conversation.reconnecting, conversation.messages.last?.id == message.id,
+              let seq = EarlierShown.seq(ofMessage: message.id), !EarlierShown.isShown(seq) else { return false }
+        return true
+    }
+
+    func retry(_ message: ChatMessage) async {
+        guard canRetry(message), retrying == nil, retried != message.id else { return }
+        retrying = message.id; retryFailed = nil
+        defer { retrying = nil }
+        do {
+            _ = try await client.retryFailedTurn(id)
+            retried = message.id
+        } catch { retryFailed = message.id }
+    }
     var jump: Int64?
     var failed = false
     var busy = false

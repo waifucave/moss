@@ -3,6 +3,29 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testRetryNamesOnlyTheLatestIdleFailedSessionOnce() async {
+        let client = FakeEngineClient(scenario: .work)
+        let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        let chat = ConversationModel(source: .session(row), client: client)
+        let board = WorkBoard("c3", client)
+        board.conversation = chat
+        var note = ChatMessage(id: "c3#12", role: .note, text: "Error", at: 2)
+        note.failedTurn = true
+        chat.apply(.message(subject: "c3", note))
+        XCTAssertFalse(board.canRetry(note))
+        board.features = ["worktree"]
+        XCTAssertTrue(board.canRetry(note))
+        chat.apply(.statusLine(subject: "c3", line: "Working"))
+        XCTAssertFalse(board.canRetry(note))
+        chat.apply(.statusLine(subject: "c3", line: nil))
+        await board.retry(note)
+        await board.retry(note)
+        let ids = await client.retries
+        XCTAssertEqual(ids, ["c3"])
+        chat.apply(.message(subject: "c3", ChatMessage(id: "c3#13", role: .user, text: "Continue", at: 3)))
+        XCTAssertFalse(board.canRetry(note))
+    }
+
     func testPanelsFollowFeaturesAndRememberEachTabOnce() {
         let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
         board.showing = .files
