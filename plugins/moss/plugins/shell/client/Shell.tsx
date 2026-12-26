@@ -553,6 +553,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const [openedRequest, openRequest] = useState<string | undefined>();
   // What the composer does with its own session, for the search: its menu hands it over while it is there.
   const [composerActions, setComposerActions] = useState<readonly WindowAction[] | undefined>(undefined);
+  /** The message box's own Stop, while there is something to stop: what the small window has at its top. */
+  const [boxStop, setBoxStop] = useState<{ run: () => void } | undefined>(undefined);
+  const takeStop = useCallback((run: (() => void) | undefined) => setBoxStop(run === undefined ? undefined : { run }), []);
   /** The sidebar's way to look for sessions the agents had outside MOSS, while it has one. */
   const [findOutside, setFindOutside] = useState<{ run(): void } | undefined>(undefined);
   const takeFinds = useCallback((run: (() => void) | undefined) => setFindOutside(run === undefined ? undefined : { run }), []);
@@ -1212,9 +1215,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   const toggles = small ? (
     <>
-      {/* As long as the message box would show its own, which isn't drawn here. */}
-      {shownId !== undefined && (session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling") && (
-        <button type="button" className="cl-small__stop" onClick={() => void core?.call("session.interrupt", { id: shownId }).catch(() => undefined)}><span className="cl-small__square" aria-hidden="true" /><span className="cl-small__word">{S.stopNow}</span></button>
+      {/* The message box's own, which isn't drawn here: the same press, as long as the box would have it. */}
+      {boxStop !== undefined && (
+        <button type="button" className="cl-small__stop" onClick={boxStop.run}><span className="cl-small__square" aria-hidden="true" /><span className="cl-small__word">{S.stopNow}</span></button>
       )}
       <button type="button" className="cl-small__large" aria-label={S.makeLarge} title={S.makeLarge} onClick={() => props.onWindow?.({ op: "enlarge" })}><IconExpand /></button>
     </>
@@ -1282,7 +1285,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       <RecentFiles ask={core.call as (m: string, p: unknown) => Promise<unknown>} onFile={(item) => navigate({ route: "library", params: { item, title: S.library } })} onAll={() => navigate({ route: "library", params: { title: S.library } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}), ...(kind === "coding" && filled.has("terminal") ? { terminals: agentTabs, onOpenTerminal: (id: string, type?: true) => { showAskNow.current(); frontTerminal(id); if (type) setTypeAsk({ terminal: id, n: Date.now() }); } } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onStop: takeStop, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}), ...(kind === "coding" && filled.has("terminal") ? { terminals: agentTabs, onOpenTerminal: (id: string, type?: true) => { showAskNow.current(); frontTerminal(id); if (type) setTypeAsk({ terminal: id, n: Date.now() }); } } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
   // Each in a box of its own, so that a page left for a look keeps all it holds.
   const main = [...looks.filter((l) => l.place !== place), undefined].map((l) => (

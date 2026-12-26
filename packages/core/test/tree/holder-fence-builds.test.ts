@@ -55,7 +55,7 @@ test("fence builds per holder call: one per check, and a listing's entries 128 t
   });
   const h = new LocalHolder({
     clock: { now: () => 1_800_000_000_000 }, name: () => "Studio", home, os: hostOs(), mossHome, botsRoot: join(mossHome, "bots"), fence,
-    level: () => "automatic", opensOn: () => "windows", fileIdKey: new Uint8Array(32).fill(7),
+    level: () => "automatic", opensOn: () => "none", fileIdKey: new Uint8Array(32).fill(7),
   });
   const g = h.mountGrants.add({ device: "dev_a", session: "s_a", real: realpathSync.native(join(home, "work")), folder: "home/Studio/work", level: "automatic" });
   const as: Caller = { kind: "peer", device: "dev_a", sessionId: "s_a" };

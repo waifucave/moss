@@ -94,5 +94,42 @@ class SideChatScreensTest {
         compose.onNodeWithText("Side chats").performClick()
         settled()
         compose.onNodeWithTag("side-chat-side1").assertIsDisplayed()
+        // And has the box to begin another one.
+        compose.onNodeWithTag("side-ask-field").assertIsDisplayed()
+    }
+
+    private fun open(session: String) {
+        val launch = FakeLaunch.of(AppLaunch.Screen.session, FakeEngineClient.Scenario.branches, openID = session).still()
+        val client = launch.client()
+        compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(client, launch.launch, false) } }
+        compose.waitForIdle()
+        shows(hasTestTag("branch-answer"))
+    }
+
+    @Test fun theFirstOneIsBegunFromTheMenu() {
+        open("c2")
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Side chats").performClick()
+        shows(hasTestTag("side-chat-hint")); settled()
+        compose.onNodeWithTag("side-ask-send").assertIsNotEnabled()
+        compose.onNodeWithTag("side-ask-field").performTextInput("How long does it take?")
+        compose.onNodeWithTag("side-ask-send").performClick()
+        shows(hasContentDescription("You: How long does it take?"))
+        // It takes the page's place, and going back from it shows the list with it in.
+        compose.onNodeWithTag("side-chats").assertDoesNotExist()
+        compose.onNodeWithContentDescription("All side chats").performClick()
+        shows(hasTestTag("side-chats")); settled()
+        compose.onNode(hasText("Earlier side chats")).assertIsDisplayed()
+    }
+
+    @Test fun anAnswerIsHeldAndAskedAbout() {
+        open("c2")
+        compose.onNodeWithTag("transcript-c2#10", useUnmergedTree = true).performTouchInput { longClick() }
+        shows(hasText("Ask about this in a side chat"))
+        compose.onNodeWithText("Ask about this in a side chat").performClick()
+        shows(hasTestTag("side-ask-about")); settled()
+        compose.onNodeWithTag("side-ask-field").performTextInput("Why that one?")
+        compose.onNodeWithTag("side-ask-send").performClick()
+        shows(hasContentDescription("Why that one?", substring = true) and hasContentDescription("Starting with profile.", substring = true))
     }
 }

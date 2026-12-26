@@ -106,6 +106,11 @@ describe("a bot's instructions", () => {
   test("how a bot writes: short, no headings, links with a name; its own instructions and the person's wish go first", () => {
     for (const said of ["go before this", "one turn, not the whole answer", "no headings, no lists unless", "[Model 3](https://", "what you could not check", "Don't match them"]) expect(BOT_WRITING).toContain(said);
     expect(BOT_WRITING).not.toMatch(/^#/m);
+    // 2026-12-26: a paragraph for each thought, since the apps show each as a bubble; the examples have them too, the question last.
+    expect(BOT_WRITING).toContain("Each paragraph shows as a bubble of its own");
+    const examples = [...BOT_WRITING.matchAll(/-> "([^"]+)"/g)].map((m) => m[1]!.split("\n\n"));
+    expect(examples.filter((e) => e.length > 1).map((e) => e.at(-1)!.endsWith("?"))).toEqual([true, true, true]);
+    expect(examples.filter((e) => e.length === 1).length).toBeGreaterThan(3);
     // The owner, 2026-12-24: no hard limit on words.
     expect(BOT_WRITING).not.toMatch(/\d+ words/);
     expect([besideMessage("hi", "[Sent from Alpha (phone)]\nhi"), besideMessage("/compact", "/compact")]).toEqual([`${BOT_TURN_LINE}\n[Sent from Alpha (phone)]\nhi`, "/compact"]);

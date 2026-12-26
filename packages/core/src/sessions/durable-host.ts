@@ -1803,9 +1803,9 @@ export class DurableSessionHost implements SessionHost {
     this.#trackSubagent(s, event, this.#clock.now());
   }
 
-  /** The session waits for the person to stop using this app, or no longer. */
-  waitsForApp(id: string, app: string | undefined): void {
-    if (this.graph.has(id)) this.graph.waitsForApp(id, app);
+  /** The session waits for the person to stop using this app (`locked`: to unlock this environment), or no longer. */
+  waitsForApp(id: string, app: string | undefined, locked = false): void {
+    if (this.graph.has(id)) this.graph.waitsForApp(id, app, locked);
   }
 
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */

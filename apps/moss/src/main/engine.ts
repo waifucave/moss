@@ -2166,7 +2166,7 @@ export class MossEngine {
   async stopScreenWork(bot: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const use = this.screenUses.find((u) => u.bot === bot);
     if (use === undefined || this.client === undefined) return this.stop(bot);
-    try { await this.client.request("session.interrupt", { id: use.session }, 15_000); return { ok: true }; } catch { return this.stop(bot); }
+    try { await this.client.request("session.interrupt", { id: use.session }, 15_000); return { ok: true }; } catch { return { ok: false, why: "The turn could not be stopped." }; }
   }
   private smallNow = false;
   /** The window went small, or back to its own size. */

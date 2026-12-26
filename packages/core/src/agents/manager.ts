@@ -34,7 +34,7 @@
 // conversation (§9.3), and only into another session of the same bot.
 import { takeCommandStart } from "../approvals/command-start";
 import { harmlessHere } from "../approvals/harmless-command";
-import { opensAt, openSandbox } from "../fence/open-level";
+import { opensAt, openSandbox, type OpensOn } from "../fence/open-level";
 import { stageSessionImage, type StageImageMediaType } from "../agent/stage-image";
 import type { BotQuestions, PlanAnswer } from "../bots/questions";
 import { chatFolderOf, sentRootOf } from "../bots/staged-files";
@@ -279,7 +279,7 @@ export interface AgentManagerOptions {
    *  the reviewer reads it, as the bot's own). Asked at each command. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
   /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: this one. */
-  opensOn?: () => Os;
+  opensOn?: () => OpensOn;
   /** Test seam: the PATH folders a bot's agent's exec sandbox holds by name (`execSandboxOf`). Default: this machine's, read at each draw
    *  (agents/bot-child.ts `hostShellHeldFolders`). */
   pathFolders?: () => readonly string[];
@@ -2824,9 +2824,11 @@ export class AgentManager {
     const open = e.chat !== true && opensAt(this.#levelOf(e), this.#o.opensOn?.());
     const homeOf = this.#o.userHome;
     const said = (raw.rawInput ?? {}) as { command?: unknown; cwd?: unknown };
-    const startsIn = takeCommandStart(e.id, raw.toolCallId) ?? (typeof said.cwd === "string" ? said.cwd : undefined);
+    const begun = takeCommandStart(e.id, raw.toolCallId), startsIn = begun?.cwd ?? (typeof said.cwd === "string" ? said.cwd : undefined);
+    // (An outside program's agent says no shell: on Windows it may be either.)
+    const shell = begun?.shell ?? (hostOsOf() === "windows" ? "unknown" : "bash");
     const harmless = open && homeOf !== undefined && typeof said.command === "string"
-      && harmlessHere(said.command, { cwd: startsIn, roots: [e.rootPath, ...this.#foldersOf(e)], userHome: homeOf, mossHome: this.#o.home, os: hostOsOf(), reads: this.#o.readRules });
+      && harmlessHere(said.command, { shell, cwd: startsIn, roots: [e.rootPath, ...this.#foldersOf(e)], userHome: homeOf, mossHome: this.#o.home, os: hostOsOf(), reads: this.#o.readRules });
     // What holds at every level: the folders where other environments' appear in its bot's work folder, which only MOSS makes.
     const realHome = e.bot === undefined ? undefined : realOf(() => realpathSync.native(this.#o.home));
     if (realHome !== undefined && WRITE_EFFECTS.includes(effectOf(raw.toolKind)) && resolved.paths.some((p) => inLiveFolders(p, realHome, e.bot!, hostOsOf()))) {

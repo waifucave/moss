@@ -232,6 +232,8 @@ export async function readStill(page, id) {
       const gear = footer.querySelector(".cl-sidebar__icon-button");
       const side = footer.closest(".cl-sidebar").getBoundingClientRect();
       if (name && name.clientWidth < Math.min(name.scrollWidth, 40)) out.problems.push(`the account row hides the person's name (${name.clientWidth} of ${name.scrollWidth} px drawn)`);
+      const plan = footer.querySelector(".cl-sidebar__account-plan");
+      if (plan && plan.scrollWidth > plan.clientWidth + 0.5) out.problems.push(`the account row cuts the plan's word (${plan.clientWidth} of ${plan.scrollWidth} px drawn)`);
       if (gear) {
         const g = gear.getBoundingClientRect();
         for (const t of footer.querySelectorAll(".cl-sidebar__account-names > *")) { const r = t.getBoundingClientRect(); if (r.width > 0 && r.right > g.left + 0.5) out.problems.push(`the account row's "${(t.textContent ?? "").trim().slice(0, 30)}" runs under the gear (${r.right.toFixed(1)} > ${g.left.toFixed(1)})`); }

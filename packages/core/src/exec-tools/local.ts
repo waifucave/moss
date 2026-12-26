@@ -170,18 +170,19 @@ class QueuedInput implements StdinPort {
   }
 }
 
-/** Windows: a command through MOSS's fenced spawner, with the fence's own sandbox and an input port. */
+/** Windows: a command through MOSS's fenced spawner, with the fence's own sandbox and an input port. Where the session has no sandbox at its level it runs as the
+ *  person (`FencedRun.network`), as its Bash and PowerShell do, and needs none set up. */
 export function fencedLocalStarter(d: FencedStarterDeps): LocalStarter {
   return (run) => async (ctx) => {
-    if (!d.spawner.available) throw new Error("a fenced process can't be started in this environment");
+    const sandbox = d.sandbox?.(run.session), open = isOpenSandbox(sandbox);
+    if (!open && !d.spawner.available) throw new Error("a fenced process can't be started in this environment");
     const port = new QueuedInput();
     const enc = new TextEncoder();
-    const sandbox = d.sandbox?.(run.session);
     const result = d.spawner.run({
       command: run.command, cwd: run.cwd, env: d.env(run.session), timeoutMs: NO_TIME_LIMIT_MS, signal: ctx.signal, stdinPort: port,
       ...(run.shell === undefined ? {} : { shell: run.shell }),
       onOutput: (text, stream) => ctx.onOutput(text, stream),
-      ...(sandbox === undefined ? {} : { sandbox }),
+      ...(sandbox === undefined ? {} : { sandbox }), ...(open ? { network: true } : {}),
       who: { caller: d.caller(run.session) },
     });
     const done = result.then(

@@ -156,7 +156,7 @@ describe("patchFiles", () => {
   });
 
   test("where the level there has no sandbox, that environment judges the write itself, as it does a command's", async () => {
-    for (const [level, os, goes] of [["ask-risky", "macos", true], ["automatic", "linux", true], ["automatic", "windows", false], ["ask", "macos", false]] as const) {
+    for (const [level, os, goes] of [["ask-risky", "macos", true], ["automatic", "linux", true], ["automatic", "windows", true], ["ask", "windows", false], ["ask", "macos", false]] as const) {
       const written: string[] = [];
       const { door } = setup({ files: () => files(written), floor: () => "that runs later outside the sandbox", level, os });
       const got = await door.patchFiles({ callId: "p9", computer: "Beta", folder: "home/Beta/proj" }, new AbortController().signal);

@@ -44,7 +44,7 @@ import type { HookSession, HookSource } from "./hooks";
 import { botSandbox, isUnknownTask } from "./driver";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, runLaterFileRefusal, windowsFileToolInput } from "../../approvals/bot-check";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
-import { inProcessSandboxReady, notAvailableHere } from "../../agents/sandbox/in-process";
+import { inProcessSandboxReady, notAvailableHere, sandboxMissing } from "../../agents/sandbox/in-process";
 import { TASK_NOTIFICATION_FRAME } from "./input";
 import { coreToolsServer, type CoreToolDef } from "./servers";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
@@ -99,11 +99,14 @@ export interface InProcessBackendDeps extends EmbeddedSessionDeps {
   /** Whether the embedded runtime's sandbox can run here (lane K's `inProcessSandboxReady`: macOS with Seatbelt); a
    *  test seam. Where it can't, the backend says it isn't available, with the reason (`detect`). */
   sandboxReady?: () => boolean;
+  /** Whether this environment's level has no sandbox (`fence/open-level.ts`): then this agent is available here with none set up. A session whose own level needs
+   *  one still doesn't start without it (`sandboxMissing`). */
+  openHere?: () => boolean;
   /** Lane W8, Windows: MOSS's fenced Bash and PowerShell for a session (the daemon's `agentShellTools`, the one MOSS's coding
    *  agent has), served under their plain names in place of the runtime's own, which has no Windows sandbox. Given, the
    *  runtime's `Bash` and `PowerShell` are left out of the session's tools and the backend is available when `sandboxReady`
    *  says the fence is set up, with the reason that names the setup where it isn't. */
-  windowsShell?: (o: { sessionId: string; root: string; sandbox: () => NonNullable<Options["sandbox"]>; served: boolean; bot?: string }) => readonly CoreToolDef[];
+  windowsShell?: (o: { sessionId: string; root: string; sandbox: () => NonNullable<Options["sandbox"]>; served: boolean; bot?: string; /** No sandbox at the session's level (`fence/open-level.ts`). */ open?: boolean }) => readonly CoreToolDef[];
   /** Windows: answers the runtime's `TaskStop` and `TaskOutput` for a background command of the session's own shell (the
    *  runtime never saw it start), and is null for anything else, which goes on to the runtime untouched. */
   windowsTask?: (session: string, tool: string, input: unknown) => Promise<{ text: string; isError: boolean } | null>;
@@ -480,7 +483,7 @@ class InProcessSession implements AgentSession {
     }
     // Windows (lane W8): a read-only command of MOSS's fenced Bash or PowerShell runs with no card, as the runtime's own Bash
     // does on macOS and Linux, while the fence is set up and by the rule of its shell (`fencedReadOnlyCommand`).
-    const answer: Awaited<ReturnType<CanUseTool>> = this.deps.windowsShell !== undefined && this.deps.sandboxReady?.() === true && fencedReadOnlyCommand(toolName, input)
+    const answer: Awaited<ReturnType<CanUseTool>> = !this.#builtOpen && this.deps.windowsShell !== undefined && this.deps.sandboxReady?.() === true && fencedReadOnlyCommand(toolName, input)
       ? { behavior: "allow", updatedInput: input as Record<string, unknown> }
       : await this.#ask(toolName, input, opts);
     // The pause may have come on while the card was open: an allow given then waits for the user's resume (review B2).
@@ -526,9 +529,15 @@ class InProcessSession implements AgentSession {
     await this.#launch(resume ? spec.reattach!.agentSessionId : undefined);
   }
 
+  #missingSandbox(): string | undefined {
+    return sandboxMissing(IN_PROCESS_BACKEND_ID, { open: opensAt(this.#level), ready: (this.deps.sandboxReady ?? inProcessSandboxReady)(), ...(this.deps.windowsShell === undefined ? {} : { os: "win32" }) });
+  }
+
   /** Starts the runtime: fresh, or resuming `resumeId`. A reopen (the person's read rules changed) is this again, resuming. */
   async #launch(resumeId: string | undefined): Promise<void> {
     const { spec, deps } = this;
+    const missing = this.#missingSandbox();
+    if (missing !== undefined) throw new ContractError("not_installed", missing);
     const resume = resumeId !== undefined;
     const model = spec.model ?? deps.defaultModel();
     // No model asked for and no default model (a fresh home before a provider is added): refused with the plain sentence.
@@ -547,7 +556,7 @@ class InProcessSession implements AgentSession {
     const rulesBlock = person === undefined ? "" : person.unreadable !== undefined ? `\n\n${readRulesBlock(true)}` : person.held.length === 0 ? "" : `\n\n${readRulesBlock(false, open)}`;
     // Windows (lane W8): the core's fenced Bash and PowerShell in place of the runtime's, on the session's sandbox as drawn below.
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
-    const shellTools = deps.windowsShell?.({ sessionId: spec.sessionId, root: spec.root, sandbox: () => sessionSandbox!, served: false, ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
+    const shellTools = deps.windowsShell?.({ sessionId: spec.sessionId, root: spec.root, sandbox: () => sessionSandbox!, served: false, ...(open ? { open: true } : {}), ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
     const shellServer = shellTools === undefined ? undefined : coreToolsServer(() => shellTools);
     const options: Options = {
       ...base,
@@ -719,6 +728,8 @@ class InProcessSession implements AgentSession {
   prompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
     if (this.#queue === undefined || this.#queue.closed || this.#state === "stopped" || this.#state === "failed") return Promise.resolve({ stopReason: "error", text: "the agent has stopped" });
     if (this.#turn !== undefined) return Promise.resolve({ stopReason: "error", text: "a turn is running" });
+    const missing = this.#builtOpen ? this.#missingSandbox() : undefined;
+    if (missing !== undefined) return Promise.resolve({ stopReason: "error", text: missing });
     // The person's read rules changed since this runtime started: it holds the rules it started with, so it is started
     // again (resuming this session) before this turn, which is the next one after the change.
     const now = this.deps.readRules?.()?.signature;
@@ -852,7 +863,7 @@ export function inProcessAgentBackend(deps: InProcessBackendDeps): AgentBackend 
     // Its commands run in the embedded runtime's sandbox, which is macOS's Seatbelt for now: elsewhere it isn't available,
     // with lane K's reason, whoever asks (lane K's manager or a direct caller).
     async detect(): Promise<AgentDetection> {
-      if (!(deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(IN_PROCESS_BACKEND_ID, undefined, undefined, deps.windowsShell === undefined ? undefined : "win32");
+      if (deps.openHere?.() !== true && !(deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(IN_PROCESS_BACKEND_ID, undefined, undefined, deps.windowsShell === undefined ? undefined : "win32");
       return { installed: true, identityOk: true, versionOk: true, sandboxed: true };
     },
     async start(spec: AgentStartSpec): Promise<AgentSession> {

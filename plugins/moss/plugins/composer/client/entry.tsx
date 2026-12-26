@@ -83,6 +83,8 @@ export interface ComposerEntryProps {
   /** Takes what another part of the window hands over for this session's message: `take` is called with each, and says whether it is in the
    *  box now. Returns the way to stop. Nothing is ever sent by it. */
   onHanded?: (take: (part: HandedPart) => boolean) => () => void;
+  /** Hands the window this box's own Stop for as long as a turn can be stopped, whatever is written in the box: the small window shows it at its top. */
+  onStop?: (stop: (() => void) | undefined) => void;
   sideChatOff?: string;
   /** The main conversation of a project: asked for work, and its folder and environment are the project's, shown beside it. */
   lead?: boolean;
@@ -544,6 +546,15 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     ...(where !== undefined ? { environment: where } : {}), ...(props.onOpenSession !== undefined ? { onOpenSession: props.onOpenSession } : {}),
   });
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
+  // The person's Stop, in the box and at the top of the small window: when it wasn't taken, the box says so at once.
+  const stop = useCallback(() => { setNotice(undefined); void host?.interrupt().catch(() => setNotice(S.stopFailed)); }, [host, setNotice]);
+  const { onStop } = props;
+  const canStop = running && host !== undefined;
+  useEffect(() => {
+    if (onStop === undefined || !canStop) return;
+    onStop(stop);
+    return () => onStop(undefined);
+  }, [onStop, canStop, stop]);
   const cardPending = cards.some((c) => c.session === props.session);
   // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's session without its project; a chat goes from its menu), so only that one's
   // environment name opens a menu. The page itself is the one the sidebar's menu opens.
@@ -1002,7 +1013,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       waiting={waiting}
       {...(note !== undefined && !isAway(note, planOf!, away) ? { planNote: { note, onAway: () => setAway(putAway(note, planOf!)), ...(props.onOpenUsage !== undefined ? { onOpen: props.onOpenUsage } : {}) } } : {})}
       {...(props.task === true ? { task: true as const } : {})}
-      onStop={host ? () => void host.interrupt().catch(() => undefined) : undefined}
+      onStop={host ? stop : undefined}
       cardPending={cardPending}
       {...(slash ? { slash } : {})}
       {...(model ? { model } : {})}

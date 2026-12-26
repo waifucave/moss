@@ -60,7 +60,7 @@ function skyLike(o: { confirms: boolean; modules?: boolean }) {
 
 const PHONES = [{ device: "p".repeat(32), name: "Sam-s-iPhone" }];
 
-async function world(o: { confirms: boolean; modules?: boolean; source?: "bundled" | "user"; /** The home its last answers are kept in, over starts. */ home?: string } = { confirms: true }) {
+async function world(o: { confirms: boolean; modules?: boolean; source?: "bundled" | "user"; /** The home its last answers are kept in, over starts. */ home?: string; before?: (session: string, input: unknown) => string | undefined } = { confirms: true }) {
   const folder = mkdtempSync(join(tmpdir(), "moss-sky-"));
   temps.push(folder);
   const plugin = o.source === "user" ? "acme/opensky" : "moss/opensky";
@@ -80,7 +80,7 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
     ...(o.home === undefined ? {} : { kept: async () => kept }),
     registry: registry as never, host: { openMcp: async () => { throw new Error("no host server here"); } } as never, stdio: { openMcp: sky.open } as never, self: () => "Studio", computers: () => ["Studio"],
     appAccess: {
-      meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said), over: (c) => over.push(c.session),
+      meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said), over: (c) => over.push(c.session), before: async (c) => o.before?.(c.session, c.input),
       answer: async (q, c) => {
         const as = c.as as { bot?: string };
         const phone = attachedPhoneName(book, PHONES, c.session);
@@ -107,6 +107,14 @@ describe("the question over MCP", () => {
     expect(w.sky.hellos).toEqual([{ ...PAGES, experimental: { [ACCESS_META]: { version: 1, blocked: true } } }]);
     expect(await w.js("s_alpha")).toBe("told cancel");
     expect(w.broker.cards().map((c) => [c.session, c.bot, c.access])).toEqual([["s_alpha", "alpha", "app"]]);
+  });
+
+  test("this side is asked before a call goes there: its sentence is then the whole result, and the server hears nothing", async () => {
+    const seen: unknown[] = [];
+    const w = await world({ confirms: true, before: (session, input) => { seen.push([session, input]); return session === "s_beta" ? "Studio is locked." : undefined; } });
+    expect([await w.js("s_alpha", { code: "1" }), await w.js("s_beta", { code: "2" })]).toEqual(["told cancel", "Studio is locked."]);
+    expect(seen).toEqual([["s_alpha", { code: "1" }], ["s_beta", { code: "2" }]]);
+    expect([w.broker.cards().length, w.over.sort()]).toEqual([1, ["s_alpha", "s_beta"]]);
   });
 
   test("the end of a session's last call there is told, and nothing of a server that doesn't ask", async () => {

@@ -546,6 +546,8 @@ export interface PluginMcpOptions {
     gone?(sessions: readonly string[]): void;
     /** Who makes a call that may work with the screen, for the sign that names them (`approvals/screen-use.ts`): more of the call's `_meta`. */
     who?(call: { as: Caller; session: string }): Promise<Record<string, unknown>>;
+    /** A call is about to go to such a server; what it answers is the call's whole result, and nothing is sent. */
+    before?(call: { as: Caller; session: string; input: unknown }): Promise<string | undefined>;
     /** The last call of a session that ran on such a server is over, however it ended. */
     over?(call: { as: Caller; session: string }): void;
   };
@@ -2109,6 +2111,8 @@ export class PluginMcp {
     const def = (shown ? l.tools : l.plain ?? l.tools).find((t) => t.name === tool);
     let r: unknown;
     try {
+      const stopped = session !== undefined && running !== undefined && this.#wordOf(server) !== undefined ? await this.#o.appAccess?.before?.({ as, session, input }) : undefined;
+      if (stopped !== undefined) return { content: [{ type: "text", text: stopped }], isError: true };
       r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(signal === undefined ? {} : { signal }), timeoutMs: this.#o.callTimeoutMs ?? CALL_TIMEOUT_MS });
     } catch (err) {
       // The server asked for a sign-in at this call (the first one, or the person's has ended).

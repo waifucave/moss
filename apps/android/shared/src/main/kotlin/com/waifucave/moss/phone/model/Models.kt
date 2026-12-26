@@ -672,7 +672,8 @@ class CardAnswerException(val error: CardAnswerError) : Exception(error.name)
 
 /** An agent backend a person can start a session with (`agent.backends`, `userStartable` only). */
 data class AgentBackend(val id: String, val name: String, val canOrchestrate: Boolean = false,
-    /** Where a new session can go on from; null: it can't copy its conversation. */ val branches: BranchesFrom? = null)
+    /** Where a new session can go on from; null: it can't copy its conversation. */ val branches: BranchesFrom? = null,
+    /** It can hold a side chat beside a session. */ val sideChats: Boolean = false)
 
 /** A model a backend offers before any session exists (`BackendModelOption`). */
 data class ModelOption(

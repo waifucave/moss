@@ -13,6 +13,7 @@ import {
   IconBranch,
   IconPullRequest,
   IconChart,
+  IconAccountChevron,
   IconChevronDown,
   IconChevronRight,
   IconClose,
@@ -37,7 +38,7 @@ import {
   IconShield,
   IconSidebar,
 } from "./icons";
-import { AccountMenu, PlanRing } from "./AccountMenu";
+import { AccountMenu, PlanRing, planName } from "./AccountMenu";
 import { Recents, SideSwitch } from "./Recents";
 import { OutsideList } from "./OutsideList";
 import { SessionMenu } from "./SessionMenu";
@@ -229,7 +230,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
         <span className="cl-sidebar__end" data-empty={(!marked && fold === undefined && !session.prs?.length && !session.tree) || undefined}>
           {talks ? <span className="cl-sidebar__talks" role="img" aria-label={S.talks} title={S.talks}><IconTalks /></span> : offline
             ? <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>
-            : waitsFor !== undefined ? <span className="cl-sidebar__waits" role="img" aria-label={S.waitsForApp(waitsFor)} title={S.waitsForApp(waitsFor)}><IconWaits /></span>
+            : waitsFor !== undefined ? <span className="cl-sidebar__waits" role="img" aria-label={S.waitsForApp(waitsFor, session.waitsLocked)} title={S.waitsForApp(waitsFor, session.waitsLocked)}><IconWaits /></span>
             : <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} data-unread={unread || undefined} />}
         </span>
       </button>
@@ -410,6 +411,7 @@ export function Sidebar(props: SidebarProps) {
   const folded = new Set(foldedKept);
   const accountButton = useRef<HTMLButtonElement>(null);
   const [accountMenu, setAccountMenu] = useState(false);
+  const plan = planName(props.plan);
   const closeAccountMenu = useCallback(() => setAccountMenu(false), []);
   const fold = (id: string) => setFoldedKept((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const rowsFold = { isFolded: (id: string) => folded.has(under(id)), onFoldRow: (id: string) => fold(under(id)) };
@@ -582,8 +584,9 @@ export function Sidebar(props: SidebarProps) {
           </span>
           <span className="cl-sidebar__account-names">
             <Fade className="cl-sidebar__title">{props.account.name}</Fade>
-            {props.account.detail && <Fade className="cl-sidebar__account-detail">· {props.account.detail}</Fade>}
-            <IconChevronDown />
+            {plan !== undefined ? <span className="cl-sidebar__account-detail cl-sidebar__account-plan">· {plan}</span>
+              : props.account.detail && <Fade className="cl-sidebar__account-detail">· {props.account.detail}</Fade>}
+            <IconAccountChevron />
           </span>
         </button>
         {props.plan !== undefined && props.onOpenUsage !== undefined ? <PlanRing use={props.plan} onOpen={props.onOpenUsage} /> : (

@@ -35,6 +35,9 @@ export const LINK_FEATURE_APP_ACCESS = "app-access-1";
 /** The link feature an engine names when a card about a browser that can't be used, and the word that the person has stopped using an
  *  app, go where the conversation is too (`access.offer`, `access.word`). */
 export const LINK_FEATURE_BROWSER_CHOICE = "browser-choice-1";
+/** The link feature an engine names when a conversation that waits for another environment's screen to be unlocked shows and hears it where it is
+ *  (`access.lock`). */
+export const LINK_FEATURE_SCREEN_LOCK = "screen-lock-1";
 /** The section and the ids' prefix of the apps the person answered a card about (`opensky:<app id>`). */
 export const APP_ACCESS_SECTION = "opensky";
 export const APP_ACCESS_ID_PREFIX = "opensky:";

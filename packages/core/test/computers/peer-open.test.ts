@@ -122,7 +122,7 @@ describe("a command on another environment", () => {
     expect([r.isError, JSON.stringify(r.output).includes("PowerShell runs only on a Windows environment"), w.read.length, w.phone.shown.length]).toEqual([true, true, 0, 0]);
   });
 
-  test("only a session's call is opened, and not on Windows", () => {
+  test("only a session's call is opened, on every system", () => {
     const device = "desk0000000000000001";
     expect([
       peerOpenLevel({ kind: "peer", device, sessionId: "s_1" }, "automatic", "ask-risky", "macos"),
@@ -131,7 +131,7 @@ describe("a command on another environment", () => {
       peerOpenLevel({ kind: "peer", device }, "automatic", "automatic", "macos"),
       peerOpenLevel({ kind: "plugin", pluginId: "tarot" }, "automatic", "automatic", "macos"),
       peerOpenLevel({ kind: "peer", device, sessionId: "s_1" }, "automatic", "automatic", "windows"),
-    ]).toEqual(["ask-risky", undefined, undefined, undefined, undefined, undefined]);
+    ]).toEqual(["ask-risky", undefined, undefined, undefined, undefined, "automatic"]);
   });
 
   test("the reviewer is told there is no sandbox, the folder and the person's rules", () => {

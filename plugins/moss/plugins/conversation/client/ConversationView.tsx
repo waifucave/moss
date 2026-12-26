@@ -101,7 +101,7 @@ export interface ConversationViewProps extends ConversationActions {
   /** Agent sessions started from this one, by session id, from the sessions area (live status for the agent cards). */
   agentStatus?: Readonly<Record<string, AgentStatus>>;
   /** What goes on in the background, as counts: agents at work and commands still running. */
-  background?: { /** The calls that sent off those of its own agents that work now. */ atWork?: ReadonlySet<string>; /** Its task of many agents. */ many?: ManyAtWork; agents: number; commands: number; /** The app the person is using, which it waits for. */ app?: string };
+  background?: { /** The calls that sent off those of its own agents that work now. */ atWork?: ReadonlySet<string>; /** Its task of many agents. */ many?: ManyAtWork; agents: number; commands: number; /** The app the person is using, which it waits for; or, `locked`, the environment they have to unlock. */ app?: string; locked?: true };
   /** Where a new session can go on from: any finished reply, or the last one only. */
   branchFrom?: "answer" | "end";
   /** Opens the panel that lists them; none: the count is words alone. */
@@ -956,7 +956,7 @@ export function ConversationView(props: ConversationViewProps) {
             </div>
           )}
           {turn?.running !== true && !asks && props.background?.app !== undefined && (
-            <div className="cl-conv-working" data-phase="background"><span className="cl-conv-working__beside">{S.waitsForApp(props.background.app)}</span></div>
+            <div className="cl-conv-working" data-phase="background"><span className="cl-conv-working__beside">{S.waitsForApp(props.background.app, props.background.locked)}</span></div>
           )}
           {turn?.running !== true && beside !== undefined && (
             <div className="cl-conv-working" data-phase="background">{besideShown}</div>

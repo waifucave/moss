@@ -30,7 +30,7 @@ import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBun
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { DeviceLineTold } from "./sessions/device-line";
 import { replyFilesDepsFor } from "./sessions/reply-files-deps";
-import { harmlessHere } from "./approvals/harmless-command";
+import { type CommandShell, harmlessHere } from "./approvals/harmless-command";
 import { openEnv } from "./fence/open-env";
 import { judgesAt, openSandbox, opensAt } from "./fence/open-level";
 import { OPEN_SPAWNER } from "./fence/spawn";
@@ -58,6 +58,9 @@ import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, Fre
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
 import { ASIDE_TAKES, AsideQuestion, asideAnswer, SCREEN_CARD, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
+import { namesScreen, ScreenLock } from "./approvals/screen-lock";
+import { DisplayKeeper } from "./screen/display";
+import { startDisplayHelper } from "./screen/binary";
 import { OpenedLast } from "./plugin-host/opened-last";
 import { StartLine } from "./plugin-host/start-line";
 import { keptListings } from "./runtime-sdk/turn-loop/kept-listings";
@@ -4283,6 +4286,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     void host.deliver(session, { from: "notice", label: "App access", text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
   };
   const waitsForApp = (session: string, app: string | undefined): void => { daemonParts?.bots?.host.waitsForApp(session, app); };
+  const waitsForUnlock = (session: string, computer: string | undefined): void => { daemonParts?.bots?.host.waitsForApp(session, computer, true); };
   /** Linux: whether the desktop the person is signed in to is a Wayland one, where OpenSky has no mouse and keyboard. Read again when the
    *  list is, at most once a minute, as the desktop can start after the engine. */
   const desktop = { wayland: false, readAt: Number.NEGATIVE_INFINITY };
@@ -4315,7 +4319,21 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       pluginMcp?.screenEnded(session);
     } catch (err) { console.error(`[screen] ${session}'s turn couldn't be ended from the screen's Stop: ${err instanceof Error ? err.message : String(err)}`); }
   };
+  const accessComputer = (): string => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment";
+  /** The display on while an app or the screen here is used (screen/display.ts), and what happens where the screen is locked (approvals/screen-lock.ts). */
+  let guideWatched = false;
+  const display = new DisplayKeeper({
+    start: async (says) => {
+      // While macOS's permission window is open no copy of MOSS Screen may run (screen/host.ts): it would be asked to quit.
+      const host = process.platform === "darwin" ? daemonParts?.screen?.host : undefined;
+      if (host !== undefined && !guideWatched) { guideWatched = true; host.watchGuide((open) => { if (open) display.stop(); }); }
+      return host?.guiding === true ? undefined : startDisplayHelper(says);
+    },
+    unlocked: (session, really) => screenLock.unlocked(session, really), log: (line) => console.error(line),
+  });
+  const screenLock = new ScreenLock({ display, computer: accessComputer, tell: tellOfAccess, waits: waitsForUnlock });
   const appAccess = new AppAccess({
+    ready: (q, who) => screenLock.ready(q.id, who),
     acted: (q, who) => {
       const peer = who.there === undefined ? undefined : partsOfPeerSession(who.session), id = peer?.session ?? who.session;
       const side = daemonParts?.bots, view = side?.host.get(id);
@@ -4327,14 +4345,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (q.kind === "foreground") return screenUse.used(who.session, { session: id, kind, ...(who.bot === undefined ? {} : { bot: who.bot }), name });
     },
     // Its turn, the person's stop and its own end, here and of a conversation on another environment (app-access-link.ts).
-    ended: (session) => { atWork.ended(session); screenUse.ended(session); pluginMcp?.screenEnded(partsOfPeerSession(session)?.session ?? session); },
+    ended: (session) => { atWork.ended(session); display.ended(session); screenUse.ended(session); pluginMcp?.screenEnded(partsOfPeerSession(session)?.session ?? session); },
     screenBack: () => { for (const session of pluginMcp?.screenSessions() ?? []) pluginMcp?.screenEnded(session); },
-    store: fileAccessStore(mossHome), icons: appIcons, broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment",
+    store: fileAccessStore(mossHome), icons: appIcons, broker: () => daemonParts?.broker, computer: accessComputer,
     now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
     about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "Bots and agents can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),
     tell: (session, text) => tellOfAccess(session, text),
     changed: () => settingsListWire.settingsChanged(), log: (line) => console.error(line),
   });
+  /** Whose call it is, as the answers about apps know it; `undefined`: another environment's conversation that can't be asked. */
+  const accessWho = async (as: Caller, session: string): Promise<AccessAsker | undefined> => {
+    if (as.kind === "peer" && accessLink?.with(as.device) === true) return accessLink.asker(as.device, session);
+    const bot = as.kind === "session" ? as.bot : undefined, agent = accessAgentName(as, session);
+    return {
+      session, ...(bot === undefined ? {} : { bot }), ...(agent === undefined ? {} : { agent }),
+      waits: !(as.kind === "session" && (as.sessionKind === "bot" || as.sessionKind === "side-thread")),
+      ...(as.kind === "session" && as.sessionKind === "side-thread" ? { quiet: true as const } : {}),
+    };
+  };
   /** The person's own browser, connected through its extension (browser/own-browser.ts), once they ask for that. */
   const openskyPlugin = process.platform === "darwin" ? "moss/opensky" : "moss/opensky-browser";
   const ownBrowser = new OwnBrowser({
@@ -6057,9 +6085,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           if (connection !== undefined) ownBrowser.heard(connection, ask);
         },
         gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); atWork.gone(sessions); screenUse.gone(sessions); },
+        // The screen itself is looked at before it is asked about: the display is on, and the screen not locked, before the call begins.
+        before: async ({ as, session, input }) => {
+          if (!namesScreen((input as { code?: unknown } | undefined)?.code) || appAccess.refused(APP_ACCESS_FOREGROUND) || attachedPhone(session) !== undefined) return undefined;
+          const who = await accessWho(as, session);
+          return who === undefined ? undefined : screenLock.ready(APP_ACCESS_FOREGROUND, who);
+        },
         over: ({ as, session }) => {
           const key = as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session;
-          atWork.callOver(key); screenUse.callOver(key);
+          atWork.callOver(key);
+          display.callOver(key);
+          screenUse.callOver(key);
         },
         answer: async (question, { as, session, icon }) => {
           const aside = AsideQuestion.safeParse(question);
@@ -6080,18 +6116,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           if (as.kind === "peer" && accessLink?.with(as.device) === true) {
             const stopped = atWork.refusal(peerSession(as.device, session));
             if (stopped !== undefined) return { refused: stopped };
-            const there = await accessLink.asker(as.device, session);
+            const there = await accessWho(as, session);
             return there === undefined ? "cancel" : appAccess.ask(q.data, { ...there, icon: () => icon(q.data.id) });
           }
           // Attached to a phone, `js` runs here for its built-in browser alone: apps and the person's own browser are this environment's.
           const phone = attachedPhone(session);
           if (phone !== undefined) return { refused: phoneAccessLine(phone) };
-          const bot = as.kind === "session" ? as.bot : undefined;
-          const agent = accessAgentName(as, session);
-          return appAccess.ask(q.data, {
-            session, ...(bot === undefined ? {} : { bot }), ...(agent === undefined ? {} : { agent }), icon: () => icon(q.data.id),
-            waits: !(as.kind === "session" && (as.sessionKind === "bot" || as.sessionKind === "side-thread")),
-          });
+          return appAccess.ask(q.data, { ...(await accessWho(as, session))!, icon: () => icon(q.data.id) });
         },
       },
     });
@@ -6192,7 +6223,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // only switched off (its plugin disabled or not loading) keeps them, and has them back as it was.
           const letGo = e.type === "bot_removed" && e.reason !== "off";
           if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); accessLink?.botGone(e.id); }
-          if (e.type === "session_removed") { talks.sessionRemoved(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
+          if (e.type === "session_removed") { talks.sessionRemoved(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -6205,6 +6236,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           if (view.status !== "stopped" && view.status !== "failed") return;
           shellGrants?.forgetSession(view.id);
           appAccess.sessionEnded(view.id);
+          screenLock.sessionEnded(view.id);
           browserChoice.sessionEnded(view.id);
           accessLink?.sessionEnded(view.id);
           void pluginHost?.preview?.ended(view.id);
@@ -6448,7 +6480,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const winShellTools = (ctx: BotSessionContext) => winSpawner === undefined ? [] : windowsShellTools({
           spawner: winSpawner, caller: ctx.caller, kind: ctx.kind, cwd: () => ctx.paths.scratch,
           sandboxReady: () => sandboxLookOf(ctx),
+          open: openSession(ctx),
           sandbox: () => {
+            if (openSession(ctx)) return openSandbox();
             const ff = winFileFence(ctx);
             const floored = botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
             return floored;
@@ -6586,8 +6620,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // tool refuses every command otherwise, and a command no sandbox holds is never judged as contained.
           commandsSandboxed: winSpawner === undefined || winSpawner.available,
           open: openSession,
-          harmless: (ctx: BotSessionContext, command: string, cwd: string | undefined) =>
-            harmlessHere(command, { cwd, roots: [ctx.paths.scratch, ctx.paths.root], userHome: opts.parts?.userHome ?? homedir(), mossHome, os: hostOs(), reads: personReads }),
+          harmless: (ctx: BotSessionContext, command: string, cwd: string | undefined, shell: CommandShell) =>
+            harmlessHere(command, { shell, cwd, roots: [ctx.paths.scratch, ctx.paths.root], userHome: opts.parts?.userHome ?? homedir(), mossHome, os: hostOs(), reads: personReads }),
           // Windows (lane WS9): a read-only command of the fenced Bash runs with no card once the fence is set up, as the
           // runtime's own Bash does on macOS and Linux; asked at each call, so a fence removed meanwhile stops it.
           ...(winSpawner === undefined ? {} : { fencedReadOnlyCommands: () => winSpawner.available }),
@@ -7094,6 +7128,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     botKeys = undefined;
     stopMcpSettings?.();
     stopMcpSettings = undefined;
+    display.close();
     pluginMcp?.close();
     pluginMcp = undefined;
     const stdio = stdioMcp;
@@ -7613,7 +7648,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       blocking("parts: app access over the links", () => {
         accessLink?.close();
         accessLink = new AccessLink({
-          transport: links.transport, access: appAccess, choice: browserChoice, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, log: (line) => console.error(line),
+          transport: links.transport, access: appAccess, choice: browserChoice, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, waitsForUnlock, log: (line) => console.error(line),
           mayCall: (device) => { const d = links.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           features: (device) => links.transport.links().find((v) => v.peer === device && v.up)?.features,
           nameOf: (device) => daemonParts?.node?.registry.byDevice(device)?.name,
