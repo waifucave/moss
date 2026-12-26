@@ -39,6 +39,7 @@ import com.waifucave.moss.phone.ui.SearchTab
 import com.waifucave.moss.phone.ui.agentsByBot
 import com.waifucave.moss.phone.ui.around
 import com.waifucave.moss.phone.ui.foundPieces
+import com.waifucave.moss.phone.ui.libraryColumns
 import com.waifucave.moss.phone.ui.libraryParts
 import com.waifucave.moss.phone.ui.shownAgents
 import org.junit.Assert.assertEquals

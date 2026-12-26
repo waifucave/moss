@@ -257,6 +257,30 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(preview.waitForExistence(timeout: 15) || app.otherElements["QLPreviewControllerView"].exists)
     }
 
+    /// A film of the conversation fills the screen out of its place, plays, and goes back; in the library a picture does the same.
+    func testAFilmAndAPictureOpenOutOfTheirPlaceAndGoBack() {
+        let app = launch(["-scenario", "everything", "-open", "tansy"])
+        let film = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Film: Harbour.mp4'")).firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout: 30))
+        film.tap()
+        let close = app.buttons["zoom-close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["film-play"].waitForExistence(timeout: 30), "it is here and plays")
+        XCTAssertTrue(app.buttons["zoom-share"].waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(film.isHittable)
+        app.otherElements["phone-tabs"].buttons["Library"].tap()
+        let picture = app.buttons["library-Market.jpg"]
+        XCTAssertTrue(picture.waitForExistence(timeout: 10))
+        picture.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["film-play"].exists)
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(picture.exists)
+    }
+
     /// Every file of the person's: found by name, opened, and deleted after one question.
     func testTheLibraryFindsOpensAndDeletes() {
         let app = launch(["-scenario", "keptFiles"])

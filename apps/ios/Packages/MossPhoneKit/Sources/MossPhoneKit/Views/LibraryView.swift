@@ -65,6 +65,7 @@ struct LibraryView: View {
     @State private var sort = LibraryAsk.Sort.newest
     @State private var bots: [Bot] = []
     @State private var shown: URL?
+    @State private var zoom = FileZoom()
     @State private var lost: String?
     @FocusState private var typing: Bool
     @Environment(\.libraryWays) private var ways
@@ -115,7 +116,8 @@ struct LibraryView: View {
         .background(strip ? Color.clear : Color.cardsPage)
         .safeAreaBar(edge: .bottom, spacing: 0) { if strip { bar.padding(.trailing, 8).padding(.bottom, 16) } else { PhoneBar { bar.padding(.horizontal, 22).padding(.vertical, 8).frame(maxWidth: ReadingColumn.width) } } }
         .quickLookPreview($shown)
-        .modifier(AsksBeforeLarge(kept: model.kept))
+        .modifier(AsksBeforeLarge(kept: model.kept, here: zoom.shown == nil))
+        .zoomsFiles(zoom)
         .alert("Couldn’t open it", isPresented: Binding(get: { lost != nil }, set: { if !$0 { lost = nil } }), presenting: lost) { _ in Button("OK") {} } message: { Text($0) }
         .alert(model.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
             Button("Delete", role: .destructive) { Task { await model.delete(item) } }
@@ -184,6 +186,11 @@ struct LibraryView: View {
         let key = LibraryModel.key(item)
         if model.kept.coming[key] != nil { return model.stop(item) }
         guard !model.away(item) else { return }
+        // A picture or a film grows out of its place, also in the strip.
+        if let kind = kind(of: item) {
+            zoom.shown = ZoomedFile(id: item.id, name: item.name, film: kind == .film, preview: LibraryPreviews.had(item), kept: model.kept, key: key) { await model.open(item) }
+            return
+        }
         if let onFile { return onFile(item) }
         Task {
             if let url = await model.open(item) { shown = url }
@@ -191,6 +198,7 @@ struct LibraryView: View {
             else if model.kept.refused[key] == nil, !model.stopped(item) { lost = "It may have been moved, or your environment can’t be reached." }
         }
     }
+    private func kind(of item: LibraryItem) -> ZoomedFile.Kind? { item.kind == "video" ? .film : ZoomedFile.kind(item.name, picture: item.kind == "picture") }
     /// What can be done with one that is held: back to where it is from, and Delete for one the library keeps.
     @ViewBuilder private func more(_ item: LibraryItem) -> some View {
         if let id = item.session, let open = ways.session {
@@ -205,9 +213,9 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 2) {
                 let shape = RoundedRectangle(cornerRadius: strip ? 16 : 20, style: .continuous)
                 Color.clear.aspectRatio(1, contentMode: .fit)
-                    .overlay { Preview(item: item, client: client, sign: strip ? 28 : 34) }
+                    .overlay { Preview(item: item, client: client, sign: strip ? 28 : 34, plays: true) }
                     .overlay { if let coming { FetchRing(coming: coming).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.35)).environment(\.colorScheme, .dark) } }
-                    .clipShape(shape).cardRim(strip ? 16 : 20).padding(.bottom, 5)
+                    .clipShape(shape).cardRim(strip ? 16 : 20).zoomSource(item.id, radius: strip ? 16 : 20).padding(.bottom, 5)
                 Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 1)
                 Text(verbatim: away ? "\(item.on) is off" : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
             }
@@ -227,7 +235,7 @@ struct LibraryView: View {
                 Button { press(item) } label: {
                     HStack(spacing: strip ? 10 : 12) {
                         Color.clear.frame(width: 40, height: 40).overlay { Preview(item: item, client: client, sign: 22) }
-                            .clipShape(.rect(cornerRadius: 11, style: .continuous))
+                            .clipShape(.rect(cornerRadius: 11, style: .continuous)).zoomSource(item.id, radius: 11)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: FileSign.short(item.name)).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 1)
                             Text(verbatim: line(item)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
@@ -259,10 +267,12 @@ struct LibraryView: View {
         let item: LibraryItem
         let client: any EngineClient
         let sign: CGFloat
+        /// On a film's picture the sign that it plays.
+        var plays = false
         @State private var image: UIImage?
         var body: some View {
             ZStack {
-                if let image { Image(uiImage: image).resizable().scaledToFill() }
+                if let image { Image(uiImage: image).resizable().scaledToFill().overlay { if plays, item.kind == "video" { PlaySign(side: 36) } } }
                 else { Theme.fileGround; MossGlyph(AttachmentSymbol.forName(item.name), size: sign).foregroundStyle(Theme.fileInk) }
             }
             .task(id: item.id) { image = await LibraryPreviews.of(item, client: client) }
@@ -270,20 +280,22 @@ struct LibraryView: View {
     }
 }
 
-/// A picture's small preview: of the picture itself when it is on this device, else the one its environment makes. Each once while the app runs.
+/// A picture's small preview, or a still of a film: of the picture itself when it is on this device, else the one its environment makes. Each once while the app runs.
 @MainActor enum LibraryPreviews {
-    private static let had = NSCache<NSString, UIImage>()
+    private static let kept = NSCache<NSString, UIImage>()
+    /// The one that stands in the list already.
+    static func had(_ item: LibraryItem) -> UIImage? { kept.object(forKey: item.id as NSString) }
     static func of(_ item: LibraryItem, client: any EngineClient) async -> UIImage? {
-        guard item.kind == "picture" else { return nil }
-        if let image = had.object(forKey: item.id as NSString) { return image }
+        guard item.kind == "picture" || item.kind == "video" else { return nil }
+        if let image = had(item) { return image }
         guard let data = await bytes(item, client), let whole = UIImage(data: data), whole.size.width > 0, whole.size.height > 0 else { return nil }
         let by = min(1, 400 / min(whole.size.width, whole.size.height))
         guard let small = await whole.byPreparingThumbnail(ofSize: CGSize(width: whole.size.width * by, height: whole.size.height * by)) else { return nil }
-        had.setObject(small, forKey: item.id as NSString)
+        kept.setObject(small, forKey: item.id as NSString)
         return small
     }
     private static func bytes(_ item: LibraryItem, _ client: any EngineClient) async -> Data? {
-        if let here = FetchedFiles.at(LibraryModel.key(item)) { return try? Data(contentsOf: here) }
+        if item.kind == "picture", let here = FetchedFiles.at(LibraryModel.key(item)) { return try? Data(contentsOf: here) }
         return item.off ? nil : try? await client.libraryPreview(item.id)
     }
 }
