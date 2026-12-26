@@ -913,15 +913,6 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .side__files { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 12px; }
 .side__files > .side__list { padding-bottom: 0; overflow: visible; }
 .side__files h3 { margin: 0; padding: 12px 8px 4px 20px; color: var(--muted); font-size: 13px; font-weight: 500; }
-.side__files [data-bot-home] { padding: 0 8px 0 12px; }
-.side__files [data-bot-home] header { display: flex; align-items: baseline; }
-.side__files [data-bot-home] h3 { flex: 1; min-width: 0; padding-left: 8px; overflow-wrap: anywhere; }
-.side__files [data-bot-home] header button { padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 13px; }
-.side__files [data-bot-home] > button { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 14px; background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; }
-.side__files [data-bot-home] > button > svg { flex: none; width: 20px; height: 20px; margin-inline: 8px; color: var(--muted); }
-.side__files [data-bot-home] button:hover { background: var(--hover); }
-.side__files [data-bot-home] > p { margin: 0; padding: 4px 8px; color: var(--muted); font-size: 14px; }
-.side__files [data-bot-home] > pre { margin: 0; padding: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 /* The sign of a site everybody knows, in the place of its bare address (knownSites.ts). */
 .bubble__link, .bubble__link:hover { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .site-mark { display: inline-block; width: 1.06em; height: 1.06em; margin-right: 0.3em; vertical-align: -0.17em; background: currentColor; mask: var(--site) center / contain no-repeat; }

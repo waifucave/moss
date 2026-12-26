@@ -104,7 +104,7 @@ A row to swipe, 8 apart; no arrows, no count (a mouse pulls it). Each photo is a
 
 ## Files in the Mac's top bar (the owner's word, 2026-12-24)
 
-A file that is pressed (in a reply, a photo, the right sidebar's Library, the bot's folder) opens as a tab in the top bar and fills the page. Only files stand in the bar, no bot and no chat: they are simple file viewers. The chat is there again when a bot is chosen, on Escape, on a press on the tab in front, or when the last file is closed. The files are the window's: they stay while bots are switched. A file that is open already comes to the front instead of opening twice.
+A file that is pressed (in a reply, a photo, the right sidebar's Library) opens as a tab in the top bar and fills the page. Only files stand in the bar, no bot and no chat: they are simple file viewers. The chat is there again when a bot is chosen, on Escape, on a press on the tab in front, or when the last file is closed. The files are the window's: they stay while bots are switched. A file that is open already comes to the front instead of opening twice.
 
 | | |
 |---|---|
@@ -215,7 +215,7 @@ A dot when something waits or is new, never a number. It stands at the bell's up
 
 ## Dragging a file (Mac, the owner's word, 2026-12-24)
 
-From a message, a tab in the bar, the right strip or a bot's folder:
+From a message, a tab in the bar, or the right strip:
 
 | Let go of over | What happens |
 |---|---|
@@ -363,7 +363,7 @@ Every file that was sent, by any bot, no longer the open bot's alone ("library a
 | Narrowed | blocks alone, so that names can be read; Pictures alone all as a grid; "Nothing found." |
 | A press | iPhone and iPad: the system's preview (in the iPad's sidebar, there); Mac: a tab in the top bar, written to the bot that sent it |
 
-What the Library is (the owner's earlier words, by the controlling session's notes): one on the main environment, only what is sent, by a bot, a session or the person; kept until deleted; the other devices download on demand. To build: that library (today the page reads the bots' conversations, their files alone); what the person sent; its space and deleting, which have no place here yet; very large files. **Taken out:** the bot's own folder ("Luna's folder"), which stood under it on the Mac: it has no place now, open for the owner.
+What the Library is (the owner's earlier words, by the controlling session's notes): one on the main environment, only what is sent, by a bot, a session or the person; kept until deleted; the other devices download on demand. To build: that library (today the page reads the bots' conversations, their files alone); what the person sent; its space and deleting, which have no place here yet; very large files. **Taken out, the owner's word of 2026-12-26 ("No just library"):** the bot's own folder ("Luna's folder", with its notes and working files). The app shows it nowhere, on any device: not in the Library, its filter or the side panel.
 
 ## Settings (all devices, the owner's word, 2026-12-26)
 

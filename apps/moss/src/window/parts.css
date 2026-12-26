@@ -271,9 +271,6 @@
 .window:has(> .bot-tabs[data-full]) > :is(.middle, .cl-panel-resizer) { display: none; }
 .bot-tabs[data-full] { border-left-color: transparent; }
 
-.panel-files [data-bot-home] header { display: flex; align-items: center; gap: 8px; }
-.panel-files [data-bot-home] h3 { flex: 1; min-width: 0; }
-.panel-files [data-bot-home] pre { max-height: none; user-select: text; }
 
 /* The bot's five basic parts stand between its bubbles, on the conversation's own ground, from the bubbles' left edge. */
 .basic-reply { max-width: 100%; margin: 0; overflow-wrap: anywhere; font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
