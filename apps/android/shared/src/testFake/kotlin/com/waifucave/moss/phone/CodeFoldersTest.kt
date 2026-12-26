@@ -28,6 +28,15 @@ class CodeFoldersTest {
         assertEquals(mapOf(0 to 1L..3L, 3 to 5L..9L), com.waifucave.moss.phone.ui.patchGaps(lines))
     }
 
+    @Test fun startingBesideASessionWithoutAFolderClearsTheWorktree() = runBlocking {
+        val client = FakeEngineClient()
+        val model = NewSessionModel(client, "Studio")
+        model.load()
+        model.chooseFolder("home/Studio/Garden", Worktree())
+        model.beside(client.sessions().first().copy(root = null, computer = "Studio", chat = false))
+        assertNull(model.worktree)
+    }
+
     @Test fun privateChatsStayOnTheLinkedEnvironmentAndCloseThere() = runBlocking {
         val client = FakeEngineClient()
         val model = NewSessionModel(client, "Studio")

@@ -54,10 +54,10 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     var cloning by mutableStateOf<String?>(null)
     var worktree by mutableStateOf<Worktree?>(null)
         private set
-    fun chooseFolder(root: String, tree: Worktree? = null) {
+    fun chooseFolder(root: String?, tree: Worktree? = null) {
         typedFolder = ""
         pickedFolder = root
-        worktree = tree
+        worktree = tree.takeUnless { root.isNullOrBlank() }
     }
     fun typeFolder(path: String) { worktree = null; typedFolder = path }
 
