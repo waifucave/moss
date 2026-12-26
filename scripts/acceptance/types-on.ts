@@ -14,8 +14,10 @@ export function typesOn(cdp: Cdp): { stop(): Promise<string> } {
   const page = cdp.mainPage();
   if (page === undefined) throw new Error("the window has no page to type in");
   let typed = "", over = false;
-  const key = async (n: number) => {
+  const key = async (n: number, pressed = n % 5 === 0) => {
     const k = String(n % 10);
+    // Most as the emoji panel and dictation put it in, one in five as a key.
+    if (!pressed) { await cdp.send("Input.insertText", { text: k }, page); typed += k; await sleep(80); return; }
     for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: k, code: `Digit${k}`, windowsVirtualKeyCode: 48 + (n % 10), ...(type === "keyDown" ? { text: k, unmodifiedText: k } : {}) }, page);
     typed += k;
     await sleep(80);
@@ -31,7 +33,7 @@ export function typesOn(cdp: Cdp): { stop(): Promise<string> } {
       }
       if (n % 10 === 7) {
         // Each counts, and once: a letter and Backspace; to the left and to the right again.
-        await key(8);
+        await key(8, true);
         typed = typed.slice(0, -1);
         for (const [k, code] of [["Backspace", 8], ["ArrowLeft", 37], ["ArrowRight", 39]] as const) {
           for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }, page);

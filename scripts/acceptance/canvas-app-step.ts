@@ -281,13 +281,14 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
       if (typeof h === "number") tallest = Math.max(tallest, h);
     }
   })();
-  // The new page draws its box slowly, whenever words come from the old one: what is typed just then was lost, on a fast machine now and then only.
+  // The new page draws its box slowly whenever words come from the old one, slower than one letter follows the other: so the next always falls into the very
+  // moment in which what was typed was lost, which on a fast machine happened now and then only.
   let slowed = false;
   const slow = (async () => {
     for (; !over && !slowed; await sleep(20)) for (const d of await s.cdp.documents().catch(() => [])) {
       if (d.session === old) continue;
       slowed ||= await s.cdp.evaluate(d.session, `(() => { if (globalThis.__mossLeaving !== undefined || document.querySelector(${JSON.stringify(field)}) === null) return false;
-        document.addEventListener("input", (e) => { if (!e.isTrusted) for (const t = performance.now(); performance.now() - t < 60;); }, true); return true; })()`).catch(() => false) === true;
+        document.addEventListener("input", (e) => { if (!e.isTrusted) for (const t = performance.now(); performance.now() - t < 150;); }, true); return true; })()`).catch(() => false) === true;
     }
   })();
   await sleep(800);
