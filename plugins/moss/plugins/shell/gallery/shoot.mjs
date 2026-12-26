@@ -845,6 +845,38 @@ async function openGallery(only, capture = "windows", from = browser) {
 }
 
 const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
+
+// PROBE, not for joining: the small window's bar, many readings, each in a page and a drawing process of its own, as the pass at the end reads it.
+{
+  const drawing = { args: ["--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=gl-egl", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
+  const tally = {}, t0 = Date.now(), kinds = ["as the check reads it", "as the check reads it", "as the check reads it", "a bar that lets 2 in 100 through"], ids = ["screen/small-window-place", "screen/small-window-place", "screen/small-window"];
+  let n = 0;
+  const reader = async () => {
+    while (Date.now() - t0 < 8 * 60_000) {
+      const k = n++, how = kinds[k % 4], id = ids[Math.floor(k / 4) % 3], theme = Math.floor(k / 12) % 3 === 2 ? "dark" : "light", key = `${theme} ${id}, ${how}`;
+      tally[key] ??= {};
+      const graphics = await chromium.launch(drawing);
+      try {
+        const real = await openGallery(id, "windows", graphics);
+        await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
+        await real.addStyleTag({ content: ".cl-window__bar *, .cl-over-waits, .cl-over-waits * { visibility: hidden !important; }" });
+        await real.addStyleTag({ content: '[data-story^="screen/small-window"] .g-frame__controls { visibility: hidden !important; } [data-story^="screen/small-window"] :is(.g-frame, .g-desk__small, .cl-window, .cl-window__bar) { border-radius: 0 !important; }' });
+        if (how.startsWith("a bar")) await real.addStyleTag({ content: ".cl-window__bar { background: color-mix(in srgb, var(--moss-color-surface) 98%, transparent) !important; }" });
+        await real.setViewportSize({ width: 1600, height: 360 });
+        await real.emulateMedia({ colorScheme: theme });
+        await real.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        const r = await checkBarBacking(real, id, undefined, how.startsWith("a bar") ? 255 : BAR_PLAIN);
+        tally[key][r.worst] = (tally[key][r.worst] ?? 0) + 1;
+        if (r.worst > 0) console.log(`PROBE ${key}: ${r.worst} of 255 at ${r.most}; ${r.at}`);
+      } catch (e) { tally[key].error = (tally[key].error ?? 0) + 1; console.log(`PROBE ${key}: ${String(e.message).split("\n")[0]}`); }
+      await graphics.close();
+    }
+  };
+  await Promise.all([reader(), reader()]);
+  console.log(`PROBE result: ${JSON.stringify(tally)}`);
+  await browser.close();
+  process.exit(0);
+}
 try {
   await chromePictures(browser, site, out, shard);
 } catch (error) {
