@@ -11,6 +11,7 @@ export const CATALOG_TOKENS = [
   "color.accent.contrast",
   "color.accent.fill",
   "color.accent.text",
+  "color.attention",
   "color.attention.text",
   "color.control",
   "color.danger",

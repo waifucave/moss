@@ -318,6 +318,15 @@ describe("the sidebar across a reload of the window's document (a plugin with it
     expect(screen.queryByText("The panels as plugins")).toBeNull();
   });
 
+  test("the actions scroll with the list, so a long one has the whole height; the first row and the person's stay", () => {
+    setup();
+    const scroller = document.querySelector(".cl-sidebar__scroll")!;
+    expect(scroller.contains(screen.getByRole("button", { name: "New session" }))).toBe(true);
+    expect(scroller.contains(document.querySelector(".cl-sidebar__projects"))).toBe(true);
+    expect(scroller.contains(document.querySelector(".cl-sidebar__top"))).toBe(false);
+    expect(scroller.contains(document.querySelector(".cl-sidebar__footer"))).toBe(false);
+  });
+
   test("the scroll position is written after a scroll and put back in a document loaded again", async () => {
     sessionStorage.clear();
     // happy-dom lays nothing out: the list is 2000 tall in a 500 window.

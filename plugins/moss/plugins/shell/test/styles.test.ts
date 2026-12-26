@@ -218,7 +218,7 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tabs", "align-self")).toBe("stretch");
     expect(decl(".cl-tabs", "align-items")).toBe("center");
     expect(decl(".cl-tab", "flex")).toBe("0 1 180px");
-    expect([decl(".cl-window .cl-tab", "flex"), decl(".cl-window .cl-tab", "max-width")]).toEqual(["0 1 auto", "225px"]);
+    expect([decl(".cl-window .cl-tab", "flex"), decl(".cl-window .cl-tab", "max-width")]).toEqual(["0 1 auto", "360px"]);
     expect(decl(".cl-tab", "min-width")).toBe("120px");
     expect(decl(".cl-tab", "max-width")).toBe("180px");
     expect(decl(".cl-tabs__scroll", "overflow-x")).toBe("auto");

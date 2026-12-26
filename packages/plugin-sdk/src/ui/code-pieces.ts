@@ -27,6 +27,7 @@ const FAMILY: Record<string, string> = {
   // (Windows' own shells: a command, what it is given, quotes, options and `$names` stand the same way in them.)
   powershell: "shell", pwsh: "shell", ps1: "shell", cmd: "shell", bat: "shell", batch: "shell",
   sql: "sql", json: "data", jsonc: "data", yaml: "data", yml: "data", toml: "data",
+  markdown: "markdown", md: "markdown", mdx: "markdown",
 };
 const HASH_COMMENTS = new Set(["python", "ruby", "data"]);
 
@@ -54,6 +55,7 @@ export function pieces(code: string, language: string | undefined): { text: stri
   const family = language === undefined ? undefined : FAMILY[language.toLowerCase()];
   if (family === undefined || code.length > MAX_COLOURED) return undefined;
   if (family === "shell") return shellPieces(code);
+  if (family === "markdown") return markdownPieces(code);
   const out: { text: string; is?: Piece }[] = [];
   let last = 0;
   for (const m of code.matchAll(expression(family))) {
@@ -61,6 +63,24 @@ export function pieces(code: string, language: string | undefined): { text: stri
     if (is === undefined || m[0] === "") continue;
     if (m.index > last) out.push({ text: code.slice(last, m.index) });
     out.push({ text: m[0], is });
+    last = m.index + m[0].length;
+  }
+  if (last < code.length) out.push({ text: code.slice(last) });
+  return out;
+}
+
+/** A heading's line (`call`), the sign a list's line begins with (`keyword`), code within a line or between fences and an address (`string`). Everything else is words. */
+const MARKDOWN = /(?<string>^ {0,3}(?<fence>`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^ {0,3}\k<fence>[ \t]*$|$(?![\s\S])))?|(?<tick>`+)(?!`)[^\n]*?[^`\n]\k<tick>(?!`)|<https?:[^>\s]+>|(?<=\]\()[^)\s]+)|(?<call>^ {0,3}#{1,6}[ \t][^\n]*)|(?<keyword>^[ \t]*(?:[-*+]|\d{1,9}[.)])(?=[ \t]))/gm;
+
+function markdownPieces(code: string): { text: string; is?: Piece }[] {
+  const out: { text: string; is?: Piece }[] = [];
+  let last = 0;
+  for (const m of code.matchAll(MARKDOWN)) {
+    const { string, call } = m.groups!;
+    // A list's own room before its sign stays plain.
+    const room = string === undefined && call === undefined ? /^[ \t]*/.exec(m[0])![0].length : 0;
+    if (m.index + room > last) out.push({ text: code.slice(last, m.index + room) });
+    out.push({ text: m[0].slice(room), is: string !== undefined ? "string" : call !== undefined ? "call" : "keyword" });
     last = m.index + m[0].length;
   }
   if (last < code.length) out.push({ text: code.slice(last) });
