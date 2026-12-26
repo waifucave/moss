@@ -6,11 +6,11 @@
 // installs nothing; a press while an agent works says what it waits for and cuts nothing off; when the agent is through, the app tells the
 // engine it leaves for the update, the engine goes, and the app gets to the install. What it does NOT prove: the install and the new app opening.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { formatUpdateInfo } from "../release/lib";
 import { feedInfo } from "../try/feed-make";
-import { makeKey, signFile } from "../try/test-feed-key";
+import { generateFeedKey, signFeed } from "../../packages/update-feed/src/index";
 import type { Cdp } from "./cdp";
 import { FEED_SEAM_MARKER, serveFeed } from "./feed-update-step";
 
@@ -38,16 +38,17 @@ export interface UpdateRowCtx {
 
 /** The feed's folder: one small file for each system, its update file under both channels' names, signed. Returns the public key. */
 export function writeFeed(folder: string): { dir: string; key: string } {
-  const dir = join(folder, "feed"), keys = join(folder, "key");
+  const dir = join(folder, "feed");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const { publicKey } = makeKey(keys);
+  // The run's own pair, never in a file.
+  const { privateKey, publicKey } = generateFeedKey();
   for (const [os, name] of Object.entries(DOWNLOADS)) {
     const bytes = new TextEncoder().encode(`${name}: not a program, the acceptance's own\n`.repeat(200));
     writeFileSync(join(dir, name), bytes);
     for (const channel of ["latest", "beta"]) {
-      const file = join(dir, `${channel}${os}.yml`);
-      writeFileSync(file, formatUpdateInfo(feedInfo(VERSION, name, new Uint8Array(readFileSync(join(dir, name))))));
-      signFile(keys, file);
+      const file = `${channel}${os}.yml`, text = formatUpdateInfo(feedInfo(VERSION, name, bytes));
+      writeFileSync(join(dir, file), text);
+      writeFileSync(join(dir, `${file}.sig`), signFeed(file, new TextEncoder().encode(text), privateKey));
     }
   }
   return { dir, key: publicKey };
