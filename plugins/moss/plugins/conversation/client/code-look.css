@@ -960,7 +960,6 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
   border: 0.5px solid var(--cl-code-line);
   border-radius: var(--moss-radius-medium);
-  background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }
 
 .cl-conv__column .cl-conv-code__bar {
@@ -1026,7 +1025,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   width: 26px;
   height: 24px;
   padding: 0;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text);
 }
 
 .cl-conv__column .cl-conv-code[data-line] .cl-conv-icon {
@@ -1059,6 +1058,11 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   to { transform: rotate(1turn); }
 }
 
+/* On white both stand on the page itself, with their rim alone. */
+.cl-conv__column :is(.cl-conv-code, .cl-conv-shell__under) {
+  background: light-dark(var(--moss-color-surface), color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface)));
+}
+
 /* What its terminal says last, close under the block, as wide and with the same rim, with the way there at its corner. */
 .cl-conv-shell__under {
   display: flex;
@@ -1068,7 +1072,6 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   padding: 3.5px 7.5px 3.5px 16.5px;
   border: 0.5px solid var(--cl-code-line);
   border-radius: var(--moss-radius-medium);
-  background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }
 
 .cl-conv-shell__lines {
@@ -1083,7 +1086,7 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
   max-height: calc(8 * 19px);
   margin: 0;
   overflow: hidden;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text-muted);
   font-family: var(--moss-font-mono);
   font-size: var(--moss-font-size-code);
   line-height: 19px;
@@ -1100,7 +1103,8 @@ button.cl-conv-working__beside[aria-expanded="true"] > span {
 .cl-conv-shell__screen [data-style="success"] { color: var(--moss-color-success); }
 .cl-conv-shell__screen [data-style="prompt"] { color: var(--moss-color-accent-text); }
 .cl-conv-shell__screen [data-style="dim"] { color: var(--moss-color-text-muted); }
-.cl-conv-shell__screen [data-style="bold"] { color: var(--moss-color-text); font-weight: var(--moss-font-weight-semibold); }
+.cl-conv-shell__screen [data-style="magenta"] { color: var(--moss-plugin-moss-code-keyword); }
+.cl-conv-shell__screen [data-style="bold"] { font-weight: var(--moss-font-weight-semibold); }
 .cl-conv-shell__screen [data-style="link"] { text-decoration: underline; }
 
 .cl-conv-shell__end {
