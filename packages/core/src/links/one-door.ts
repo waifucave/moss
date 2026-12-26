@@ -149,8 +149,6 @@ export class OneDoor {
     let keeper = lives.of === "library" ? this.o.library?.() : typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === (this.o.environment?.(id) ?? id).toLowerCase())
       : lives.of === "routine" ? await this.#routineAt(there, id) : lives.of === "project" ? await this.#projectAt(there, id) : lives.bot === true ? there.botAt?.(id) : await this.#sessionAt(there, id);
     if (typeof id === "string" && this.o.where?.[method] !== undefined) keeper = this.o.where[method]!(id, keeper);
-    // (A bot's conversation, for a call that is about either kind.)
-    if (keeper === undefined && lives.chats === true && typeof id === "string") keeper = there.botAt?.(id);
     if (keeper === undefined) return here();
     let shown: unknown;
     const what = lives.once === true ? JSON.stringify([keeper, method, params, caller.device ?? null, more]) : undefined, once = what === undefined ? undefined : this.#once(what);
@@ -239,3 +237,7 @@ export const asked = (method: string, params: unknown, caller: User, { by, named
     ...(by === undefined ? {} : { startedBy: by }), ...(named === undefined ? {} : { named }), ...(window === undefined ? {} : { window }), ...(pages === undefined ? {} : { pages }),
   };
 };
+
+/** A page in a bot's conversation is open where the bot runs (`where`, for the two calls a page's place makes). */
+export const pagesWhere = (there: () => Pick<There, "botAt"> | undefined): Record<string, (id: string, keeper: string | undefined) => string | undefined> =>
+  Object.fromEntries(["mcpApp.open", "mcpApp.request"].map((m) => [m, (id: string, keeper: string | undefined) => keeper ?? there()?.botAt?.(id)]));

@@ -252,7 +252,7 @@ import { DeviceKey } from "./identity/device-key";
 import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./contracts/secret-store";
 import { createHash as createDeviceHash } from "node:crypto";
 import { startKeySync, type DeviceLinks } from "./links/node";
-import { OneDoor } from "./links/one-door";
+import { OneDoor, pagesWhere } from "./links/one-door";
 import { SESSIONS_CALLS } from "./agents/bridge/sessions";
 import { ROUTINES_CALLS } from "./agents/bridge/routines";
 import type { SessionTurn } from "./agents/manager";
@@ -310,7 +310,7 @@ import { KeptPages, secretParts } from "./mcp-apps/kept";
 import type { UiResourceContent } from "./mcp-apps/resource";
 import { loggedCall } from "./agents/page-again";
 import { mcpAppMethods } from "./mcp-apps/methods";
-import { botCall, type PageCall } from "./mcp-apps/again";
+import { botPageAgain, type PageCall } from "./mcp-apps/again";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { AllowanceWait, withAllowanceWait } from "./allowance-wait";
 import { compactionPolicyFor } from "./sessions/compaction";
@@ -2984,8 +2984,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     again: async (sid, callId, kept) => {
       const host = daemonParts?.bots?.host;
       if (host?.get(sid)?.kind === "bot") {
-        const call = kept === undefined ? await botCall({ length: () => host.length(sid), read: (from, to) => host.history(sid, { afterSeq: from - 1, limit: to - from }) }, callId) : { ...kept, result: kept.result as PageResult };
-        return call === undefined ? undefined : botPagesAgain.get(sid)?.(callId, call);
+        return botPageAgain(host, botPagesAgain, sid, callId, kept as PageCall | undefined);
       }
       const reach = agentReach, facts = daemonParts?.agents?.manager.pageFacts(sid);
       if (reach === undefined || facts === undefined) return undefined;
@@ -4975,7 +4974,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const movesThere = movedThere(moving);
   // (What the environment that shows a page or a screen can't see: how the phone is linked to this one.)
   const viewersLink = (caller: { device?: string }) => (daemonLinks?.links?.transport.links().some((l) => l.up && l.peer === caller.device && l.path === "relay") === true ? { relayed: true } : {});
-  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done, [SESSIONS_METHODS.sessionInterrupt.name]: ({ params, answer }) => { atWork.stopped(String(params["id"]), true); return answer; } }, where: { ...movesThere.where, [SESSIONS_METHODS.sessionInterrupt.name]: (id, keeper) => keeper ?? atWork.where(id) },
+  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done, [SESSIONS_METHODS.sessionInterrupt.name]: ({ params, answer }) => { atWork.stopped(String(params["id"]), true); return answer; } }, where: { ...movesThere.where, [SESSIONS_METHODS.sessionInterrupt.name]: (id, keeper) => keeper ?? atWork.where(id), ...pagesWhere(() => daemonParts?.there) },
     failed: { [SESSIONS_METHODS.sessionInterrupt.name]: ({ params }) => atWork.stopped(String(params["id"]), false) }, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }), [BROWSER_METHODS.browserStream.name]: viewersLink, [SCREEN_METHODS.screenWatch.name]: viewersLink }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({

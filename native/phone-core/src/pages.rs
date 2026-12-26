@@ -5,6 +5,9 @@ use serde_json::{json, Value};
 use crate::engine::Caller;
 use crate::error::CoreError;
 
+/// Named in `protocol.hello`'s features: this app draws connectors' pages (`packages/core/src/ipc/moss.ts`).
+pub(crate) const PAGES_FEATURE: &str = "mcp-pages";
+
 /// The engine's own bounds (`packages/protocol/src/app.ts`).
 const MESSAGE_MAX: usize = 1_000_000;
 const HEIGHT_MAX: u64 = 1_200;
@@ -22,6 +25,8 @@ pub struct OpenPage {
     pub html: String,
     pub csp: String,
     pub max_height: u32,
+    /// Whose page it is: its connector's name; empty from an older engine.
+    pub from: String,
 }
 
 /// What goes back into the page, in order, each as JSON; its height, and an address to open for the person.
@@ -57,7 +62,8 @@ pub async fn open(c: &impl Caller, session: &str, call: &str) -> Result<OpenPage
         return Err(CoreError::refused("that page can't be shown"));
     }
     let max = r.get("maxHeight").and_then(Value::as_u64).unwrap_or(HEIGHT_MAX).clamp(1, HEIGHT_MAX);
-    Ok(OpenPage { html, csp, max_height: max as u32 })
+    let from = short(&r, "from", 255).map(|f| crate::visible::sealed_escape(&f, true)).unwrap_or_default();
+    Ok(OpenPage { html, csp, max_height: max as u32, from })
 }
 
 pub async fn message(c: &impl Caller, session: &str, call: &str, message: &str, pressed: bool) -> Result<PageReply, CoreError> {

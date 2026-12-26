@@ -270,6 +270,8 @@ export const McpAppOpen = z.strictObject({
   /** The ways the page says it can be shown; it is in no other. Absent: it didn't say it here (it may as it starts). */
   modes: z.array(z.enum(["inline", "fullscreen", "pip"])).max(3).optional(),
   maxHeight: z.number().int().positive().max(MCP_APP_HEIGHT_MAX),
+  /** Whose page it is: its connector's name (absent from an older MOSS). */
+  from: utf16(255, 1).optional(),
 });
 export type McpAppOpen = z.infer<typeof McpAppOpen>;
 export const McpAppReply = z.strictObject({

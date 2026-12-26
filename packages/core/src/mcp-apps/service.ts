@@ -206,7 +206,7 @@ export class McpAppsService {
     const kept = await this.#keep(sessionId, callId, b);
     b.bridge ??= new AppBridge(this.#hostFor(sessionId, callId, b, tool, kept));
     b.opens++;
-    return { csp: uiCspHeader(page.csp), html: page.html, ...(page.prefersBorder !== undefined ? { prefersBorder: page.prefersBorder } : {}), ...(page.modes === undefined ? {} : { modes: page.modes }), maxHeight: MCP_APP_HEIGHT_MAX };
+    return { from: site.server.slice(0, 255), csp: uiCspHeader(page.csp), html: page.html, ...(page.prefersBorder !== undefined ? { prefersBorder: page.prefersBorder } : {}), ...(page.modes === undefined ? {} : { modes: page.modes }), maxHeight: MCP_APP_HEIGHT_MAX };
   }
 
   /** `mcpApp.request`: one message from the page's frame. */

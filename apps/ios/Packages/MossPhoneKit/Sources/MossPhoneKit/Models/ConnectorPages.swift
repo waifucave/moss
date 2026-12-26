@@ -12,7 +12,9 @@ public struct ConnectorPage: Sendable {
     public var html: String
     public var csp: String
     public var maxHeight: CGFloat
-    public init(html: String, csp: String, maxHeight: CGFloat) { self.html = html; self.csp = csp; self.maxHeight = maxHeight }
+    /// Whose page it is, as the engine says; empty from an older one.
+    public var from: String
+    public init(html: String, csp: String, maxHeight: CGFloat, from: String = "") { self.html = html; self.csp = csp; self.maxHeight = maxHeight; self.from = from }
 }
 
 /// What the engine answers one message of a page: what goes back into it (JSON, in order), its height, an address to open.

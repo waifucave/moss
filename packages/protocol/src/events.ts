@@ -204,8 +204,8 @@ export type ReplyFile = z.infer<typeof ReplyFile>;
 
 /** A connector's page (MCP Apps) a bot attached to its own message with `MessagePerson`'s `page`: the tool call it was drawn for, and the
  *  connector's name, for whoever can't show it (an older app, no network, the connector gone) to say whose it was. `text` stands on its own;
- *  the page itself, its input and result are read by `(session, callId)` as a coding session's is (`mcp-apps/`). */
-export const MessagePage = z.object({ callId: utf16(256, 1), from: utf16(255, 1) }).strict();
+ *  (Not strict: a newer MOSS may say more of it, and its message stands here all the same.) The page itself, its input and result are read by `(session, callId)` as a coding session's is (`mcp-apps/`). */
+export const MessagePage = z.object({ callId: utf16(256, 1), from: utf16(255, 1) });
 export type MessagePage = z.infer<typeof MessagePage>;
 
 /** A reply of the assistant. `files`: the pictures its Markdown images name (pictures only; a Markdown link to a

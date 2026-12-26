@@ -67,6 +67,11 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 1200
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
           }
         },
         "required": [

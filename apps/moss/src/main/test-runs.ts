@@ -237,6 +237,8 @@ export interface Scene {
   /** A real press (the window's own input events, as a person's click) on this element once `run` has run, then `after` runs: a page that only a person's own press may act on. */
   press?: string;
   after?: string;
+  /** A person's press on this element inside the connector's page that stands in the conversation, and what the page says after it. */
+  inPage?: { press: string; says: string };
   /** The rows the press opens, each with a face and a name: every frame the window paints is looked at, and the first that has a row has its face. */
   opens?: { row: string; name: string };
   /** Pressed first, when it is there (a pairing the last scene left is cancelled or closed). */
@@ -1101,7 +1103,8 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   // A connector's page in a bot's message (MCP Apps): as it opens, after a person's press in it, scrolled away and back, and one that is gone.
   if (only === "bot-page") return [
     { name: "bot-page-open", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))" },
-    { name: "bot-page-pressed", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", press: ".mcp-page__frame", after: "new Promise((r) => setTimeout(r, 800))" },
+    { name: "bot-page-pressed", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", inPage: { press: "#n", says: "Walks, week 2" } },
+    { name: "bot-page-told", go: { bot: "fern", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1500))", inPage: { press: "#t", says: "Told" } },
     { name: "bot-page-again", go: { bot: "fern", panel: false, strip: false }, run: "(async () => { const m = document.querySelector('.messages'), w = (ms) => new Promise((r) => setTimeout(r, ms)); await w(1500); m.scrollTop = 0; await w(400); m.scrollTop = m.scrollHeight; await w(400); })()" },
     { name: "bot-page-gone", go: { bot: "cobalt", panel: false, strip: false }, run: "new Promise((r) => setTimeout(r, 1000))" },
   ];
@@ -1321,7 +1324,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     // Cross-process frames do not receive Electron's sendInputEvent mouse
     // path. Use Chromium input only on the offscreen unpackaged fixture.
     const pairInput = async (type: "mouseMoved" | "mousePressed" | "mouseReleased", point: { x: number; y: number }) => {
-      if (app.isPackaged || !win.webContents.isOffscreen() || !only?.startsWith("pair-")) throw new Error("Pairing input needs the offscreen fixture");
+      if (app.isPackaged || !win.webContents.isOffscreen() || !(only?.startsWith("pair-") || only === "bot-page")) throw new Error("Pairing input needs the offscreen fixture");
       const input = win.webContents.debugger;
       if (!input.isAttached()) input.attach("1.3");
       await input.sendCommand("Input.dispatchMouseEvent", { type, ...point, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
@@ -1535,6 +1538,16 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (scene.press !== undefined) {
             if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
             else if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
+          }
+          if (scene.inPage !== undefined) {
+            const page = win.webContents.mainFrame.framesInSubtree.find((f) => !f.detached && f.url.startsWith("moss-page://"));
+            const mid = (selector: string) => `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`;
+            const at = await win.webContents.executeJavaScript(mid(".mcp-page__frame")) as { x: number; y: number }, on = await page?.executeJavaScript(mid(scene.inPage.press)) as { x: number; y: number; w: number; h: number } | undefined;
+            const point = { x: Math.round(at.x + (on?.x ?? 0) + (on?.w ?? 0) / 2), y: Math.round(at.y + (on?.y ?? 0) + (on?.h ?? 0) / 2) };
+            for (const type of ["mouseMoved", "mousePressed", "mouseReleased"] as const) { await pairInput(type, point); await sleep(80); }
+            let says = "";
+            for (let i = 0; i < 30 && !says.includes(scene.inPage.says); i++) { await sleep(100); says = String(await page?.executeJavaScript("document.body.innerText").catch(() => "")); }
+            if (!says.includes(scene.inPage.says)) { scriptFailed = true; o.log(`render: ${scene.name}: the page doesn't say "${scene.inPage.says}" after the press, but: ${says.slice(0, 200)}`); }
           }
           if (scene.opens !== undefined) {
             // A slow machine paints the open list late: looked for until a painted frame has it as the picture does.

@@ -7,7 +7,9 @@ import WebKit
 final class OpenPageModel: NSObject {
     enum State { case waiting, shown, gone }
     private(set) var state = State.waiting
-    private(set) var height: CGFloat = 96
+    private(set) var height: CGFloat
+    /// Whose page it is, once it opened.
+    var from: String { page?.from ?? "" }
     @ObservationIgnored private(set) var web: PressedWebView?
     @ObservationIgnored private let id = UUID().uuidString.lowercased()
     @ObservationIgnored private var page: ConnectorPage?
@@ -17,8 +19,13 @@ final class OpenPageModel: NSObject {
     @ObservationIgnored private let ask: (String, Bool) async throws -> ConnectorPageReply
     @ObservationIgnored private let read: () async throws -> ConnectorPage
     @ObservationIgnored var open: (URL) -> Void = { _ in }
+    /// It stands on the screen now: it isn't put away then.
+    @ObservationIgnored var inSight = false
 
-    init(read: @escaping () async throws -> ConnectorPage, ask: @escaping (String, Bool) async throws -> ConnectorPageReply) { self.read = read; self.ask = ask }
+    init(height: CGFloat = 96, read: @escaping () async throws -> ConnectorPage, ask: @escaping (String, Bool) async throws -> ConnectorPageReply) { self.height = height; self.read = read; self.ask = ask }
+
+    /// Its web view goes; its place and height stay.
+    func close() { web?.stopLoading(); web = nil; started = false; begun = false; if state == .shown { state = .waiting } }
 
     func start(dark: Bool) async {
         self.dark = dark
@@ -139,51 +146,66 @@ final class PressedWebView: WKWebView, UIGestureRecognizerDelegate {
     func takePress() -> Bool { defer { pressedAt = nil }; return pressedAt.map { Date.now.timeIntervalSince($0) <= 1.5 } ?? false }
 }
 
-/// The pages of a conversation. The last few stay open, so one that is scrolled back to is as the person left it.
+/// The pages of a conversation. One opens as it comes into sight, and the last few stay open, so one that is scrolled back to is as the person left it.
 @MainActor
 final class ConnectorPages {
     static let kept = 4
     private let client: any EngineClient
     private let session: String
     private var models: [(call: String, model: OpenPageModel)] = []
+    private var heights: [String: CGFloat] = [:]
     init(client: any EngineClient, session: String) { self.client = client; self.session = session }
     func page(_ call: String) -> OpenPageModel {
         if let i = models.firstIndex(where: { $0.call == call }) { let m = models.remove(at: i); models.append(m); return m.model }
         let client = client, session = session
-        let model = OpenPageModel(read: { try await client.openPage(session: session, call: call) }, ask: { try await client.pageMessage(session: session, call: call, message: $0, pressed: $1) })
+        let model = OpenPageModel(height: heights[call] ?? 96, read: { try await client.openPage(session: session, call: call) }, ask: { try await client.pageMessage(session: session, call: call, message: $0, pressed: $1) })
         models.append((call, model))
-        if models.count > Self.kept { models.removeFirst() }
+        if models.count > Self.kept, let i = models.firstIndex(where: { !$0.model.inSight && $0.call != call }) { let old = models.remove(at: i); heights[old.call] = old.model.height; old.model.close() }
         return model
     }
 }
-extension EnvironmentValues { @Entry var connectorPages: ConnectorPages? = nil }
+extension EnvironmentValues {
+    @Entry var connectorPages: ConnectorPages? = nil
+    /// Asks the bot or agent for a page that can't be shown any more; nil where nothing can be sent.
+    @Entry var askForPage: ((String) -> Void)? = nil
+}
 
 /// A page in its place in the conversation: as wide as the bubbles may be, as high as it asks, with the rim of a reply's other parts and whose it is under it.
 struct ConnectorPageView: View {
     let page: SentPage
     @Environment(\.connectorPages) private var pages
-    var body: some View { if let pages { Shown(model: pages.page(page.call), from: page.from) } }
+    @Environment(\.askForPage) private var ask
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
+    @State private var model: OpenPageModel?
+    @State private var asked = false
+    private var from: String { page.from.isEmpty ? model?.from ?? "" : page.from }
 
-    private struct Shown: View {
-        let model: OpenPageModel
-        let from: String
-        @Environment(\.colorScheme) private var scheme
-        @Environment(\.openURL) private var openURL
-        var body: some View {
-            VStack(alignment: .leading, spacing: 4) {
-                if model.state == .gone {
-                    Text("The page can’t be shown now.").font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 15).padding(.vertical, 11).bubbleRim()
-                } else {
-                    Group { if model.state == .shown, let web = model.web { Web(view: web) } else { Color(uiColor: UIColor(Theme.botBubble)) } }
-                        .frame(maxWidth: .infinity).frame(height: model.height).clipShape(BubbleRim.shape).bubbleRim()
-                        .accessibilityLabel("Page from \(from)")
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if model?.state == .gone {
+                HStack(spacing: 12) {
+                    Text("The page can’t be shown now.").foregroundStyle(.secondary)
+                    if let ask, !asked { Button("Ask for it again") { asked = true; ask(from) }.fontWeight(.medium).foregroundStyle(.primary).buttonStyle(.plain) }
                 }
-                Text(from).font(.caption).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 6)
+                .font(.subheadline).padding(.horizontal, 15).padding(.vertical, 11).bubbleRim()
+            } else {
+                Group { if let web = model?.web { Web(view: web) } else { Color(uiColor: UIColor(Theme.botBubble)) } }
+                    .frame(maxWidth: .infinity).frame(height: model?.height ?? 96).clipShape(BubbleRim.shape).bubbleRim()
+                    .accessibilityElement(children: .contain).accessibilityLabel("Page from \(from)").accessibilityIdentifier("connector-page")
             }
-            .task { model.open = { openURL($0) }; await model.start(dark: scheme == .dark) }
-            .onChange(of: scheme) { model.themed(dark: scheme == .dark) }
+            if !from.isEmpty { Text(from).font(.caption).foregroundStyle(.secondary).fadesWhenLong().padding(.leading, 6).accessibilityIdentifier("connector-page-from") }
         }
+        .onScrollVisibilityChange(threshold: 0.01) { seen in
+            guard seen, let m = pages?.page(page.call) else { model?.inSight = false; return }
+            model = m
+            m.inSight = true
+            m.open = { openURL($0) }
+            Task { await m.start(dark: scheme == .dark) }
+        }
+        .onChange(of: scheme) { model?.themed(dark: scheme == .dark) }
     }
+
     private struct Web: UIViewRepresentable {
         let view: PressedWebView
         func makeUIView(context: Context) -> UIView { let v = UIView(); place(v); return v }

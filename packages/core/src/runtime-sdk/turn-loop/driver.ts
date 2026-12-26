@@ -3892,7 +3892,7 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#stopped) return;
     this.#stopped = true;
     this.#cancelRest?.();
-    if (this.#d.chats?.get(this.#ctx.sessionId) === this) this.#d.chats.delete(this.#ctx.sessionId);
+    if (this.#d.chats?.get(this.#ctx.sessionId) === this) { this.#d.chats.delete(this.#ctx.sessionId); this.#d.pagesAgain?.delete(this.#ctx.sessionId); }
     await this.interrupt();
     const inc = this.#inc;
     if (inc !== undefined) await this.#closeIncarnation(inc, "end");
@@ -3912,7 +3912,7 @@ export class BotSessionDriver implements SessionDriver {
   async release(): Promise<void> {
     this.#cancelRest?.();
     this.#children.stopAll();
-    if (this.#d.chats?.get(this.#ctx.sessionId) === this) this.#d.chats.delete(this.#ctx.sessionId);
+    if (this.#d.chats?.get(this.#ctx.sessionId) === this) { this.#d.chats.delete(this.#ctx.sessionId); this.#d.pagesAgain?.delete(this.#ctx.sessionId); }
     const inc = this.#inc;
     if (inc !== undefined) await this.#closeIncarnation(inc, "end");
     await this.#sweepCopies(true);

@@ -67,6 +67,8 @@ public enum LinkItem: Sendable, Equatable {
     case message(ChatMessage)
     /// The active tool's drawing only. A matching result retires the drawing.
     case toolActivity(callId: String, icon: MossIcon?)
+    /// A call that drew a page: it ended, and a coding session shows its page there. (A bot sends one with a message of its own.)
+    case drew(ChatMessage)
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
     case turnStarted(messages: [UInt64])
     case turnEnded

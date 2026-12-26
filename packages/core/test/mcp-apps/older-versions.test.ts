@@ -1,7 +1,7 @@
 // The two fields of a bot's page (`page` on a stored message, `pages` on a call between environments) read by a MOSS that doesn't know them: the message's
 // words stand, the call goes through, and a record written back has lost nothing. The older reader is today's schema without the field.
 import { expect, test } from "bun:test";
-import { AssistantMessageEvent } from "@waifucave/moss-protocol";
+import { AssistantMessageEvent, SessionEvent } from "@waifucave/moss-protocol";
 import { WindowWords } from "../../src/mcp-apps/window-words";
 import { messageOf } from "../../src/bots/messages/ledger";
 import { KeptAct } from "../../src/sessions/kept-there";
@@ -13,6 +13,11 @@ const stored = { type: "driver", seq: 4, at: 1, event: { type: "assistant_messag
 test("an older reader takes a message with a page for its words", () => {
   const older = AssistantMessageEvent.omit({ page: true });
   expect(older.parse({ ...stored.event, seq: 4, sessionId: "b_luna", ts: 1 })).toMatchObject({ text: "The chart" });
+});
+
+test("a page of which a newer MOSS says more doesn't cost its message here", () => {
+  const event = { ...stored.event, page: { ...page, size: "wide" }, seq: 4, sessionId: "b_luna", ts: 1 };
+  expect(SessionEvent.parse(event)).toMatchObject({ text: "The chart", page });
 });
 
 test("a stored message keeps what its reader doesn't know: the record is passed on as it was written", () => {

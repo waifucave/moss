@@ -244,6 +244,19 @@ jobs:
               echo "@@END $name"
             done
           done
+      - name: The connector's page on the emulator, drawn and used
+        if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          n=0
+          while IFS= read -r png; do
+            name=$(basename "$png")
+            echo "@@BEGIN after $name $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
+            base64 -w 76 "$png" | sed 's/^/@@D /'
+            echo "@@END $name"
+            n=$((n + 1))
+          done < <(find apps/android/moss/build/outputs/connected_android_test_additional_output -name 'moss-page-*.png' -type f)
+          test "$n" -eq 8
       - name: Logs
         if: always()
         run: |

@@ -727,7 +727,7 @@ fn close_words(code: u32) -> &'static str {
 impl Inner {
     /// What this app says of itself in `protocol.hello`.
     fn said_features(&self) -> Vec<&'static str> {
-        let mut said = vec![crate::engine::SIDE_CHATS_FEATURE];
+        let mut said = vec![crate::engine::SIDE_CHATS_FEATURE, crate::pages::PAGES_FEATURE];
         if self.folder.is_some() {
             said.push(files_phone::FILES_FEATURE);
         }

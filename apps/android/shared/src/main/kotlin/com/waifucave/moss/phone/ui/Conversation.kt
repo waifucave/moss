@@ -519,6 +519,7 @@ fun ConversationScreen(
     CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
         LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
+        LocalConnectorPages provides rememberConnectorPages(model), LocalAskForPage provides model::sendPress,
         LocalHolding provides holding, LocalOpenedSessions provides remember(model.messages) { model.messages.filter { it.opened != null }.asReversed().associate { it.opened!! to it.id } }) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
@@ -1021,6 +1022,7 @@ internal fun MessageRow(
                         } } }
                     }
                 }
+                message.page?.let { ConnectorPageRow(it, LocalAskForPage.current) }
                 message.file?.let { FileCard(it) }
                 if (message.files.isNotEmpty()) {
                     val claimed = pieces.orEmpty().filterIsInstance<ReplyPiece.Part>().filter { it.part.type == "photos" }.flatMap { it.part.rows }.mapNotNull { it.file }.toSet()
@@ -1352,6 +1354,7 @@ private fun ComposerOverlay(
 private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggle: () -> Unit) {
     val c = MossTheme.colors
     val nested = action.childCount > 0
+    Column {
     Row(Modifier.fillMaxWidth().padding(start = (action.depth.coerceAtMost(5) * 16).dp)
         .then(if (nested) Modifier.clickable(onClick = toggle) else Modifier)
         .heightIn(min = if (nested) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1363,6 +1366,8 @@ private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, toggl
         NameText(action.name.orEmpty(), MossType.line, c.text, Modifier.weight(1f))
         val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
         Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
+    }
+    if (action.page) ConnectorPageRow(SentPage(action.callId, ""), LocalAskForPage.current)
     }
 }
 

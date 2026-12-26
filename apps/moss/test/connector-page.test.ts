@@ -12,5 +12,11 @@ test("the page opens, gets its result after it starts, says its height, and its 
   expect((await ask({ method: "ui/notifications/size-changed", params: { width: 340, height: 230 } })).size).toEqual({ width: 340, height: 230 });
   expect((await ask({ id: 2, method: "tools/call", params: { name: "week", arguments: { at: 1 } } })).messages[0]).toMatchObject({ result: { structuredContent: { title: "Walks, week 2" } } });
   expect(page.calls).toBe(1);
+  // What it says to the bot goes there after the person's press in it, and only then.
+  const tell = (pressed: boolean) => page.service.request("b_fern", PAGE_CALL, { jsonrpc: "2.0", id: 3, method: "ui/message", params: { role: "user", content: [{ type: "text", text: "Plan it." }] } }, pressed);
+  await tell(false);
+  expect(page.told).toEqual([]);
+  await tell(true);
+  expect(page.told).toEqual(["Plan it."]);
   await expect(page.service.open("b_fern", "call_gone")).rejects.toThrow("can't be shown any more");
 });
