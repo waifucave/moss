@@ -104,6 +104,16 @@ async function panel(frames: Frames, app: AppId, s: Partial<PanelState>) {
   return { asked, ui: pair.ui as Channel };
 }
 
+test("Documents signs a comment on a copy with the caller's name", async () => {
+  const s = setup("wordcraft", { ready: true, files: { "home/Report.docx": await original("docx") } });
+  s.d.caller = async () => ({ sessionId: "s1", sessionKind: "bot", bot: "alpha", botName: "MOSS" });
+  await runTool(s.d, "OfficeOpen", { path: "home/Report.docx" });
+  await runTool(s.d, "OfficeExecute", { app: "documents", command: "review.newComment", params: { text: "When?" } });
+  const args = s.ran.find(r => r.args.includes("--cmd"))!.args;
+  expect(args).toContain("--author");
+  expect(args[args.indexOf("--author") + 1]).toBe("MOSS");
+});
+
 describe("MOSS's own GridCraft program, shipped in the plugin", () => {
   test("with Sheets closed, OfficeOpen uses it as it is: no card, nothing downloaded, and OfficeStatus says it comes with MOSS", async () => {
     const s = setup("gridcraft", { files: { "home/Budget.xlsx": await original() }, bundled: "/plugin/editors/gridcraft-cli/gridcraft-cli" });

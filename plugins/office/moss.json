@@ -21,6 +21,14 @@
       "client/styles.css"
     ]
   },
+  "settings": {
+    "commentAuthor": {
+      "type": "string",
+      "title": "Your name in Documents",
+      "description": "Signs your comments and tracked changes the next time Documents opens. Leave blank to use the editor’s name.",
+      "scope": "device"
+    }
+  },
   "capabilities": [
     "files",
     "shell.control"
