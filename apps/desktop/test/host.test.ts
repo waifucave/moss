@@ -55,6 +55,16 @@ describe("documents and headers (S9, decision 94)", () => {
     expect(build).toContain("const LAYER_EXTERNALS: string[] = [...CLIENT_BARE_IMPORTS];");
   });
 
+  test("the bundled layer imports only mapped names from the shared UI module", () => {
+    // Bun also leaves subpaths of an external import for the browser to
+    // resolve. The layer's import map has exact entries only.
+    const scan = new Bun.Transpiler({ loader: "ts" });
+    const entry = readFileSync(join(import.meta.dir, "../src/layer/moss/index.ts"), "utf8");
+    const external = scan.scanImports(entry).map(i => i.path)
+      .filter(path => CLIENT_BARE_IMPORTS.some(id => path === id || path.startsWith(id + "/")));
+    expect(external.filter(name => !Object.hasOwn(IMPORT_MAP.imports, name))).toEqual([]);
+  });
+
   test("layers reach only their own origin until hosts are declared; frames only from layer origins", () => {
     const csp = layerCsp();
     for (const d of ["default-src 'none'", "connect-src 'self'", "frame-src moss-plugin:", "form-action 'none'", "object-src 'none'", "base-uri 'none'"]) expect(csp).toContain(d);

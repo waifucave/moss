@@ -33,10 +33,14 @@ test("MOSS chooses a language through the environment's settings and redraws its
   (window as unknown as { moss: unknown }).moss = new Proxy(api, { get: (t, key) => Reflect.get(t, key) ?? (() => Promise.resolve({ waiting: true })) });
   const page = () => <SettingsPage bots={[]} section="appearance" settingsRev={engine.view().settingsRev ?? 0} />;
   showLanguage(language);
-  const view = render(page());
+  // Resolve the settings read inside act, in this test's own document.
+  const container = document.body.appendChild(document.createElement("div"));
+  const view = render(page(), { container });
+  await act(async () => { await Promise.resolve(); });
   try {
-    fireEvent.click(await view.findByRole("button", { name: "Change" }));
-    const pick = await view.findByRole("radio", { name: /日本語/ });
+    const change = view.getByRole("button", { name: "Change" });
+    await act(async () => { fireEvent.click(change); });
+    const pick = view.getByRole("radio", { name: /日本語/ });
     await act(async () => { fireEvent.click(pick); });
     expect(writes).toEqual([{ computer: "Desk", id: "ui.language", value: "ja" }]);
     showLanguage(engine.view().language);
@@ -48,5 +52,5 @@ test("MOSS chooses a language through the environment's settings and redraws its
     expect(S.title).toBe("設定");
     showLanguage("en-US");
     expect(S.title).toBe("Settings");
-  } finally { await act(async () => { view.unmount(); }); }
+  } finally { await act(async () => { view.unmount(); }); container.remove(); }
 });
