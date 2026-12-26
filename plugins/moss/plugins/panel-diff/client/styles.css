@@ -193,9 +193,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
-  border: 1.5px solid currentColor;
+  width: 14.5px;
+  height: 14.5px;
+  border: 1.25px solid currentColor;
   border-radius: 50%;
 }
 

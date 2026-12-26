@@ -546,7 +546,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     const step = connecting[c.id] !== undefined ? "asking" : plugin === undefined ? undefined : at === "found" ? "ok"
       : sign === undefined || sign === "signed-in" || at !== "running" ? "added" : sign === "refreshing" ? "signing-in" : "sign-in";
     return {
-      id: c.id, name: c.name, about: c.about, site: `${S.popularKind} · ${new URL(c.address).host}`,
+      id: c.id, name: c.name, about: c.about, site: `${S.popularKind}\u2002·\u2002${new URL(c.address).host}`,
       ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : pictureOf(c.picture)), ...(step !== undefined ? { step } : {}),
       ...failedAt(c.id),
     };
