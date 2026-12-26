@@ -94,7 +94,7 @@ import { mossSessions } from "../sessions";
 import { formatPageContext, formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
 import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
-import { MESSAGE_TOOL, messageTools, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
+import { MESSAGE_TOOL, messageTools, pageLine, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
 import { inOwnThread, ROUTINE_REPORT_OWN } from "../../bots/messages/ways";
 import { WordsOfCall } from "../../bots/messages/writing";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
@@ -2780,7 +2780,7 @@ export class BotSessionDriver implements SessionDriver {
 
   /** MCP Apps: for one plugin server of this session, what happens when a call of its succeeds: a tool that names a page is
    *  bound (the site: this server's doors only, a page's call asking this session's own gate, hooks and approval). */
-  #appsFor(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, server: BotMcpServer, apps: ToolApps): { put: (callId: string, call: { tool: string; input: Record<string, unknown>; result: { content: unknown[]; isError?: boolean } }) => void; drop: (callId: string) => void } | undefined {
+  #appsFor(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, server: BotMcpServer, apps: ToolApps): { put: (callId: string, call: { tool: string; input: Record<string, unknown>; result: { content: unknown[]; isError?: boolean } }) => string | undefined; drop: (callId: string) => void } | undefined {
     const svc = this.#d.mcpApps;
     const ui = this.#d.mcp?.ui;
     const runner = this.#d.mcp?.runner;
@@ -2796,7 +2796,7 @@ export class BotSessionDriver implements SessionDriver {
       drop: (callId) => apps.drop(callId),
       put: (callId, call) => {
         const resourceUri = server.tools.find((t) => t.name === call.tool)?.ui?.resourceUri;
-        if (resourceUri === undefined) return;
+        if (resourceUri === undefined) return undefined;
         const site: AppSite = {
           pluginId: server.plugin, server: server.server, tool: call.tool, resourceUri, input: call.input, result: call.result, hears: true,
           listTools: async () => ui.tools(server.server, call.tool).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
@@ -2804,6 +2804,8 @@ export class BotSessionDriver implements SessionDriver {
           ...botPageCalls({ ctx, server, runner, doors, ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }) }),
         };
         apps.put(callId, svc.bind(ctx.sessionId, callId, site));
+        // The model knows no call's id by itself: said here, or it could never name the page.
+        return this.#ownThread ? pageLine(callId) : undefined;
       },
     };
   }

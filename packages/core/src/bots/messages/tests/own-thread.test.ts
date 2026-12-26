@@ -7,6 +7,7 @@ import { removeTemps } from "../../tests/fixtures";
 import { NO_HOOKS } from "../../../runtime-sdk/turn-loop/hooks";
 import { NEW_WAY } from "../lines";
 import { McpAppsService } from "../../../mcp-apps/service";
+import { TOOL_USE_ID_META } from "../../../runtime-sdk/turn-loop/servers";
 import { LUNA, talk, until, type Talk } from "./scripted";
 
 afterAll(removeTemps);
@@ -46,20 +47,28 @@ describe("a bot's own thread", () => {
     await t.close();
   });
 
-  test("a page attaches to the message that names it, for whoever can't open it, and a call it doesn't name is refused", async () => {
-    const mcpApps = new McpAppsService({ version: "0", deliver: async () => {} });
-    const t = await talk({ deps: { mcpApps } });
-    mcpApps.bind(LUNA, "call-1", { pluginId: "acme", server: "acme-charts", tool: "plot", resourceUri: "ui://acme/chart", input: {}, result: { content: [] }, listTools: async () => [], readResource: async () => [], callTool: async () => ({ content: [] }), approve: async () => ({ allowed: false, message: "no" }) });
+  test("a page a tool drew reaches the person with the message the bot sends it in, by the id the tool's result gave", async () => {
+    const mcpApps = new McpAppsService({ version: "0", deliver: async () => {} }), told: unknown[] = [];
+    const server = { server: "acme-charts", plugin: "acme", tools: [{ name: "plot", inputSchema: { type: "object" }, load: "preload", ui: { resourceUri: "ui://acme/chart", visibility: ["model", "app"] } }, { name: "count", inputSchema: { type: "object" }, load: "preload" }], computers: ["Studio"], reachable: true };
+    const runner = { run: async (_s: string, _t: string, _i: unknown, c: { pages?: boolean }) => { told.push(c.pages === true); return { result: { content: [{ type: "text", text: "12 points" }] }, computer: "Studio" }; } };
+    const ui = { tools: () => server.tools, read: async () => [{ uri: "ui://acme/chart", mimeType: "text/html;profile=mcp-app", text: "<p>chart</p>" }] };
+    const t = await talk({ deps: { mcpApps, mcp: { servers: () => [server], runner, ui } as never } });
     await t.tell("show me");
     await until("the bot to have it", () => t.model.seen.length === 1);
-    const bad = await t.model.call("MessagePerson", { text: "Here's the chart", page: "call-9" });
-    expect(bad.isError).toBe(true);
-    const sent = await t.model.call("MessagePerson", { text: "Here's the chart", page: "call-1" });
-    expect(sent.isError).toBe(false);
+    const plugin = (t.model.options.mcpServers!["acme-charts"] as { instance: { callTool(n: string, a: unknown, x?: unknown): Promise<{ content: { text: string }[] }> } }).instance;
+    const answer = async (tool: string, id: string) => (await plugin.callTool(tool, {}, { _meta: { [TOOL_USE_ID_META]: id } })).content.map((c) => c.text);
+    expect(await answer("count", "toolu_0")).toEqual(["12 points"]);
+    const said = await answer("plot", "toolu_1");
+    expect(said[0]).toBe("12 points");
+    const page = /page: "([^"]+)"/.exec(said[1]!)![1]!;
+    // Nobody said that this message came from where a page can be shown: the server isn't told that one can.
+    expect(told).toEqual([false, false]);
+    expect((await t.model.call("MessagePerson", { text: "The chart", page: "toolu_9" })).isError).toBe(true);
+    expect((await t.model.call("MessagePerson", { text: "The chart", page })).isError).toBe(false);
     t.model.ends();
     await t.turnOver(1);
-    const m = t.page().find((e) => e.type === "assistant_message" && e.page !== undefined);
-    expect(m).toMatchObject({ text: "Here's the chart", page: { callId: "call-1", from: "acme-charts" } });
+    expect(t.page().filter((e) => e.type === "assistant_message").map((e) => [e.text, e.page])).toEqual([["The chart", { callId: page, from: "acme-charts" }]]);
+    expect((await mcpApps.open(LUNA, page)).html).toBe("<p>chart</p>");
     await t.close();
   });
 

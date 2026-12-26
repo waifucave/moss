@@ -201,7 +201,7 @@ export function routedMcpServer(o: {
   displays?: { put(callId: string, result: { isError?: unknown; structuredContent?: unknown }): void; drop(callId: string): void };
   /** MCP Apps: a call that succeeded, by call id, with the tool and its input, so a tool that names a page can be bound to
    *  its page (`mcp-apps/`); a call that failed or was cancelled is dropped. */
-  apps?: { put(callId: string, call: { tool: string; input: Record<string, unknown>; result: PageResult }): void; drop(callId: string): void };
+  apps?: { /** What the model is told beside the result of a call that drew a page; undefined: it drew none, or there is nothing to do with it. */ put(callId: string, call: { tool: string; input: Record<string, unknown>; result: PageResult }): string | undefined; drop(callId: string): void };
   /** The pause, which ends a running computer use call (held-acts.ts); `lifted` as there. */
   pause?: { gate: ActGate; lifted(signal: AbortSignal | undefined): Promise<boolean> };
 }): McpSdkServerConfigWithInstance {
@@ -241,14 +241,16 @@ export function routedMcpServer(o: {
         }
         const { result, computer } = ended.result;
         o.onRan?.({ server: server.server, tool: name, computer });
+        let page: string | undefined;
         // A call cancelled while it ran shows nothing: its result never reaches the conversation as a success.
         if (extra?.signal?.aborted === true) { o.displays?.drop(callId); o.apps?.drop(callId); }
         else {
           o.displays?.put(callId, result);
           if (result.isError === true) o.apps?.drop(callId);
-          else o.apps?.put(callId, { tool: name, input: args as Record<string, unknown>, result: pageResult(result.content, false, result) });
+          else page = o.apps?.put(callId, { tool: name, input: args as Record<string, unknown>, result: pageResult(result.content, false, result) });
         }
-        return { content: Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }], isError: result.isError === true };
+        const content = Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }];
+        return { content: page === undefined ? content : [...content, { type: "text", text: page }], isError: result.isError === true };
       } catch (err) {
         // A call that failed, timed out or was cancelled: nothing of it waits to be shown.
         o.displays?.drop(callId);

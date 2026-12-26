@@ -15,6 +15,9 @@ export const MESSAGE_TOOL = "MessagePerson";
 /** What these tools do is in the conversation itself, as the message, the correction or the reaction: their calls aren't recorded beside it. */
 export const TALKING_TOOLS: ReadonlySet<string> = new Set([MESSAGE_TOOL, "EditMessage", "ReactToMessage"]);
 
+/** Beside the result of a tool that drew a page: how the bot gives it to the person, who sees nothing of it otherwise. */
+export const pageLine = (callId: string): string => `[This drew a page the person can use. They see it only if you send it: ${MESSAGE_TOOL} with page: "${callId}".]`;
+
 /** With tools as a script (`BotDriverDeps.execTool`) these stay beside it, called directly: a message to the person is no step of a script. */
 export const TALKING_NAMES: Readonly<Record<string, string>> = {
   MessagePerson: "talk__message_person", EditMessage: "talk__edit_message", ReactToMessage: "talk__react_to_message",
@@ -107,7 +110,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
         text: { type: "string", description: "The message, as they read it. Each paragraph shows as a bubble of its own: one thought each, a blank line between them. A short message is one bubble. May be left out when you send files alone." },
         files: { type: "array", items: { type: "string" }, maxItems: 4 * REPLY_FILE_SEND_TOOL_MAX, description: "Full paths of files or pictures to send with it, on the environment you work on." },
         files_title: { type: "string", description: "One short line over the files." },
-        page: { type: "string", description: "A tool call's id (this turn's or an earlier one's), when a tool you called drew the person a page there: attaches it to this message, in place of words alone. Say in text what it is for whoever can't open it." },
+        page: { type: "string", description: "The id a tool's result gave for a page it drew. The page shows under your text; say in text what matters of it, for where it can't be shown." },
         ends_turn: { type: "boolean", description: "true when this is the last thing you do now: your turn ends with it. Leave it out when you go on working or call anything after it." },
       },
       additionalProperties: false,
