@@ -47,6 +47,17 @@ describe("what the windows had open", () => {
     expect(readFileSync(file, "utf8")).not.toContain("present");
   });
 
+  test("deleting a parent clears just its unfinished side questions, even without a main draft", () => {
+    const file = at(), a = open(file);
+    a.keepBox("side-chat:words:s1", "first", []);
+    a.keepBox("side-chat:3:words:s1", "second", []);
+    a.keepBox("side-chat:3:quote:s1", "excerpt", []);
+    a.keepBox("side-chat:words:s10", "another", []);
+    a.forget("s1");
+    a.flush();
+    expect(open(file).here(MAIN).boxes).toEqual({ "side-chat:words:s10": { words: "another", files: 0 } });
+  });
+
   test("attached files come back from where they lie, by a word that never names the place; one that is gone is left out", () => {
     const file = at(), a = open(file), notes = join(dir, "notes.csv"), gone = join(dir, "gone.png");
     writeFileSync(notes, "a,b");

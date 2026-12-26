@@ -60,7 +60,7 @@ import { IconApp, IconArchive, IconExpand, IconFindSession, IconGear, IconNewSes
 import * as Way from "./places";
 import { RecentFiles } from "./RecentFiles";
 import { SearchWindow } from "./SearchWindow";
-import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, type SideAsk } from "./beside";
+import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, useSideDrafts, type SideAsk } from "./beside";
 import { BranchDialog, type BranchPlace } from "./BranchDialog";
 import { SideChat } from "./SideChat";
 
@@ -411,6 +411,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const besideAgent = useBesideAgent(core as never, session?.kind === "coding" ? session.backend : undefined);
   const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id), [sessions, session?.id]);
   const [sideAsks, setSideAsks] = useState<Readonly<Record<string, SideAsk>>>({});
+  const drafts = useSideDrafts();
+  const sideDraft = (tab: string) => drafts(tabSession!, tab, session !== undefined && !session.private);
   const [branching, setBranching] = useState<{ of: string; seq?: number; text?: string; going?: BranchPlace; note?: string } | undefined>(undefined);
   const agent = agents[key];
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
@@ -915,11 +917,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
               id,
               title: tab.chat !== undefined ? sideTitle(sideChats.find((c) => c.id === tab.chat)) : S.views["side-chat"]!,
               content: tabSession === undefined ? undefined : (
-                <SideChat
+                <SideChat key={`${key} ${id}`} draft={sideDraft(id)}
                   main={tabSession} computer={session?.computer} chats={sideChats} ask={sideAsks[`${key} ${id}`]} navigate={navigate}
                   {...(tab.chat !== undefined ? { chat: tab.chat } : {})}
                   {...(besideAgent !== undefined && besideAgent.sideChats !== true ? { off: S.sideChatOff(besideAgent.name) } : {})}
                   onAsk={(question, about) => askBeside(id, question, about)}
+                  onEdit={() => tellSide(id, undefined)}
                   onOpen={(chat) => { tellSide(id, undefined); setModel((m) => (chat !== undefined && m.tabs.some((t) => t.chat === chat) ? T.openChat(m, chat) : T.setChat(m, id, chat))); }}
                 />
               ),
@@ -959,6 +962,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (tab === undefined) return;
     const vid = viewOf(tab);
     const done = () => {
+      if (tab.kind === "side-chat" && tabSession !== undefined) { sideDraft(id).write(""); tellSide(id, undefined); }
       if (tab.kind === "browser" && tab.page !== undefined) pages.closePage(tab.page);
       if (tab.kind === "terminal") { termControls.current.get(tab.id)?.current?.close(); termControls.current.delete(tab.id); }
       setNote((p) => ({ n: p.n + 1, why: "press" }));
@@ -976,7 +980,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const quoted = about === undefined ? {} : { about };
     tellSide(tab, { ...quoted, text: question, going: true });
     core.call("session.sideChat", { id: tabSession, question: asQuestion(question, about) }).then(
-      (r: { id: string; unsent?: string }) => { setModel((m) => T.setChat(m, tab, r.id)); tellSide(tab, r.unsent === undefined ? undefined : { text: question, note: r.unsent }); },
+      (r: { id: string; unsent?: string }) => {
+        if (r.unsent === undefined) sideDraft(tab).write("");
+        setModel((m) => T.setChat(m, tab, r.id));
+        tellSide(tab, r.unsent === undefined ? undefined : { text: question, note: r.unsent });
+      },
       (err: unknown) => tellSide(tab, { ...quoted, text: question, note: reasonOf(err) }),
     );
   };

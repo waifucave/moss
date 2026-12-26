@@ -125,7 +125,10 @@ export class KeptWindows {
 
   /** A session that was deleted: nothing of it stays. */
   forget(session: string): void {
-    if (this.#kept.windows[session] === undefined && this.#kept.boxes[session] === undefined) return;
+    // An unfinished side question has no session of its own yet. Its words and quote belong to its parent.
+    const side = Object.keys(this.#kept.boxes).filter((name) => /^side-chat(?::\d+)?:(?:words|quote):(.+)$/.exec(name)?.[1] === session);
+    if (this.#kept.windows[session] === undefined && this.#kept.boxes[session] === undefined && side.length === 0) return;
+    for (const name of side) delete this.#kept.boxes[name];
     delete this.#kept.windows[session];
     delete this.#kept.boxes[session];
     this.#writeLate();

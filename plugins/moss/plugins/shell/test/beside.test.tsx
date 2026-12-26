@@ -39,6 +39,7 @@ const Composer: EntryComponent = ({ props }) => (
 );
 const Sidebar: EntryComponent = ({ props }) => (
   <>
+    {["main", "other"].map((id) => <span key={id}>{press(`visit ${id}`, () => props.navigate({ route: "agent", params: { session: id } }))}</span>)}
     {press("go wood", () => props.navigate({ route: "agent", params: { session: "wood" } }))}
     {["branch", "level"].map((wish) => <span key={wish}>{press(`wish ${wish}`, () => props.navigate({ route: "agent", params: { session: "main", wish } }))}</span>)}
   </>
@@ -48,7 +49,7 @@ const entry = (spot: string, component: string, extra: Partial<UiEntry> = {}): U
 const ENTRIES = [entry("app.root", "Shell"), entry("main", "AgentTab", { key: "agent" }), entry("sidebar", "Sidebar"), entry("conversation", "Conversation"), entry("composer", "Composer")];
 
 type Call = [string, any];
-async function mount(o: { sessions?: SessionView[]; agent?: object; answers?: Record<string, (p: any) => unknown>; picks?: string } = {}) {
+async function mount(o: { sessions?: SessionView[]; agent?: object; answers?: Record<string, (p: any) => unknown>; picks?: string; kept?: Parameters<typeof runtimeWith>[0]["kept"] } = {}) {
   const calls: Call[] = [];
   const note = (name: string, answer: (p: any) => unknown = () => ({ ok: true })) => ({ [name]: (p: unknown) => { calls.push([name, p]); return (o.answers?.[name] ?? answer)(p); } });
   const core = fakeCore({
@@ -59,7 +60,7 @@ async function mount(o: { sessions?: SessionView[]; agent?: object; answers?: Re
   const gone = new Set<string>();
   let tell: ((v: SessionView) => void) | undefined;
   const api = fakeApi({ sessions: { list: async () => sessions.filter((x) => !gone.has(x.id)), get: async (id: string) => { const v = gone.has(id) ? undefined : sessions.find((x) => x.id === id) ?? (["fresh", "grown"].includes(id) ? s(id, id === "fresh" ? { sideOf: "main" } : {}) : undefined); if (v === undefined) throw new Error(`no session ${id}`); return v; }, watch: (l: (v: SessionView) => void) => { tell = l; return () => undefined; } } } as never);
-  const runtime = runtimeWith({ spot: catalogSpot, entries: ENTRIES, component: (_p: string, name: string) => COMPONENTS[name], api: () => api, core: () => core, approvals: fakeApprovals(), sessionKind: () => "coding", ...(o.picks !== undefined ? { menu: async () => o.picks! } : {}) } as never);
+  const runtime = runtimeWith({ spot: catalogSpot, entries: ENTRIES, component: (_p: string, name: string) => COMPONENTS[name], api: () => api, core: () => core, approvals: fakeApprovals(), sessionKind: () => "coding", kept: o.kept, ...(o.picks !== undefined ? { menu: async () => o.picks! } : {}) } as never);
   render(<TestLayer runtime={runtime}><Spot name="app.root" props={{ start: { route: { route: "agent", params: { session: "main" } } } }} /></TestLayer>);
   await act(() => settle(30));
   return { calls, core, gone, tell: async (v: SessionView) => { await act(async () => { tell?.(v); await settle(20); }); } };
@@ -106,6 +107,49 @@ describe("a message of a chat, written anew", () => {
 });
 
 describe("a side chat in the panel", () => {
+  test("unfinished questions and removed quotes stay with the right session, including after a visit to an earlier chat", async () => {
+    const w = await mount({ sessions: [MAIN, WOOD, s("other")] });
+    await click("ask about main");
+    fireEvent.change(field()!, { target: { value: "my question" } });
+    await click("Don't quote this");
+    await click("visit other");
+    await click("btw alone");
+    expect(field()?.value).toBe("");
+    fireEvent.change(field()!, { target: { value: "a different question" } });
+    await click("visit main");
+    expect(field()?.value).toBe("my question");
+    expect(document.querySelector(".cl-side__about")?.textContent).toBeUndefined();
+    await click("Which wood");
+    fireEvent.click(document.querySelector(".cl-tasks-one__back")!);
+    await act(() => settle(20));
+    expect(field()?.value).toBe("my question");
+    await ask(field()!.value);
+    expect(w.calls.at(-1)).toEqual(["session.sideChat", { id: "main", question: "my question" }]);
+    await click("visit other");
+    expect(field()?.value).toBe("a different question");
+  });
+
+  test("the first question and quote come back after the window closes, and go when sent", async () => {
+    const boxes: Record<string, { words: string; files: number }> = {};
+    const kept: NonNullable<Parameters<typeof runtimeWith>[0]["kept"]> = {
+      here: () => ({ boxes }),
+      keep: (v) => { if ("box" in v) { if (v.words) boxes[v.box] = { words: v.words, files: 0 }; else delete boxes[v.box]; } },
+    };
+    const flush = () => window.dispatchEvent(new Event("blur"));
+    await mount({ kept });
+    await click("ask about main");
+    fireEvent.change(field()!, { target: { value: "also in winter?" } });
+    flush(); cleanup(); sessionStorage.clear();
+    const w = await mount({ kept });
+    await click("btw alone");
+    expect(field()?.value).toBe("also in winter?");
+    expect(document.querySelector(".cl-side__about")?.textContent).toBe("Oak, because it lasts.");
+    await ask(field()!.value);
+    flush();
+    expect(w.calls.at(-1)?.[1].question).toBe("“Oak, because it lasts.”\n\nalso in winter?");
+    expect(boxes).toEqual({});
+  });
+
   test("its key opens an empty one, which makes nothing; the first question begins it, and it is the main one's from then on", async () => {
     const w = await mount();
     await keys({ key: ";", code: "Semicolon", ...(onMac() ? { metaKey: true } : { ctrlKey: true }) });
