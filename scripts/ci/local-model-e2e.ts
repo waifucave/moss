@@ -96,9 +96,11 @@ await prove(async () => {
     const all = await done();
     const text = all.filter((e) => e.type === "assistant_message").map((e) => e.text).join("\n");
     console.log(`     MOSS's agent: ${text.replaceAll("\n", " ").slice(0, 300)}`);
-    // Windows: a coding agent runs its commands in MOSS's sandbox, which the person sets up once with a button, whatever the model. A runner's isn't.
-    if (process.platform === "win32") check("MOSS's agent says what to set up first", all.some((e) => e.type === "hook_notice" && /isn't set up on this environment yet/.test(e.text ?? "")), all);
-    else check("MOSS's agent answers in a folder", /shopping/i.test(text), all.filter((e) => e.type !== "user_message"));
+    // On Windows too, with nothing set up first: at the level a session starts at, its commands need no sandbox. (Where a level has one, a Windows without it
+    // says what to set up: packages/core/src/agents/tests/no-sandbox-here.test.ts.) A turn that hasn't ended says how far it came.
+    const last = all.at(-1);
+    check("MOSS's agent answers in a folder", /shopping/i.test(text) && all.some((e) => e.type === "turn_completed"),
+      { said: text.slice(-160), came: all.map((e) => e.type).slice(-12).join(" "), last: last?.text?.slice(0, 120) });
   } else check("MOSS's agent starts", false, code.message);
 
   const notes = [cold, fact, read, thread, seen, again, what].map((s) => s.notes.length);
@@ -121,7 +123,7 @@ await prove(async () => {
   check("without being read again", comeBack.firstMs < long.firstMs / 2, { read: long.firstMs, back: comeBack.firstMs });
   await letGo();
   // A session's deletion asks the person with a card, so the row for it is a test (`test/local-model/local-model.test.ts`).
-  if (typeof code === "string" && process.platform !== "win32") check("the agent's session is kept too", keptFiles().some((f) => f.endsWith(`${code}.kv`)), keptFiles());
+  if (typeof code === "string") check("the agent's session is kept too", keptFiles().some((f) => f.endsWith(`${code}.kv`)), keptFiles());
   await request("settings.set", { computer: "Studio", id: "model.local", value: false });
   for (let i = 0; i < 50 && existsSync(readingDir); i++) await Bun.sleep(100);
   check("turned off, nothing of it stays", !existsSync(readingDir), keptFiles());
