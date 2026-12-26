@@ -669,8 +669,14 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 3
         run: |
-          powershell -NoProfile -Command 'Add-Type -Name W -Namespace M -MemberDefinition "[DllImport(\"user32.dll\")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);"; $r=[IntPtr]::Zero; [void][M.W]::SendMessageTimeout([IntPtr]0xffff, 0x112, [IntPtr]0xF170, [IntPtr]2, 2, 2000, [ref]$r)'
-          said=$( (sleep 2; echo look; sleep 1; powershell -NoProfile -Command '(powercfg /requests) -match "moss-screen"' | tr -d '\r' | sed "s/^/[screen] $SCREEN_RUNNER awake_held_as=/" >&2) | timeout 30 "$WIN_HELPER/target/release/moss-screen.exe" --awake | tr -d '\r' | tr '\n' ' ')
+          # The display told to go off, as the power button's menu does it (informational: a runner's display may not).
+          cat > "$RUNNER_TEMP/off.ps1" <<'PS'
+          Add-Type -Name W -Namespace M -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);'
+          $r = [IntPtr]::Zero
+          [void][M.W]::SendMessageTimeout([IntPtr]0xffff, 0x112, [IntPtr]0xF170, [IntPtr]2, 2, 2000, [ref]$r)
+          PS
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$RUNNER_TEMP/off.ps1" || echo "[screen] $SCREEN_RUNNER awake_display_off=could not be asked for"
+          said=$( (sleep 2; echo look; sleep 1; powercfg //requests | tr -d '\r' | grep -i "moss-screen" | sed "s/^/[screen] $SCREEN_RUNNER awake_held_as=/" >&2 || true) | timeout 30 "$WIN_HELPER/target/release/moss-screen.exe" --awake | tr -d '\r' | tr '\n' ' ')
           echo "[screen] $SCREEN_RUNNER awake_says=$said"
           [ "$said" = '{"ev":"screen","awake":true,"locked":false} {"ev":"screen","awake":true,"locked":false} ' ]
       - name: the helper against the harness
