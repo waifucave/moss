@@ -479,6 +479,8 @@ interface Entry extends ReadState, Waits {
   bridgeLink?: { connId: number; notify(method: string, params: unknown): void };
   /** The list changed and this agent takes it only by being opened again before its next turn. */
   toolsRestart?: boolean;
+  /** This turn already waited for the plugins while opening its agent. */
+  settledFor?: AbortSignal;
   /** The list changed and this agent takes it at its next session only: the names it had when the person was last told. */
   toolsUntold?: string[] | undefined;
   /** The agent has produced something in this session (text, a thought, a tool call, usage): its history exists, so a new
@@ -2008,6 +2010,7 @@ export class AgentManager {
       },
       // A raise of the session's own level that waited for the running turn takes effect as it ends.
       turnEnded: () => {
+        delete entry.settledFor;
         if (entry.bot === undefined) void this.points?.settle(id, entry.rootPath);
         if (entry.heldBack === undefined) return;
         entry.heldBack = undefined;
@@ -2055,7 +2058,8 @@ export class AgentManager {
         await this.#hold(entry).catch(() => {});
         // The plugins as they are now: a change made a moment ago (an install the debounce has not reported yet, a server still
         // listing its tools) is in the list this turn starts with, whatever the watchers have said.
-        await (this.#o.pluginTools?.settled?.(MCP_SETTLE_WAIT_MS) ?? Promise.resolve()).catch(() => {});
+        if (entry.settledFor === undefined || entry.settledFor !== entry.driver.currentSignal()) await this.#settleTools();
+        delete entry.settledFor;
         await this.#refreshing.then(() => this.#syncTools(entry)).catch(() => {});
         // (What it has begun by itself is in the process that runs now: that one isn't replaced before it is done.)
         const goesOn = lateResultsOf(session)?.hasLate() === true;
@@ -2576,6 +2580,10 @@ export class AgentManager {
     }
   }
 
+  async #settleTools(): Promise<void> {
+    await this.#o.pluginTools?.settled?.(MCP_SETTLE_WAIT_MS).catch(() => {});
+  }
+
   async #startAgentTimed(e: Entry, reattach: { agentSessionId: string } | undefined, t: StepTimer, warm: boolean): Promise<AgentSession> {
     const { admitted, detected } = await this.#admit(e, t, warm);
     // It begins as a copy of another session (beside.ts), until it has one of its own.
@@ -2588,6 +2596,18 @@ export class AgentManager {
     // Each one left out is logged; the skills and agent definitions are placed as before.
     if (parts.hooks.length > 0) this.#o.log?.(`[agents] ${e.id}: ${parts.hooks.length} plugin command hook(s) not placed (${parts.hooks.map((h) => `${h.pluginId}/${h.id}`).join(", ")}): a hook runs only under its plugin's fence, which an agent backend can't give it yet`);
     e.parts = this.#partsFor(e, parts);
+    // At a cold start the tool list is still arriving. Waiting only after opening the
+    // runtime meant throwing it away and opening a second one for the very first prompt.
+    // Use this turn's wait while finding its memory folder. The live comparison just
+    // before the prompt still catches changes that arrive during the open.
+    const turn = e.driver.currentSignal();
+    const cold = !warm && e.session === undefined && e.bot === undefined && e.backend.id === MOSS_CODE_ID && turn !== undefined;
+    if (cold) {
+      await this.#hold(e, turn).catch(() => {});
+      [e.memory] = await Promise.all([this.#memoryOf(e), this.#settleTools()]);
+      e.settledFor = turn;
+      t.mark("memory and tools");
+    }
     // The same list `bridge.tools` answers, so a session started now holds what a running one is told of (`refreshBridgeTools`).
     e.personQuestions = this.#personQuestionsOf(e);
     const view = await this.#bridgeView(e);
@@ -2598,7 +2618,7 @@ export class AgentManager {
     e.toolsRestart = false;
     e.toolsUntold = undefined;
     const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
-    e.memory = await this.#memoryOf(e);
+    if (!cold) e.memory = await this.#memoryOf(e);
     const door = instructionDoorOf(e.backend.id, e.backend.quirks);
     const coordinating = projectLead(this.#o.host.get(e.id));
     const spec: AcpStartSpec = {
