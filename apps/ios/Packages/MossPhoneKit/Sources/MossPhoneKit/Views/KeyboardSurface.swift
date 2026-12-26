@@ -3,6 +3,8 @@ import UIKit
 
 /// A short transcript can still dismiss the keyboard interactively, but its rubber band must
 /// not drag the last bubble through the field. Leave actual scrolling and long histories alone.
+/// And the conversation goes as far as the finger: the system counts from where it recognised the drag, and when the app was busy as the finger went down
+/// most of a short drag was missing (as `HorizontalPan` says of a swipe).
 struct TranscriptPan: UIViewRepresentable {
     let edge: TranscriptEdges
     func makeUIView(context: Context) -> Marker {
@@ -19,6 +21,7 @@ struct TranscriptPan: UIViewRepresentable {
         private var keyboardVisible = false
         private var dismissing = false
         private var boundsObservation: NSKeyValueObservation?
+        private let touch = TouchDown()
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -43,6 +46,7 @@ struct TranscriptPan: UIViewRepresentable {
                         MainActor.assumeIsolated { self?.updateViewport() }
                     }
                     scroll.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
+                    scroll.addGestureRecognizer(touch)
                     return
                 }
                 parent = view.superview
@@ -66,6 +70,7 @@ struct TranscriptPan: UIViewRepresentable {
         func detach() {
             boundsObservation = nil
             transcript?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
+            transcript?.removeGestureRecognizer(touch)
             if edge?.top.scrollView === transcript { edge?.top.scrollView = nil }
             if edge?.bottom.scrollView === transcript { edge?.bottom.scrollView = nil }
             transcript = nil
@@ -78,9 +83,23 @@ struct TranscriptPan: UIViewRepresentable {
         @objc private func pan(_ gesture: UIPanGestureRecognizer) {
             if gesture.state == .began {
                 dismissing = keyboardVisible && gesture.velocity(in: gesture.view).y > 0
+                let moved = gesture.translation(in: nil)
+                let missing = gesture.location(in: nil).y - touch.down.y - moved.y
+                // (A short way is always missing, by which the system tells a drag from a press.)
+                if gesture.numberOfTouches == 1, abs(missing) > TouchDown.slack { gesture.setTranslation(CGPoint(x: moved.x, y: moved.y + missing), in: nil) }
             }
             updateViewport()
             if gesture.state != .began && gesture.state != .changed { dismissing = false }
         }
+    }
+}
+
+/// Where a finger went down, in the window. It recognises nothing.
+private final class TouchDown: UIGestureRecognizer {
+    static let slack: CGFloat = 20
+    private(set) var down = CGPoint.zero
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first { down = touch.location(in: nil) }
+        state = .failed
     }
 }

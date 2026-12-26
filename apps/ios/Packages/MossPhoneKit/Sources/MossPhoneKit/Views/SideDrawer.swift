@@ -133,14 +133,17 @@ struct DockedSide {
     let view: AnyView
 }
 #if DEBUG
-/// The app busy for a moment right after a finger went down, once: `-holdAfterTouch` with the milliseconds.
+/// The app busy for a moment right after a finger went down, once: `-holdAfterTouch` with the milliseconds; `-holdsAfterTouch` with how often, one
+/// moment after the other, as a page that is being drawn is.
 @MainActor final class TouchHold {
     static let shared = TouchHold()
     private var ms = UserDefaults.standard.integer(forKey: "holdAfterTouch")
+    private var times = max(1, UserDefaults.standard.integer(forKey: "holdsAfterTouch"))
     func hold() {
         guard ms > 0 else { return }
         Thread.sleep(forTimeInterval: Double(min(ms, 1_000)) / 1_000)
-        ms = 0
+        times -= 1
+        if times > 0 { DispatchQueue.main.async { self.hold() } } else { ms = 0 }
     }
 }
 #endif
