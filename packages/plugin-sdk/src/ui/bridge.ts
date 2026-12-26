@@ -282,7 +282,8 @@ export interface KeptHere { window?: unknown; boxes: Record<string, { words: str
 /** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
  *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
  *  main window, bring the main window forward (at a session, or the start page), or the session window's title. And about what the panel
- *  shows live: float it in a small window above the other apps, or end that. */
+ *  shows live: float it in a small window above the other apps, or end that. `enlarge`: this window is small while an agent works with the screen, and
+ *  the person wants it at its size again. */
 export type SessionWindowAsk =
   | { op: "open"; session: string }
   | { op: "drop"; session: string; outside?: boolean }
@@ -291,6 +292,7 @@ export type SessionWindowAsk =
   | { op: "main"; session?: string }
   | { op: "float"; session: string; of: PanelFloat }
   | { op: "unfloat" }
+  | { op: "enlarge" }
   | { op: "title"; title: string };
 
 /** An item of a menu the core shows for a part (it crosses frames, so the core draws it): data only. */

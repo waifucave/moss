@@ -2709,3 +2709,64 @@ button.cl-tab--start[data-selected] {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
 }
+
+/* Small in a corner while an agent works with the screen: one line at the top (the session's name, Stop, the way back to its size), the conversation and
+   its box. What lay beside the conversation keeps all it holds and isn't drawn, so the window comes back as it was. */
+.cl-window[data-small] > .cl-window__panel,
+.cl-window[data-small] .cl-window__side {
+  display: none;
+}
+
+.cl-window[data-small] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The name takes what the two buttons leave. */
+.cl-window[data-small] .cl-window__title {
+  flex: 1 1 auto;
+}
+
+.cl-window[data-small] .cl-window__note:empty {
+  display: none;
+}
+
+.cl-small__stop,
+.cl-small__large {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border: none;
+  border-radius: var(--cl-button-radius);
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  cursor: pointer;
+}
+
+.cl-small__stop {
+  gap: 7px;
+  padding: 0 10px;
+  background: var(--moss-color-hover);
+}
+
+.cl-small__stop:hover {
+  background: color-mix(in srgb, var(--moss-color-text) 12%, transparent);
+}
+
+.cl-small__large {
+  width: 28px;
+  padding: 0;
+  background: transparent;
+}
+
+.cl-small__large:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-small__square {
+  width: 10px;
+  height: 10px;
+  border-radius: 2.5px;
+  background: currentColor;
+}

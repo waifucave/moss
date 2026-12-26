@@ -51,6 +51,10 @@ export const S = {
   openInWindow: "Open in its own window",
   showWindow: "Show its window",
   moveBack: "Move back to the main window",
+  /** The small window while an agent works with the screen. */
+  smallTools: "Small window",
+  stopNow: "Stop",
+  makeLarge: "Make the window large again",
   panelToggles: "Panels",
   resizePanel: "Resize the panel",
   resizeSidebar: "Resize the sidebar",

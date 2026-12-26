@@ -56,7 +56,7 @@ import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
 import { type Held, useStill } from "./held";
 import { type Look, waitsUnder, sameRoute } from "./looks";
-import { IconApp, IconArchive, IconFindSession, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
+import { IconApp, IconArchive, IconExpand, IconFindSession, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
 import * as Way from "./places";
 import { RecentFiles } from "./RecentFiles";
 import { SearchWindow } from "./SearchWindow";
@@ -154,6 +154,9 @@ export interface ShellProps {
   kept?: KeptShell;
   /** What it has open now, for the next time. */
   onKeep?: (state: KeptShell) => void;
+  /** The window is small in a corner now, while an agent works with this computer's screen (apps/desktop's small/): the conversation, its box, Stop and the way
+   *  back to its size. What else is open stays as it is, unseen, so the window comes back as it was. */
+  small?: boolean;
   /** Asks the app about a session in a window of its own (open, a drop, focus, move back, the main window, the title). */
   onWindow?: (ask: SessionWindowAsk) => void;
 }
@@ -696,6 +699,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       if (picked === "window") props.onWindow?.({ op: "open", session: id });
     }, () => undefined);
   };
+  const small = props.small === true;
   const stripPage = shown !== undefined && shown.route !== "agent" && shown.route !== "start" ? title : undefined;
   const strip = (
     <SessionTabs
@@ -1206,7 +1210,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     {...(model.shown && T.frontTab(model)?.kind === "tasks" ? { onTools: setTools } : {})} full={panelFull} fullBlocked={conversationCard} onFull={() => setModel((m) => T.setFull(m))} onHide={pressPanel} />;
   const optionsPage = <PanelOptions options={options} onOpen={openFromPicker} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
 
-  const toggles = kind ? (
+  const toggles = small ? (
+    <>
+      {shownId !== undefined && session?.status === "prompting" && (
+        <button type="button" className="cl-small__stop" onClick={() => void core?.call("session.interrupt", { id: shownId }).catch(() => undefined)}><span className="cl-small__square" aria-hidden="true" />{S.stopNow}</button>
+      )}
+      <button type="button" className="cl-small__large" aria-label={S.makeLarge} title={S.makeLarge} onClick={() => props.onWindow?.({ op: "enlarge" })}><IconExpand /></button>
+    </>
+  ) : kind ? (
     <PanelToggles
       kind={kind}
       shortcuts={[...filled] as PanelViewId[]}
@@ -1446,9 +1457,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       safeArea={safeArea}
       controlsEnd={px(tokens["frame.window.controls.end"], 0)}
       sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, side: onSide, onSide: (to: Sides["side"]) => { if (to !== shownSide) navigate(placeOn(to, sides.last, sessions)); }, onNotice: setSidebarCount, onClose: closeTab, onSearch: () => setSearching({}), onFinds: takeFinds, ...(pinned === undefined ? { places: walkable } : {}), windows: [...new Set([...(props.elsewhere ?? []), ...(pinned !== undefined ? [pinned] : [])])], ...(props.onWindow !== undefined ? { onOpenWindow: (id: string) => props.onWindow?.(pinned === id ? { op: "focus", session: id } : { op: "open", session: id }) } : {}) }} />}
-      sidebarHidden={sidebarCollapsed}
-      onShowSidebar={() => setCollapsed(false)}
-      {...(pinned === undefined ? { places: walkable } : {})}
+      small={small}
+      sidebarHidden={sidebarCollapsed || small}
+      {...(small ? {} : { onShowSidebar: () => setCollapsed(false) })}
+      {...(pinned === undefined && !small ? { places: walkable } : {})}
       {...(searching !== undefined && !asksOverAll ? { search: { cards: cardPending, onClose: closeSearch, content: (beside: boolean) => (
         <SearchWindow beside={beside}
           sessions={(sessions ?? []).filter((x) => x.private !== true)} {...(shownId !== undefined ? { shown: shownId } : {})} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
@@ -1470,14 +1482,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         />
       ) } } : {})}
       sidebarNotice={sidebarNotice}
-      notices={props.notices}
-      bell={props.waiting === undefined ? undefined : <Bell waiting={props.waiting} notices={props.notices === true} overSidebar={!sidebarCollapsed} shown={session?.id} onGo={(id) => navigate({ route: "agent", params: { session: id } })} />}
+      notices={props.notices === true && !small}
+      bell={props.waiting === undefined || small ? undefined : <Bell waiting={props.waiting} notices={props.notices === true} overSidebar={!sidebarCollapsed} shown={session?.id} onGo={(id) => navigate({ route: "agent", params: { session: id } })} />}
       plainBar={onNew}
       title={title}
-      tabs={strip}
-      {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}
+      tabs={small ? undefined : strip}
+      {...(barOwn !== undefined && shown && !small ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}
       onBarHeight={setBarMeasured}
-      {...(kind === "coding" && session?.project !== undefined && shownId === session.id ? {
+      {...(kind === "coding" && session?.project !== undefined && shownId === session.id && !small ? {
         afterTabs: <ProjectLead key={session.id} session={session} open={(id) => navigate({ route: "agent", params: { session: id } })} onEdit={editProject} />,
         ...(leads ? { barTools: <ProjectTools key={`tools:${session.id}`} session={session} onEdit={editProject} {...(props.start?.telling !== undefined ? { telling: props.start.telling } : {})} />, wideConversation: true } : {}),
       } : {})}
