@@ -224,7 +224,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// task's end), so its chat leaves them out; one under any other label is for the person.
     public static func note(id: String, label: String, text: String, at: Int64) -> ChatMessage {
         var note = ChatMessage(id: id, role: .note, text: text, at: at)
-        note.forBot = ["Browser", "Not delivered", "Agent report", "Message from your agent", "Approval needed", "Tools loading"].contains(label)
+        note.forBot = ["Browser", "Not delivered", "Agent report", "Message from your agent", "Approval needed", "Tools loading", "Tools not read again",
+                        "Connected", "Its agent waits", "Plugin stopped", "Project"].contains(label)
             || ["Background task", "Moved to ", "Getting ready to move"].contains { label.hasPrefix($0) }
         return note
     }
