@@ -248,26 +248,21 @@ jobs:
       # current WebView, in a fresh emulator. Only the sample site is mapped into its loopback.
       - name: Stage the pinned OpenSky js runtime for the phone browser
         run: bun plugins/moss/plugins/opensky-browser/scripts/fetch-runtime.ts
-      - name: Select the latest Android 17 Google APIs system image
-        id: browser_image
-        run: |
-          set -euo pipefail
-          sdkmanager --list > "$RUNNER_TEMP/sdk-list"
-          awk '$1 ~ /^system-images;android-37/ { print $1 }' "$RUNNER_TEMP/sdk-list"
-          image=$(awk '$1 ~ /^system-images;android-37(\.[0-9]+)?;google_apis;x86_64$/ {print $1}' "$RUNNER_TEMP/sdk-list" | cut -d ';' -f2 | cut -d- -f2 | sort -Vu | tail -1)
-          test -n "$image"
-          echo "api=$image" >> "$GITHUB_OUTPUT"
       - name: Phone browser in both apps with OpenSky
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           # Keep the platform tools installed for the first emulator. Only the system image changes.
           api-level: 34
-          system-image-api-level: ${{ steps.browser_image.outputs.api }}
+          system-image-api-level: "37.2"
           arch: x86_64
           target: google_apis
           avd-name: browser
+          emulator-port: 5556
+          profile: pixel_7
+          ram-size: 4096M
+          heap-size: 512M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           working-directory: apps/android
           script: |
             adb reverse tcp:8794 tcp:8794
