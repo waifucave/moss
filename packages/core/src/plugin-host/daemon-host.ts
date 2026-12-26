@@ -28,7 +28,7 @@ import { SystemClock } from "../clock/system-clock";
 import { commandOwner, commandsApi } from "../commands/views";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
-import { ContractError } from "../contracts/common";
+import { ContractError, isContractError } from "../contracts/common";
 import { guardApiRouter, hostProcessFor, isCrashStop, type ApiRouter, type InstallRecord, type PluginHost } from "../contracts/plugin-host";
 import { grantsInForce, RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../contracts/plugin-registry";
 import { TurnQueues } from "../turns/queue";
@@ -171,12 +171,21 @@ export interface DaemonPluginHost {
     disarm(type: string, routine: string): Promise<void>;
     /** An enabled routine here uses a type the core keeps itself (a schedule, a webhook), or no longer does: nothing is armed through its plugin. */
     uses(type: string, routine: string, on: boolean): void;
+    /** The types plugins add that a bot may give a routine: not the core's own two. */
+    offered(): { type: string; title: string; fields?: Record<string, unknown> }[];
+    /** Asks the plugin whether such a trigger can work (`TriggerHandler.check`); throws with why not. */
+    check(type: string, fields: Record<string, unknown>): Promise<{ summary?: string; says?: string }>;
+    /** What a trigger said of itself as it was armed for a routine, now or when its plugin started. */
+    onSaid(fn: (routine: string, said: TriggerSaid) => void): () => void;
   };
   /** The plugins' pinned downloads (`downloads.*`, the manifest's `downloads`): what the app's views name to serve. */
   readonly downloads: PluginDownloads;
   /** Stops every plugin and ends the processes. */
   close(): Promise<void>;
 }
+
+/** In words what starts a routine, or why nothing will. */
+export interface TriggerSaid { summary?: string; why?: string }
 
 /** What the plugin host reads of the main computer (`MainComputer`'s). */
 export interface MainHere {
@@ -956,14 +965,23 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     const handler = (c?.value as { handler?: unknown } | undefined)?.handler;
     return c !== undefined && typeof handler === "string" ? { pluginId: c.pluginId, handler } : undefined;
   };
-  const callTrigger = (t: { pluginId: string; handler: string }, method: "arm" | "disarm", args: Record<string, unknown>) =>
+  const callTrigger = (t: { pluginId: string; handler: string }, method: "arm" | "disarm" | "check", args: Record<string, unknown>) =>
     host.invoke({ pluginId: t.pluginId, handler: t.handler, method, args, caller: { kind: "core" } });
+  /** What a trigger says of itself for a routine as it is armed: in words, or why it couldn't be. */
+  const told = new Set<(routine: string, said: TriggerSaid) => void>();
+  const tell = (routine: string, said: TriggerSaid): void => { for (const fn of told) fn(routine, said); };
+  const arming = async (t: { pluginId: string; handler: string }, type: string, routine: string, fields: Record<string, unknown>): Promise<void> => {
+    try {
+      const said = await callTrigger(t, "arm", { routine, type, fields }) as { summary?: unknown } | undefined;
+      tell(routine, typeof said?.summary === "string" && said.summary.trim() !== "" ? { summary: said.summary.trim().slice(0, 300) } : {});
+    } catch (err) { tell(routine, { why: (err as Error).message.slice(0, 300) }); throw err; }
+  };
   const armAll = (pluginId: string): void => {
     for (const [type, routines] of wanted) {
       const t = triggerOf(type);
       if (t?.pluginId !== pluginId) continue;
       for (const [routine, fields] of routines) {
-        void callTrigger(t, "arm", { routine, type, fields }).catch((err: unknown) => log(`[plugin-host] ${pluginId}: arming its ${type} trigger for the routine ${routine} failed: ${(err as Error).message}`));
+        void arming(t, type, routine, fields).catch((err: unknown) => log(`[plugin-host] ${pluginId}: arming its ${type} trigger for the routine ${routine} failed: ${(err as Error).message}`));
       }
     }
   };
@@ -982,10 +1000,19 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       }
       const state = host.status(t.pluginId).state;
       if (state === "stopped") throw new ContractError("plugin_stopped", `${t.pluginId}, which adds the ${type} trigger, is stopped; the routine is armed when it starts again`);
-      if (state === "running") return void (await callTrigger(t, "arm", { routine, type, fields }));
+      if (state === "running") return arming(t, type, routine, fields);
       // Starting (or about to): armed when it runs.
       if (state === "idle") void host.ensureStarted(t.pluginId).catch((err: unknown) => log(`[plugin-host] ${t.pluginId}: ${(err as Error).message}`));
     },
+    offered: () => o.registry.entries("triggers").filter((c) => c.state === "active").map((c) => c.value as { type: string; title: string; fields?: Record<string, unknown> }).filter((v) => v.type !== "schedule" && v.type !== "webhook"),
+    async check(type, fields) {
+      const t = triggerOf(type);
+      if (t === undefined) throw new ContractError("not_found", `no plugin that is on adds the ${type} trigger`);
+      await host.ensureStarted(t.pluginId);
+      try { return await callTrigger(t, "check", { type, fields }) as { summary?: string; says?: string } | undefined ?? {}; }
+      catch (err) { if (isContractError(err) && err.code === "not_installed") return {}; throw err; }
+    },
+    onSaid(fn) { told.add(fn); return () => { told.delete(fn); }; },
     async disarm(type, routine) {
       wanted.get(type)?.delete(routine);
       const t = triggerOf(type);

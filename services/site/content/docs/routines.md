@@ -1,11 +1,11 @@
 ---
 title: Routines
-description: A routine runs a bot with saved instructions on a schedule or when a webhook arrives. Each is a file you can read and edit. This page covers making one, ones that run once, the ones a bot makes by itself, the file, schedules, webhooks, missed runs and a routine's own approval level.
+description: A routine runs a bot with saved instructions on a schedule, when a web page changes or when a webhook arrives. Each is a file you can read and edit. This page covers making one, ones that run once, the ones a bot makes by itself, the file, schedules, webhooks, missed runs and a routine's own approval level.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-A routine runs a bot with saved instructions when something happens: a time comes round, or a service calls the routine's webhook. This page is about your bots' routines, in MOSS. Coding work that comes back has [routines of its own](/docs/moss-code/#routines) in MOSS Code.
+A routine runs a bot with saved instructions when something happens: a time comes round, a web page changes, or a service calls the routine's webhook. This page is about your bots' routines, in MOSS. Coding work that comes back has [routines of its own](/docs/moss-code/#routines) in MOSS Code.
 
 ## Making one
 
@@ -78,9 +78,32 @@ A `schedule` is an interval, a cron line or one moment:
 
 A cron line is five fields: minute, hour, day of the month, month and day of the week, where 0 and 7 are both Sunday. Each field takes `*`, a number, a range such as `1-5`, a list such as `1,15`, and a step such as `*/10`.
 
+## When a web page changes
+
+Ask *"Tell me when the Porto concert has tickets again"* and your bot can watch the page. MOSS looks at it every 15 minutes, without any AI model, so it costs nothing while the page stays the same. When the part that matters is different, the bot wakes, reads what was there and what is there now, and writes to you if it is what you wait for.
+
+```markdown
+---
+name: Porto concert
+triggers:
+  - type: page
+    url: https://tickets.example.com/porto
+    part: Tickets
+    every: 30m
+---
+Tell me when there are tickets.
+```
+
+- `part` is optional: words copied from the page. A heading stands for all that is under it, any other words for their line and the four after it. If the words disappear, that counts as a change too. Without `part`, MOSS watches the whole page and learns what changes by itself, such as a clock or an advert.
+- `every` is optional: `15m` when left out, `10m` at the closest, `1d` at most.
+
+MOSS looks once while the bot makes the routine, and says why if the page can't be watched: it asks for a sign-in, or it has no text before its scripts run. The bot can then look by itself every few hours instead. A page that can't be read later wakes the bot once, after six hours. One environment watches up to 30 pages, and only while it's on.
+
 ## Webhooks
 
 A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine. The routine's key is kept in your system's secret store, never in the file. A webhook routine's card says that anyone with the address can start it.
+
+Calls that come while a run is still going aren't lost: one more run starts when it ends, with all of them in order.
 
 What the service sends reaches the bot marked as outside text it shouldn't take orders from. The call comes through a WaifuCave forwarder by default: [What leaves your environment](/docs/privacy/#webhook-routines) says what it sees and how long it holds a call.
 

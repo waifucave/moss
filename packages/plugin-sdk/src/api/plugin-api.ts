@@ -812,6 +812,9 @@ export interface RoutinesApi {
 /** The longest payload a trigger hands a routine's run (`RoutinesApi.fire`), in characters. */
 export const ROUTINE_FIRE_PAYLOAD_MAX = 64 * 1024;
 
+/** A trigger in words, at most 300 characters. */
+export interface TriggerWords { summary?: string }
+
 /** A `triggers` entry's handler (§7): an object the routine engine calls with `method`, as the core (never a user). A
  *  routine file that names the trigger's `type` arms it with its fields; the plugin then watches whatever it watches
  *  and calls `api.routines.fire(routine, type, payload?)` when it should run, with the API its `start` was given (a
@@ -819,8 +822,12 @@ export const ROUTINE_FIRE_PAYLOAD_MAX = 64 * 1024;
  *  computer that holds its file, and arms it again whenever the plugin's host half starts (a restart, an update, a
  *  crash), so `arm` replaces what it had for that routine. */
 export interface TriggerHandler {
-  /** Start watching for a routine. Throws when the fields don't read; the engine notes it on the routine. */
-  arm(args: { routine: string; type: string; fields: Record<string, unknown> }, ctx: HandlerContext): Promise<void> | void;
+  /** Start watching for a routine. Throws when the fields don't read; the engine notes it on the routine. The answer's `summary` says in words what starts it
+   *  ("When example.com changes"), for the lists. */
+  arm(args: { routine: string; type: string; fields: Record<string, unknown> }, ctx: HandlerContext): TriggerWords | void | Promise<TriggerWords | void>;
+  /** Asked while a bot makes such a routine, before its file is written: throws with why it would never fire, in words the bot can act on; `says` is what it
+   *  should know of it (what it watches, as it is now). A trigger without it is taken as it is. */
+  check?(args: { type: string; fields: Record<string, unknown> }, ctx: HandlerContext): TriggerWords & { says?: string } | Promise<TriggerWords & { says?: string }>;
   /** Stop: the routine is gone, paused, changed (armed again after), or names the trigger no more. */
   disarm(args: { routine: string; type: string }, ctx: HandlerContext): Promise<void> | void;
 }

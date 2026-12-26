@@ -23,6 +23,7 @@ import { botToolDefs, describeSession } from "../../../src/bots/tools";
 import { timeWords } from "../../../src/clock/time-words";
 import type { TurnInput } from "../../../src/contracts/session-host";
 import { workshopToolDefs } from "../../../src/registry/workshop";
+import pageTrigger from "../../../../../plugins/moss/plugins/trigger-page/moss.json";
 import { routineToolDef } from "../../../src/routines/tool";
 import { glossaryTool } from "../../../src/runtime-sdk/turn-loop/glossary";
 import { formatTurnInput } from "../../../src/runtime-sdk/turn-loop/input";
@@ -41,13 +42,16 @@ import { runToolDef } from "../../../src/tree/run-tool";
 interface Def { name: string; description: string; inputSchema: unknown }
 const none = {} as never;
 
+/** The bundled page trigger, as it is offered in `Routine`. */
+const PAGE_TRIGGER = pageTrigger.contributes.triggers;
+
 function tools(): Def[] {
   const stop = { stopRuntimeTask: async () => ({ text: "", isError: false }) };
   const environments = computerTools({ router: none, directory: none, names: () => [], transfer: async () => ({ text: "", isError: false }) });
   const group = new HarnessGroup({ routing: { tools: environments }, exec: {} } as never).defs();
   if (group.length !== GROUP_TOOLS.length) throw new Error("the harness group isn't whole here");
   return [
-    ...botToolDefs(none, "s_1"), ...agentToolDefs(none, none, stop), routineToolDef(none, none), ...recordToolDefs(none, "s_1"), ...messageTools({} as never),
+    ...botToolDefs(none, "s_1"), ...agentToolDefs(none, none, stop), routineToolDef({ routines: { triggersOffered: () => PAGE_TRIGGER } } as never, none), ...recordToolDefs(none, "s_1"), ...messageTools({} as never),
     ...workshopToolDefs(none, none), appScreenshotToolDef(none, none), requestAccessTool(none, none, () => undefined),
     ...settingsTools(none), ...toolPermissionTools(none), secretsTool(none, { prompts: {} } as never), glossaryTool(none), runToolDef(none), getFileTool(none), sendFileTool(none),
     ...environments, ...group, chatDeleteTool({ remove: none })!, ...windowsShellTools(none), ...simulatorTools,

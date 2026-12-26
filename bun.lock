@@ -955,6 +955,18 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/plugins/trigger-page": {
+      "name": "@waifucave/moss-plugin-trigger-page",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/clover-web": "0.0.153",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/trigger-schedule": {
       "name": "@waifucave/moss-plugin-trigger-schedule",
       "version": "0.0.0",
@@ -1871,6 +1883,8 @@
     "@waifucave/moss-plugin-sign-in": ["@waifucave/moss-plugin-sign-in@workspace:plugins/moss/plugins/sign-in"],
 
     "@waifucave/moss-plugin-system-voice": ["@waifucave/moss-plugin-system-voice@workspace:plugins/moss/plugins/system-voice"],
+
+    "@waifucave/moss-plugin-trigger-page": ["@waifucave/moss-plugin-trigger-page@workspace:plugins/moss/plugins/trigger-page"],
 
     "@waifucave/moss-plugin-trigger-schedule": ["@waifucave/moss-plugin-trigger-schedule@workspace:plugins/moss/plugins/trigger-schedule"],
 

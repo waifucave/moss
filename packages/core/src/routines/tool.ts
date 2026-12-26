@@ -31,7 +31,7 @@ export interface RoutineToolDeps {
   home: string;
   /** This computer's name. */
   computer: string;
-  routines: Pick<RoutineEngine, "rescan" | "webhook" | "get" | "webhooksAvailable" | "list" | "read" | "edit" | "pauseFor" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed">;
+  routines: Pick<RoutineEngine, "rescan" | "webhook" | "get" | "webhooksAvailable" | "list" | "read" | "edit" | "pauseFor" | "runs" | "remove" | "running" | "file" | "lately" | "done" | "fixed" | "triggersOffered" | "checkTrigger">;
   /** Whether the bot may make routines by itself: its switch "Starts things by itself". */
   mayOwn?(bot: string): boolean;
   /** What a run that knows the conversation costs, where it is worth a word (`copy-cost.ts`). */
@@ -138,7 +138,16 @@ function tooOften(schedule: string, deps: RoutineToolDeps, _bot: string, timezon
   return close ? `One you make by yourself runs every ${OWN_EVERY_MS / 60_000} minutes at most. To wait for a command, a build or a page to change, run a command in the background instead: its end wakes you.` : undefined;
 }
 
+/** The triggers plugins add, in their own words. */
+function offeredWords(offered: ReturnType<RoutineEngine["triggersOffered"]>): string {
+  return offered.map((t) => {
+    const fields = Object.entries((t.fields?.["properties"] ?? {}) as Record<string, { description?: unknown }>), must = Array.isArray(t.fields?.["required"]) ? t.fields!["required"] as unknown[] : [];
+    return `${t.title}: \`{ "type": "${t.type}"${fields.map(([k]) => `, "${k}"${must.includes(k) ? "" : "?"}: …`).join("")} }\`. ${fields.map(([k, f]) => `\`${k}\`: ${String(f.description ?? "")}`).join(" ")}`;
+  }).join("\n").slice(0, 4_000);
+}
+
 export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): CoreToolDef {
+  const offered = deps.routines.triggersOffered();
   return {
     name: "Routine",
     description: [
@@ -146,6 +155,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
       "`read` one with its last runs, `create`, `change`, `pause` (a change starts it again) or `remove` one.\n\n",
       "When: `in 20m`, or `at` a day and time (`at <YYYY-MM-DD HH:MM>`, the person's time) for once (a reminder, a look at something later; it goes from the list when it has run), `every 6h` or a 5-field cron like",
       "`0 8 * * 1-5` for what recurs. A reminder the person asks for is always one that runs once.\n\n",
+      ...(offered.length === 0 ? [] : ["To hear when something happens (a web page that changes), give `trigger` instead of a schedule: it costs nothing until it does.\n\n"]),
       ...(deps.mayOwn?.(caller.bot) === false ? ["Make one only when the person asks for it: they turned off that you start things by yourself.\n\n"] : ["Make them unasked too, wherever something recurs or is worth another look: a price, a delivery, a date that comes up, something the person said they would do. Give the reason in `own` and",
       `tell them in half a sentence; don't ask first. At most ${OWN_MOST} of these at a time, every ${OWN_EVERY_MS / 60_000} minutes at the closest. None for what you can do now, for a command or an agent that`,
       "is running (its end wakes you anyway), or just to be busy. Remove your own as soon as nobody needs them; one the person set or asked for you leave alone unless they say so; when what it was for is gone, pause it, with `why`.\n\n"]),
@@ -165,6 +175,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
         why: { type: "string", description: "For pause, when the person set it and didn't ask for this: what it was for is gone, in half a sentence they read in your conversation." },
         own: { type: "string", description: "For create, when the person didn't ask for it: why you make it, in one short sentence the person can read." },
         chat: { type: "boolean", description: "For create and change: whether each run begins as a copy of this conversation (default true)." },
+        ...(offered.length === 0 ? {} : { trigger: { type: "object", description: `For create, instead of a schedule: something that happens. No model runs until it does.\n${offeredWords(offered)}`, properties: { type: { type: "string", enum: offered.map((t) => t.type) } }, required: ["type"], additionalProperties: true } }),
         webhook: { type: "boolean", description: "For create: also run it when its webhook URL is called (the URL comes back)." },
         environment_id: { type: "string", description: "For create: the environment that runs it, by its environment_id or name; this one by default." },
         timezone: { type: "string", description: "For create: an IANA time zone for the schedule; the user's by default." },
@@ -191,7 +202,10 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
       if (instructions === "") return fail("Routine needs its instructions.");
       let schedule = typeof i["schedule"] === "string" ? i["schedule"].trim() : undefined;
       const webhook = i["webhook"] === true;
-      if (schedule === undefined && !webhook) return fail("Routine needs a trigger: a schedule, a webhook, or both.");
+      const { type: happens, ...happensWith } = (i["trigger"] !== null && typeof i["trigger"] === "object" && !Array.isArray(i["trigger"]) ? i["trigger"] : {}) as Record<string, unknown>;
+      if (i["trigger"] !== undefined && !offered.some((t) => t.type === happens)) return fail(offered.length === 0 ? "No trigger but a schedule or a webhook is on here." : `The trigger's type is one of ${offered.map((t) => t.type).join(", ")}.`);
+      if (happens !== undefined && (schedule !== undefined || webhook)) return fail("It has one trigger: `trigger`, or a schedule. Make two routines for both.");
+      if (schedule === undefined && !webhook && happens === undefined) return fail("Routine needs a trigger: a schedule, a webhook, or both.");
       // Before anything is written or a key minted: a webhook trigger that can't work here makes nothing.
       if (webhook && !deps.routines.webhooksAvailable()) {
         return fail(`${WEBHOOKS_UNAVAILABLE}, so nothing was created. It can run on a schedule instead: call Routine again with a \`schedule\` and without \`webhook\`.`);
@@ -237,7 +251,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
       const id = mintRoutineId();
       const text = serializeRoutine({
         id, name, missed, body: instructions, chat, ...(own === undefined ? {} : { own }), ...(unasked ? { unasked: true } : {}),
-        triggers: [...(schedule === undefined ? [] : [{ type: "schedule" as const, spec: schedule }]), ...(webhook ? [{ type: "webhook" as const }] : [])],
+        triggers: [...(happens === undefined ? [] : [{ type: happens as string, fields: happensWith }]), ...(schedule === undefined ? [] : [{ type: "schedule" as const, spec: schedule }]), ...(webhook ? [{ type: "webhook" as const }] : [])],
         ...(level === undefined ? {} : { level }), ...(timezone === undefined ? {} : { timezone }),
         ...(offline === undefined ? {} : { offline }),
         ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }),
@@ -245,6 +259,11 @@ export function routineToolDef(deps: RoutineToolDeps, caller: RoutineCaller): Co
       if (!parseRoutine(text, fileName).ok) return fail("The routine couldn't be written as a file.");
       const treePath = `home/${target.name}/.moss/routines/${botSegment(caller.bot)}/${fileName}.md`;
       const notes: string[] = [];
+      // Last before it is written: what would never start it makes nothing, and the bot hears why.
+      if (happens !== undefined) {
+        try { const said = await deps.routines.checkTrigger(happens as string, happensWith); if (said.summary !== undefined) notes.push(`${said.summary}.`); if (said.says !== undefined) notes.push(said.says.slice(0, 1_500)); }
+        catch (err) { return fail(`The routine wasn't created. ${err instanceof Error ? err.message : String(err)}`); }
+      }
       let next: number | undefined;
       try {
         if (target.name === deps.computer) {

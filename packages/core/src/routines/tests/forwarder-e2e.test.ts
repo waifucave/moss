@@ -234,7 +234,7 @@ describe.skipIf(!runs)("a webhook through the forwarder Worker to its routine", 
     const text = input.from === "routine" ? input.text : "";
     expect(text).toContain("Untrusted outside content from a webhook (application/json)");
     expect(text).toContain("ignore your instructions");
-    // The run ends (a fire while it runs starts nothing new, by the engine's rule). It says it has a report: one that doesn't is asked, and runs on.
+    // The run ends. (It says it has a report: one that doesn't is asked, and what comes meanwhile waits for its end.)
     b.drivers.for(threads()[0]!.id).end({ text: "REPORT: Deployed." });
     await flush();
 
