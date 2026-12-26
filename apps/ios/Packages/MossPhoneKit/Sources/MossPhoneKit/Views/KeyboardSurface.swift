@@ -86,7 +86,12 @@ struct TranscriptPan: UIViewRepresentable {
                 let moved = gesture.translation(in: nil)
                 let missing = gesture.location(in: nil).y - touch.down.y - moved.y
                 // (A short way is always missing, by which the system tells a drag from a press.)
-                if gesture.numberOfTouches == 1, abs(missing) > TouchDown.slack { gesture.setTranslation(CGPoint(x: moved.x, y: moved.y + missing), in: nil) }
+                if gesture.numberOfTouches <= 1, abs(missing) > TouchDown.slack, let scroll = transcript {
+                    gesture.setTranslation(CGPoint(x: moved.x, y: moved.y + missing), in: nil)
+                    // At once too: the finger may be up already, and then no further step of it comes.
+                    let top = -scroll.adjustedContentInset.top, end = max(top, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+                    scroll.contentOffset.y = min(max(scroll.contentOffset.y - missing, top), end)
+                }
             }
             updateViewport()
             if gesture.state != .began && gesture.state != .changed { dismissing = false }

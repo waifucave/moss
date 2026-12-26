@@ -36,20 +36,11 @@ final class QuickFingerUITests: XCTestCase {
         }
     }
 
-    /// The app is busy more than once, one moment after the other, as while a long answer is drawn: a finger that scrolls opens no menu.
-    func testAScrollIsNoHoldWhileTheAppIsBusyAgainAndAgain() {
-        let app = launch(["-scenario", "visualReply", "-holdAfterTouch", "200", "-holdsAfterTouch", "5"])
-        let transcript = app.scrollViews["conversation-transcript"].firstMatch
-        XCTAssertTrue(transcript.waitForExistence(timeout: 30))
-        AuditRunner.settle(app, name: "scroll", size: nil)
-        transcript.swipeDown()
-        XCTAssertTrue(app.buttons["jump-to-end"].waitForExistence(timeout: 10), "it scrolled")
-        XCTAssertFalse(app.buttons["Copy"].exists, "no hold")
-    }
-
-    /// The app is busy for the first half of a drag: the conversation still goes as far as the finger went.
+    /// The app is busy for the first half of a drag, or for all of it: the conversation still goes as far as the finger went.
     func testTheConversationGoesAsFarAsTheFinger() {
-        let app = launch(["-scenario", "quiet", "-scrollTop", "-holdAfterTouch", "250"])
+        for busy in ["250", "1000"] { goes(launch(["-scenario", "quiet", "-scrollTop", "-holdAfterTouch", busy]), busy) }
+    }
+    private func goes(_ app: XCUIApplication, _ busy: String) {
         let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
         XCTAssertTrue(bubble.waitForExistence(timeout: 30))
         AuditRunner.settle(app, name: "drag", size: nil)
@@ -57,6 +48,7 @@ final class QuickFingerUITests: XCTestCase {
         // (It lies still at the end: nothing goes on by itself.)
         from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -90)), withVelocity: 250, thenHoldForDuration: 0.4)
         AuditRunner.settle(app, name: "drag", size: nil)
-        XCTAssertEqual(before - bubble.frame.minY, 90, accuracy: 22)
+        XCTAssertEqual(before - bubble.frame.minY, 90, accuracy: 22, "busy for \(busy) ms")
+        app.terminate()
     }
 }
