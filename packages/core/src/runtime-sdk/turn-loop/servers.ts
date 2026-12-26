@@ -201,7 +201,7 @@ export function routedMcpServer(o: {
    *  its page (`mcp-apps/`); a call that failed or was cancelled is dropped. */
   apps?: { put(callId: string, call: { tool: string; input: Record<string, unknown>; result: PageResult }): void; drop(callId: string): void };
   /** The pause, which ends a running computer use call (held-acts.ts); `lifted` as there. */
-  pause?: { gate: ActGate; lifted(signal: AbortSignal | undefined): Promise<string | undefined> };
+  pause?: { gate: ActGate; lifted(signal: AbortSignal | undefined): Promise<boolean> };
 }): McpSdkServerConfigWithInstance {
   const { server } = o;
   const names = new Set(server.tools.map((t) => t.name));
