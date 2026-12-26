@@ -195,12 +195,13 @@ private fun ContextPanel(model: ConversationModel, id: String, action: SheetOper
     val box = model.box
     val code = model.engine.code
     var refresh by remember { mutableIntStateOf(0) }
+    val number = remember { java.text.NumberFormat.getIntegerInstance() }
     CodeRead(refresh, { code.context(id) }) { report ->
         val n = report.tokens
         val window = report.window
         if (n == null || window == null || window <= 0) CodeNote("The agent hasn’t reported context usage.")
         else {
-            Text("${if (report.measured) "" else "About "}$n of $window tokens", style = MossType.name)
+            Text("${if (report.measured) "" else "About "}${number.format(n)} of ${number.format(window)} tokens", style = MossType.name)
             LinearProgressIndicator(progress = { (n.toFloat() / window).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
             report.place?.let { CodeNote("Summary at ${it.limit - it.room} tokens") }
         }
@@ -211,7 +212,7 @@ private fun ContextPanel(model: ConversationModel, id: String, action: SheetOper
             SheetSection("Automatic summary") {
                 (listOf<CompactSize?>(null) + box.sizes).forEach { choice ->
                     val size = choice ?: auto
-                    SheetRow(if (choice == null) "Automatic" else "${size.limit} tokens", "Reserve ${size.room} tokens",
+                    SheetRow(if (choice == null) "Automatic" else "${number.format(size.limit)} tokens", "Reserve ${number.format(size.room)} tokens",
                         choice?.limit == box.compactAt, "compact-size", enabled = !action.busy) {
                         action.run { code.setCompactAt(id, choice?.limit); model.reloadBox(); refresh++ }
                     }
@@ -221,7 +222,7 @@ private fun ContextPanel(model: ConversationModel, id: String, action: SheetOper
         if (report.parts.isNotEmpty()) SheetSection("Token counts") {
             report.parts.forEach { part ->
                 var open by remember(part) { mutableStateOf(false) }
-                SheetRow(part.name, "${part.tokens}" + (if (part.items.isEmpty()) "" else " · ${part.items.size} items"), open, "context-part",
+                SheetRow(part.name, number.format(part.tokens) + (when (part.items.size) { 0 -> ""; 1 -> " · 1 item"; else -> " · ${part.items.size} items" }), open, "context-part",
                     enabled = part.items.isNotEmpty()) { open = !open }
                 if (open) part.items.forEach { (name, count) -> CodeNote("$name · $count") }
             }

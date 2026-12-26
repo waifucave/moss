@@ -53,9 +53,13 @@ class ReplyFileTest {
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [35])
 class ReplyViewerTest {
-    @Test fun officeAndDesignFilesHaveAViewerTypeAndOnlyReadAccess() {
-        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        val dir = java.io.File(ctx.cacheDir, "reply-files/test").apply { mkdirs() }
+    @Test fun mediaTypesAreSpecificEvenWithoutAnInstalledApp() {
+        for ((extension, type) in mapOf("mp4" to "video/mp4", "webm" to "video/webm", "png" to "image/png", "svg" to "image/svg+xml")) {
+            assertEquals(type, com.waifucave.moss.phone.ui.replyMime(extension, false))
+        }
+    }
+    // FileProvider caches its authority's root. Check each extension under the same test application's cache.
+    private fun officeAndDesignFilesHaveAViewerTypeAndOnlyReadAccess(ctx: android.content.Context, dir: java.io.File) {
         for (ext in listOf("docx", "xlsx", "pptx", "svg", "glb", "gltf", "png", "jpg", "pdf", "csv", "txt", "mp4")) {
             val intent = com.waifucave.moss.phone.ui.replyViewer(ctx, java.io.File(dir, "sample.$ext"), false)
             assertNotEquals(ext, "application/octet-stream", intent.type)
@@ -75,5 +79,6 @@ class ReplyViewerTest {
         assertEquals("content", uri.scheme)
         assertEquals(ctx.packageName + ".replyfiles", uri.authority)
         assertEquals("Report", ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() })
+        officeAndDesignFilesHaveAViewerTypeAndOnlyReadAccess(ctx, dir)
     }
 }

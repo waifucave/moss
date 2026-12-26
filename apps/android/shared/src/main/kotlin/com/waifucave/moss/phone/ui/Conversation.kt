@@ -620,8 +620,8 @@ fun ConversationScreen(
                                 val started = action.started?.let { id -> sessions?.rows?.firstOrNull { it.id == id } }
                                 Column {
                                     val run = runs[item.m.id]
-                                    if (run != null) TextButton(onClick = { unfolded = if (item.m.id in unfolded) unfolded - item.m.id else unfolded + item.m.id }) {
-                                        Text(if (item.m.id in unfolded) "Hide steps" else "${run.size} steps · ${run.first().action?.words}")
+                                    if (run != null) TextButton(modifier = Modifier.testTag("step-run-" + item.m.id), onClick = { unfolded = if (item.m.id in unfolded) unfolded - item.m.id else unfolded + item.m.id }) {
+                                        Text(if (item.m.id in unfolded) "Hide steps" else (if (run.size == 1) "1 step" else "${run.size} steps") + " · ${run.first().action?.words}")
                                     }
                                     if (run == null || item.m.id in unfolded) ActionRow(action, mode == "all" || item.m.id in expandedActions,
                                         running = !model.reconnecting && waitingCards.isEmpty() && action.callId in model.runningActions, background = job != null) {
@@ -1522,8 +1522,12 @@ private fun ActionRow(action: ToolAction, open: Boolean, running: Boolean, backg
 
 internal fun replyViewer(context: android.content.Context, file: java.io.File, picture: Boolean): Intent {
     val uri = FileProvider.getUriForFile(context, context.packageName + ".replyfiles", file)
-    val extension = file.extension.lowercase()
-    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: when (extension) {
+    return Intent(Intent.ACTION_VIEW).setDataAndType(uri, replyMime(file.extension.lowercase(), picture))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}
+
+internal fun replyMime(extension: String, picture: Boolean): String =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)?.takeUnless { it == "application/octet-stream" } ?: when (extension) {
         "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -1531,6 +1535,10 @@ internal fun replyViewer(context: android.content.Context, file: java.io.File, p
         "glb" -> "model/gltf-binary"
         "gltf" -> "model/gltf+json"
         "md" -> "text/markdown"
+        "mp4" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mp3" -> "audio/mpeg"
+        "wav" -> "audio/wav"
         "pdf" -> "application/pdf"
         "txt", "log" -> "text/plain"
         "csv" -> "text/csv"
@@ -1539,8 +1547,6 @@ internal fun replyViewer(context: android.content.Context, file: java.io.File, p
         "zip" -> "application/zip"
         else -> if (picture) "image/*" else "application/octet-stream"
     }
-    return Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-}
 
 internal suspend fun openAttachment(context: android.content.Context, model: ConversationModel, message: ChatMessage, file: ChatReplyFile) {
     val dir = java.io.File(context.cacheDir, "reply-files")

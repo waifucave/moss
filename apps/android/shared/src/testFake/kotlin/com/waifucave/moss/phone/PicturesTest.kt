@@ -701,6 +701,11 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name == "moss-73-jump-answer") compose.runOnIdle { sampleClient.finishTurn("s_alpha") }
             compose.waitForIdle()
         }
+        if (picture.name == "code-67-tool-sets") {
+            val group = "step-run-c1#1"
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag(group).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag(group).performClick()
+        }
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {

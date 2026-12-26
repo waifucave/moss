@@ -49,7 +49,12 @@ class CodePanelPicturesTest(private val dark: Boolean) {
             }
         }
         compose.waitForIdle()
-        if (!card) {
+        if (card) {
+            val deny = hasContentDescription("Deny") and hasClickAction() and isEnabled()
+            compose.waitUntil(10_000) { compose.onAllNodes(deny).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(deny).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Approve").assertHasClickAction().assertIsDisplayed()
+        } else {
             compose.onNodeWithContentDescription("Session actions").performClick()
             compose.onNodeWithText("Session tools").performClick()
             compose.onNodeWithTag("tool-Context").performScrollTo().performClick()
