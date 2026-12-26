@@ -1572,7 +1572,7 @@ class CoreEngineClient(
         }.let { FilePiece(it.size.toLong(), it.bytes, it.next?.toLong()) }
     }
     override suspend fun library(ask: LibraryAsk, cursor: String?): LibraryPage = io {
-        val page = c().libraryList(com.waifucave.moss.phonecore.LibraryAsk(ask.words, ask.kinds, ask.by?.name, ask.bot, ask.sort.name.takeIf { ask.sort != LibraryAsk.Sort.newest }), cursor)
+        val page = c().libraryList(com.waifucave.moss.phonecore.LibraryAsk(ask.words, ask.kinds, ask.by?.name, ask.bot, ask.sort.asked), cursor)
         LibraryPage(page.items.map { LibraryItem(it.id, it.name, it.kind, it.at, it.size?.toLong(), it.on, it.off, it.of, it.session, it.chat, it.bot, it.attached, it.own, it.kept) }, page.next, page.asking)
     }
     override suspend fun librarySpace(): LibrarySpace = io { c().librarySpace().let { LibrarySpace(it.on, it.bytes.toLong(), it.waiting.toInt()) } }

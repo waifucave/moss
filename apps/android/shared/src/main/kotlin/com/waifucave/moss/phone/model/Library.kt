@@ -36,7 +36,8 @@ data class LibraryItem(
 data class LibraryAsk(val words: String = "", val kinds: List<String> = emptyList(), val by: By? = null, val bot: String? = null, val sort: Sort = Sort.newest) {
     /** From the bots' conversations and routines, from sessions and agents, or what the person sent and made. */
     enum class By(val title: String) { bots("From your bots"), sessions("From sessions"), person("Yours") }
-    enum class Sort(val title: String) { newest("Newest first"), oldest("Oldest first"), name("By name") }
+    /** [asked]: as the engine names it; the newest first is its own. */
+    enum class Sort(val title: String, val asked: String?) { newest("Newest first", null), oldest("Oldest first", "oldest"), byName("By name", "name") }
 }
 /** [asking]: the list is brought up to date meanwhile: asked again in a moment, it may have more. */
 data class LibraryPage(val items: List<LibraryItem>, val next: String?, val asking: Boolean = false)

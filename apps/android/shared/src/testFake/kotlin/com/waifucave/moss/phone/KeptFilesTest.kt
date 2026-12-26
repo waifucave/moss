@@ -318,6 +318,6 @@ class KeptFilesTest {
         val by = com.waifucave.moss.phone.model.LibraryAsk.By.entries.associateWith { names(com.waifucave.moss.phone.model.LibraryAsk(by = it)) }
         assertEquals(listOf(listOf("Photos.zip"), listOf("Budget 2027.xlsx", "Walkthrough.mp4", "Notes from the call.md"), listOf("Harbour.jpg")), by.values.toList())
         assertEquals(listOf("Budget 2027.xlsx"), names(com.waifucave.moss.phone.model.LibraryAsk(kinds = listOf("sheet"))))
-        assertEquals(listOf("Harbour.jpg", "Photos.zip"), names(com.waifucave.moss.phone.model.LibraryAsk(bot = "alpha", sort = com.waifucave.moss.phone.model.LibraryAsk.Sort.name)))
+        assertEquals(listOf("Harbour.jpg", "Photos.zip"), names(com.waifucave.moss.phone.model.LibraryAsk(bot = "alpha", sort = com.waifucave.moss.phone.model.LibraryAsk.Sort.byName)))
     }
 }
