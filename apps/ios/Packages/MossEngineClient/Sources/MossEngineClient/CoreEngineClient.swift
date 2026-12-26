@@ -138,6 +138,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// The phone's own browser tabs, when this app serves them to the computer (`browser.phone`).
     private let phoneBrowser: PhoneBrowserBackend?
+    private var browserServer: PhoneBrowserServer?
     private let phoneName: String
 
     public init(factory: CoreFactory, app: MossPhoneKit.PhoneApp, clientName: String? = nil,
@@ -270,6 +271,7 @@ public actor CoreEngineClient: EngineClient {
         invalidatePrompts()
         conn?.disconnect()
         conn = nil
+        browserServer = nil
         generation += 1
         up = false
         lastUp = nil
@@ -339,6 +341,8 @@ public actor CoreEngineClient: EngineClient {
             // The computer's tabs on this phone: its requests served by the web views, one at a time, in order.
             if let backend = phoneBrowser {
                 let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
+                browserServer = server
+                await server.inFront(inView)
                 Task {
                     await server.start()
                     while let item = await link.nextPhoneItem() {
@@ -408,6 +412,7 @@ public actor CoreEngineClient: EngineClient {
     public func inFront(_ front: Bool) async {
         inView = front
         conn?.inFront(front)
+        await browserServer?.inFront(front)
         keepLog()
     }
 

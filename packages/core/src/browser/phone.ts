@@ -42,6 +42,8 @@ export interface PhonePlace {
   online: boolean;
   os?: "ios" | "android";
   alias?: string;
+  /** Confirmed by the app, separately from the link which may stay up in the background. */
+  browser?: boolean;
 }
 
 /** What a phone's events do to the service, for the tab's own phone only. */
@@ -90,6 +92,9 @@ class PhoneStream {
   private done = false;
   /** The phone's `ready` came: nothing before it counts. */
   private readySeen = false;
+  available = false;
+  private check?: Promise<void>;
+  private unavailable = PHONE_BROWSER_ASLEEP;
   readonly ready: Promise<void>;
   private readyResolve!: () => void;
   private readyReject!: (e: unknown) => void;
@@ -110,14 +115,34 @@ class PhoneStream {
     return !this.done;
   }
 
-  async ask(method: string, params: Record<string, unknown>): Promise<unknown> {
+  /** The shared phone core says ready even on older builds with no browser UI. Only the app can answer tab.list.
+   *  It repeats ready when it goes to the background or comes back. An older engine ignores the repeat. */
+  checkApp(): void {
+    this.available = false;
+    const check = this.ask("tab.list", {}, this.o.readyMs).then((value) => {
+      if (this.check === check) this.available = Array.isArray((value as { tabs?: unknown })?.tabs);
+    }, (e: unknown) => {
+      if (this.check === check) this.unavailable = e instanceof BrowserError && e.code === "no_app" ? e.message : PHONE_BROWSER_ASLEEP;
+    });
+    this.check = check;
+  }
+
+  async requireApp(): Promise<void> {
+    while (this.check && !this.available) {
+      const current = this.check;
+      await current;
+      if (current === this.check && !this.available) throw new BrowserError("no_app", this.unavailable);
+    }
+  }
+
+  async ask(method: string, params: Record<string, unknown>, timeout = this.o.askMs): Promise<unknown> {
     if (this.done) throw new BrowserError("no_app", PHONE_BROWSER_ASLEEP);
     const id = ++this.next;
     const answer = new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.asked.delete(id);
         reject(new BrowserError("app_failed", "the phone didn't answer in time"));
-      }, this.o.askMs);
+      }, timeout);
       this.asked.set(id, { resolve, reject, timer });
     });
     this.send({ id, method, params });
@@ -206,7 +231,7 @@ class PhoneStream {
     }
     const ev = PhoneBrowserEvent.safeParse(msg);
     if (!ev.success) return;
-    if (ev.data.ev === "ready") return;
+    if (ev.data.ev === "ready") { this.checkApp(); return; }
     this.o.event(ev.data);
   }
 
@@ -235,7 +260,15 @@ export class PhoneBrowsers {
   constructor(private readonly opts: PhoneBrowsersOptions) {
     this.offWatch = opts.transport.watch((view) => {
       if (!view.up) this.streams.get(view.peer)?.close();
+      else this.discover(view.peer);
     });
+    for (const v of opts.transport.links?.() ?? []) if (v.up) this.discover(v.peer);
+  }
+
+  private discover(device: string): void {
+    if (!this.streams.has(device) && !this.opening.has(device) && this.opts.list().some((p) => p.device === device && p.os !== undefined)) {
+      void this.stream(device).catch(() => undefined);
+    }
   }
 
   /** The phones, each under the name the Browser tool picks it by. */
@@ -258,7 +291,9 @@ export class PhoneBrowsers {
     const byDevice = new Map(this.opts.list().map((p) => [p.device, p]));
     return this.places().map((p) => {
       const d = byDevice.get(p.device);
-      return { name: p.name, device: p.device, online: up.has(p.device), ...(d?.os === undefined ? {} : { os: d.os }), ...(d === undefined || d.name === p.name ? {} : { alias: d.name }) };
+      const online = up.has(p.device);
+      if (online) this.discover(p.device);
+      return { name: p.name, device: p.device, online, ...(d?.os === undefined ? {} : { os: d.os, browser: online && this.streams.get(p.device)?.available === true }), ...(d === undefined || d.name === p.name ? {} : { alias: d.name }) };
     });
   }
 
@@ -274,7 +309,11 @@ export class PhoneBrowsers {
 
   /** The app port's calls, carried to `device`. */
   port(device: string): AppTabPort {
-    const ask = async (method: "tab.open" | "tab.command" | "tab.list", params: Record<string, unknown>) => (await this.stream(device)).ask(method, params);
+    const ask = async (method: "tab.open" | "tab.command" | "tab.list", params: Record<string, unknown>) => {
+      const stream = await this.stream(device);
+      await stream.requireApp();
+      return stream.ask(method, params);
+    };
     return {
       open: async (args: { id: string; owner: TabOwner; url?: string; place: TabPlace }): Promise<TabView> => {
         const answer = await ask("tab.open", { id: args.id, owner: args.owner, ...(args.url !== undefined ? { url: args.url } : {}) });
@@ -309,9 +348,9 @@ export class PhoneBrowsers {
       this.deviceGone(device);
       throw new BrowserError("no_computer", "that phone isn't paired with this environment any more");
     }
-    const live = this.streams.get(device);
-    if (live?.live) return live;
     let pending = this.opening.get(device);
+    const live = this.streams.get(device);
+    if (!pending && live?.live) return live;
     if (pending === undefined) {
       pending = this.openStream(device).finally(() => this.opening.delete(device));
       this.opening.set(device, pending);
@@ -340,6 +379,7 @@ export class PhoneBrowsers {
     this.streams.set(device, s);
     try {
       await s.ready;
+      if (this.opts.list().some((p) => p.device === device && p.os !== undefined)) s.checkApp();
     } catch (e) {
       this.streams.delete(device);
       try { raw.end(); } catch { /* gone */ }
