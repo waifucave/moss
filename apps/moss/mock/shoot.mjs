@@ -49,11 +49,12 @@ try {
   }
   // A file is let go of on the card that stands in the message box, as the browser itself does it: it is said over the card, which stays where it
   // was, and lies in the box once the card is answered.
-  const paper = join(out, "Quarterly report.pdf"), wire = await page.context().newCDPSession(page);
-  writeFileSync(paper, "%PDF-1.4\n");
+  const wire = await page.context().newCDPSession(page);
   const cardAt = async () => { const r = await (await mac().locator(".box-card iframe").elementHandle()).boundingBox(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; };
   // (An answered card is gone for good, so each look has one of its own.)
-  for (const [look, bot, no] of [["light", "pip", "Deny"], ["dark", "wren", "Don't send"]]) {
+  for (const [look, bot, no, name] of [["light", "pip", "Deny", "Quarterly report.pdf"], ["dark", "wren", "Don't send", `${"The report of the quarter with everything that belongs to it ".repeat(3).trim()}.pdf`]]) {
+    const paper = join(out, name);
+    writeFileSync(paper, "%PDF-1.4\n");
     await open({ look });
     await press(`[data-bot-row="${bot}"]`);
     await mac().locator(".box-card iframe").waitFor({ timeout: 10_000 });
@@ -65,7 +66,8 @@ try {
     const line = mac().locator(".composer__kept");
     await line.waitFor({ timeout: 10_000 });
     await page.waitForTimeout(600);
-    check(`${look}: the file is said over the card`, (await line.locator("span").allTextContents()).join(" ") === "Quarterly report.pdf goes with your next message");
+    check(`${look}: the file is said over the card`, (await line.locator("span").allTextContents()).join(" ") === `${name} goes with your next message`);
+    check(`${look}: the line is no wider than the box`, await mac().evaluate(() => document.querySelector(".composer__kept").getBoundingClientRect().width <= document.querySelector(".composer__box").getBoundingClientRect().width));
     const now = await cardAt();
     check(`${look}: the card stays where it was (${JSON.stringify(at)}, ${JSON.stringify(now)})`, Math.abs(at.x - now.x) <= 1 && Math.abs(at.y - now.y) <= 1);
     await shot(`file-over-card-${look}`);
@@ -74,8 +76,8 @@ try {
     check(`${look}: it lies in the box once the card is answered`, await line.count() === 0);
     await page.waitForTimeout(600);
     await shot(`file-after-card-${look}`);
+    rmSync(paper);
   }
-  rmSync(paper);
 
   await open({});
   await press('[data-bot-row="juniper"]');
