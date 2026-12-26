@@ -1,17 +1,13 @@
-// A connector's page (MCP Apps, spec §5.5) a bot attached to its own message (`MessagePerson`'s `page`, `Message.page`): the page the
-// connector's own server drew, closed off from everything else — a sandboxed frame with no same-origin, so it can't read this window's
-// storage, cookies or anything outside itself, and no network but what its server declared (the engine builds that policy, `mcp-apps/`,
-// and hands it here as `csp`). It talks to its own server only through `bridge().pageRequest`, which asks the engine under the same
-// approval a tool call gets; it can open a link or send a message only right after the person's own press inside it, checked in main
-// against this frame's place on screen (`pressedIn`), never on the page's own word.
-//
-// One height, grown to its content and never a scrollbar of its own while it still loads; once shown it never shrinks away from under
-// the person, only grows or stays (no jump). A page nothing can open any more (its connector gone, or this app or engine older) shows
-// its bot's own words alone, which this message already has beside it.
+// A connector's page (MCP Apps, spec §5.5) a bot sent with its message (`Message.page`), as wide as the bubbles may be and as high as it asks, up to the
+// engine's most. Its document is on an address of its own (main/page-frames.ts) in a sandboxed frame with no origin: nothing of this window is the
+// page's, and it reaches only the hosts its server declared. What it says goes to the engine, which judges it; a link or a message of its counts only
+// after the person's own press in that frame, which main saw. Its height is kept while the window is open, so scrolling back doesn't jump.
 import { useEffect, useRef, useState } from "react";
 import { bridge } from "../bridge";
 
 const MIN_HEIGHT = 72;
+/** How high each page was last, by its call. */
+const heights = new Map<string, number>();
 
 /** This window's theme, as the page is told it, and told again whenever it changes. */
 function useDark(): boolean {
@@ -24,31 +20,24 @@ function useDark(): boolean {
   return dark;
 }
 
-/** The server's own document, with the policy the engine built from its declared domains, and no way for its markup to add one of its own
- *  (a second CSP only ever narrows further). */
-function frameDocument(html: string, csp: string): string {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${csp.replaceAll('"', "&quot;")}">`;
-  const head = /<head[^>]*>/i.exec(html);
-  return head === null ? `<!doctype html><html><head>${meta}</head><body>${html}</body></html>` : `${html.slice(0, head.index + head[0].length)}${meta}${html.slice(head.index + head[0].length)}`;
-}
-
 /** What a page is told of the place it is in (the extension's `hostContext`): the theme, one way to be shown, and the most height it gets. */
 const hostContext = (dark: boolean, maxHeight: number) => ({ theme: dark ? "dark" : "light", displayMode: "inline", availableDisplayModes: ["inline"], containerDimensions: { maxHeight } });
 
 export function McpPage({ bot, callId, from }: { bot: string; callId: string; from: string }) {
   const dark = useDark();
   const frame = useRef<HTMLIFrameElement>(null);
-  const [doc, setDoc] = useState<{ csp: string; html: string; maxHeight: number } | "gone">();
-  const [height, setHeight] = useState(MIN_HEIGHT);
+  const [doc, setDoc] = useState<{ src: string; maxHeight: number } | "gone">();
+  const [height, setHeight] = useState(() => heights.get(callId) ?? MIN_HEIGHT);
   const live = useRef(true);
   const ready = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   useEffect(() => {
-    let here = true;
+    let here = true, src: string | undefined;
+    const opened = bridge().pageOpen?.(bot, callId) ?? Promise.resolve(undefined);
     ready.current = false;
-    void bridge().pageOpen?.(bot, callId).then((r) => { if (here) setDoc(r ?? "gone"); }, () => { if (here) setDoc("gone"); });
-    return () => { here = false; };
+    void opened.then((r) => { src = r?.src; if (here) setDoc(r ?? "gone"); else if (src !== undefined) bridge().pageClose?.(src); }, () => { if (here) setDoc("gone"); });
+    return () => { here = false; if (src !== undefined) bridge().pageClose?.(src); };
   }, [bot, callId]);
 
   useEffect(() => {
@@ -62,15 +51,14 @@ export function McpPage({ bot, callId, from }: { bot: string; callId: string; fr
       if (d === null || typeof d !== "object" || (d as { jsonrpc?: unknown }).jsonrpc !== "2.0") return;
       if (JSON.stringify(d).length > 1_000_000) return;
       const id = (d as { id?: unknown }).id, method = (d as { method?: unknown }).method;
-      const rect = el.getBoundingClientRect();
-      const reply = await bridge().pageRequest?.(bot, callId, d, { x: rect.left, y: rect.top, width: rect.width, height: rect.height }).catch(() => undefined);
+      const reply = await bridge().pageRequest?.(bot, callId, d, doc.src).catch(() => undefined);
       if (!live.current || reply === undefined) return;
       for (const m of reply.messages) {
         const result = m["result"];
         if (method === "ui/initialize" && m["id"] === id && typeof result === "object" && result !== null) send({ ...m, result: { ...result, hostContext: { ...((result as { hostContext?: object }).hostContext ?? {}), ...hostContext(dark, doc.maxHeight) } } });
         else send(m);
       }
-      if (reply.size !== undefined) setHeight((now) => Math.max(now, Math.min(reply.size!.height, doc.maxHeight)));
+      if (reply.size !== undefined) { const high = Math.max(MIN_HEIGHT, Math.min(reply.size.height, doc.maxHeight)); heights.set(callId, high); setHeight(high); }
       if (reply.openLink !== undefined) void bridge().openLink(reply.openLink);
       if (method === "ui/notifications/initialized") ready.current = true;
     };
@@ -89,7 +77,7 @@ export function McpPage({ bot, callId, from }: { bot: string; callId: string; fr
     <div className="mcp-page" style={{ height: Math.max(MIN_HEIGHT, height) }}>
       {doc === undefined
         ? <div className="mcp-page__wait" aria-hidden="true" />
-        : <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" title={from} srcDoc={frameDocument(doc.html, doc.csp)} />}
+        : <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" title={from} src={doc.src} />}
     </div>
   );
 }

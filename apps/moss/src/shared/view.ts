@@ -601,11 +601,12 @@ export interface MossBridge {
   react?(bot: string, message: string, emoji: string | null, piece?: string, words?: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** The whole thread of replies a message is in, oldest first, also what isn't loaded; `more`: some between its first message and these were left out. */
   replyThread?(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined>;
-  /** Opens a connector's page a message of `bot`'s names (`Message.page`): its document and content policy, for the sandboxed frame
-   *  `conversation/McpPage.tsx` draws. Undefined: it can't be shown any more. */
-  pageOpen?(bot: string, callId: string): Promise<{ csp: string; html: string; maxHeight: number } | undefined>;
-  /** One JSON-RPC message from that page's frame; `rect`: its place in the window now, for the press rule a link or message of its needs. */
-  pageRequest?(bot: string, callId: string, message: unknown, rect: { x: number; y: number; width: number; height: number }): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined>;
+  /** Opens a connector's page a message of `bot`'s names (`Message.page`): the address its frame loads, and the most height it gets. Undefined: it
+   *  can't be shown any more. */
+  pageOpen?(bot: string, callId: string): Promise<{ src: string; maxHeight: number } | undefined>;
+  pageClose?(src: string): void;
+  /** One JSON-RPC message from the page at `src`. Whether the person pressed in it is main's to say. */
+  pageRequest?(bot: string, callId: string, message: unknown, src: string): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;
