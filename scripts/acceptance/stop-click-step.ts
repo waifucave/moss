@@ -59,7 +59,7 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     const stopped = async (what: string, mark: string, code: string, count: () => number, atLeast: number, rest?: number): Promise<string> => {
       await toSessionTab(ctx);
       const before = count();
-      const turn = ctx.answerTurn!(session, call("ACCEPTANCE-CALL js", { code, timeout_ms: 180_000 }), 150_000, (card) => (card.options.some((o) => o.id === "session") ? "session" : "refuse")).then(() => undefined, (e: unknown) => e as Error);
+      const turn = ctx.answerTurn!(session, call("ACCEPTANCE-CALL js", { code, timeout_ms: 180_000 }), 150_000, (card) => ((card as unknown as { options: { id: string }[] }).options.some((o) => o.id === "session") ? "session" : "refuse")).then(() => undefined, (e: unknown) => e as Error);
       await until(`${what} to be under way`, scaled(30_000), () => (count() - before >= atLeast ? true : undefined), async () => `counted ${count() - before}; ${JSON.stringify(ctx.requests().at(-1)?.toolResult ?? "no result yet").slice(0, 400)}`);
       await clickTree(ctx.cdp, "Stop", ".cl-composer__stop");
       const pressed = Date.now(), then = count();
