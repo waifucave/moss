@@ -103,6 +103,17 @@ describe("a run that knows the conversation", () => {
     expect(JSON.stringify(all[0]!.messages)).toContain("User: Tell me about row-two");
   }, 120_000);
 
+  test("a bot whose switch \"Starts things by itself\" is off isn't told to make routines unasked, from its next turn on, and is again once it is on", async () => {
+    const w = await engine(), side = daemon!.mossParts.bots()!, bot = side.host.get(w.bot)!.bot!;
+    // (A tool's changed words go at the conversation's end, so that what is cached before them stays: the newest ones hold.)
+    const told = async (): Promise<boolean[]> => { const b = await nextOf(w, "And now?"), words = JSON.stringify([b.tools, b.messages]); return [JSON.stringify(b.system).includes("Look ahead by yourself"), words.lastIndexOf("Make them unasked too") > words.lastIndexOf("they turned off that you start things by yourself")]; };
+    expect(await told()).toEqual([true, true]);
+    await side.bots.records!.edit(bot, { ownWork: false });
+    expect(await told()).toEqual([false, false]);
+    await side.bots.records!.edit(bot, { ownWork: true });
+    expect(await told()).toEqual([true, true]);
+  }, 120_000);
+
   test("without the conversation it knows its instructions alone, as every routine did", async () => {
     const w = await engine();
     await talk(w);

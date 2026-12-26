@@ -334,6 +334,8 @@ export interface BotDriverDeps {
   /** Set for the local model's driver alone. */
   small?: SmallSession;
   execTool?(bot: string): boolean;
+  /** Whether the bot starts things by itself (its own switch): its instructions say so, and it is opened anew when that changes. */
+  startsThings?(bot: string): boolean;
   /** The MOSS home: this driver's state; the runtime's own home (`MOSS_HOME`) and its transcripts are its store home under it (`storeHomeFor`). */
   home: string;
   profile?: string;
@@ -1022,6 +1024,7 @@ export class BotSessionDriver implements SessionDriver {
    *  credential allowlist from the model (#350's ruling), only when it opens, so a switch reopens it (`#ensureOpen`). */
   #builtModel: string | undefined;
   #builtExec = false;
+  #builtAhead = false;
   /** The bot's provider and what the model plugins gave the open runtime for it (`modelCatalogKey`): a change for that
    *  provider since (the model plugins coming up after this runtime opened, its plugin installed, updated, turned on
    *  or off) reopens it at the next turn, so a provider the plugins bring is never missing from a runtime that opened
@@ -2473,9 +2476,10 @@ export class BotSessionDriver implements SessionDriver {
     // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
     const person = hostSandbox !== undefined ? hostSandbox.person : this.#d.readRules?.();
     this.#builtPerson = person?.signature;
+    this.#builtAhead = this.#startsThings();
     const systemPrompt = small !== undefined ? small.prompt(ctx) : copied !== undefined && copied.open === this.#openNow() ? copied.prompt : harnessPrompt({
       bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: ownThread ? inOwnThread(bot.instructions) : bot.instructions },
-      ...(ownThread ? { ownThread: true as const } : {}),
+      ...(ownThread ? { ownThread: true as const } : {}), ...(ownThread && this.#builtAhead ? { ahead: true as const } : {}),
       kind: asBot ? "bot" : ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(this.#router === undefined ? undefined : { shell: this.#router.shell }),
       ...(this.#router?.shell === "attached" ? { attached: true } : {}),
       ...(this.#attachedNoteLine() === undefined ? {} : { attachedNote: this.#attachedNoteLine()! }),
@@ -2776,6 +2780,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** Whether this driver's runtime gets the messaging tools: a bot's own conversation, on a model that can call them. */
+  #startsThings(): boolean { return this.#d.startsThings?.(this.#ctx.botId) === true; }
   #takesMessages(): boolean {
     if (this.#d.messages === undefined || this.#d.small !== undefined || this.#ctx.kind !== "bot") return false;
     const row = rowForTag(this.#ctx.current().model);
@@ -3186,7 +3191,7 @@ export class BotSessionDriver implements SessionDriver {
         }
       }
     }
-    const toolsChanged = open && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages());
+    const toolsChanged = open && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages() || (this.#ownThread && this.#builtAhead !== this.#startsThings()));
     // The local model's small context is nearly full: its next turn starts a new, short conversation.
     const smallFull = open && this.#smallFull;
     if (open && !this.#rebuild && !coldCache && !sandboxChanged && !personChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged && !toolsChanged && !smallFull) return this.#inc!;

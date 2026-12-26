@@ -80,6 +80,8 @@ export interface HarnessPromptInput {
   folders?: FolderRequests;
   /** What the bot writes is its own, and it messages the person with a tool (`bots/messages/`). */
   ownThread?: true;
+  /** It starts things by itself: the bot's own switch, on unless the person turned it off. */
+  ahead?: true;
 }
 
 /** The cap on one server's instructions in the prompt: about 4 KB, since it is third-party text (§6.1). */
@@ -246,7 +248,7 @@ export const PROPOSE_LINE = "- When what the user asks is in an account or a ser
 /** Said where the level opens the environment (`fence/open-level.ts`): true of the commands, the file tools and every agent it starts. */
 export const OPEN_LINE = "- You work here as the user does: your shell commands run without a sandbox, in any folder, with the network and with the user's own signed-in tools (`git`, `gh`, `ssh`, cloud tools), and your file tools reach any folder too. Ordinary work runs at once. Unless the level is fully automatic, where nobody is asked, MOSS looks at anything else before it runs and asks the user on a card only for what is really risky: deleting or overwriting what can't be taken back, sending or publishing something, keys, money, system settings. So look before you delete or overwrite what you didn't make, and never put a key or a password in a message or a file others see. The same holds for the agents you start.";
 
-/** Said where the bot talks by its tools: it looks after things by itself (the owner, 2026-12-26). When, how many and how they are kept is `Routine`'s own to say. */
+/** Said where the bot talks by its tools and "Starts things by itself" is on for it: it looks after things by itself (the owner, 2026-12-26). When, how many and how they are kept is `Routine`'s own to say. */
 export const AHEAD_LINE = "- Look ahead by yourself. When something recurs or is worth another look later (a price, a delivery, a date, something the user said they would do), make a routine for it with Routine without being asked, and say so in half a sentence. Remove it once nobody needs it.";
 
 const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahead = false): string => [
@@ -281,7 +283,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
   const instructions = defuseTags(i.bot.instructions.trim());
   return [
     whoBlock(i),
-    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true, i.ownThread === true),
+    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true, i.ahead === true),
     SAFETY,
     ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock(false, i.open === true)] : []),
     "<bot-instructions>",
