@@ -1,7 +1,7 @@
 import type { ResultFrame } from "./conversation";
 import { accountProviders } from "../runtime-sdk/account-use";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
-import { classifyResult, NOT_OPENED_AGAIN, NOT_STARTED, readableFailureText, runtimeFailureClass, sanitizeDetail, vendorFrameMessage, type AgentErrorCode } from "./errors";
+import { classifyResult, historyDetail, NOT_OPENED_AGAIN, NOT_STARTED, readableFailureText, requestFailure, runtimeFailureClass, sanitizeDetail, vendorFrameMessage, type AgentErrorCode } from "./errors";
 
 /**
  * What the person reads when a turn failed: one sentence on what happened with what they can do, in MOSS, MOSS Code, the phones and the
@@ -54,7 +54,7 @@ const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
   model_not_found: (p) => `${p.name} couldn't find this model. Choose an available model.`,
   access_denied: (p) => `${p.name} denied access. Check which models your account can use.`,
   context_overflow: () => "This chat is too long for the model. Shorten it to make room.",
-  malformed_request: () => "MOSS sent this chat in a format the model couldn't read. Shorten the chat to continue.",
+  malformed_request: () => "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue.",
   image_limit: () => "The pictures exceed the model's limit. Send fewer or smaller pictures.",
   request_conflict: (p) => `${p.name} couldn't take this request just now. Try again in a moment.`,
   bad_request: (p) => `${p.name} couldn't accept the request from MOSS. Check the model settings.`,
@@ -122,7 +122,7 @@ function messageIn(body: string): string | undefined {
 /** Words a person can read: a few of them, no markup and nothing of a body. Cut at the end of a sentence. */
 function asSentence(raw: string | undefined): string | undefined {
   const text = sanitizeDetail(raw?.replace(/\s+/g, " "));
-  if (text === undefined || /[{}<>]/.test(text) || text.split(" ").length < 3) return undefined;
+  if (text === undefined || /[{}<>`]|\b(?:messages|input|contents)(?:\.|\[)\d+|\b(?:tool_use|tool_result|tool_calls?|function_call_output)\b/i.test(text) || text.split(" ").length < 3) return undefined;
   if (text.length <= PROVIDER_SAID_MAX) return /[.!?…]$/.test(text) ? text : `${text}.`;
   const cut = text.slice(0, PROVIDER_SAID_MAX);
   const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
@@ -151,6 +151,16 @@ export function failureWords(code: AgentErrorCode, raw?: unknown, provider?: str
     ? `${who?.name ?? "This model"} is used up for now. Try again later, or choose another model.`
     : SENTENCE[kind](who ?? { name: "the provider", local: false }).replace(/^the /, "The ");
   return `${words}${said === undefined ? "" : ` ${who?.name ?? "It"} said: ${said}`}`;
+}
+
+/** Reopening a chat can bring back the former bad_request sentence, including
+ * the provider's raw field names. Convert only that old template, on read. */
+export function savedRequestFailure(message: string): { code: AgentErrorCode; message: string; detail?: string } | undefined {
+  const old = /^[^\n]{1,100} refused this message\. Try again, or choose another model\.(?: [^\n]{1,100} said: (.*))?$/s.exec(message);
+  if (!old) return undefined;
+  const code = requestFailure(old[1], 400) ?? "bad_request";
+  const detail = code === "malformed_request" ? historyDetail(old[1]) : undefined;
+  return { code, message: failureWords(code), ...(detail === undefined ? {} : { detail }) };
 }
 
 /** How MOSS's own runtime words a provider's failure: the one text that names its class. */

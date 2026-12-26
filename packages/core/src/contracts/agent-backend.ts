@@ -250,6 +250,7 @@ export type AgentEvent =
 export interface AgentTurnEnd {
   /** A local SDK failure. The driver records the same agent_error as a bot. */
   failureCode?: string;
+  failureDetail?: string;
   stopReason: "end_turn" | "refusal" | "cancelled" | "max_tokens" | "error";
   /** The turn's final text, unchanged. */
   text: string;

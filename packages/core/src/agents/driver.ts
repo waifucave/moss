@@ -136,7 +136,7 @@ const CALLS_KEPT = 256;
 
 /** What the driver records in the session's log. */
 export type AgentLogEvent =
-  | { type: "agent_error"; code: string; message: string }
+  | { type: "agent_error"; code: string; message: string; detail?: string }
   /** A piece of the agent's reply. With `reply` it is one of several the reply was recorded in as it came (a crash keeps what
    *  was said); the reply's `agent_text_end` closes it. With none it is the whole reply (a short one, or a log from before). */
   | { type: "agent_text"; text: string; reply?: string }
@@ -209,6 +209,7 @@ export class AgentDriver implements SessionDriver {
   /** A turn for a late answer was asked for and hasn't begun; and the watch on the running session's late answers. */
   #lateAsked = false;
   #failureCode: string | undefined;
+  #failureDetail: string | undefined;
   #offLate: (() => void) | undefined;
 
   constructor(opts: AgentDriverOptions) {
@@ -348,6 +349,7 @@ export class AgentDriver implements SessionDriver {
       return { reason: "end_turn", text: "(Its background work's answer went with its previous report.)" };
     }
     this.#failureCode = undefined;
+    this.#failureDetail = undefined;
     const end = await this.#turn(input, ctl);
     // One that came while this turn was ending: it asked no one then.
     if (this.#session !== undefined && lateResultsOf(this.#session)?.hasLate() === true) this.#askLate();
@@ -357,7 +359,7 @@ export class AgentDriver implements SessionDriver {
     const why = end.reason === "failed" ? end.said ?? agentFailureWords(end.text?.trim() ?? "") : "";
     if (why !== "") this.#record(ctl, this.#failureCode === undefined
       ? { type: "agent_notice", text: why.slice(0, 600) }
-      : { type: "agent_error", code: this.#failureCode, message: why.slice(0, 600) });
+      : { type: "agent_error", code: this.#failureCode, message: why.slice(0, 600), ...(this.#failureDetail ? { detail: this.#failureDetail } : {}) });
     return this.#opts.redact && end.text !== undefined ? { ...end, text: this.#opts.redact(end.text), ...(end.said === undefined ? {} : { said: this.#opts.redact(end.said) }) } : end;
   }
 
@@ -498,6 +500,7 @@ export class AgentDriver implements SessionDriver {
         case "error":
           await this.#release();
           this.#failureCode = end.failureCode;
+          this.#failureDetail = end.failureDetail;
           return { reason: "failed", failure: "error", text: end.text, said: end.said ?? agentFailureWords(end.text) };
         default:
           // A turn that ends with no word, no event of any kind and no tokens never reached the model (an end the agent

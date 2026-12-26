@@ -572,10 +572,10 @@ describe("DurableSessionHost on disk", () => {
     const { home, clock, host } = durable();
     const meta = { id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" } as const;
     let press = 0;
-    const fail = async (h: DurableSessionHost, d: FakeSessionDriver) => {
+    const fail = async (h: DurableSessionHost, d: FakeSessionDriver, code = "malformed_request") => {
       await h.sendUser(meta.id, user("go", 1, "press-" + ++press));
       await flush();
-      d.emit({ type: "agent_error", code: "malformed_request", message: "Shorten this chat." });
+      d.emit({ type: "agent_error", code, message: code === "server" ? "Try again." : "Shorten this chat." });
       d.end({ reason: "failed", failure: "error" });
       await flush();
       return h.history(meta.id).flatMap((r) => r.type === "driver" && r.event.type === "agent_error" ? [r.event] : []).at(-1);
@@ -590,6 +590,8 @@ describe("DurableSessionHost on disk", () => {
     await again.sendUser(meta.id, user("ok"));
     await flush(); second.end(); await flush();
     expect(await fail(again, second)).toMatchObject({ code: "malformed_request" });
+    expect(await fail(again, second, "server")).toMatchObject({ code: "server" });
+    expect(await fail(again, second, "server")).toMatchObject({ code: "retry_still_failed", message: expect.stringContaining("Wait") });
     await again.close();
   });
 

@@ -15,12 +15,25 @@ const words = (cls: string, status: number | null, text: string, provider = "ant
 };
 
 describe("the usual failures", () => {
+  test("the picture rejection belongs only in Details, with no free text following it", () => {
+    const technical = "messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true.";
+    for (const suffix of ["", " private words"]) {
+      const { projector, warnings } = makeProjector();
+      beginTurn(projector, "private words");
+      const raw = "provider request failed (bad_request): HTTP 400 — " + body(technical + suffix);
+      const [event] = accept(projector, result({ is_error: true, terminal_reason: "api_error", api_error_status: 400, result: raw }));
+      expect(event).toMatchObject({ type: "agent_error", code: "malformed_request", message: "MOSS couldn't send this chat in a format the provider accepts. Nothing was lost. Shortening the chat summarizes earlier messages so you can continue." });
+      if (event?.type !== "agent_error") throw new Error("no error");
+      expect(event.detail).toBe(suffix ? undefined : technical);
+      expect(JSON.stringify(warnings)).not.toMatch(/private words|tool_result|is_error/);
+    }
+  });
   for (const [cls, status, message, code, wordsToFind] of [
-    ["bad_request", 400, "messages.3.content.0: unexpected tool_use_id found in tool_result blocks. Each tool_result must match a tool_use.", "malformed_request", "MOSS sent this chat"],
-    ["bad_request", 400, "No tool output found for function call call_2", "malformed_request", "MOSS sent this chat"],
-    ["bad_request", 422, "An assistant message with tool_calls must be followed by tool messages", "malformed_request", "MOSS sent this chat"],
-    ["bad_request", 400, "The number of function response parts must match the number of function call parts", "malformed_request", "MOSS sent this chat"],
-    ["bad_request", 400, "The number of toolResult blocks exceeds the number of toolUse blocks", "malformed_request", "MOSS sent this chat"],
+    ["bad_request", 400, "messages.3.content.0: unexpected tool_use_id found in tool_result blocks. Each tool_result must match a tool_use.", "malformed_request", "MOSS couldn't send this chat"],
+    ["bad_request", 400, "No tool output found for function call call_2", "malformed_request", "MOSS couldn't send this chat"],
+    ["bad_request", 422, "An assistant message with tool_calls must be followed by tool messages", "malformed_request", "MOSS couldn't send this chat"],
+    ["bad_request", 400, "The number of function response parts must match the number of function call parts", "malformed_request", "MOSS couldn't send this chat"],
+    ["bad_request", 400, "The number of toolResult blocks exceeds the number of toolUse blocks", "malformed_request", "MOSS couldn't send this chat"],
     ["bad_request", 400, "Too many images in the request", "image_limit", "fewer or smaller"],
     ["bad_request", 400, "The prompt is too long", "context_overflow", "too long"],
     ["bad_request", 409, "conflict", "request_conflict", "in a moment"],
@@ -104,6 +117,7 @@ describe("the provider's own message", () => {
     for (const b of [body("Overloaded"), "<html><body>Bad gateway for you</body></html>", body('the field {"a":1} is wrong here'), "", "{}"]) expect(providerSaid(`HTTP 502 — ${b}`)).toBeUndefined();
     expect(providerSaid(`HTTP 401 — ${body("The key sk-abcdefghijklmnop1234 is not valid.")}`)).toBe("The key [redacted] is not valid.");
     expect(providerSaid("fetch failed for some reason")).toBeUndefined();
+    expect(providerSaid("HTTP 500 — " + body("messages.84.content.0.tool_result: all content must be type `text` if `is_error` is true."))).toBeUndefined();
   });
 
   test("a long one ends with a sentence", () => {

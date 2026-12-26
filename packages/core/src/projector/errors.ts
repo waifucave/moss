@@ -242,7 +242,7 @@ export function failureDiagnostic(kind: AgentErrorCode, result: ResultFrame): st
   return "turn failed kind=" + kind + " provider_code=" + (code && LOG_CODES.has(code) ? code : http) + " status=" + http;
 }
 
-function requestFailure(raw: unknown, status: unknown): AgentErrorCode | undefined {
+export function requestFailure(raw: unknown, status: unknown): AgentErrorCode | undefined {
   const { code, message } = providerFields(raw);
   if (code === "model_not_found" || code === "model_not_available") return "model_not_found";
   if (code === "context_length_exceeded" || /(?:prompt is too long|maximum context length|input token count .* exceeds the maximum)/i.test(message)) return "context_overflow";
@@ -259,7 +259,23 @@ const HISTORY_ERRORS = [
   /no tool output found|no tool call found|without its required following item|thought[_ ]?signature.{0,50}(?:missing|required)|missing.{0,40}thought[_ ]?signature/i,
   /(?:messages?|contents?)\b.{0,90}(?:roles? must alternate|must (?:start|end|begin) with|non-empty content|must contain|at least one message|must be followed by)/i,
   /(?:invalid|missing|unexpected) .?(?:tool_use|tool_result|tool_call|reasoning item)/i,
-  /(?:messages|input|contents)(?:\.|\[)\d+.{0,85}(?:invalid|expected|must|should|unrecognized|not allowed)/i,
+  /(?:messages|input|contents)(?:\.|\[)\d+.{0,85}(?:invalid|expected|must|should|unrecognized|not allowed|non-empty|cannot be empty)/i,
+];
+
+/** Details is a separate, closed disclosure. A provider can echo user text
+ * or credentials, so only complete, known structural diagnostics may pass.
+ * The SDK may truncate the reply: never put a cut fragment on the screen. */
+export function historyDetail(raw: unknown): string | undefined {
+  const { message } = providerFields(raw);
+  const line = message.trim();
+  if (line.length > 300 || sanitizeDetail(line) !== line) return undefined;
+  return HISTORY_DETAILS.some((pattern) => pattern.test(line)) ? line : undefined;
+}
+
+const HISTORY_DETAILS = [
+  /^messages\.\d+\.content\.\d+\.tool_result: all content must be type `text` if `is_error` is true\.?$/i,
+  /^messages(?:\.\d+)?(?:\.content(?:\.\d+)?)?: (?:roles must alternate|at least one message is required|text content blocks must be non-empty)\.?$/i,
+  /^The number of (?:function response parts|toolResult blocks) (?:must match|exceeds) the number of (?:function call parts|toolUse blocks)\.?$/i,
 ];
 
 /** The text worth showing: the runtime's failure prefix dropped, a stream error frame reduced to the
