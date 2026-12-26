@@ -20,7 +20,7 @@ interface Sample { group: Group; cpu: number; rss: number; wake: number; gpu: bo
 
 /** The engine itself and each app including its helpers. CPU from cumulative times, RSS in KiB
  *  (shared pages counted in each process). Count only processes present at both ends for deltas. */
-export function sample(roots: Roots) {
+export function sample(roots: Partial<Roots>) {
   const read = wakeupCounter(), rows = new Map<number, Sample>();
   const at = performance.now();
   const all = execFileSync("ps", ["-axo", "pid=,ppid=,time=,rss=,comm="], { encoding: "utf8" });
@@ -43,7 +43,10 @@ export function sample(roots: Roots) {
     rows.set(pid, { group, ...s, wake });
     if (group !== "engine") for (const child of children.get(pid) ?? []) take(group, child);
   }
-  for (const group of ["engine", "code", "moss"] as const) take(group, roots[group]);
+  for (const group of ["engine", "code", "moss"] as const) {
+    const pid = roots[group];
+    if (pid !== undefined) take(group, pid);
+  }
   return { at, rows };
 }
 
@@ -61,6 +64,6 @@ export function cost(name: string, before: ReturnType<typeof sample>, after: Ret
       cpu += s.cpu - b.cpu;
       if (s.gpu) gpu += s.cpu - b.cpu;
     }
-    report(group + "_" + name, { seconds: round(seconds), cpuPercent: round(100 * cpu / seconds), gpuProcessCpuPercent: round(100 * gpu / seconds), rssMiB: round(rss / 1024), wakesPerSec: round(wake / seconds) });
+    if (rss) report(group + "_" + name, { seconds: round(seconds), cpuPercent: round(100 * cpu / seconds), gpuProcessCpuPercent: round(100 * gpu / seconds), rssMiB: round(rss / 1024), wakesPerSec: round(wake / seconds) });
   }
 }

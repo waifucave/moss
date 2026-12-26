@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       full_window_scenes:
-        description: "Its scenes by name, with commas (empty: all), or large-home alone to measure both apps"
+        description: "Its scenes by name, with commas (empty: all), large-home to measure both apps, or new-session for the first session and idle tabs (also with walk_only on Windows)"
         type: string
         default: ""
 
@@ -224,8 +224,17 @@ jobs:
           if [ "$FULL_WINDOW_SCENES" = large-home ]; then
             (cd apps/moss && bun run build --test-build)
             probe=scripts/large-home/run.ts
+          elif [ "$FULL_WINDOW_SCENES" = new-session ]; then
+            probe=scripts/large-home/new-session.ts
           fi
           code=0; bun scripts/acceptance/ui-probe.ts "$probe" || code=$?
+          if [ "$FULL_WINDOW_SCENES" = new-session ] && [ "$code" = 0 ]; then
+            git fetch --depth 5 origin d2ae9ac2dcbb2069a42ebb87a329f5a2d936eca9
+            git diff 2cd9f51d8b784a41b73f98bb6f241693a6242093 d2ae9ac2dcbb2069a42ebb87a329f5a2d936eca9 -- apps/desktop/src/main packages/plugin-sdk/src/ui/shards packages/app-release/ | git apply
+            (cd apps/desktop && bun run build --acceptance)
+            echo "Shared clock"
+            bun scripts/acceptance/ui-probe.ts "$probe" || code=$?
+          fi
           kill "$screen" || true
           exit "$code"
 
@@ -401,7 +410,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [morning, several, breaks]
+        part: ${{ inputs.walk_on == 'windows' && inputs.full_window_scenes == 'new-session' && fromJSON('["new-session"]') || fromJSON('["morning","several","breaks"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
@@ -464,7 +473,11 @@ jobs:
           if [ "$SYSTEM" = windows ]; then
             export TEMP="$(cygpath -w "$t/probe-tmp")" TMP="$(cygpath -w "$t/probe-tmp")"
             printf '@"%s" "%s" %%*\r\n' "$(cygpath -w "$(command -v bun)")" "$(cygpath -w "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs")" > "$t/walk-bin/gh.cmd"
-            bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/walk-probe.ts
+            if [ "$WALK_PART" = new-session ]; then
+              PROBE_REAL_WINDOW=1 bun scripts/acceptance/ui-probe.ts scripts/large-home/new-session.ts
+            else
+              bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/walk-probe.ts
+            fi
           else
             export TMPDIR="$t/probe-tmp"
             printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v bun)" "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs" > "$t/walk-bin/gh"; chmod +x "$t/walk-bin/gh"

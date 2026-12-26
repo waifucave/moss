@@ -131,6 +131,7 @@ async function main(): Promise<void> {
   /** What a script that walks a whole day needs beside the window: the engine gone and back, the app quit and opened again. */
   const again = {
     startWindow,
+    appPid: () => app.pid!,
     enginePid: () => daemon.pid!,
     async stopEngine(): Promise<void> { end(daemon, "SIGTERM"); if (!(await over(daemon, 20_000))) { end(daemon, "SIGKILL"); await over(daemon, 5_000); } },
     /** The engine gone at once, as after a crash (asked to stop, it asks the app to quit with it). */

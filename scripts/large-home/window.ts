@@ -36,7 +36,7 @@ export class Window {
 
   private read<T>(expr: string) { return this.cdp.evaluate(this.page, expr) as Promise<T>; }
 
-  private async paint(ready: string) {
+  async paint(ready: string) {
     await this.read(`new Promise((resolve, reject) => {
       const end = performance.now() + 30000;
       function frame() {
@@ -48,7 +48,7 @@ export class Window {
     })`);
   }
 
-  private async press(selector: string, text?: string) {
+  async press(selector: string, text?: string) {
     const at = await until(selector + (text ?? ""), () => this.cdp.centerOf(this.page, selector, text));
     const since = performance.now();
     await this.cdp.click(this.page, at.x, at.y);
