@@ -1,6 +1,7 @@
 // Stop, the whole way: a script clicks in a loop in a made-up window that counts its clicks (fixtures/click-counter), Stop is pressed in the conversation, and
 // the count stands still. Then the same for a bot, by pausing the bots: its call ends, and once they are let go it reads that it was paused. On a Mac also a
-// key of the person's own keyboard (cua.screen) that is held down when Stop is pressed. Only on a runner of Linux or macOS, where nobody uses the screen; on macOS only where the run was given a MOSS
+// key of the person's own keyboard (cua.screen) that is held down when Stop is pressed, and the Stop of the sign OpenSky draws at the top of the screen
+// meanwhile (fixtures/click-counter/press-sign.swift presses it); the sign is photographed for a coding session and for a bot. Only on a runner of Linux or macOS, where nobody uses the screen; on macOS only where the run was given a MOSS
 // Screen (MOSS_ACCEPTANCE_SCREEN_APP, .github/workflows/screen-joined.yml): an engine from source has none.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -29,7 +30,10 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
   const dir = join(ctx.root, "click-counter"), file = join(dir, "seen.json");
   mkdirSync(dir, { recursive: true });
   let program = join(FIXTURES, "counter.py");
+  const sign = join(dir, "press-sign");
   if (mac) {
+    const pressing = spawnSync("swiftc", ["-o", sign, join(FIXTURES, "press-sign.swift")], { encoding: "utf8", timeout: 300_000 });
+    if (pressing.status !== 0) fail(`the program that presses the sign didn't build: ${pressing.stderr.slice(-300)}`);
     program = join(dir, "Counter");
     const built = spawnSync("swiftc", ["-o", program, join(FIXTURES, "counter.swift")], { encoding: "utf8", timeout: 300_000 });
     if (built.status !== 0) fail(`the counting window didn't build: ${built.stderr.slice(-300)}`);
@@ -58,12 +62,12 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
     if (opened.result.isError || !opened.result.text.includes("OPENED")) fail(`the counting window can't be used: ${opened.result.text.slice(0, 500)}`);
 
     /** A call that runs in the coding session until Stop is pressed in its window; then what the model reads of it, and the next call. */
-    const stopped = async (what: string, mark: string, code: string, count: () => number, atLeast: number, rest?: number): Promise<string> => {
+    const stopped = async (what: string, mark: string, code: string, count: () => number, atLeast: number, rest?: number, press: () => Promise<void> = () => clickTree(ctx.cdp, "Stop", ".cl-composer__stop")): Promise<string> => {
       await toSessionTab(ctx, session);
       const before = count();
       const turn = ctx.answerTurn!(session, call("ACCEPTANCE-CALL js", { code, timeout_ms: 180_000 }), 150_000, forSession).then(() => undefined, (e: unknown) => e as Error);
       await until(`${what} to be under way`, scaled(30_000), () => (count() - before >= atLeast ? true : undefined), async () => `counted ${count() - before}; ${JSON.stringify(ctx.requests().at(-1)?.toolResult ?? "no result yet").slice(0, 400)}`);
-      await clickTree(ctx.cdp, "Stop", ".cl-composer__stop");
+      await press();
       const pressed = Date.now(), then = count();
       await sleep(1_000);
       if (rest !== undefined && count() !== rest) fail(`${what}: ${count()} a second after Stop, not ${rest}`);
@@ -85,6 +89,27 @@ export async function stopClickStep(ctx: ExampleCtx, session: string, bot: strin
       // The most a key can be held is ten seconds; it has to be up long before.
       const held = () => (seen().held === true ? 1 : 0);
       lines.push(await stopped("a held key", "HELD", 'await cua.screen.pressKey("x", { durationMs: 10000 }); nodeRepl.write("HELD RAN TO ITS END");', held, 1, 0));
+      const signAt = (how: "look" | "press") => spawnSync(sign, [how], { encoding: "utf8", timeout: 20_000 }).stdout.trim();
+      const photo = (name: string) => { spawnSync("screencapture", ["-x", "-t", "png", join(process.env.MOSS_ACCEPT_RENDERS ?? dir, `${name}.png`)], { timeout: 20_000 }); };
+      let pressedAt = "";
+      lines.push(await stopped("a held key, Stop on the sign at the top of the screen", "SIGN", 'await cua.screen.pressKey("x", { durationMs: 10000 }); nodeRepl.write("SIGN RAN TO ITS END");', held, 1, 0, async () => {
+        photo("sign-session");
+        pressedAt = signAt("press");
+        if (pressedAt === "none") fail("no sign stood at the top of the screen while the session held a key");
+        await sleep(1_000);
+        if (signAt("look") !== "none") fail("the sign was still there a second after its Stop");
+      }));
+      lines.push(`the sign stood with its Stop at ${pressedAt}`);
+      // A bot is named in its own colour, and the sign goes with its turn.
+      for (let n = 0, looked = ""; !looked.includes("LOOKED"); n++) {
+        if (n === 4) fail(`the bot never saw the screen: ${looked.slice(0, 300)}`);
+        const turn = callTurn(ctx, bot, "js", { code: 'await cua.screen.getScreenshot({ emit: false }); await new Promise((r) => setTimeout(r, 4000)); nodeRepl.write("LOOKED");' }, { answer: forSession });
+        await sleep(3_000);
+        if (signAt("look") !== "none") photo("sign-bot");
+        looked = (await turn).result.text;
+      }
+      await until("the sign to go with the bot's turn", scaled(10_000), () => (signAt("look") === "none" ? true : undefined));
+      lines.push("a bot's stood while it looked, and went with its turn");
     }
 
     // An area of the screen that a session keeps for its pictures is kept through a turn and let go with it: MOSS says when the session is done with the screen.
