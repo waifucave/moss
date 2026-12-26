@@ -1,8 +1,10 @@
 package com.waifucave.moss.phone.browser
 
 import android.webkit.WebView
+import androidx.webkit.JavaScriptExecutionException
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewOutcomeReceiver
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -24,7 +26,7 @@ internal class BrowserScripts(web: WebView) {
                 val text = message.data
                 if (text == "document") {
                     frame = sender
-                } else if (frame === sender && text != null) {
+                } else if (frame != null && text != null) {
                     val result = runCatching { JSONObject(text) }.getOrNull()
                     if (result != null && result.optLong("id") == sequence) waiting?.complete(result)
                 }
@@ -60,8 +62,15 @@ internal class BrowserScripts(web: WebView) {
                   } catch {
                     mossResult.postMessage(JSON.stringify({id:$id, exceptionDetails:{text:"The page's script failed."}}));
                   }
-                })()
-            """.trimIndent(), null)
+                })();
+                true
+            """.trimIndent(), object : WebViewOutcomeReceiver<String, JavaScriptExecutionException> {
+                // This only acknowledges dispatch. The isolated world posts the resolved value above.
+                override fun onResult(result: String) = Unit
+                override fun onError(error: JavaScriptExecutionException) {
+                    answer.complete(json("exceptionDetails" to json("text" to "The page's script failed.")))
+                }
+            })
             return withTimeoutOrNull(15_000) { answer.await() }
                 ?: throw BrowserFailure("app_failed", "The page didn't answer in time.")
         } finally { waiting = null }
