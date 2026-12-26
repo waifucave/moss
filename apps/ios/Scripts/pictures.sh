@@ -392,6 +392,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS tool-activity -screen conversation -open alpha -scenario toolActivity
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
   shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat
+  shoot $AP moss $MOSS card-draft -screen conversation -open alpha -draft "Could you also write up what changed this week"
+  shoot $AP code $CODE question-draft -screen session -open c4 -draft "Could you also write up what changed this week"
   shoot $AP moss $MOSS composer-expanded -screen conversation -draft "$LONG" -focus
   shoot $AP moss $MOSS composer-picker -screen conversation -picker
   shoot $AP moss $MOSS needs-you -screen cards

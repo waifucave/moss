@@ -601,9 +601,8 @@ export interface MossBridge {
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;
-  /** Files dropped on the composer: the preload reads each one's path (`webUtils.getPathForFile`), main takes them as the
-   *  dialog's. The window gets names and ids, never a path. */
-  dropAttachments(files: readonly File[]): Promise<Attached[]>;
+  /** Files dropped or pasted, including pictures without paths. Main keeps them as it does the dialog's. */
+  dropAttachments(files: readonly File[]): Promise<Attached[] | { why: string }>;
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
   /** Attaches a file the window shows to the message being written to a bot; it comes back through `onHanded`. */

@@ -7,7 +7,7 @@ import { startConnection, startStill, type StartState } from "@waifucave/moss-pl
 import { autoOpenBot } from "./auto-open";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { bridge } from "./bridge";
+import { bridge, receiveFiles } from "./bridge";
 import { BotList, needsYou, type Page } from "./list/BotList";
 import { SecretEntry } from "./conversation/SecretEntry";
 import { Conversation } from "./conversation/Conversation";
@@ -288,7 +288,7 @@ export function App() {
     const to = on ?? botId;
     if (to === undefined || busy) return;
     if (on !== undefined) setPage({ bot: on });
-    if ("file" in what) void bridge().handFile?.(to, what.file); else void bridge().dropAttachments(what.files).then((items) => setBrought({ bot: to, items }));
+    if ("file" in what) void bridge().handFile?.(to, what.file); else void receiveFiles(what.files).then((got) => setBrought({ bot: to, ...got }));
   });
   const onListening = useCallback((on: boolean) => {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));

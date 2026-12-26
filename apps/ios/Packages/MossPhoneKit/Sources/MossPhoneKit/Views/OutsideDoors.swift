@@ -90,10 +90,26 @@ private struct FilePlaces: View {
     }
 }
 
+/// A question or a permission card has taken the field's place. Keep the draft itself out of sight.
+struct KeptDraftLine: View {
+    let model: ConversationModel
+
+    var body: some View {
+        if !model.handed.isEmpty {
+            HandedLine(model: model, behindQuestion: true)
+        } else if !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty {
+            Text("Your draft is kept until you answer")
+                .font(.footnote).foregroundStyle(Theme.subtle)
+                .padding(.horizontal, 20)
+                .accessibilityIdentifier("kept-draft")
+        }
+    }
+}
+
 /// Over the files another app handed over: whose message box they are in, and the way to another one.
 struct HandedLine: View {
     let model: ConversationModel
-    /// A question stands in the message box's place: the files can't be seen until it is answered.
+    /// A question or permission card stands in the message box's place.
     var behindQuestion = false
 
     static func words(_ files: [String], title: String, behindQuestion: Bool) -> String {

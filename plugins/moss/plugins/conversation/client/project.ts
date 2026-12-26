@@ -70,10 +70,8 @@ export function toolHint(argsJson: string | undefined): string | undefined {
 const STARTS = /(^|__|[/.: ])ProjectCreate$/;
 /** Another session an agent of a coding session starts for a task of its own (`Sessions`), as its call says it. */
 const SESSIONS = /(^|__|[/.: ])Sessions$/;
-const startOf = (args: Record<string, unknown>): string | undefined => {
-  const a = [args, inside(args["arguments"]), inside(inside(args["invocation"])["arguments"])].find((x) => x["do"] === "start");
-  return a === undefined ? undefined : oneLine(a["title"], 120) ?? oneLine(str(a["task"])?.split("\n")[0], 120);
-};
+const startOf = (args: Record<string, unknown>) =>
+  [args, inside(args["arguments"]), inside(inside(args["invocation"])["arguments"])].find((x) => x["do"] === "start");
 const readObject = (json: string | undefined): Record<string, unknown> => {
   try { const v: unknown = JSON.parse(json ?? ""); return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}; } catch { return {}; }
 };
@@ -377,8 +375,14 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
         const hint = toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
-        const role = STARTS.test(call.name) ? oneLine(roleOf(readObject(str(e.argsJson))), 120) : SESSIONS.test(call.name) ? startOf(readObject(str(e.argsJson))) : undefined;
-        if (role) call.started = { title: role };
+        const start = SESSIONS.test(call.name) ? startOf(readObject(str(e.argsJson))) : undefined;
+        if (start) {
+          call.does = "does:Sessions:start";
+          call.started = { title: oneLine(start.title, 120) ?? oneLine(str(start.task)?.split("\n")[0], 120) ?? S.newSession };
+        } else if (STARTS.test(call.name)) {
+          const role = oneLine(roleOf(readObject(str(e.argsJson))), 120);
+          if (role) call.started = { title: role };
+        }
         const computer = str(e.computer);
         if (computer) call.computer = computer;
         const picture = pictures.get(`c${callId}`);
@@ -404,9 +408,14 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         item.call.status = e.interrupted === true ? "interrupted" : e.isError === true ? "failed" : "succeeded";
         item.call.output = str(e.output) ?? "";
         if (item.call.started !== undefined) {
-          const member = SESSIONS.test(item.call.name) ? /^Session (\S+) works/.exec(item.call.output)?.[1] : str(readObject(item.call.output)["member"]);
-          if (member !== undefined && e.isError !== true) item.call.started = { ...item.call.started, session: member };
-          else delete item.call.started;
+          const start = SESSIONS.test(item.call.name);
+          const member = start ? /^Session (\S+) works on it now\b/.exec(item.call.output)?.[1] : str(readObject(item.call.output)["member"]);
+          if (member && item.call.status === "succeeded") item.call.started = { ...item.call.started, session: member };
+          else {
+            delete item.call.started;
+            if (start && item.call.status === "failed") item.call.does = /^Session \S+ is there, but your task didn't reach it:/.test(item.call.output)
+              ? "does:taskUnsent" : "does:startFailed";
+          }
         }
         const shown = readDisplay(e.display);
         if (shown) item.call.display = shown;

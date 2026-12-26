@@ -273,6 +273,8 @@ val PICTURES = listOf(
     moss("02-list-waiting", FakeLaunch.of(Screen.search)),
     moss("03-search", FakeLaunch.of(Screen.search)),
     moss("04-conversation", FakeLaunch.of(Screen.conversation)),
+    moss("card-draft", FakeLaunch.of(Screen.conversation, openID = "alpha", composer = FakeComposer("Could you also write up what changed this week"))),
+    code("question-draft", FakeLaunch.of(Screen.session, openID = "c4", composer = FakeComposer("Could you also write up what changed this week"))),
     moss("05-conversation-top", FakeLaunch.of(Screen.conversation, scrollTop = true)),
     moss("06-composer-expanded", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet,
         composer = FakeComposer("Can you also check the other docs pages for the same typo, and send me a short list when you are done?", focus = true))),
