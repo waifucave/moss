@@ -260,6 +260,14 @@ describe("the screen is locked again at every end", () => {
       expect([mac.locked, mac.steps.at(-1)]).toEqual([true, "lock"]);
     }
   });
+  test("its conversation gone while the screen was being opened", async () => {
+    const mac = new FakeMac(), e = environment("Delta", mac);
+    mac.saved = PASSWORD;
+    mac.meanwhile = () => e.lock.sessionEnded("s_alpha");
+    await e.lock.ready(APP, bot);
+    await e.answer(e.cards[0]!, "unlock");
+    expect([mac.steps, mac.locked, e.told]).toEqual([["unlock", "lock"], true, []]);
+  });
   test("its conversation gone before it used the screen", async () => {
     const { mac, e } = await open();
     e.lock.sessionEnded("s_alpha");

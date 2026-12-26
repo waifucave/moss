@@ -76,6 +76,8 @@ export class ScreenLock {
   /** Who was told "Not now": whether a turn of theirs ended since. */
   readonly #declined = new Set<string>();
   #opening: Promise<void> | undefined;
+  /** Being locked again: no act goes through until it is. */
+  #locking: Promise<void> | undefined;
   /** Opened by the password, and not locked again yet. */
   #ours = false;
 
@@ -86,6 +88,7 @@ export class ScreenLock {
   async ready(about: string, who: AccessAsker): Promise<string | undefined> {
     if (about === APP_ACCESS_OWN_BROWSER) return undefined;
     await this.#opening;
+    await this.#locking;
     if (await this.#o.display.need(who.session) !== "locked") { this.#uses(who); return undefined; }
     // Locked again meanwhile, by the person or by macOS.
     this.#letGo();
@@ -234,6 +237,8 @@ export class ScreenLock {
         this.#over(session, "unlocked");
         this.#o.display.forget(session);
       }
+      // Whoever it was for is gone meanwhile.
+      this.#lockAgain();
       return;
     }
     if (this.#waiting.get(w.who.session) === w) void this.#ask(w, end === "none" ? "missing" : end);
@@ -272,11 +277,15 @@ export class ScreenLock {
     u.timer = setTimeout(() => {
       this.#users.delete(session);
       this.#o.display.ended(session);
-      if (this.#users.size > 0 || !this.#ours) return;
-      this.#ours = false;
-      void this.#o.opener!.lock().catch(() => this.#o.log?.("[unlock] it couldn't be locked again"));
+      this.#lockAgain();
     }, ms);
     (u.timer as { unref?: () => void }).unref?.();
+  }
+  /** Once nobody uses what was opened. */
+  #lockAgain(): void {
+    if (this.#users.size > 0 || !this.#ours) return;
+    this.#ours = false;
+    this.#locking = this.#o.opener!.lock().catch(() => this.#o.log?.("[unlock] it couldn't be locked again")).finally(() => { this.#locking = undefined; });
   }
   #letGo(): void {
     if (!this.#ours) return;
