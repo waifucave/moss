@@ -46,15 +46,22 @@ class ConnectorPageTest {
         return find(ui.rootInActiveWindow)
     }
     private fun at(text: String): Rect? = node(text)?.let { n -> Rect().also(n::getBoundsInScreen) }
-    /** A keyboard's way to it: Tab until it has the focus. (After a touch the first Tab begins at the screen's start, as Android has it.) */
+    /** A keyboard's way to it: Tab until it has the focus. */
     private fun tabTo(text: String) {
-        repeat(40) {
+        val way = mutableListOf(focused())
+        repeat(30) {
             key(KeyEvent.KEYCODE_TAB)
             compose.waitForIdle()
-            SystemClock.sleep(150)
+            SystemClock.sleep(200)
             if (node(text)?.isFocused == true) return
+            way.add(focused())
         }
-        throw AssertionError("40 presses of Tab never came to $text")
+        throw AssertionError("Tab never came to $text; the focus went: ${way.joinToString(" > ")}")
+    }
+    private fun focused(): String {
+        val n = ui.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val view = compose.runOnIdle { compose.activity.currentFocus?.javaClass?.simpleName }
+        return "$view/${n?.className?.toString()?.substringAfterLast('.')}:${(n?.text ?: n?.contentDescription ?: "").toString().take(20)}"
     }
     private fun says(text: String): Rect {
         var found: Rect? = null

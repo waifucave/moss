@@ -76,7 +76,7 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
   return (
     <figure className="mcp-page">
       <div className="mcp-page__place" style={{ height }}>
-        {doc !== undefined && <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" title={`Page from ${from}`} src={doc.src} />}
+        {doc !== undefined && <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" aria-label={`Page from ${from}`} src={doc.src} />}
       </div>
       <figcaption className="mcp-page__from">{from}</figcaption>
     </figure>

@@ -163,6 +163,8 @@ internal class PressedWebView(val base: MutableContextWrapper) : WebView(base) {
     private var pressedAt = 0L
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_UP) pressedAt = SystemClock.uptimeMillis()
+        // Touched, it has the keyboard as well: what one types next is for the page.
+        if (e.actionMasked == MotionEvent.ACTION_UP && !hasFocus()) requestFocus()
         return super.dispatchTouchEvent(e)
     }
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {

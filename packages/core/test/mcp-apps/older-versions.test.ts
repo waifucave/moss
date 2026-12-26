@@ -42,7 +42,7 @@ test("an older environment takes a call that says where it came from, and reads 
 
 test("a phone's message isn't passed on as one from MOSS Code's window, which is all an older environment knows", () => {
   const words = new WindowWords();
-  words.heard("phone", "pages");
+  words.heard("phone", "phone");
   words.heard("code");
   expect([words.carried("phone"), words.carried("code"), words.carried("cli")]).toEqual([{ pages: true }, { window: true }, {}]);
   expect([words.has("phone"), words.has("code"), words.has("cli")]).toEqual([true, true, false]);

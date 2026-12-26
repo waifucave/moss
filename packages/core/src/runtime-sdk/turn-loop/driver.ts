@@ -3517,7 +3517,7 @@ export class BotSessionDriver implements SessionDriver {
     count("bot turn started");
     this.#origin = ctl.origin;
     this.#started = input;
-    this.#showsPages = windowWords.from(input);
+    this.#showsPages = windowWords.from(input, this.#ctx.kind === "bot");
     const hs = this.#hookSession;
     let inc: Incarnation;
     // A server just installed or enabled is listed first (briefly), so the open below gives the runtime its tools.

@@ -11,7 +11,7 @@ import type { McpChannel } from "../../src/contracts/plugin-host";
 import type { Contribution } from "../../src/contracts/plugin-registry";
 import type { UserInput } from "../../src/contracts/session-host";
 import { CURRENT_PROTOCOL } from "../../src/agent/mcp/current-protocol";
-import { WindowWords } from "../../src/mcp-apps/window-words";
+import { placeOf, WindowWords } from "../../src/mcp-apps/window-words";
 import { PluginMcp } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
 
 const folder = mkdtempSync(join(tmpdir(), "moss-shown-to-"));
@@ -118,4 +118,15 @@ test("a message counts as written where a page can be shown only where the engin
   expect(words.from({ from: "routine", routine: "r", name: "Nightly", sideThread: "t", text: "go" })).toBe(false);
   expect(words.from({ from: "session", session: "s_two", text: "open an issue" })).toBe(false);
   expect(words.from({ from: "plugin", pluginId: "acme", text: "go" })).toBe(false);
+});
+
+test("MOSS's window shows the pages its bots send, and none of a coding session's", () => {
+  const words = new WindowWords(), app = { kind: "user", client: "app" } as const, phone = { kind: "user", client: "ios", device: "d" } as const;
+  const said = (id: string): UserInput => ({ from: "user", text: "open an issue", device: "d", sentAt: 1, clientMessageId: id });
+  for (const [id, ctx] of [["code", { caller: app, window: true, pages: true }], ["moss", { caller: app, pages: true }], ["phone", { caller: phone, pages: true }], ["older phone", { caller: phone }]] as const) {
+    const place = placeOf(ctx);
+    if (place !== undefined) words.heard(id, place);
+  }
+  const shows = (bot: boolean) => ["code", "moss", "phone", "older phone"].filter((id) => words.from(said(id), bot));
+  expect([shows(false), shows(true)]).toEqual([["code", "phone"], ["code", "moss", "phone"]]);
 });
