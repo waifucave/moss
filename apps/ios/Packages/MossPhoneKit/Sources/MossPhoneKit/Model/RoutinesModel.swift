@@ -35,7 +35,6 @@ public final class RoutinesModel {
     public func pause(_ r: PhoneRoutine, _ paused: Bool) async {
         await change(r) { keep(try await client.host(.editRoutine(r.id, bot: bot.id, RoutinePatch(paused: paused)))) }
     }
-
     @discardableResult
     private func change(_ r: PhoneRoutine, _ call: () async throws -> Void) async -> Bool {
         guard busy == nil else { return false }
@@ -61,7 +60,7 @@ public final class RoutinesModel {
         let name = String(decoding: (try? JSONEncoder().encode(Sealed.visible(r.name))) ?? Data(), as: UTF8.self)
         guard !name.isEmpty else { return false }
         busy = r.id; defer { busy = nil }
-        let text = switch what { case "pause": "Please pause the routine named \(name)."; case "resume": "Please resume the routine named \(name)."; default: "Please run the routine named \(name) now." }
+        let text = switch what { case "pause", "resume", "remove": "Please \(what) the routine named \(name)."; default: "Please run the routine named \(name) now." }
         do { try await client.send(session: bot.mainSession, text: text, clientMessageId: UUID().uuidString); return true }
         catch { notes[r.id] = "Couldn't send the request."; return false }
     }
@@ -71,8 +70,8 @@ public final class RoutinesModel {
 /// what they changed is sent.
 @MainActor @Observable
 public final class RoutineEditModel: Identifiable {
-    public enum Form: String, CaseIterable, Sendable { case at, every, written
-        var title: String { switch self { case .at: "At a time"; case .every: "Every"; case .written: "Written" } }
+    public enum Form: String, CaseIterable, Sendable { case at, every, once, written
+        var title: String { switch self { case .at: "At a time"; case .every: "Every"; case .once: "Once"; case .written: "Written" } }
     }
     public let id: String
     public private(set) var routine: PhoneRoutine
@@ -83,6 +82,7 @@ public final class RoutineEditModel: Identifiable {
     public var days = RoutineSchedule.everyDay
     public var count = 1
     public var unit = RoutineSchedule.Unit.hours
+    public var moment = Date.now.addingTimeInterval(3600)
     public var line = ""
     public var instructions = ""
     public var model: String?
@@ -104,6 +104,7 @@ public final class RoutineEditModel: Identifiable {
         switch s {
         case .at(let h, let m, let d): form = .at; hour = h; minute = m; days = d
         case .every(let n, let u): form = .every; count = n; unit = u
+        case .once(let date): form = .once; moment = date
         case .written: form = .written
         }
     }
@@ -129,6 +130,7 @@ public final class RoutineEditModel: Identifiable {
         switch form {
         case .at: .at(hour: hour, minute: minute, days: days)
         case .every: .every(count, unit)
+        case .once: .once(moment)
         case .written: .written(line)
         }
     }

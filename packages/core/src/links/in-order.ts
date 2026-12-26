@@ -78,7 +78,7 @@ const LINES: Readonly<Record<string, Of>> = {
   [BOTS_METHODS.botEdit.name]: by("bot", "id"),
   [S.botSetUserLayer.name]: by("bot", "id"),
   [BOTS_METHODS.botInstructionsSet.name]: by("bot", "id"),
-  [S.routineEdit.name]: by("routine", "id"),
+  [S.routineEdit.name]: by("routine", "id"), [S.routineRemove.name]: by("routine", "id"),
   [S.routineRunNow.name]: by("routine", "id"),
   [A.codeRoutineEdit.name]: by("routine", "id"),
   [A.codeRoutineRunNow.name]: by("routine", "id"),

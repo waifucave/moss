@@ -46,7 +46,6 @@ class RoutinesModel(val bot: Bot, internal val client: EngineClient) {
         if (change(r) { client.host(HostCalls.runRoutine(r.id)) }) notes = notes + (r.id to "Running now. ${bot.name} tells you when it's done.")
     }
     suspend fun pause(r: PhoneRoutine, paused: Boolean) { change(r) { keep(client.host(HostCalls.editRoutine(r.id, bot.id, RoutinePatch(paused = paused)))) } }
-
     private suspend fun change(r: PhoneRoutine, call: suspend () -> Unit): Boolean {
         if (busy != null) return false
         busy = r.id; notes = notes - r.id
@@ -80,7 +79,7 @@ class RoutinesModel(val bot: Bot, internal val client: EngineClient) {
  * what they changed is sent.
  */
 class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
-    enum class Form(val title: String) { at("At a time"), every("Every"), written("Written") }
+    enum class Form(val title: String) { at("At a time"), every("Every"), once("Once"), written("Written") }
     var routine by mutableStateOf(first)
         private set
     var name by mutableStateOf(first.name)
@@ -90,6 +89,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
     var days by mutableStateOf(RoutineSchedule.EVERY_DAY)
     var count by mutableIntStateOf(1)
     var unit by mutableStateOf(RoutineSchedule.Unit.hours)
+    var moment by mutableStateOf(System.currentTimeMillis() / 60_000 * 60_000 + 3_600_000)
     var line by mutableStateOf("")
     var instructions by mutableStateOf("")
     var model by mutableStateOf(first.model)
@@ -109,6 +109,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
         when (s) {
             is RoutineSchedule.At -> { form = Form.at; hour = s.hour; minute = s.minute; days = s.days }
             is RoutineSchedule.Every -> { form = Form.every; count = s.count; unit = s.unit }
+            is RoutineSchedule.Once -> { form = Form.once; moment = s.at }
             is RoutineSchedule.Written -> form = Form.written
         }
     }
@@ -134,6 +135,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
     val schedule: RoutineSchedule get() = when (form) {
         Form.at -> RoutineSchedule.At(hour, minute, days)
         Form.every -> RoutineSchedule.Every(count, unit)
+        Form.once -> RoutineSchedule.Once(moment)
         Form.written -> RoutineSchedule.Written(line)
     }
     /** The efforts the picked model lists. */

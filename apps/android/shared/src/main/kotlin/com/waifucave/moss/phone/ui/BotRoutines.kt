@@ -92,6 +92,10 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, onEdit: () -> Unit
                 "duplicate" -> "A copy of another routine"
                 else -> r.state.replaceFirstChar { it.uppercase() }
             })).filter { it.isNotEmpty() }.joinToString(" · "), style = MossType.line, color = c.quiet)
+            r.own?.let { own ->
+                val did = if (r.runs != null && r.brought != null) " · ${r.brought} of ${r.runs} runs brought something" else ""
+                Text("${model.bot.name}’s idea: $own$did", color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-own-${r.id}"))
+            }
             r.pausedWhy?.let { Text(it, color = c.quiet, style = MossType.footnote) }
             model.notes[r.id]?.let { Text(it, color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-note-${r.id}")) }
         }
@@ -103,11 +107,13 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, onEdit: () -> Unit
                     choice("Ask ${model.bot.name} to run it now") { if (model.ask(r, "run")) onChat() }
                     if (r.state == "active") choice("Ask ${model.bot.name} to pause it") { if (model.ask(r, "pause")) onChat() }
                     if (r.state == "paused") choice("Ask ${model.bot.name} to resume it") { if (model.ask(r, "resume")) onChat() }
+                    choice("Ask ${model.bot.name} to remove it") { if (model.ask(r, "remove")) onChat() }
                 } else {
                     if (r.state == "active") choice("Run now") { model.run(r) }
                     if (r.state == "active" || r.state == "waiting-for-ok") choice("Pause") { model.pause(r, true) }
                     if (r.state == "paused") choice("Resume") { model.pause(r, false) }
                     if (r.editable) choice("Edit") { onEdit() } else choice("Ask ${model.bot.name} about it") { onChat() }
+                    if (r.state != "duplicate") choice("Ask ${model.bot.name} to remove it") { if (model.ask(r, "remove")) onChat() }
                 }
             }
         }
@@ -171,6 +177,7 @@ private fun Picker(label: String, value: String, fields: TextFieldColors, choice
 private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
     val c = MossTheme.colors
     var clock by remember { mutableStateOf(false) }
+    var day by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("When", style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { heading() })
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -201,15 +208,32 @@ private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(96.dp).testTag("routine-count"), colors = fields)
                 Box(Modifier.weight(1f)) { Picker("Unit", model.unit.name.replaceFirstChar { it.uppercase() }, fields, RoutineSchedule.Unit.entries.map { u -> u.name.replaceFirstChar { it.uppercase() } to { model.unit = u } }) }
             }
+            RoutineEditModel.Form.once -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { day = true }, modifier = Modifier.testTag("routine-day")) { Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(model.moment)), color = c.text) }
+                OutlinedButton(onClick = { clock = true }, modifier = Modifier.testTag("routine-time")) { Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(model.moment)), color = c.text) }
+            }
             RoutineEditModel.Form.written -> OutlinedTextField(model.line, { model.line = it.take(200) }, placeholder = { Text("every 6h, or 0 8 * * 1-5") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("routine-line"), colors = fields)
         }
         if (model.form != RoutineEditModel.Form.written && model.schedule.complete) Text(model.schedule.words(), style = MossType.footnote, color = c.secondary)
     }
+    val once = model.form == RoutineEditModel.Form.once
+    fun moment(change: Calendar.() -> Unit) { model.moment = Calendar.getInstance().apply { timeInMillis = model.moment; change(); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis }
+    if (day) {
+        // (The picker's days are at midnight UTC.)
+        val here = Calendar.getInstance().apply { timeInMillis = model.moment }
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val picked = rememberDatePickerState(initialSelectedDateMillis = Calendar.getInstance(utc).apply { clear(); set(here.get(Calendar.YEAR), here.get(Calendar.MONTH), here.get(Calendar.DAY_OF_MONTH)) }.timeInMillis)
+        DatePickerDialog(onDismissRequest = { day = false }, confirmButton = { TextButton(onClick = {
+            picked.selectedDateMillis?.let { ms -> val d = Calendar.getInstance(utc).apply { timeInMillis = ms }; moment { set(d.get(Calendar.YEAR), d.get(Calendar.MONTH), d.get(Calendar.DAY_OF_MONTH)) } }
+            day = false
+        }) { Text("Done", color = c.text) } }, dismissButton = { TextButton(onClick = { day = false }) { Text("Cancel", color = c.text) } }) { DatePicker(picked) }
+    }
     if (clock) {
-        val time = rememberTimePickerState(model.hour, model.minute)
+        val shown = Calendar.getInstance().apply { timeInMillis = model.moment }
+        val time = rememberTimePickerState(if (once) shown.get(Calendar.HOUR_OF_DAY) else model.hour, if (once) shown.get(Calendar.MINUTE) else model.minute)
         AlertDialog(onDismissRequest = { clock = false }, containerColor = c.card, text = { TimePicker(time) },
-            confirmButton = { TextButton(onClick = { model.hour = time.hour; model.minute = time.minute; clock = false }) { Text("Done", color = c.text) } },
+            confirmButton = { TextButton(onClick = { if (once) moment { set(Calendar.HOUR_OF_DAY, time.hour); set(Calendar.MINUTE, time.minute) } else { model.hour = time.hour; model.minute = time.minute }; clock = false }) { Text("Done", color = c.text) } },
             dismissButton = { TextButton(onClick = { clock = false }) { Text("Cancel", color = c.text) } })
     }
 }

@@ -86,6 +86,10 @@ struct BotRoutines: View {
                     VStack(alignment: .leading, spacing: 3) { ForEach(said.filter { !$0.isEmpty }, id: \.self) { Text($0) } }
                 }
                 .font(.subheadline).foregroundStyle(Theme.subtle)
+                if let own = r.own {
+                    let did = r.lately.map { " · \($0.brought) of \($0.runs) runs brought something" } ?? ""
+                    Text("\(bot.name)’s idea: \(Sealed.visible(own))\(did)").font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-own-\(r.id)")
+                }
                 if let why = r.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
                 if let note = model.notes[r.id] { Text(note).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
             }
@@ -99,12 +103,14 @@ struct BotRoutines: View {
                     Button("Ask \(bot.name) to run it now") { ask(r, "run") }
                     if r.state == "active" { Button("Ask \(bot.name) to pause it") { ask(r, "pause") } }
                     if r.state == "paused" { Button("Ask \(bot.name) to resume it") { ask(r, "resume") } }
+                    Button("Ask \(bot.name) to remove it") { ask(r, "remove") }
                 } else {
                     if r.state == "active" { Button("Run now") { Task { await model.run(r) } } }
                     if r.state == "active" || r.state == "waiting-for-ok" { Button("Pause") { Task { await model.pause(r, true) } } }
                     if r.state == "paused" { Button("Resume") { Task { await model.pause(r, false) } } }
                     if r.editable { Button("Edit") { editing = RoutineEditModel(r, in: model) } }
                     else { Button("Ask \(bot.name) about it") { onChat() } }
+                    if r.state != "duplicate" { Button("Ask \(bot.name) to remove it") { ask(r, "remove") } }
                 }
             } label: {
                 // Its room is the label's own: the menu and the button the system draws in it are then one element with one name.
@@ -188,6 +194,8 @@ struct RoutineEditor: View {
                 Picker("Unit", selection: $model.unit) {
                     Text("Minutes").tag(RoutineSchedule.Unit.minutes); Text("Hours").tag(RoutineSchedule.Unit.hours); Text("Days").tag(RoutineSchedule.Unit.days)
                 }
+            case .once:
+                DatePicker("Day and time", selection: $model.moment, in: Date.now...).accessibilityIdentifier("routine-moment")
             case .written:
                 TextField("every 6h, or 0 8 * * 1-5", text: $model.line).textInputAutocapitalization(.never).autocorrectionDisabled().monospaced()
             }

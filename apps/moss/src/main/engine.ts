@@ -471,7 +471,8 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   const spec = x.triggers.find((t) => t.type === "schedule")?.summary;
   return {
     id: x.id, name: x.name, schedule: scheduleOf(x), paused: x.state !== "active", state: x.state,
-    ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}),
+    ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}), ...(x.once === true ? { once: true as const } : {}),
+    ...(x.own !== undefined ? { own: x.own } : {}), ...(x.lately !== undefined ? { lately: x.lately } : {}),
     ...(x.model !== undefined ? { model: x.model } : {}),
     ...(x.effort !== undefined ? { effort: x.effort } : {}),
     ...(x.offline !== undefined ? { offline: x.offline } : {}),
@@ -1539,6 +1540,11 @@ export class MossEngine {
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
     const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, "Changing a routine", 15_000);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
+  }
+
+  async removeRoutine(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }> {
+    const r = await this.act("routine.remove", { bot, id }, "Removing a routine", 15_000);
+    return r.ok ? { ok: true } : r;
   }
 
   async botHome(bot: string, path: string): Promise<BotHomeView> {

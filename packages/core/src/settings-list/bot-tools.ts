@@ -45,7 +45,7 @@ export interface SettingsTools {
   request(req: ApprovalRequest, signal?: AbortSignal): Promise<boolean>;
   dispatch(method: string, params: unknown): Promise<unknown>;
   step(params: { bot: string; provider?: string; index?: number }): Promise<unknown>;
-  routines(): Pick<RoutineEngine, "edit" | "read"> | undefined;
+  routines(): Pick<RoutineEngine, "edit" | "read" | "remove"> | undefined;
   /** Something Settings shows beside the list changed here: an open Settings reads it again. */
   changed?(what: "reads" | "secrets" | "neighbours"): void;
   /** "Use moss in the terminal": the switch of the person's window, which takes no call but a window's. */
@@ -73,6 +73,7 @@ export const SETTINGS_ACTIONS = {
   "routine.get": "bot, id",
   "routine.edit": "bot, id, patch with schedule, name, instructions, paused, model, effort or offline (wait, local, skip or null for the setting). Restore previous fields with routine.edit",
   "routine.runNow": "id. Runs it once now",
+  "routine.remove": "bot, id. Takes it away for good; routine.edit with paused is what can be undone",
   "coding.list": "MOSS's coding agent: the projects here, each with its instruction file and the names of its notes",
   "coding.get": "Read project's instruction file, or note of project. Without project, the person's own instructions for every project",
   "coding.set": "text for the same, whole. text null removes a note. Undo with the text coding.get gave before",
@@ -203,7 +204,7 @@ const url = z.string().url().max(2048).startsWith("https://");
 /** The newer actions' params: no other field reaches the engine as the person's. */
 const STRICT: Partial<Record<Action, z.ZodType<Params>>> = {
   "account.delete": z.strictObject({}),
-  "routine.runNow": z.strictObject({ id: key }),
+  "routine.runNow": z.strictObject({ id: key }), "routine.remove": z.strictObject({ bot: key, id: key }),
   "coding.list": CODING_METHODS.projects.params.strict(),
   "coding.get": CODING_METHODS.text.params,
   "coding.set": CODING_METHODS.setText.params,
@@ -332,12 +333,18 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     return ok(a === "device.pair.begin" ? "Pairing code shown in chat. Compare all four words before approving. Revoke the device to undo." :
       "Sign-in started. Finish in the browser, then check plugin.auth.list. Sign out to undo.");
   }
-  if (a === "routine.get" || a === "routine.edit") {
+  if (a === "routine.get" || a === "routine.edit" || a === "routine.remove") {
     const routines = d.routines();
     if (!routines) return unchanged(NOT_HERE);
     if (a === "routine.get") {
       const q = SESSIONS_METHODS.routineGet.params.parse(p);
       return show(routines.read(q.id, q.bot));
+    }
+    if (a === "routine.remove") {
+      const q = SESSIONS_METHODS.routineRemove.params.parse(p);
+      const { routine } = routines.read(q.id, q.bot);
+      await routines.remove(q.id);
+      return ok(`Removed the routine ${JSON.stringify(routine.name)}.`);
     }
     const q = SESSIONS_METHODS.routineEdit.params.parse(p);
     return show({ changed: await routines.edit(q.id, q.bot, q.patch), undo: actions[a] });

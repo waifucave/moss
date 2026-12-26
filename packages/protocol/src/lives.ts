@@ -156,7 +156,7 @@ const LINES: Lines = [
   [{ of: "session", key: "session", by: "copy" }, "coderoutines.openRun"],
   // (A bot's routine: it runs on the environment whose folder holds its file.)
   [{ of: "routine", all: true }, "routine.list"],
-  [{ of: "routine", key: "id" }, "routine.runs routine.webhookKey"],
+  [{ of: "routine", key: "id" }, "routine.runs routine.webhookKey routine.remove"],
   [{ of: "routine", key: "id", paired: "run a routine now", writes: true }, "routine.runNow"],
   [{ of: "routine", key: "id", paired: "read a routine's instructions" }, "routine.get"],
   [{ of: "routine", key: "id", paired: "edit a routine", writes: true }, "routine.edit"],

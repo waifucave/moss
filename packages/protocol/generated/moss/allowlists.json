@@ -202,6 +202,7 @@
       "routine.edit",
       "routine.get",
       "routine.list",
+      "routine.remove",
       "routine.runNow",
       "routine.runs",
       "routine.webhookKey",

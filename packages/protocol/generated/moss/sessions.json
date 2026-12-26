@@ -11545,6 +11545,38 @@
                     "bot-removed"
                   ]
                 },
+                "once": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "chat": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "own": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "lately": {
+                  "type": "object",
+                  "properties": {
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "brought": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "runs",
+                    "brought"
+                  ],
+                  "additionalProperties": false
+                },
                 "pausedWhy": {
                   "type": "string",
                   "maxLength": 300
@@ -11687,6 +11719,10 @@
                 "summary": {
                   "type": "string",
                   "maxLength": 4000
+                },
+                "nothing": {
+                  "type": "boolean",
+                  "const": true
                 },
                 "passedOver": {
                   "type": "integer",
@@ -11855,6 +11891,38 @@
                   "bot-removed"
                 ]
               },
+              "once": {
+                "type": "boolean",
+                "const": true
+              },
+              "chat": {
+                "type": "boolean",
+                "const": true
+              },
+              "own": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "lately": {
+                "type": "object",
+                "properties": {
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "brought": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "runs",
+                  "brought"
+                ],
+                "additionalProperties": false
+              },
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
@@ -11910,6 +11978,42 @@
           "routine",
           "instructions"
         ],
+        "additionalProperties": false
+      }
+    },
+    "routine.remove": {
+      "doc": "Takes a routine of the bot away for good, its file and its list of runs; the runs' own sessions stay. The person's window only: a paired phone asks the bot.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "bot",
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
         "additionalProperties": false
       }
     },
@@ -12075,6 +12179,38 @@
                   "duplicate",
                   "bot-removed"
                 ]
+              },
+              "once": {
+                "type": "boolean",
+                "const": true
+              },
+              "chat": {
+                "type": "boolean",
+                "const": true
+              },
+              "own": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "lately": {
+                "type": "object",
+                "properties": {
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "brought": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "runs",
+                  "brought"
+                ],
+                "additionalProperties": false
               },
               "pausedWhy": {
                 "type": "string",

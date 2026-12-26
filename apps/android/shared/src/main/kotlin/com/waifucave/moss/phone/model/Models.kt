@@ -36,7 +36,11 @@ data class PhoneRoutine(val id: String, val bot: String, val name: String, val s
     /** The schedule it has, as the engine keeps it; null for a routine something else starts. */
     val schedule: String? = null,
     /** The model its runs go on and its effort; null: its bot's own. */
-    val model: String? = null, val effort: String? = null) {
+    val model: String? = null, val effort: String? = null,
+    /** Its bot made it by itself: why, in the bot's words. */
+    val own: String? = null,
+    /** Its runs of the last 30 days, and how many brought something. */
+    val runs: Int? = null, val brought: Int? = null) {
     /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
     val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
     /** It can be changed: not a copy with another's id, nor one whose bot is gone. */

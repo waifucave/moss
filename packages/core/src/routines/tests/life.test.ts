@@ -92,7 +92,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     const id = /r_[a-z0-9]+/.exec(made.text)![0], first = timeWords(Date.parse("2026-11-06T08:00:00Z")), second = timeWords(Date.parse("2026-11-07T08:00:00Z"));
     expect(made.text).toContain(`It runs next at ${first}.`);
     expect((await call({ do: "list" })).text).toContain(`- ${id} · "Brief" · on Studio · `);
-    expect((await call({ do: "list" })).text).toContain(` · active · level ask-risky · next ${first}\n`);
+    expect((await call({ do: "list" })).text).toContain(` · active · level ask-risky · knows the chat · next ${first}\n`);
     clock.advance(60_000);
     await flush();
     const going = (await call({ do: "read", id })).text;
@@ -103,11 +103,16 @@ describe("the Routine tool and the engine on the bot side", () => {
     expect(read.text).toContain(` · next ${second} · last ${first}, `);
     expect(read.text).toContain("What each run is told:\nLook at the issues.");
     expect(read.text).toContain(`Its runs, the latest first:\n- ${first} · completed · session `);
+    // The report's turn is the bot's own; the person asked for this one, so it changes on their word.
+    expect((await call({ do: "change", id, name: "Morning", instructions: "Look at the mail." })).text).toContain("so it is theirs to change");
+    b.drivers.for("b_alpha").end({ text: "Two new issues." });
+    await b.host.sendUser("b_alpha", { text: "Look at the mail instead, and call it Morning.", device: "d_1", sentAt: clock.now(), clientMessageId: "m_1" });
+    await flush();
     expect((await call({ do: "change", id, name: "Morning", instructions: "Look at the mail." })).text).toContain(`Changed.\n- ${id} · "Morning"`);
     expect((await call({ do: "read", id })).text).toContain("Look at the mail.");
     expect((await call({ do: "pause", id })).text).toContain(" · paused · ");
     expect((await call({ do: "change", id })).text).toContain(" · active · ");
-    expect(await call({ do: "change", id })).toEqual({ text: "Name what changes: name, schedule, instructions, model or effort.", isError: true });
+    expect(await call({ do: "change", id })).toEqual({ text: "Name what changes: name, schedule, instructions, chat, model or effort.", isError: true });
     expect((await call({ do: "read", id: "r_none" })).isError).toBe(true);
     expect((await call({ do: "remove", id })).text).toBe(`Removed the routine ${id} ("Morning") and its list of runs.`);
     expect((await call({ do: "list" })).text).toStartWith("You have no routine on this environment.");
@@ -130,12 +135,16 @@ describe("the Routine tool and the engine on the bot side", () => {
 
   test("a run at a lower level than a routine's doesn't change that routine", async () => {
     const { b, clock, routine } = await side();
-    const higher = /r_[a-z0-9]+/.exec((await routine().run({ name: "Higher", instructions: "Look.", schedule: "0 20 * * *" })).text)![0];
+    const theirs = /r_[a-z0-9]+/.exec((await routine().run({ name: "Theirs", instructions: "Look.", schedule: "0 20 * * *" })).text)![0], higher = "r_7k2m9q4x1c8v";
+    // One the bot made by itself; one the person asked for is theirs to change, whatever the level.
+    writeFileSync(routineFilePath(b.home, "alpha", "higher"), `---\nid: ${higher}\nname: Higher\nown: They wait for it.\ntriggers:\n  - schedule: "0 20 * * *"\n---\nLook.\n`);
+    await b.side.routines!.rescan();
     await routine().run({ name: "Careful", instructions: "Look.", schedule: "0 8 * * *", level: "ask" });
     clock.advance(60_000);
     await flush();
     const run = b.host.list({ kind: "side-thread" }).find((t) => t.title === "Careful")!, inside = b.side.tools(run.id).find((t) => t.name === "Routine")!;
     expect(await inside.run({ do: "change", id: higher, instructions: "Do more." })).toEqual({ text: "Not changed: the routine works at ask-risky, above the level you work at now (ask).", isError: true });
+    expect(await inside.run({ do: "change", id: theirs, instructions: "Do more." })).toEqual({ text: "The person set \"Theirs\", so it is theirs to change. Say in your report whether to change it.", isError: true });
     expect((await inside.run({ do: "read", id: higher })).isError).toBe(false);
     await b.shutdown();
   });

@@ -27,7 +27,11 @@ struct OwnWorkLooks: View {
                     case .look(let look): row(look)
                     case .quiet(let looks, let words):
                         Button { if open.remove(line.id) == nil { open.insert(line.id) } } label: {
-                            Text(words).font(.footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                            HStack(spacing: 8) {
+                                Text(words).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                                MossGlyph(.chevronDown, size: 16).rotationEffect(.degrees(isOpen(line.id) ? 180 : 0))
+                            }
+                            .foregroundStyle(Theme.subtle).contentShape(.rect)
                         }
                         .buttonStyle(.plain).accessibilityIdentifier("looks-quiet")
                         if isOpen(line.id) { ForEach(looks) { row($0) } }

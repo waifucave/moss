@@ -27,7 +27,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const { act, cleanup, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
-const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
+const { SidePanel, inertFrame, scheduleWords } = await import("../src/window/panel/SidePanel");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { BotPanel } = await import("../src/window/bots/BotPanel");
@@ -86,7 +86,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
     send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material, effort, instructions) => engine.createBot(n, m, material, effort, instructions), markRead: () => {}, placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: (b) => engine.routines(b), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
-    editRoutine: (b, id, p) => engine.editRoutine(b, id, p), botHome: (b, p) => engine.botHome(b, p), memory: (b) => engine.memory(b), botLooks: (b) => engine.botLooks(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
+    editRoutine: (b, id, p) => engine.editRoutine(b, id, p), removeRoutine: (b, id) => engine.removeRoutine(b, id), botHome: (b, p) => engine.botHome(b, p), memory: (b) => engine.memory(b), botLooks: (b) => engine.botLooks(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {},
     plugins: () => engine.plugins(), setAvailability: (s, t, a) => engine.setAvailability(s, t, a),
@@ -158,7 +158,7 @@ describe("the side panel", () => {
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
     expect(r.container.querySelector("[data-view=routines]")?.hasAttribute("hidden")).toBe(false);
     // The routines: three, one of them paused, each with its schedule in words.
-    await until(() => r.container.querySelectorAll("[data-routine]").length === 3);
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
     expect(r.container.querySelectorAll("[data-routine][data-paused=true]").length).toBe(1);
     expect(r.container.querySelector("[data-routine=juniper-visa]")?.textContent).toContain("Paused");
     expect(r.container.querySelector("[data-routine=juniper-prices]")?.textContent).toContain("Every day at 7:00");
@@ -1427,16 +1427,52 @@ describe("the side panel's routines", () => {
     const { engine } = await setup({ routineOn: "Laptop", routinesAway: ["Attic"] });
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
-    await until(() => r.container.querySelectorAll("[data-routine]").length === 3);
-    expect([...r.container.querySelectorAll(".routine__when")].map((x) => / · on (\w+)$/.exec(x.textContent ?? "")?.[1])).toEqual(["Laptop", undefined, undefined]);
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
+    expect([...r.container.querySelectorAll(".routine__when")].map((x) => / · on (\w+)$/.exec(x.textContent ?? "")?.[1])).toEqual(["Laptop", undefined, undefined, undefined, undefined]);
     expect(r.container.querySelector("[data-routines-away]")?.textContent).toBe("Attic can't be reached now, so its routines may be missing or out of date.");
+  });
+
+  test("a schedule stands in words, as on the phones; any other line stays as it is written", () => {
+    for (const [line, words] of [["every 12h", "Every 12 hours"], ["every 1h", "Every hour"], ["every 15m", "Every 15 minutes"], ["0 9 * * *", /^Every day at 0?9:00/], ["30 16 * * 1-5", /^Weekdays at /],
+      ["0 8 * * 0,6", /^Weekends at /], ["5 7 * * 1,3", /^Mon, Wed at /], ["0 9 1 * *", "0 9 1 * *"], ["61 9 * * *", "61 9 * * *"], ["Monday mornings", "Monday mornings"]] as const) {
+      if (typeof words === "string") expect(scheduleWords(line)).toBe(words); else expect(scheduleWords(line)).toMatch(words);
+    }
+  });
+
+  test("one a bot made by itself says why and how it did, one that runs once says when; removing asks first", async () => {
+    const { e, engine } = await setup();
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(SidePanel, { bot, onClose: () => {} }));
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
+    await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
+    const row = (id: string) => r.container.querySelector(`[data-routine=${id}]`);
+    expect(row("juniper-ferry")!.querySelector("[data-routine-own]")?.textContent).toBe("Juniper's idea: You want to go across on the 14th, and the timetable for March isn't out yet. · 2 of 9 runs brought something");
+    expect(row("juniper-prices")!.querySelector("[data-routine-own]")).toBeNull();
+    expect(row("juniper-passport")!.querySelector(".routine__when")?.textContent).toMatch(/^Once, .*\d/);
+    // Its moment is edited as a person writes it, and goes back as the moment itself.
+    await click(row("juniper-passport")!.querySelector("[data-routine-edit]"));
+    const when = (): HTMLInputElement => row("juniper-passport")!.querySelector("[data-routine-schedule]")!;
+    await until(() => row("juniper-passport")!.querySelector("[data-routine-instructions]") !== null);
+    expect(when().value).toMatch(/^at \d{4}-\d\d-\d\d \d\d:\d\d$/);
+    await act(async () => { fireEvent.change(when(), { target: { value: "at 2031-01-31 09:30" } }); });
+    await click(row("juniper-passport")!.querySelector("[data-routine-save]"));
+    await until(() => callsOf(e, "routine.edit").length === 1);
+    expect(callsOf(e, "routine.edit")[0]).toMatchObject({ patch: { schedule: `at ${new Date("2031-01-31T09:30").toISOString()}` } });
+    await click(row("juniper-ferry")!.querySelector("[data-routine-edit]"));
+    await click(row("juniper-ferry")!.querySelector("[data-routine-remove]"));
+    await click(row("juniper-ferry")!.querySelector("[data-routine-keep]"));
+    expect(callsOf(e, "routine.remove")).toEqual([]);
+    await click(row("juniper-ferry")!.querySelector("[data-routine-remove]"));
+    await click(row("juniper-ferry")!.querySelector("[data-routine-remove-yes]"));
+    await until(() => row("juniper-ferry") === null);
+    expect(callsOf(e, "routine.remove")).toEqual([{ bot: "juniper", id: "juniper-ferry" }]);
   });
 
   test("pause and resume, run now, and edit (name, schedule, what it does) each reach the engine's routine methods", async () => {
     const { e, engine } = await setup();
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
-    await until(() => r.container.querySelectorAll("[data-routine]").length === 3);
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
     const row = (id: string) => r.container.querySelector(`[data-routine=${id}]`)!;
     // A paused one can't run now; it can be resumed.
@@ -1469,7 +1505,7 @@ describe("the side panel's routines", () => {
     await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
     expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { name: "Sort the inbox", schedule: "every 2h", instructions: "Sort it, then file it." } });
     await until(() => row("juniper-inbox").querySelector(".routine__name")?.textContent === "Sort the inbox");
-    expect(row("juniper-inbox").querySelector(".routine__when")?.textContent).toContain("every 2h");
+    expect(row("juniper-inbox").querySelector(".routine__when")?.textContent).toContain("Every 2 hours");
     // Edit again, for its model: the bot settings' rows (a model, then its efforts); only the change is sent.
     await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-model]") !== null && row("juniper-inbox").querySelectorAll("[data-routine-model] option").length > 1);
