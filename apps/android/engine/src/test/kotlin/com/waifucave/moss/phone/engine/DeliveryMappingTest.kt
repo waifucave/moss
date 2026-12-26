@@ -4,6 +4,7 @@ import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.Delivery
 import com.waifucave.moss.phone.model.DeliveryTracker
 import com.waifucave.moss.phone.model.DeliveryWords
+import com.waifucave.moss.phone.model.HeldBubble
 import com.waifucave.moss.phone.model.MarkChange
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.ReplyLink
@@ -72,11 +73,12 @@ class DeliveryMappingTest {
 
     /** What a message of a bot's conversation is besides its words, as the conversation has it; an older MOSS says none of it. */
     @Test fun aMessageSaysWhatItAnswersItsReactionsAndThatItWasCorrected() {
-        val to = ReplyNote("m3-aaaaa", "m1-aaaaa", ReplySaid(true, "at what time?", emptyList(), false))
+        val to = ReplyNote("m3-aaaaa", "m1-aaaaa", ReplySaid(true, "at what time?", emptyList(), false), com.waifucave.moss.phonecore.HeldBubble("1", "At nine?"))
         val note = MessageNote("m5-aaaaa", to, listOf(ReactionMark("1", "\uD83D\uDC4D")), "\u2705", 9L, false)
         val said = Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList())).copy(note = note), true) { null }!!
         assertEquals(listOf("m5-aaaaa", "s1#3", "s1#1", "\u2705"), listOf(said.message, said.replyTo, said.thread, said.reaction))
         assertEquals(ReplyLink.Said(true, "at what time?"), said.replied)
+        assertEquals(HeldBubble("1", "At nine?"), said.repliedOn)
         assertEquals(mapOf("1" to "\uD83D\uDC4D"), said.reactions)
         assertEquals(true, said.edited)
         assertEquals(ChatMessage("s1#5", MessageRole.bot, "At nine.", 1L), Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList())), true) { null })

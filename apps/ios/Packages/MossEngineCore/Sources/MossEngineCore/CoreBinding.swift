@@ -174,7 +174,7 @@ enum Records {
     /// The answered message by the id it has here: the place in its own id is where it was written.
     static func link(_ r: MossPhoneCore.ReplyNote, _ session: String) -> ReplyLink {
         func here(_ id: String) -> String { "\(session)#\(id.dropFirst().prefix { $0 != "-" })" }
-        return ReplyLink(id: here(r.message), thread: here(r.thread), said: r.said.map { .init(mine: $0.byPerson, text: $0.text, files: $0.files, takenBack: $0.takenBack) })
+        return ReplyLink(id: here(r.message), thread: here(r.thread), said: r.said.map { .init(mine: $0.byPerson, text: $0.text, files: $0.files, takenBack: $0.takenBack) }, on: r.on.map { .init(piece: $0.piece, words: $0.words) })
     }
     private static func kind(_ i: MossPhoneCore.SessionItem) -> LinkItem {
         if let action = i.action {
@@ -448,8 +448,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
                 : try await c.sendMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
         }
     }
-    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String) async throws -> UInt64 {
-        try await mapped { try await c.sendReply(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, replyTo: message) }
+    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String, on: MossPhoneKit.HeldBubble?) async throws -> UInt64 {
+        try await mapped { try await c.sendReply(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, replyTo: message, on: on.map { .init(piece: $0.piece, words: $0.words) }) }
     }
     func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws {
         try await mapped { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) }

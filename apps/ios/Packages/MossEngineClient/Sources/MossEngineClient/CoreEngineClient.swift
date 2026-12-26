@@ -1484,8 +1484,8 @@ public actor CoreEngineClient: EngineClient {
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: false)
     }
-    public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws {
-        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: false, replyTo: replyTo)
+    public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?, on: HeldBubble?) async throws {
+        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: false, replyTo: replyTo, on: on)
     }
     public func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws {
         let c = try await link()
@@ -1500,7 +1500,7 @@ public actor CoreEngineClient: EngineClient {
     public func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: true)
     }
-    private func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool, replyTo: String? = nil) async throws {
+    private func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool, replyTo: String? = nil, on: HeldBubble? = nil) async throws {
         let c = try await link()
         // The engine takes an attachment only where its token is in the text (`[Image #n]`, `[File #n]`); the core signs
         // the text as sent, tokens included.
@@ -1511,7 +1511,7 @@ public actor CoreEngineClient: EngineClient {
         if text.isEmpty { body = body.trimmingCharacters(in: .whitespaces) }
         // Never retried here: a timeout may have reached the computer. The person's Retry sends it again under the same
         // client id, which the engine takes as the same message.
-        if let replyTo { _ = try await c.sendReply(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, to: replyTo); return }
+        if let replyTo { _ = try await c.sendReply(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, to: replyTo, on: on); return }
         _ = try await c.sendMessage(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, wait: wait)
     }
 

@@ -21,6 +21,8 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     let leftward: Bool
     let enabled: Bool
     var past = false
+    /// How far down the finger went down, in the window, as the swipe begins.
+    var from: ((CGFloat) -> Void)? = nil
     /// `moved` since the swipe was recognised, for what moves with the finger; `gone` since the finger went down, for what it decides.
     let changed: (_ moved: CGFloat, _ gone: CGFloat) -> Void
     /// `gone` as above, and where its speed would take it.
@@ -33,7 +35,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         /// When it went down, by the finger's own time. The app's is behind when it was busy just then, and a quick swipe looked like a slow one.
         var began: TimeInterval = 0
         /// Where the finger went down, in the window: what it lies on may move.
-        var down: CGFloat = 0
+        var down = CGPoint.zero
         private weak var touch: UITouch?
 
         /// The finger swipes, so it presses nothing: what waits for its press (a card's button, a link, a hold) lets go of it. What moves with
@@ -47,7 +49,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard enabled else { return false }
-            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x; began = touch.timestamp; self.touch = touch }
+            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil); began = touch.timestamp; self.touch = touch }
             #if DEBUG
             DispatchQueue.main.async { TouchHold.shared.hold() }
             #endif
@@ -97,10 +99,11 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        let gone = recognizer.location(in: nil).x - context.coordinator.down
+        let gone = recognizer.location(in: nil).x - context.coordinator.down.x
         switch recognizer.state {
         case .began:
             context.coordinator.pressNothing(but: recognizer)
+            from?(context.coordinator.down.y)
             changed(recognizer.translation(in: recognizer.view).x, gone)
         case .changed: changed(recognizer.translation(in: recognizer.view).x, gone)
         case .ended: ended(gone, gone + recognizer.velocity(in: recognizer.view).x * 0.15)

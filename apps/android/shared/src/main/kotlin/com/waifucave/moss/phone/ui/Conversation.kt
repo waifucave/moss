@@ -576,7 +576,7 @@ fun ConversationScreen(
                                     val alpha = lineAlpha(item.m.id, flight)
                                     ReplyLine(words, Modifier.moves(room, after + 1).graphicsLayer { this.alpha = alpha }, open = if (item.m.message == null) null else ({ scope.launch { model.openThread(item.m.id) } }))
                                 }
-                                MessageActions(item.m, { holding?.reply(it) }, holds = true) {
+                                MessageActions(item.m, { holding?.reply(it) }, holds = true, pull = { holding?.reply(item.m, it?.words ?: item.m.text, it?.on) }) {
                                     ConversationMessage(item.m, speaker, botAccent, read.given, Modifier.seatOf(item.m.id, flight), Modifier.graphicsLayer { alpha = if (item.m.id in flight.inThread) 0f else 1f }) {
                                         MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], accent = botAccent,
                                             onOpenReplyFile = { f -> scope.launch { openAttachment(appCtx, model, item.m, f) } })
@@ -984,7 +984,7 @@ internal fun MessageRow(
                         val moves = remember { Moves() }
                         // The first new one is the thinking bubble, where there was one.
                         val from = remember { if (comes && n == message.stood && message.became != null) room?.thinking?.invoke() else null }
-                        Box(Modifier.moves(room, after + pieces.size - 1 - n, comes = comes && n >= message.stood && (from == null || !(piece is ReplyPiece.Words || piece is ReplyPiece.Table || piece is ReplyPiece.Code || piece is ReplyPiece.Part && piece.part.type == "choices")), moves = moves)) { Held(message, n.toString(), if (pieces.size == 1) body else piece.said, can = piece.holds && message.opened == null) { when (piece) {
+                        Box(Modifier.moves(room, after + pieces.size - 1 - n, comes = comes && n >= message.stood && (from == null || !(piece is ReplyPiece.Words || piece is ReplyPiece.Table || piece is ReplyPiece.Code || piece is ReplyPiece.Part && piece.part.type == "choices")), moves = moves)) { Held(message, n.toString(), if (pieces.size == 1) body else piece.said, inReply = piece.inReply.takeIf { pieces.size > 1 || it != piece.said }, can = piece.holds && message.opened == null) { when (piece) {
                             is ReplyPiece.Words -> WordsBubble(style, wideWords(piece.blocks), message.title.takeIf { n == first }, room, from, moves) {
                                 MarkdownBlocks(piece.blocks, speaker = if (n == first) message.title ?: speaker else null, bubble = true)
                             }
@@ -1265,7 +1265,7 @@ private fun FileCards(files: List<ChatReplyFile>, message: ChatMessage, library:
             val coming = library.coming[key]
             val shut = library.shut(f)
             val line = library.line(f, message)
-            Held(message, "f${f.n}", f.name, Modifier.fillMaxWidth(), outgoing = message.role == MessageRole.user) { FileBlock(f.name, line, Modifier.fillMaxWidth().clip(BUBBLE_SHAPE)
+            Held(message, "f${f.n}", f.name, Modifier.fillMaxWidth(), inReply = f.name, outgoing = message.role == MessageRole.user) { FileBlock(f.name, line, Modifier.fillMaxWidth().clip(BUBBLE_SHAPE)
                 .clickable(enabled = onOpen != null && (!shut || coming != null)) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
                 .semantics(mergeDescendants = true) { contentDescription = (if (coming == null) "File: " else "Stop getting ") + listOfNotNull(f.name, line).joinToString(" · ") },
                 shut = shut, coming = coming, away = !shut && f.file !in library.here) }

@@ -113,6 +113,12 @@ internal val ReplyPiece.said: String get() = when (this) {
     is ReplyPiece.Part -> part.rows.joinToString("\n") { row -> listOfNotNull(row.title.ifEmpty { null }, row.url).joinToString(" ") }
     is ReplyPiece.Mixed -> segments.filterIsInstance<MarkdownParser.Segment.Words>().joinToString("\n") { MarkdownParser.plainText(it.blocks) }
 }
+/** The same for the line of a reply to it, and for the bot: a table and a map say what they are first. */
+internal val ReplyPiece.inReply: String get() = when (this) {
+    is ReplyPiece.Table -> "Table: " + (listOf(table.head) + table.rows).joinToString("\n") { row -> row.joinToString(", ") { cell -> cell.joinToString("") { it.text }.trim() } }
+    is ReplyPiece.Part -> if (part.type == "map") "Map: " + part.rows.joinToString(", ") { it.title } else part.rows.joinToString("\n") { it.title }
+    else -> said
+}
 /** Photos and questions can't be held. */
 internal val ReplyPiece.holds: Boolean get() = this !is ReplyPiece.Part || part.type != "photos" && part.type != "choices"
 

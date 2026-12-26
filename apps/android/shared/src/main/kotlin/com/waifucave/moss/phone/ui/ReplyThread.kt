@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -39,10 +41,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.HeldBubble
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.QuestionAnswer
 import com.waifucave.moss.phone.model.ReplyLink
 import com.waifucave.moss.phone.vm.ConversationModel
+import kotlin.math.ceil
 
 /** What a message says in a line, for the reply that stands under it. */
 internal val ChatMessage.inALine: String
@@ -52,6 +56,8 @@ internal val ChatMessage.inALine: String
         val said = MarkdownParser.plainText(MarkdownParser.parse(text)).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
         return said ?: file?.name ?: files.firstOrNull()?.name ?: "A message"
     }
+/** The line of a reply to one bubble: its first line. */
+internal val HeldBubble.line: String? get() = words?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
 /** The same for one that isn't loaded here, as the environment says how it begins. */
 internal val ReplyLink.Said.inALine: String
     get() = if (text.isEmpty() && !takenBack && files.isNotEmpty()) files.first() else ChatMessage("", if (mine) MessageRole.user else MessageRole.bot, text, 0, takenBack = takenBack).inALine
@@ -119,12 +125,24 @@ internal fun ThreadOver(model: ConversationModel, flight: ThreadFlight, speaker:
     val still = LocalStill.current || animationsOff()
     val thread = model.thread
     val messages = thread.messages
+    val answered = model.answered
     val ids = messages.map { it.id }
     val t = remember { Animatable(if (still) 1f else 0f) }
     var ready by remember { mutableStateOf(false) }
     var ways by remember { mutableStateOf(emptyMap<String, Float>()) }
     val seats = remember { HashMap<String, LayoutCoordinates>() }
     var page by remember { mutableIntStateOf(0) }
+    val scroll = rememberScrollState()
+    val frame = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val held = remember { HeldPlaces() }
+    val free = with(LocalDensity.current) { (top + 8.dp).toPx() }
+    /** The bubble that is held to be answered stays in sight, however long its message is. */
+    suspend fun sight() {
+        val on = model.answeringOn ?: return
+        val at = held.all[on.piece]?.place?.takeIf { it.isAttached } ?: return
+        val over = free - (frame[0]?.takeIf { it.isAttached } ?: return).localPositionOf(at, Offset.Zero).y
+        if (over > 0) scroll.scrollTo(scroll.value + ceil(over).toInt())
+    }
     /** From each message's place here to its place in the chat. */
     fun waysBack(): Map<String, Float> {
         val all = model.messages.map { it.id }
@@ -139,6 +157,7 @@ internal fun ThreadOver(model: ConversationModel, flight: ThreadFlight, speaker:
     }
     LaunchedEffect(Unit) {
         withFrameNanos { }
+        if (model.answeringOn != null) { sight(); withFrameNanos { } }
         if (!still) { ways = waysBack(); flight.lifted?.let { (id, by) -> ways[id]?.let { ways = ways + (id to it + by) } } }
         flight.lifted = null
         ready = true
@@ -146,7 +165,10 @@ internal fun ThreadOver(model: ConversationModel, flight: ThreadFlight, speaker:
         if (still) t.snapTo(1f) else t.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 158f)) { flight.here = value }
         flight.here = 1f
     }
-    LaunchedEffect(ids) { if (ready && !model.threadCloses) { flight.inThread = ids.toSet(); flight.linesAway = ids.toSet() } }
+    // The keys took a part of the page.
+    LaunchedEffect(page, bottom) { if (ready) { withFrameNanos { }; sight() } }
+    val wasHeld = remember { mutableStateOf(model.answeringOn != null) }
+    LaunchedEffect(ids) { if (ready && wasHeld.value) { wasHeld.value = false; scroll.scrollTo(0) }; if (ready && !model.threadCloses) { flight.inThread = ids.toSet(); flight.linesAway = ids.toSet() } }
     // Only what comes while it is open: the newest message may stand beside an older one's thread from the start.
     val newest = model.messages.lastOrNull()?.id
     val before = remember(model.openThread) { newest }
@@ -159,9 +181,8 @@ internal fun ThreadOver(model: ConversationModel, flight: ThreadFlight, speaker:
     }
     DisposableEffect(flight) { onDispose { flight.inThread = emptySet(); flight.linesAway = emptySet(); flight.here = 0f } }
     BackHandler { model.closeThread() }
-    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { page = it.size.height }.testTag("reply-thread")) {
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { page = it.size.height; frame[0] = it }.testTag("reply-thread")) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = t.value.coerceIn(0f, 1f) }.background(c.background.copy(alpha = if (Build.VERSION.SDK_INT < 31) 0.94f else 0.78f)))
-        val scroll = rememberScrollState()
         val least = maxHeight
         Box(Modifier.fillMaxSize().softEdges({ scroll.canScrollForward }, { scroll.canScrollBackward }, top, bottom).verticalScroll(scroll, reverseScrolling = true)) {
             Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close the thread") { model.closeThread() })
@@ -173,7 +194,9 @@ internal fun ThreadOver(model: ConversationModel, flight: ThreadFlight, speaker:
                     messages.forEachIndexed { i, m ->
                         key(m.id) {
                             Column(Modifier.padding(top = if (i > 0 && (messages[i - 1].role == MessageRole.user) != (m.role == MessageRole.user)) 12.dp else 0.dp)
-                                .onGloballyPositioned { seats[m.id] = it }.graphicsLayer { translationY = (ways[m.id] ?: 0f) * (1f - t.value) }) { ConversationMessage(m, speaker, accent, thread.given) }
+                                .onGloballyPositioned { seats[m.id] = it }.graphicsLayer { translationY = (ways[m.id] ?: 0f) * (1f - t.value) }) {
+                                CompositionLocalProvider(LocalAnswered provides answered[m.id]?.let { on -> remember(on) { Answered(on) { t.value.coerceIn(0f, 1f) } } }, LocalHeldPlaces provides held.takeIf { m.id == model.answering }) { ConversationMessage(m, speaker, accent, thread.given) }
+                            }
                         }
                     }
                 }

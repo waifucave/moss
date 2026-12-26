@@ -188,6 +188,8 @@ describe("a message of a bot's conversation that changes while it is open", () =
     expect(log.change(ev("message_reaction", 3, { message: id(2), of: 2, by: "person", emoji: "\u{1F44D}" }))[0]).toMatchObject({ ownReactions: { "0": "\u{1F44D}" } });
     expect(log.change(ev("message_reaction", 4, { message: id(2), of: 2, by: "bot", emoji: "\u{2764}\u{FE0F}" }))[0]).toMatchObject({ ownReactions: { "0": "\u{1F44D}" }, reaction: "\u{2764}\u{FE0F}" });
     expect(log.change(ev("message_reaction", 5, { message: id(2), of: 2, by: "person", emoji: null }))[0]).not.toHaveProperty("ownReactions");
+    expect(messageOf(ev("user_message", 7, { text: "Tonight.", message: id(7), replyTo: { message: id(6), thread: id(1), said: { by: "bot", text: "Yes." }, on: { piece: "1", words: "When?" } } })))
+      .toMatchObject({ replyTo: "s:6", replyOn: { message: id(6), piece: "1", words: "When?" } });
     expect(messageOf(ev("assistant_message", 6, { text: "Yes.", message: id(6), replyTo: { message: id(2), thread: id(1), said: { by: "bot", text: "Shall I?" } }, reactions: { person: "\u{1F44D}", pieces: { "0": "\u{1F44D}", "1": "\u{2705}" } }, edited: 9 })))
       .toMatchObject({ message: id(6), replyTo: "s:2", thread: "s:1", replied: { from: "bot", text: "Shall I?" }, ownReactions: { "0": "\u{1F44D}", "1": "\u{2705}" }, edited: true });
     // An engine from before the pieces: the one there is stands on the first bubble.

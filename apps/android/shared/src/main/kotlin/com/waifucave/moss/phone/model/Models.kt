@@ -196,8 +196,11 @@ data class KeptFile(val id: String, val state: State, /** Where it lies; an olde
 val ChatMessage.wordsAlone: String get() =
     if (role != MessageRole.user || files.isEmpty()) text else text.replace(Regex("[ \\t]*\\[(?:Image|File) #[0-9]{1,3}]"), "").trim()
 
-/** Which message one answers, by the ids they have in the conversation. */
-data class ReplyLink(val id: String, val thread: String, val said: Said? = null) {
+/** One bubble of a message, held to answer it: which [piece] ([ChatMessage.reactions]), and what it says, its own name first where it isn't words. */
+data class HeldBubble(val piece: String, val words: String? = null)
+
+/** Which message one answers, by the ids they have in the conversation; [on]: the bubble of it that was held, none: the message as a whole. */
+data class ReplyLink(val id: String, val thread: String, val said: Said? = null, val on: HeldBubble? = null) {
     /** How the answered message begins, as it stands now. */
     data class Said(val mine: Boolean, val text: String, val files: List<String> = emptyList(), val takenBack: Boolean = false)
 }
@@ -262,6 +265,8 @@ data class ChatMessage(
     val replyTo: String? = null,
     val thread: String? = null,
     val replied: ReplyLink.Said? = null,
+    /** The bubble of it that was held. */
+    val repliedOn: HeldBubble? = null,
     /** The bot's reaction to it, and the person's own by piece ("0" and up: the nth of `replyPieces`; "f1": the file with that `n`). */
     val reaction: String? = null,
     val reactions: Map<String, String> = emptyMap(),
@@ -271,7 +276,7 @@ data class ChatMessage(
 ) {
     val rowId: String get() = row ?: id
 
-    fun answers(to: ReplyLink?): ChatMessage = copy(replyTo = to?.id, thread = to?.thread, replied = to?.said)
+    fun answers(to: ReplyLink?): ChatMessage = copy(replyTo = to?.id, thread = to?.thread, replied = to?.said, repliedOn = to?.on)
     fun reacted(mine: Boolean, piece: String, emoji: String?): ChatMessage =
         if (!mine) copy(reaction = emoji) else copy(reactions = if (emoji == null) reactions - piece else reactions + (piece to emoji))
     fun tookBack(): ChatMessage = ChatMessage(id, role, "", at, device, message = message, replyTo = replyTo, thread = thread, replied = replied, row = row, takenBack = true)

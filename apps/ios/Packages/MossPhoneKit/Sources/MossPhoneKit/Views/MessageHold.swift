@@ -11,20 +11,34 @@ struct HeldPiece: Equatable {
     let theirs, own: String?
     /// The environment keeps reactions to it and what answers it.
     let kept: Bool
-    init(_ message: ChatMessage, _ name: String, words: String, outgoing: Bool = false, theirs: String? = nil) {
+    /// What a reply says it answers; none where the message is one bubble.
+    let on: HeldBubble?
+    init(_ message: ChatMessage, _ name: String, words: String, inReply: String? = nil, outgoing: Bool = false, theirs: String? = nil) {
+        on = inReply.map { HeldBubble(piece: name, words: $0) }
         self.name = name; self.words = words; self.outgoing = outgoing; self.theirs = theirs
         own = message.reactions[name]; kept = message.message != nil
     }
 }
 private struct HeldPieceKey: EnvironmentKey { static let defaultValue: HeldPiece? = nil }
 private struct HeldMessageKey: EnvironmentKey { static let defaultValue = "" }
+private struct HeldPlacesKey: EnvironmentKey { static let defaultValue: HeldPlaces? = nil }
 private struct HoldsInKey: EnvironmentKey { static let defaultValue: ConversationModel? = nil }
 extension EnvironmentValues {
     var heldPiece: HeldPiece? { get { self[HeldPieceKey.self] } set { self[HeldPieceKey.self] = newValue } }
     /// The message the bubble is of.
     var heldMessage: String { get { self[HeldMessageKey.self] } set { self[HeldMessageKey.self] = newValue } }
+    var heldPlaces: HeldPlaces? { get { self[HeldPlacesKey.self] } set { self[HeldPlacesKey.self] = newValue } }
     /// The conversation whose messages can be held; nil where they can't.
     var holdsIn: ConversationModel? { get { self[HoldsInKey.self] } set { self[HoldsInKey.self] = newValue } }
+}
+
+/// Where the bubbles of one message stand: a swipe answers the one the finger went down on.
+@MainActor final class HeldPlaces {
+    var all: [String: (piece: HeldPiece, place: ViewPlace)] = [:]
+    /// Where the finger went down, in the window.
+    var finger: CGFloat?
+    var under: HeldPiece? { finger.flatMap { y in all.values.first { $0.place.frame.map { $0.minY <= y && y <= $0.maxY } ?? false }?.piece } }
+    nonisolated init() {}
 }
 
 extension View {
@@ -37,12 +51,18 @@ struct Holds<Content: View>: View {
     @Environment(\.heldMessage) private var message
     @Environment(\.heldPiece) private var piece
     @Environment(\.holdsIn) private var model
+    @Environment(\.heldPlaces) private var places
+    @Environment(\.answeredPieces) private var answered
+    @Environment(\.threadMessage) private var threadMessage
     @Environment(\.self) private var values
     @State private var place = ViewPlace()
     @State private var held: CGRect?
     @State private var links = LinkPlaces()
     /// The link that was held, where it was one.
     @State private var link: URL?
+
+    /// Another bubble of this message is the one that is answered.
+    private var beside: Bool { if let answered, let piece { !answered.contains(piece.name) } else { false } }
 
     var body: some View {
         if let piece, let model, !piece.words.isEmpty {
@@ -58,6 +78,7 @@ struct Holds<Content: View>: View {
                 })
                 .alignmentGuide(.bubbleMiddle) { $0[VerticalAlignment.center] }
                 .background { PlaceReader(place: place) }
+                .onChange(of: piece, initial: true) { places?.all[piece.name] = (piece, place) }
                 .backgroundPreferenceValue(Text.LayoutKey.self) { texts in GeometryReader { room in let _ = links.read(texts, in: room); Color.clear } }
                 .gesture(HoldPress { press(at: $0) })
                 // Its reactions are lifted with it.
@@ -70,18 +91,27 @@ struct Holds<Content: View>: View {
                         if let held {
                             HeldMessage(frame: held, outgoing: piece.outgoing, threads: threads, link: link, open: { values.openURL($0) }, chosen: reaction,
                                         react: { react(reaction == $0 ? nil : $0, piece, model) },
-                                        reply: { if threads { model.open(threadOf: message, answer: true, lifted: $0) } else { model.reply = MessageQuote(piece.words) } },
+                                        reply: { if threads { model.open(threadOf: message, answer: true, lifted: $0, on: piece.on) } else { model.reply = MessageQuote(piece.words) } },
                                         copy: { copy(piece) }, gone: { self.held = nil; links.holding = false; model.flight.held = nil }) {
                                 content.environment(\.self, values).environment(\.holdsIn, nil)
                             }
                         }
                     }
                 }
-        } else if let piece, piece.own != nil || piece.theirs != nil {
+        } else if let piece, let threadMessage {
             // In its thread nothing is held or pressed, and the reactions stand there as they do in the chat.
+            content.overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) }.padding(.bottom, piece.own == nil && piece.theirs == nil ? 0 : 16)
+                .opacity(beside ? Self.pale : 1)
+                // By this it is brought into sight, with the room over it that the page's soft edge takes.
+                .background(alignment: .top) {
+                    Color.clear.frame(height: 92).alignmentGuide(.top) { $0[.bottom] }.id(ThreadOver.place(of: piece.name, in: threadMessage)).accessibilityHidden(true)
+                }
+        } else if let piece, piece.own != nil || piece.theirs != nil {
             content.overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) { marks(piece) }.padding(.bottom, 16)
         } else { content }
     }
+
+    private static var pale: Double { 0.55 }
 
     /// The reactions it has, under its outer corner; `takeAway`: a tap on the person's own.
     private func marks(_ piece: HeldPiece, takeAway: (() -> Void)? = nil) -> some View {

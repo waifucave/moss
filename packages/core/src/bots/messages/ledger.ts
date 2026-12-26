@@ -58,7 +58,7 @@ export function messageOf(r: SessionRecord): BotMessage | undefined {
   if (r.type === "input") {
     if (r.input.from !== "user" || r.requeues !== undefined) return undefined;
     const { text, sentAt, replyTo } = r.input;
-    return { id: messageIdOf(r), seq: r.seq, at: sentAt, by: "person", text, files: fileNames([...(r.input.images ?? []), ...(r.input.files ?? [])]), ...(replyTo === undefined ? {} : { replyTo: { message: replyTo.message, thread: replyTo.thread } }), reactions: {} };
+    return { id: messageIdOf(r), seq: r.seq, at: sentAt, by: "person", text, files: fileNames([...(r.input.images ?? []), ...(r.input.files ?? [])]), ...(replyTo === undefined ? {} : { replyTo: { message: replyTo.message, thread: replyTo.thread, ...(replyTo.on === undefined ? {} : { on: replyTo.on }) } }), reactions: {} };
   }
   if (r.type !== "driver" || !ownThread(r.event, r.sessionId)) return undefined;
   const e = r.event;

@@ -1490,7 +1490,7 @@ impl Inner {
 
     /// The person's message to a session: stamped with this phone's clock and signed with its answer key, as the
     /// desktop app signs (`AnswerKey.signUserMessage`), so a computer that relays it can show the turn is the user's.
-    async fn send_message(&self, session: &str, text: &str, client_message_id: &str, images: &[String], files: &[String], wait: bool, reply_to: Option<&str>) -> Result<u64, CoreError> {
+    async fn send_message(&self, session: &str, text: &str, client_message_id: &str, images: &[String], files: &[String], wait: bool, reply_to: Option<(&str, Option<Value>)>) -> Result<u64, CoreError> {
         let sent_at = now_ms() as i64;
         let hash = cards::user_message_hash(text, images, files);
         let input = cards::user_message_signing_input(session, client_message_id, &hash, sent_at);
@@ -1706,12 +1706,13 @@ impl Connection {
         crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, false, None).await }).await
     }
 
-    /// The same message to a bot, as an answer to a message of its conversation (`MessageNote.message`), the person's or the bot's. `reply_to` isn't in what
-    /// the phone signs, so an environment whose MOSS doesn't know replies takes it as a message of its own.
-    pub async fn send_reply(&self, session: String, text: String, client_message_id: String, images: Vec<String>, files: Vec<String>, reply_to: String) -> Result<u64, CoreError> {
+    /// The same message to a bot, as an answer to a message of its conversation (`MessageNote.message`), the person's or the bot's; `on`: the bubble of it
+    /// that was held. Neither is in what the phone signs, so an environment whose MOSS doesn't know replies takes it as a message of its own.
+    pub async fn send_reply(&self, session: String, text: String, client_message_id: String, images: Vec<String>, files: Vec<String>, reply_to: String, on: Option<crate::engine::HeldBubble>) -> Result<u64, CoreError> {
         crate::engine::need_message(&reply_to)?;
+        let on = on.map(|o| o.said()).transpose()?;
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, false, Some(&reply_to)).await }).await
+        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, false, Some((&reply_to, on))).await }).await
     }
 
     /// The same message, but it waits for the running turn's end even where the agent would take it now (`wait`).
@@ -2155,7 +2156,7 @@ impl Drop for Connection {
 
 /// The person's message as `session.send` takes it; `wait` is said only by one told to wait for the running turn's end, `replyTo` by an answer to a message.
 #[allow(clippy::too_many_arguments)]
-fn user_message(text: &str, client_message_id: &str, sent_at: i64, signature: &str, images: &[String], files: &[String], wait: bool, reply_to: Option<&str>) -> Value {
+fn user_message(text: &str, client_message_id: &str, sent_at: i64, signature: &str, images: &[String], files: &[String], wait: bool, reply_to: Option<(&str, Option<Value>)>) -> Value {
     let mut message = json!({
         "text": text, "clientMessageId": client_message_id, "sentAt": sent_at, "signature": signature,
         "images": cards::numbered(images), "files": cards::numbered(files),
@@ -2163,8 +2164,11 @@ fn user_message(text: &str, client_message_id: &str, sent_at: i64, signature: &s
     if wait {
         message["wait"] = json!(true);
     }
-    if let Some(to) = reply_to {
+    if let Some((to, on)) = reply_to {
         message["replyTo"] = json!(to);
+        if let Some(on) = on {
+            message["replyOn"] = on;
+        }
     }
     message
 }
@@ -2179,6 +2183,11 @@ mod message_tests {
         assert_eq!((waits["wait"].as_bool(), waits["text"].as_str(), waits["files"][0]["n"].as_u64()), (Some(true), Some("later"), Some(1)));
         let now = user_message("now", "m2", 5, "sig", &[], &[], false, None);
         assert!(now.get("wait").is_none() && now.get("replyTo").is_none());
-        assert_eq!(user_message("at what time?", "m3", 5, "sig", &[], &[], false, Some("m18-k3f9z"))["replyTo"], "m18-k3f9z");
+        let answers = user_message("at what time?", "m3", 5, "sig", &[], &[], false, Some(("m18-k3f9z", None)));
+        assert!(answers["replyTo"] == "m18-k3f9z" && answers.get("replyOn").is_none());
+        let on = crate::engine::HeldBubble { piece: "3".into(), words: Some(" Can you sign in there today? ".into()) };
+        let one = user_message("tonight", "m4", 5, "sig", &[], &[], false, Some(("m18-k3f9z", Some(on.said().unwrap()))));
+        assert_eq!(one["replyOn"], json!({ "piece": "3", "words": "Can you sign in there today?" }));
+        assert!(crate::engine::HeldBubble { piece: "the last".into(), words: None }.said().is_err());
     }
 }

@@ -62,8 +62,9 @@ struct MessageActions: ViewModifier {
         if message.text.isEmpty { return message.file?.name ?? message.files.first?.name ?? "" }
         return message.role == .user ? MessageQuote.split(message.text).body : message.text
     }
-    /// In its thread, where the environment keeps threads; else with its words over the answer.
-    private func reply() { if model.keepsReplies(to: message.id) { model.open(threadOf: message.id, answer: true) } else { model.reply = MessageQuote(words) } }
+    @State private var places = HeldPlaces()
+    /// In its thread, where the environment keeps threads; else with its words over the answer. `piece`: the bubble that was swiped.
+    private func reply(_ piece: HeldPiece? = nil) { if model.keepsReplies(to: message.id) { model.open(threadOf: message.id, answer: true, on: piece?.on) } else { model.reply = MessageQuote(piece?.words ?? words) } }
 
     func body(content: Content) -> some View {
         if model.kind == .bot, [.user, .bot, .agent].contains(message.role), !words.isEmpty {
@@ -75,18 +76,18 @@ struct MessageActions: ViewModifier {
                         .opacity(min(1, -offset / 48)).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
-                .gesture(HorizontalPan(leftward: true, enabled: !model.gone, past: true, changed: { moved, gone in
+                .gesture(HorizontalPan(leftward: true, enabled: !model.gone, past: true, from: { places.finger = $0 }, changed: { moved, gone in
                     offset = max(-80, min(0, moved))
                     if gone <= -56, !crossed {
                         crossed = true
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
                 }, ended: { gone, _ in
-                    if gone <= -56 { reply() }
+                    if gone <= -56 { reply(places.under) }
                     crossed = false
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { offset = 0 }
                 }))
-                .environment(\.holdsIn, model).environment(\.heldMessage, message.id)
+                .environment(\.holdsIn, model).environment(\.heldMessage, message.id).environment(\.heldPlaces, places)
                 .accessibilityAction(named: "Reply") { reply() }
         } else if model.isChat, message.role == .user, !words.isEmpty {
             content

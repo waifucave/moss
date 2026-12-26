@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
@@ -26,6 +27,7 @@ import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.EngineEvent
+import com.waifucave.moss.phone.model.HeldBubble
 import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.model.ReplyLink
@@ -128,6 +130,55 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         compose.onNodeWithText("Reply").performClick()
         settle()
         compose.onNode(thumb and hasAnyAncestor(hasTestTag("reply-thread"))).assertIsDisplayed().assertHasNoClickAction()
+    }
+
+    /** A pull to the left answers the bubble it began on. */
+    @Test fun aPullAnswersTheBubbleItBeganOn() {
+        fake.setConversation("s_ember", basicMessages("report"))
+        open()
+        // (By a distance of its own: letters are a pixel wide here, and a pull across the words is a short one.)
+        compose.onAllNodes(hasText("the guestbook", substring = true), useUnmergedTree = true)[0].performTouchInput { down(center); repeat(8) { moveBy(Offset(-10.dp.toPx(), 0f)) }; up() }
+        settle()
+        assertEquals("the pull opens the thread", "report-2", model.openThread)
+        assertEquals("to answer that message", "report-2", model.answering)
+        assertEquals("and that bubble of it", "1", model.answeringOn?.piece)
+    }
+
+    /** A report longer than the page: its first bubble, held to be answered, is in sight in the thread; once the answer is there, the thread is at its end. */
+    @Test fun theHeldBubbleOfALongReportStaysInSight() {
+        fake.setConversation("s_ember", listOf(ChatMessage("long", MessageRole.bot, (1..24).joinToString("\n\n") { "Part $it of it." }, SampleData.now - 60_000)))
+        open()
+        fun inThread(words: String) = compose.onNode(hasText(words) and hasAnyAncestor(hasTestTag("reply-thread")), useUnmergedTree = true)
+        runBlocking { model.openThread("long", answer = true, on = HeldBubble("0", "Part 1 of it.")) }
+        settle()
+        inThread("Part 1 of it.").assertIsDisplayed()
+        inThread("Part 24 of it.").assertIsNotDisplayed()
+        runBlocking { model.draft = "That one."; assertTrue(model.send()) }
+        settle()
+        inThread("Part 24 of it.").assertIsDisplayed()
+    }
+
+    /** The bubble that is held is the one that is answered: the line says its words, and an older reply how the message begins. */
+    @Test fun theHeldBubbleIsTheOneThatIsAnswered() {
+        val report = basicMessages("report")
+        fake.setConversation("s_ember", report.filter { it.id != "report-4" && it.id != "report-5" })
+        open()
+        fun bubble(words: String) = compose.onAllNodes(hasText(words, substring = true), useUnmergedTree = true)[0]
+        bubble("Can you sign in there today?").performTouchInput { longClick() }
+        settle()
+        compose.onNodeWithText("Reply").performClick()
+        settle()
+        assertEquals(HeldBubble("3", "Can you sign in there today?"), model.answeringOn)
+        assertEquals(mapOf("report-2" to setOf("3")), model.answered)
+        runBlocking { model.draft = "Yes, tonight after eight."; assertTrue(model.send()) }
+        settle()
+        assertNull(model.answeringOn)
+        val answer = model.messages.last()
+        assertEquals(HeldBubble("3", "Can you sign in there today?"), answer.repliedOn)
+        assertEquals("Can you sign in there today?", readQuestions(model.messages).line(answer))
+        assertEquals("the thread shows which one", mapOf("report-2" to setOf("3")), model.answered)
+        val before = answer.copy(repliedOn = null)
+        assertEquals("Your site runs at the new place now. Two things didn't come along.", readQuestions(report.take(2) + before).line(before))
     }
 
     @Test fun replyInTheMenuOpensTheThreadWithThatMessage() {

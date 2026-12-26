@@ -225,6 +225,12 @@
 .thread__ground { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) 62%, transparent); backdrop-filter: blur(28px); }
 .thread > .thread__messages { position: absolute; inset: 0; box-sizing: border-box; padding-bottom: calc(var(--cl-dock-height, 70px) + 12px) !important; }
 .thread__messages > .messages__block { margin-top: auto; }
+/* Beside the bubble that is answered, the others of its message are paler. */
+.thread [data-beside] { opacity: 0.55; animation: thread-beside 0.4s ease-out; }
+.thread[data-closing] [data-beside] { opacity: 1; animation: none; transition: opacity 0.26s ease-in; }
+@keyframes thread-beside { from { opacity: 1; } }
+@media (prefers-contrast: more) { .thread [data-beside] { opacity: 0.8; } }
+@media (prefers-reduced-motion: reduce) { .thread [data-beside][data-beside] { animation: none; transition: none; } }
 /* It is in the thread now: its place in the chat stays, empty. */
 .messages [data-message][data-in-thread] { visibility: hidden; }
 /* The line over it fades as it leaves, and comes back while it returns. */

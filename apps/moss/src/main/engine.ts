@@ -24,7 +24,7 @@ import { cardQuestion, sealedEscape } from "./sealed-pages";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
-import { asName, type OpenedReplyFile } from "../shared/view";
+import { asName, type HeldBubble, type OpenedReplyFile } from "../shared/view";
 import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
@@ -103,13 +103,14 @@ function talkOf(e: Record<string, unknown>): Partial<Message> {
 }
 
 /** Which message one answers, by the id it has in the window, and how that one begins. */
-function replyOf(e: Record<string, unknown>): Pick<Message, "replyTo" | "replied" | "thread"> {
+function replyOf(e: Record<string, unknown>): Pick<Message, "replyTo" | "replied" | "replyOn" | "thread"> {
   const to = MessageReply.safeParse(e.replyTo);
   if (!to.success) return {};
-  const { message, thread, said } = to.data, here = (id: string): string => `${String(e.sessionId ?? "s")}:${/^m(\d+)-/.exec(id)![1]!}`;
+  const { message, thread, said, on } = to.data, here = (id: string): string => `${String(e.sessionId ?? "s")}:${/^m(\d+)-/.exec(id)![1]!}`;
   return {
     replyTo: here(message), thread: here(thread),
     ...(said === undefined ? {} : { replied: { from: said.by === "bot" ? "bot" as const : "user" as const, text: said.text, ...(said.files !== undefined ? { files: said.files } : {}), ...(said.takenBack === true ? { takenBack: true as const } : {}) } }),
+    ...(on === undefined ? {} : { replyOn: { message, piece: on.piece, ...(on.words === undefined ? {} : { words: on.words }) } }),
   };
 }
 
@@ -1327,7 +1328,7 @@ export class MossEngine {
       const m: Message = was === undefined
         ? { id: `${String(e.sessionId)}:coming:${typeof e.seq === "number" ? e.seq : 0}`, from: "bot", at: typeof e.ts === "number" ? e.ts : 0, text: e.text, coming: true, ...(stood ? { stood } : {}) }
         : { ...was, text: e.first === true ? e.text : was.text + e.text };
-      if (e.first === true) { delete m.replyTo; delete m.replied; delete m.thread; Object.assign(m, replyOf(e)); }
+      if (e.first === true) { delete m.replyTo; delete m.replied; delete m.replyOn; delete m.thread; Object.assign(m, replyOf(e)); }
       this.coming.set(bot, m);
       for (const l of this.messageListeners) l(bot, m);
       return;
@@ -1450,13 +1451,13 @@ export class MossEngine {
     return r === undefined ? undefined : { messages: this.messagesOf(bot, r.events, this.deliveryOf(session)), more: r.more };
   }
 
-  async send(bot: string, text: string, clientMessageId: string, images: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] = [], files: readonly { path: string }[] = [], replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }> {
+  async send(bot: string, text: string, clientMessageId: string, images: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] = [], files: readonly { path: string }[] = [], replyTo?: string, on?: HeldBubble): Promise<{ ok: true } | { ok: false; why: string }> {
     const client = this.client;
     if (client === undefined) { this.log("send: refused by the engine connection (MOSS isn't connected to its engine)"); return { ok: false, why: "MOSS isn't connected to its engine." }; }
     const started = Date.now();
     try {
       const answers = replyTo === undefined ? undefined : this.messageIdOf(replyTo);
-      await client.request("user.send", { to: { bot }, text, clientMessageId, ...(answers !== undefined ? { replyTo: answers } : {}), ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) }, 30_000);
+      await client.request("user.send", { to: { bot }, text, clientMessageId, ...(answers !== undefined ? { replyTo: answers, ...(on !== undefined ? { replyOn: on } : {}) } : {}), ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) }, 30_000);
       return { ok: true };
     } catch (err) {
       // One line: how it failed and after how long, never the error's own words (an engine's error can quote the call).

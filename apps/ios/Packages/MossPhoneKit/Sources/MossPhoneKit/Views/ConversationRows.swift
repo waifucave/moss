@@ -37,7 +37,11 @@ final class RowBlocks {
         let read = whole ? (messages: all, given: [:], links: [:], ups: [:]) : Self.read(all)
         let messages = read.messages, given = read.given
         let lines = read.links.isEmpty ? [:] : Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
-        let quotes = Dictionary(uniqueKeysWithValues: read.links.compactMap { id, to in (lines[to]?.inALine ?? lines[id]?.replied?.inALine).map { (id, $0) } })
+        let quotes = Dictionary(uniqueKeysWithValues: read.links.compactMap { id, to -> (String, String)? in
+            // The bubble that was held; a message that was taken back has none.
+            let held = lines[to]?.takenBack == true ? nil : lines[id]?.repliedOn?.line
+            return (held ?? lines[to]?.inALine ?? lines[id]?.replied?.inALine).map { (id, $0) }
+        })
         var cuts: [Int] = []
         for i in messages.indices where starts.contains(messages[i].rowID) { cuts.append(i) }
         if whole || messages.isEmpty { cuts = messages.isEmpty ? [] : [0] } else {

@@ -191,6 +191,13 @@ public extension ChatMessage {
     }
 }
 
+/// One bubble of a message, held to answer it: which piece (`ChatMessage.reactions`), and what it says, its own name first where it isn't words.
+public struct HeldBubble: Hashable, Sendable {
+    public var piece: String
+    public var words: String?
+    public init(piece: String, words: String? = nil) { self.piece = piece; self.words = words }
+}
+
 /// Which message one answers, by the ids they have in the conversation.
 public struct ReplyLink: Hashable, Sendable {
     /// How the answered message begins, as it stands now.
@@ -204,7 +211,9 @@ public struct ReplyLink: Hashable, Sendable {
     public var id: String
     public var thread: String
     public var said: Said?
-    public init(id: String, thread: String, said: Said? = nil) { self.id = id; self.thread = thread; self.said = said }
+    /// The bubble of it that was held; none: the message as a whole.
+    public var on: HeldBubble?
+    public init(id: String, thread: String, said: Said? = nil, on: HeldBubble? = nil) { self.id = id; self.thread = thread; self.said = said; self.on = on }
 }
 
 public struct ChatMessage: Identifiable, Hashable, Sendable {
@@ -269,6 +278,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var replyTo: String?
     public var thread: String?
     public var replied: ReplyLink.Said?
+    /// The bubble of it that was held.
+    public var repliedOn: HeldBubble?
     /// The bot's reaction to it, and the person's own by piece ("0" and up: the nth of `Markdown.pieces`; "f1": the file with that `n`).
     public var reaction: String?
     public var reactions: [String: String] = [:]
@@ -285,7 +296,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         text = ""; file = nil; files = []; replyCaption = nil; delivery = nil
         reaction = nil; reactions = [:]; edited = false; takenBack = true
     }
-    public mutating func answers(_ to: ReplyLink?) { replyTo = to?.id; thread = to?.thread; replied = to?.said }
+    public mutating func answers(_ to: ReplyLink?) { replyTo = to?.id; thread = to?.thread; replied = to?.said; repliedOn = to?.on }
     mutating func react(_ emoji: String?, by person: Bool, on piece: String) {
         if person { reactions[piece] = emoji } else { reaction = emoji }
     }

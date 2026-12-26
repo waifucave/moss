@@ -2,18 +2,27 @@
 // as a held one on the iPad and the iPhone. One bubble, one file or one list at a time.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import type { HeldBubble } from "../../shared/view";
 import { bridge } from "../bridge";
 
 /** What was pressed: which message it is of, which piece of it (`at`, as the engine names it), what that says, and what of it is copied. */
-export interface Held { message: string; at: string; key: string; says: string; words: string; mine: boolean; piece: HTMLElement; /** The link under the pointer: what can be done with that, not with the message. */ link?: string; file?: { name: string; n: number; seq: number } }
+export interface Held { message: string; at: string; key: string; says: string; /** Which bubble a reply answers; none where the message is one. */ on?: HeldBubble; words: string; mine: boolean; piece: HTMLElement; /** The link under the pointer: what can be done with that, not with the message. */ link?: string; file?: { name: string; n: number; seq: number } }
 
 const PIECE = ".bubble, .reply-files__chip, .basic-reply:not([data-part=photos])";
 /** Every piece of a message that has a name: photos too, which can't be held. */
 const NAMED = ".bubble, .reply-files__chip, .basic-reply";
 /** Every piece of a message by its name, as the engine has it: the nth one of its words from "0" (`replyPieces`), a file by its number ("f1"). */
-function piecesOf(row: Element): [name: string, piece: HTMLElement][] {
+export function piecesOf(row: Element): [name: string, piece: HTMLElement][] {
   let n = 0;
   return [...row.querySelectorAll<HTMLElement>(NAMED)].filter((p) => p.parentElement?.closest(NAMED) === null).map((p) => [p.dataset.file ?? String(n++), p]);
+}
+
+/** What a piece says for the line of a reply to it, and for the bot: its words, and a table, a map and choices say what they are first. */
+function inReply(piece: HTMLElement, says: string): string {
+  const all = (of: string): string => [...piece.querySelectorAll<HTMLElement>(of)].map((e) => e.innerText.trim()).join(", ");
+  const table = piece.querySelector("table"), words = piece.dataset.part === "choices" ? `Choices: ${all("li")}` : piece.dataset.part === "map" ? `Map: ${all(".basic-session__words > .basic-session__name")}`
+    : table !== null ? `Table: ${[...table.rows].map((r) => [...r.cells].map((c) => c.innerText.trim()).join(", ")).join("\n")}` : piece.querySelector("pre")?.innerText.trim() ?? says;
+  return words.slice(0, 300).toWellFormed();
 }
 
 /** The piece under the pointer. `chosen`: words that were selected before the press. */
@@ -21,11 +30,11 @@ export function heldAt(target: EventTarget, chosen: string): Held | undefined {
   if (!(target instanceof Element)) return undefined;
   const row = target.closest<HTMLElement>("[data-message]"), message = row?.dataset.message;
   if (row === null || message === undefined) return undefined;
-  const [at, piece] = piecesOf(row).find(([, p]) => p.contains(target)) ?? [];
+  const pieces = piecesOf(row), [at, piece] = pieces.find(([, p]) => p.contains(target)) ?? [];
   if (at === undefined || piece === undefined || !piece.matches(PIECE)) return undefined;
   const { n, seq } = piece.dataset, link = target.closest<HTMLAnchorElement>("a.cl-conv-md__link[title], a.bubble__link[title]")?.getAttribute("href");
   const words = piece.matches(".reply-files__chip") ? piece.title : piece.innerText.replace(/\n{3,}/g, "\n\n").trim();
-  return { message, at, key: `${message}/${at}`, says: words, words: chosen !== "" && words.includes(chosen) ? chosen : words, mine: row.matches(".bubble-row--user"), piece, ...(typeof link === "string" && /^https?:/i.test(link) ? { link } : {}),
+  return { message, at, key: `${message}/${at}`, says: words, ...(pieces.length > 1 || at.startsWith("f") ? { on: { piece: at, words: inReply(piece, words) } } : {}), words: chosen !== "" && words.includes(chosen) ? chosen : words, mine: row.matches(".bubble-row--user"), piece, ...(typeof link === "string" && /^https?:/i.test(link) ? { link } : {}),
     ...(n !== undefined && seq !== undefined ? { file: { name: piece.title, n: Number(n), seq: Number(seq) } } : {}) };
 }
 
@@ -123,7 +132,7 @@ export function Reactions({ message, all, onRemove }: { message: string; all: Re
     watch.observe(el, { childList: true, subtree: true });
     return () => { watch.disconnect(); off(); };
   });
-  return <>{mine.map(([key, e], i) => <button key={key} ref={i === 0 ? first : undefined} type="button" className="reaction reaction--own" style={{ positionAnchor: name(key) } as CSSProperties} title="Take it away" aria-label={`Your reaction: ${e}. Take it away`} onClick={() => onRemove(key)}>{e}</button>)}</>;
+  return <>{mine.map(([key, e], i) => <button key={key} ref={i === 0 ? first : undefined} type="button" data-of={key.slice(message.length + 1)} className="reaction reaction--own" style={{ positionAnchor: name(key) } as CSSProperties} title="Take it away" aria-label={`Your reaction: ${e}. Take it away`} onClick={() => onRemove(key)}>{e}</button>)}</>;
 }
 
 /** The right button over a conversation. A press of it can select the word under it: what was selected before is what counts. */

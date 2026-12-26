@@ -34,7 +34,7 @@
 // and never leave the daemon. For any reader but the user's own app and devices (a plugin's `conversation.read`, a
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
-import { AgentOpenedEvent, type MessageReply, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { AgentOpenedEvent, type MessageReply, type MessageReplyOn, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import { editsOfRecord } from "../agents/edits";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
@@ -197,6 +197,14 @@ export function saidOf(m: BotMessage | undefined): Pick<MessageReply, "said"> {
   return { said: { by: m.by, text: m.text.slice(0, 300).toWellFormed(), ...(m.files.length === 0 ? {} : { files: m.files.slice(0, 20).map((f) => f.slice(0, 260).toWellFormed()) }) } }
 }
 
+/** What a text says, without its marks: its letters and figures. */
+export const letters = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+/** The bubble a reply answers, while it stands: not of a message that was taken back, nor one whose words went when the message was corrected. */
+export function onOf(on: MessageReplyOn | undefined, m: BotMessage | undefined): Pick<MessageReply, "on"> {
+  const gone = on === undefined || m !== undefined && (m.takenBack === true || m.edited !== undefined && !on.piece.startsWith("f") && !letters(m.text).includes(letters(on.words ?? "")));
+  return gone ? {} : { on };
+}
+
 /** What is said to a bot and not to the person: an agent's report and its messages, and another bot's, session's or plugin's words. A bot's
  *  conversation doesn't show them: the bot says what matters of them itself. (A page a plugin shows speaks where the person used it.) */
 const botAlone = (input: Extract<SessionRecord, { type: "input" }>["input"]): boolean =>
@@ -235,10 +243,10 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
   if (m.takenBack === true) return files !== undefined ? undefined : goneAt(event, m);
   const reactions = event.type === "user_message" || event.type === "reply_files" && files === undefined ? m.reactions : reactionsOn(m.reactions, files === undefined ? "words" : "files"), reacted = Object.keys(reactions).length === 0 ? {} : { reactions };
   if (files !== undefined) return { ...event, message: files, ...reacted };
-  const { replyTo } = m, field = event.type === "reply_files" ? "caption" : "text";
+  const { replyTo } = m, answered = replyTo === undefined ? undefined : opts.answered?.(replyTo.message), field = event.type === "reply_files" ? "caption" : "text";
   return {
     ...event, message: m.id, ...(m.edited === undefined || event[field] === undefined && m.text === "" ? {} : { [field]: field === "caption" ? m.text.slice(0, 500) : m.text, edited: m.edited }),
-    ...(replyTo === undefined ? {} : { replyTo: { message: replyTo.message, thread: replyTo.thread, ...saidOf(opts.answered?.(replyTo.message)) } }),
+    ...(replyTo === undefined ? {} : { replyTo: { message: replyTo.message, thread: replyTo.thread, ...saidOf(answered), ...onOf(replyTo.on, answered) } }),
     ...reacted,
   };
 }

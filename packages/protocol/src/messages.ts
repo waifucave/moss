@@ -31,6 +31,11 @@ export type MessagePiece = z.infer<typeof MessagePiece>;
 export const MessageReactions = z.object({ person: MessageEmoji.optional(), bot: MessageEmoji.optional(), pieces: z.record(MessagePiece, MessageEmoji).optional() });
 export type MessageReactions = z.infer<typeof MessageReactions>;
 
+/** The bubble of a message that was held to answer it: which piece of it, and what that said then, in the words its line shows first (a table, a map or a
+ *  choice says what it is before what is in it). Left out where the message is one bubble. */
+export const MessageReplyOn = z.object({ piece: MessagePiece, words: utf16(300).optional() });
+export type MessageReplyOn = z.infer<typeof MessageReplyOn>;
+
 /** The message this one answers, and the first message of that thread of replies: a reply to a reply stays in it, so all with the same `thread` (and
  *  the message it names) are one thread. */
 export const MessageReply = z.object({
@@ -38,6 +43,8 @@ export const MessageReply = z.object({
   /** Whose message it answers and how that one begins (its files' names when it has no words), as it stands now, so a client that hasn't loaded it can say
    *  which one it is. `takenBack`: nothing of it is left. */
   said: z.object({ by: z.enum(["person", "bot"]), text: utf16(300), files: z.array(utf16(260)).max(20).optional(), takenBack: z.literal(true).optional() }).optional(),
+  /** Which bubble of it is answered; none: the message as a whole. Not there any more once that one was taken back, or corrected so that the bubble's words are gone. */
+  on: MessageReplyOn.optional(),
 });
 export type MessageReply = z.infer<typeof MessageReply>;
 

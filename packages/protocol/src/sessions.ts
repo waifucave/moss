@@ -19,7 +19,7 @@ import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
-import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId, MessageReply } from "./messages";
+import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId, MessageReply, MessageReplyOn } from "./messages";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { KEPT_FILE_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
@@ -397,6 +397,8 @@ export const UserMessageInput = z.object({
   /** To a bot: the message this one answers (`MessageStamp`). Not in what the device signs: an environment whose MOSS is older leaves it out, and the
    *  message still arrives as the person's. */
   replyTo: MessageId.optional(),
+  /** With `replyTo`: the bubble of it that was held (`MessageReply.on`). Not signed either, and left out by an older MOSS. */
+  replyOn: MessageReplyOn.optional(),
   /** To a coding session: it waits for the running turn's end, even where the agent would take it now (`session.offers`' `joins`). */
   wait: z.literal(true).optional(),
   /** The client's id for this message, so a resend is not a second message. */

@@ -116,7 +116,7 @@ object Typed {
     /** The answered message by the id it has here: the place in its own id is where it was written. */
     fun link(r: CReplyNote, session: String): ReplyLink {
         fun here(id: String) = "$session#${id.drop(1).substringBefore('-')}"
-        return ReplyLink(here(r.message), here(r.thread), r.said?.let { ReplyLink.Said(it.byPerson, it.text, it.files, it.takenBack) })
+        return ReplyLink(here(r.message), here(r.thread), r.said?.let { ReplyLink.Said(it.byPerson, it.text, it.files, it.takenBack) }, r.on?.let { HeldBubble(it.piece, it.words) })
     }
 
     private fun said(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {

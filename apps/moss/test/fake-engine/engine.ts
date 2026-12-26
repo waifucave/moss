@@ -684,7 +684,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const files = params.files as { path: string }[] | undefined;
         if (files !== undefined && files.length > 10) throw new RpcError(-32602, `A message can carry at most 10 files; you picked ${files.length}.`, { code: "file_reference_invalid" });
         const events = talk.get(v.id) ?? [];
-        const e = { type: "user_message", seq: events.length + 1, sessionId: v.mainSession, ts: Date.now(), threadId: "main", text: String(params.text), clientName: "MOSS", message: `m${events.length + 1}-aaaaa`, ...(typeof params.replyTo === "string" ? { replyTo: { message: params.replyTo, thread: params.replyTo } } : {}) };
+        const e = { type: "user_message", seq: events.length + 1, sessionId: v.mainSession, ts: Date.now(), threadId: "main", text: String(params.text), clientName: "MOSS", message: `m${events.length + 1}-aaaaa`, ...(typeof params.replyTo === "string" ? { replyTo: { message: params.replyTo, thread: params.replyTo, ...(params.replyOn !== undefined ? { on: params.replyOn } : {}) } } : {}) };
         events.push(e);
         talk.set(v.id, events);
         for (const k of conns.values()) if (k.attached.has(v.mainSession)) write(k, { jsonrpc: "2.0", method: "event", params: e });

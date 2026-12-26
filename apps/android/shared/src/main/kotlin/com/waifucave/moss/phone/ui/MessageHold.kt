@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -32,6 +33,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -54,6 +56,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.HeldBubble
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -62,12 +65,29 @@ import kotlinx.coroutines.launch
 /** A bot's conversation whose messages can be held, answered and reacted to, and its thread of replies. */
 internal class Holding(val model: ConversationModel, val flight: ThreadFlight, private val scope: CoroutineScope) {
     /** In its thread, where the environment keeps threads; else with its words over the answer. */
-    fun reply(message: ChatMessage, words: String = message.text) {
-        if (model.keepsReplies(message.id)) scope.launch { model.openThread(message.id, answer = true) }
+    fun reply(message: ChatMessage, words: String = message.text, on: HeldBubble? = null) {
+        if (model.keepsReplies(message.id)) scope.launch { model.openThread(message.id, answer = true, on = on) }
         else model.replyTo(message.copy(text = words))
     }
     fun react(message: ChatMessage, piece: String, emoji: String?, words: String) { scope.launch { model.react(emoji, message.id, piece, words) } }
 }
+/** One bubble of a message on the page: what it says, and which one it is for a reply. */
+internal class HeldPlace(val words: String, val on: HeldBubble?, val place: LayoutCoordinates)
+/** Where the bubbles of one message stand: a pull to the left answers the one the finger went down on. */
+internal class HeldPlaces {
+    var message: LayoutCoordinates? = null
+    val all = HashMap<String, HeldPlace>()
+    fun at(finger: Offset): HeldPlace? {
+        val y = message?.takeIf { it.isAttached }?.localToRoot(finger)?.y ?: return null
+        return all.values.firstOrNull { it.place.isAttached && y - it.place.positionInRoot().y in 0f..it.place.size.height.toFloat() }
+    }
+}
+internal val LocalHeldPlaces = staticCompositionLocalOf<HeldPlaces?> { null }
+/** In the open thread: the bubbles of this message that are answered there, and how far the thread is there. They stand as they are, its others are paler. */
+internal class Answered(val pieces: Set<String>, val there: () -> Float)
+internal val LocalAnswered = compositionLocalOf<Answered?> { null }
+private const val PALER = 0.45f
+
 /** Null where messages can't be held: a coding session, and the thread itself. */
 internal val LocalHolding = staticCompositionLocalOf<Holding?> { null }
 /** In the open thread a press beside the messages closes it, one on a message doesn't. */
@@ -78,11 +98,15 @@ internal val LocalInThread = staticCompositionLocalOf { false }
  * it. Under its outer corner stand the reactions it has. [name]: which piece of the message it is (`ChatMessage.reactions`).
  */
 @Composable
-internal fun Held(message: ChatMessage, name: String, words: String, modifier: Modifier = Modifier, outgoing: Boolean = false, theirs: String? = null, can: Boolean = true, content: @Composable () -> Unit) {
+internal fun Held(message: ChatMessage, name: String, words: String, modifier: Modifier = Modifier, outgoing: Boolean = false, theirs: String? = null, can: Boolean = true,
+    /** What a reply says it answers; none where the message is one bubble. */ inReply: String? = null, content: @Composable () -> Unit) {
     val holding = LocalHolding.current
     if (LocalInThread.current) {
         // The reactions it has stand there too, as they do in the chat; nothing in the thread is pressed.
-        Marked(message.reactions[name], theirs, outgoing, modifier) { Box((if (modifier === Modifier) Modifier else Modifier.fillMaxWidth()).pointerInput(Unit) { detectTapGestures { } }) { content() } }
+        val answered = LocalAnswered.current?.takeIf { name !in it.pieces }
+        val stands = if (answered == null) modifier else modifier.graphicsLayer { alpha = 1f - PALER * answered.there(); compositingStrategy = CompositingStrategy.ModulateAlpha }
+        val seen = LocalHeldPlaces.current
+        Marked(message.reactions[name], theirs, outgoing, stands) { Box((if (modifier === Modifier) Modifier else Modifier.fillMaxWidth()).onGloballyPositioned { seen?.all?.set(name, HeldPlace(words, null, it)) }.pointerInput(Unit) { detectTapGestures { } }) { content() } }
         return
     }
     if (holding == null || !can || words.isBlank()) { if (modifier === Modifier) content() else Box(modifier) { content() }; return }
@@ -97,11 +121,13 @@ internal fun Held(message: ChatMessage, name: String, words: String, modifier: M
     /** The room its place gives it: a bubble takes a part of that. */
     val room = remember { arrayOf(Constraints()) }
     val current by rememberUpdatedState(message)
+    val places = LocalHeldPlaces.current
+    val on = remember(name, inReply) { inReply?.let { HeldBubble(name, it) } }
     Marked(own, theirs, outgoing, modifier, away = held != null, press = { holding.react(message, name, null, words) }) {
         // Lifted, it is drawn over the page; its place stays.
         Box((if (modifier === Modifier) Modifier else Modifier.fillMaxWidth())
             .layout { m, given -> room[0] = given; val p = m.measure(given); layout(p.width, p.height) { p.place(0, 0) } }
-            .alpha(if (held == null) 1f else 0f).onGloballyPositioned { place[0] = it }
+            .alpha(if (held == null) 1f else 0f).onGloballyPositioned { place[0] = it; places?.all?.set(name, HeldPlace(words, on, it)) }
             .pointerInput(message.id, name) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -118,7 +144,7 @@ internal fun Held(message: ChatMessage, name: String, words: String, modifier: M
     held?.let { (at, size) ->
         HeldOver(at, size, room[0], outgoing, link == null && holding.model.keepsReplies(message.id), own, link,
             react = { e -> holding.react(current, name, e.takeIf { it != own }, words) },
-            reply = { by -> holding.flight.lifted = message.id to by; holding.reply(current, words) },
+            reply = { by -> holding.flight.lifted = message.id to by; holding.reply(current, words, on) },
             copy = { copyMessage(context, words, outgoing) }, gone = { held = null }, piece = content)
     }
 }

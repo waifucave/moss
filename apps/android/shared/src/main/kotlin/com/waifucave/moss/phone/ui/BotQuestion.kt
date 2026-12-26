@@ -52,7 +52,10 @@ internal class QuestionsRead(val messages: List<ChatMessage>, val given: Map<Str
     val ups: Map<String, String> = emptyMap()) {
     private val byId by lazy { messages.associateBy { it.id } }
     /** The message a reply answers, in a line; null: it answers none. */
-    fun line(m: ChatMessage): String? = links[m.id]?.let { byId[it]?.inALine ?: m.replied?.inALine }
+    fun line(m: ChatMessage): String? = links[m.id]?.let { to ->
+        // The bubble that was held; a message that was taken back has none.
+        m.repliedOn?.line?.takeIf { byId[to]?.takenBack != true } ?: byId[to]?.inALine ?: m.replied?.inALine
+    }
     /** The first message of the thread a message is in. */
     fun root(id: String): String {
         var at = id; val seen = hashSetOf(id)

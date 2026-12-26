@@ -279,8 +279,8 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
       if (m !== undefined) for (const fn of listening) fn(bot, marked(bot, m));
       return { ok: true };
     },
-    send: async (bot, text, images, files, about, replyTo) => {
-      if (replyTo !== undefined) coming.push({ bot, text, mark: { toId: replyTo } });
+    send: async (bot, text, images, files, about, replyTo, on) => {
+      if (replyTo !== undefined) coming.push({ bot, text, mark: { toId: replyTo, ...(on !== undefined ? { replyOn: { ...on, message: replyTo } } : {}) } });
       const those = (ids: readonly string[] | undefined) => (ids ?? []).flatMap((id) => attached.get(id) ?? []);
       const along = about === undefined ? undefined : attached.get(keep(about).id);
       const pictures = [...those(images), ...(along !== undefined && about!.kind === "image" ? [along] : [])], papers = [...those(files), ...(along !== undefined && about!.kind === "file" ? [along] : [])];

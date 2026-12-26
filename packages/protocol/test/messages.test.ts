@@ -16,6 +16,14 @@ describe("a bot's messages", () => {
     expect(UserMessageInput.parse({ ...plain, replyTo: "m7-00abc" }).replyTo).toBe("m7-00abc");
     expect(userMessageHashInput(UserMessageInput.parse({ ...plain, replyTo: "m7-00abc" }))).toBe(userMessageHashInput(plain));
   });
+  test("a reply can name the bubble it answers, which isn't in what its device signs", () => {
+    const plain = { text: "yes", clientMessageId: "c1" }, to = { ...plain, replyTo: "m7-00abc", replyOn: { piece: "3", words: "Can you sign in there today?" } };
+    expect(UserMessageInput.parse(to).replyOn).toEqual(to.replyOn);
+    expect(userMessageHashInput(UserMessageInput.parse(to))).toBe(userMessageHashInput(plain));
+    const stamp = { message: "m9-00abd", replyTo: { message: "m7-00abc", thread: "m7-00abc", on: { piece: "f1", words: "plan.pdf" } } };
+    expect(MessageStamp.parse(stamp)).toEqual(stamp);
+    expect(MessageStamp.safeParse({ replyTo: { message: "m7-00abc", thread: "m7-00abc", on: { piece: "the last one" } } }).success).toBe(false);
+  });
   test("a reaction is taken back with null, and a stamp of nothing is fine", () => {
     expect(SESSIONS_METHODS.sessionReact.params.safeParse({ id: "b_alpha", message: "m7-00abc", emoji: null }).success).toBe(true);
     expect(MessageStamp.safeParse({}).success).toBe(true);
