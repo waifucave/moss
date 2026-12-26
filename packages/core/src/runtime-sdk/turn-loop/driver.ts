@@ -2447,13 +2447,13 @@ export class BotSessionDriver implements SessionDriver {
         return said === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: said } };
       }],
     };
-    // A copy that shortened itself hears again what it is at: what began it went with the conversation before it.
-    const task: HookCallbackMatcher = { hooks: [async () => {
+    // A copy that shortened itself hears again what it is at, with its next call, whether that one works or fails: what began it went with the conversation before it.
+    const task = (hookEventName: "PostToolUse" | "PostToolUseFailure"): HookCallbackMatcher[] => (this.#ctx.task === undefined ? [] : [{ hooks: [async () => {
       if (!this.#taskAgain || this.#task === undefined || this.#ctx.task === undefined) return {};
       this.#taskAgain = false;
-      return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `${taskWords(this.#ctx.task.title)}\n\n${this.#task}` } };
-    }] };
-    return { PreToolUse: [pre], PostToolUse: [post, text, ...(this.#ctx.task === undefined ? [] : [task]), after], PostToolUseFailure: [failed, ...(this.#stoppedWrites === undefined ? [] : [stopped]), after], UserPromptSubmit: [this.#promptHold(life)] };
+      return { hookSpecificOutput: { hookEventName, additionalContext: `${taskWords(this.#ctx.task.title)}\n\n${this.#task}` } };
+    }] }]);
+    return { PreToolUse: [pre], PostToolUse: [post, text, ...task("PostToolUse"), after], PostToolUseFailure: [failed, ...task("PostToolUseFailure"), ...(this.#stoppedWrites === undefined ? [] : [stopped]), after], UserPromptSubmit: [this.#promptHold(life)] };
   }
 
   /** The plugins folder's names before each of this bot session's shell calls (the drop), by call. */
