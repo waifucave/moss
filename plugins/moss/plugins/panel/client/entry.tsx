@@ -121,26 +121,41 @@ function usePins(core: CoreClient | undefined, s: Session | undefined): { seq: n
 /** The plugin's own account setting that keeps the sections' order: account settings go to the person's other environments. */
 const ORDER_KEY = "sections";
 
-/** The sections' order, the same in every session, and what keeps a new one. While one is on its way to the engine nothing older is read over it. */
+/** Moves that follow each other this closely (an arrow key held down) are written once, with where they end: a page's writes are counted. */
+export const KEEP_AFTER = { ms: 300 };
+
+/** The sections' order, the same in every session, and what keeps a new one. Until the engine has it nothing older is read over it. */
 function useOrder(api: PluginApi): [string[], (order: string[]) => void] {
   const [kept, setKept] = useState<unknown>(undefined);
-  const writing = useRef(0), turn = useRef(0);
+  const turn = useRef(0), writing = useRef(0);
+  const waits = useRef<{ timer: ReturnType<typeof setTimeout>; write: () => void } | undefined>(undefined);
   const read = useCallback(() => {
     const mine = ++turn.current;
-    void Promise.resolve().then(() => api.settings.get(ORDER_KEY)).then((v) => { if (mine === turn.current && writing.current === 0) setKept(v); }, () => undefined);
+    void Promise.resolve().then(() => api.settings.get(ORDER_KEY)).then((v) => { if (mine === turn.current && writing.current === 0 && waits.current === undefined) setKept(v); }, () => undefined);
   }, [api]);
   useEffect(() => {
     let stop: (() => void) | undefined;
     try { stop = api.settings.watch(ORDER_KEY, read); } catch { /* no watch: the start's read is enough */ }
     read();
-    return () => { turn.current++; stop?.(); };
+    return () => {
+      turn.current++;
+      stop?.();
+      // The overview was closed right after a move: it is kept all the same.
+      const w = waits.current;
+      if (w !== undefined) { clearTimeout(w.timer); w.write(); }
+    };
   }, [api, read]);
   const keep = useCallback((order: string[]) => {
     const value = keptOf(order);
     setKept(value);
-    writing.current++;
-    // Kept or refused: what the engine has then is what shows.
-    void Promise.resolve().then(() => api.settings.set(ORDER_KEY, value ?? null)).catch(() => undefined).then(() => { if (--writing.current === 0) read(); });
+    clearTimeout(waits.current?.timer);
+    const write = () => {
+      waits.current = undefined;
+      writing.current++;
+      // Kept or refused: what the engine has then is what shows.
+      void Promise.resolve().then(() => api.settings.set(ORDER_KEY, value ?? null)).catch(() => undefined).then(() => { if (--writing.current === 0) read(); });
+    };
+    waits.current = { write, timer: setTimeout(write, KEEP_AFTER.ms) };
   }, [api, read]);
   return [useMemo(() => orderOf(kept), [kept]), keep];
 }

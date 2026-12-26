@@ -4,7 +4,7 @@ import type { SessionView as Session } from "@waifucave/moss-plugin-sdk";
 import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "bun:test";
 import { useState } from "react";
-import { SessionColumn } from "../client/entry";
+import { KEEP_AFTER, SessionColumn } from "../client/entry";
 import { SECTIONS } from "../client/order";
 import { SessionView } from "../client/SessionView";
 import { SESSION } from "../gallery/fixtures";
@@ -66,6 +66,23 @@ describe("the overview's sections", () => {
     expect(at(0)).toBe("");
   });
 
+  test("with less motion asked for, a dropped one stands in its place at once", async () => {
+    const was = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("reduce") })) as never;
+    try {
+      render(<Kept />);
+      const before = ids();
+      lay();
+      const g = grip("Where it runs");
+      point(g, "pointerDown", 10);
+      point(g, "pointerMove", 70);
+      point(g, "pointerUp", 70);
+      await after(0);
+      expect(ids().slice(0, 2)).toEqual([before[1]!, before[0]!]);
+      expect(document.querySelector("[data-held]")).toBeNull();
+    } finally { window.matchMedia = was; }
+  });
+
   test("Escape while it is held puts it back", async () => {
     const told: string[][] = [];
     render(<Kept said={(o) => told.push(o)} />);
@@ -124,18 +141,29 @@ describe("what is kept of it", () => {
     column({ get: async () => kept, set: async (k: string, v: unknown) => { wrote.push([k, v]); kept = v ?? undefined; }, watch: () => () => undefined });
     await act(() => settle());
     expect(ids()).toEqual(["changes", "environment", "outputs"]);
+    const written = async () => { await after(KEEP_AFTER.ms + 30); await act(() => settle()); };
     fireEvent.keyDown(grip("Outputs"), { key: "Home" });
-    await act(() => settle());
+    await written();
+    // Several in a row are written once, with where they end.
     fireEvent.keyDown(grip("Changes"), { key: "End" });
-    await act(() => settle());
     fireEvent.keyDown(grip("Outputs"), { key: "ArrowDown" });
-    await act(() => settle());
+    await written();
     expect(ids()).toEqual(["environment", "outputs", "changes"]);
     expect(wrote).toEqual([
       ["sections", "outputs,changes,environment,agents,connectors,pins,tasks"],
-      ["sections", "outputs,environment,changes,agents,connectors,pins,tasks"],
       ["sections", "environment,outputs,changes,agents,connectors,pins,tasks"],
     ]);
+  });
+
+  test("a move just before the overview closes is kept too", async () => {
+    let kept: unknown = "agents,environment";
+    const wrote: unknown[] = [];
+    column({ get: async () => kept, set: async (_: string, v: unknown) => { wrote.push(v); kept = v ?? undefined; }, watch: () => () => undefined });
+    await act(() => settle());
+    fireEvent.keyDown(grip("Changes"), { key: "Home" });
+    cleanup();
+    await settle();
+    expect(wrote).toEqual(["agents,connectors,changes,outputs,pins,tasks,environment"]);
   });
 
   test("a move on another environment is followed, and one the engine refused goes back", async () => {
@@ -148,6 +176,7 @@ describe("what is kept of it", () => {
     expect(ids()).toEqual(["changes", "environment", "outputs"]);
     fireEvent.keyDown(grip("Changes"), { key: "End" });
     expect(ids()).toEqual(["environment", "outputs", "changes"]);
+    await after(KEEP_AFTER.ms + 30);
     await act(() => settle());
     expect(ids()).toEqual(["changes", "environment", "outputs"]);
   });
