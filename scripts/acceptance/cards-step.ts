@@ -240,7 +240,27 @@ async function run(ctx: ExampleCtx): Promise<string> {
   done.push("Settings -> Tools: Always allow pressed in the window, the next turn ran the tool with no card; Always block pressed, the next turn raised no card, the tool did not run and the model was told the user blocked it in Settings; Ask restored");
   done.push(await noticesPillPress(ctx));
   await noticesStripPictures(ctx);
+  if (process.platform === "win32") {
+    await reviewWindowsFolder(ctx);
+    done.push("The Windows folder notice opened a local card and Allow changes cleared just that folder.");
+  }
   return done.join("; ");
+}
+
+async function reviewWindowsFolder({ cdp, home, pressCard }: ExampleCtx): Promise<void> {
+  const { readFileSync } = await import("node:fs");
+  const page = cdp.mainPage()!;
+  const record = () => (JSON.parse(readFileSync(join(home, "run", "peer-roots.json"), "utf8")) as { unchecked: { path: string }[] }).unchecked;
+  const press = async (selector: string) => {
+    const at = await until(selector, 15_000, () => cdp.centerOf(page, selector));
+    await cdp.click(page, at.x, at.y);
+  };
+  if (!(await cdp.evaluate(page, "!!document.querySelector('[data-notices-list]')"))) await press("[data-notices-row]");
+  await press("[data-notice-id=folder-notice] [data-review-folder]");
+  if (record()[0]?.path !== join(home, "folder-to-check")) fail("The folder must stay unchecked until the card is answered.");
+  await pressCard("Allow changes to the checked folder", (card) => card.kind === "confirm" && !card.session && !card.pluginId);
+  await until("the checked folder and its notice cleared", 15_000, async () =>
+    record().length === 0 && !(JSON.parse(readFileSync(join(home, "notices.json"), "utf8")) as { notices: { id: string }[] }).notices.some((n) => n.id === "folder-notice") ? true : undefined);
 }
 
 /** Pictures of the notices button and its open list in the main window, light then dark,

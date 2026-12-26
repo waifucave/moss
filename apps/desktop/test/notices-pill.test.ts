@@ -43,6 +43,26 @@ describe("the notices pill", () => {
     expect(r.host.children.length).toBe(0);
   });
 
+  test("a Windows folder notice asks about its own id, separate from dismiss", async () => {
+    const folder = row("n-1", { kind: "peer-folder-unchecked", where: { folder: "C:\\work" }, seen: true });
+    const list = [folder, row("n-2", { kind: "peer-folder-not-moved", seen: true })];
+    expect(noticeRows({ notices: list })[0]!.reviewFolder).toBeUndefined();
+    const { host } = rig([]);
+    const asked: unknown[] = [];
+    const n = mountNotices(host, t, async (name, p) => {
+      if (name === "notices.list") return { notices: list, windows: true };
+      asked.push([name, p]);
+      return { cleared: false };
+    });
+    await n.refresh();
+    host.querySelector<HTMLButtonElement>("[data-notices-row]")!.click();
+    expect(host.querySelectorAll("[data-review-folder]")).toHaveLength(1);
+    host.querySelector<HTMLButtonElement>("[data-review-folder]")!.click();
+    await wait();
+    expect(asked).toEqual([["notices.reviewFolder", { id: "n-1" }]]);
+    expect(host.querySelectorAll("[data-notice-id]")).toHaveLength(2);
+  });
+
   test("a dot while some are unseen, how many in its words; the list is closed until pressed; opening shows each notice as text and marks them seen", async () => {
     const r = rig([row("n-1", { text: EVIL, where: { computer: "Studio", folder: "/w" }, count: 3, at: 2_000 }), row("n-2")]);
     const n = r.mount();
@@ -178,7 +198,7 @@ describe("the notices pill", () => {
 });
 
 describe("the root's notices calls", () => {
-  test("only the engine's three, with a plain id or none, and going to a session in the list", async () => {
+  test("notices by id, a folder's review by id alone, and going to a session in the list", async () => {
     for (const c of ["notices.list", "notices.seen", "notices.dismiss"]) expect(PAGE_CALLS).toContain(c as never);
     const seen: [string, unknown][] = [];
     const client = { request: async (m: string, p: unknown) => { seen.push([m, p]); return { ok: true }; } } as unknown as PageClient;
@@ -189,6 +209,9 @@ describe("the root's notices calls", () => {
     await pageCall("notices.dismiss", { id: "x".repeat(65) }, deps);
     await pageCall("notices.dismiss", { id: 7 }, deps);
     expect(seen).toEqual([["notices.list", {}], ["notices.seen", {}], ["notices.dismiss", { id: "n-1" }], ["notices.dismiss", {}], ["notices.dismiss", {}]]);
+    await expect(pageCall("notices.reviewFolder", {}, deps)).rejects.toThrow();
+    await pageCall("notices.reviewFolder", { id: "n-1" }, deps);
+    expect(seen.at(-1)).toEqual(["computer.peerFolders.review", { id: "n-1" }]);
     // The sessions that wait go with the list, and only one of those is opened.
     const opened: string[] = [];
     const room: boolean[] = [];

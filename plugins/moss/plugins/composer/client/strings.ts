@@ -71,7 +71,7 @@ export const S = {
   modelMenu: "Model and effort",
   many: "Many agents",
   manyLine: (m: { atOnce: number; helpers?: boolean; asks?: boolean }) => [
-    m.helpers === true ? `Splits a big task among up to ${m.atOnce} of its helpers at once. Uses your plan up fast.` : `Splits a big task among many agents, ${m.atOnce} at once. Uses your plan up fast.`,
+    m.helpers === true ? `On Windows this asks the agent to use up to ${m.atOnce} helpers at once because scripted tasks aren't available. Uses your plan up fast.` : `Splits a big task among many agents, ${m.atOnce} at once. Uses your plan up fast.`,
     ...(m.asks === true ? ["Each of them asks before every action."] : []),
   ].join(" "),
   option: (name: string, value: string) => (value === "" ? name : `${name}: ${value}`),
