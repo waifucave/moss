@@ -335,6 +335,13 @@
 .basic-photos__none { display: grid; place-items: center; width: 252px; height: 252px; color: var(--muted); }
 .basic-photos__words { display: block; padding: 10px 16px 13px; }
 .basic-map__zoom button, .basic-map__pin { width: 32px; height: 32px; border-radius: 50%; font-size: 18px; border: 1px solid var(--line-strong); color: var(--text); background: var(--surface); }
+/* A connector's page a bot attached to its message (McpPage.tsx): the same rim and squircle corner every other piece of a reply has, its
+   frame clipped to it, as wide as the bubbles allow. Never a scrollbar while its content still comes; a gone page's plain line looks like
+   any other bubble's own words. */
+.mcp-page { position: relative; overflow: hidden; width: 100%; min-width: 0; border: 1px solid var(--card-rim); border-radius: 20px; corner-shape: superellipse(1.65); background: var(--bot-bg); }
+.mcp-page__frame { display: block; width: 100%; height: 100%; border: 0; }
+.mcp-page__wait { width: 100%; height: 100%; background: linear-gradient(90deg, var(--bot-bg), color-mix(in srgb, var(--bot-text) 6%, var(--bot-bg)), var(--bot-bg)); }
+.mcp-page--gone { padding: 9px 15px; border-radius: 20px; corner-shape: superellipse(1.65); border: 1px solid var(--card-rim); color: var(--muted); font-size: 14px; line-height: 20px; }
 .basic-map__zoom button { display: grid; place-items: center; padding: 0; }
 .basic-map__view {
   box-sizing: border-box;

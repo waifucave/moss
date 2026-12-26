@@ -121,6 +121,13 @@ function reactionsOf(v: unknown): Pick<Message, "reaction" | "ownReactions"> {
   return { ...(bot !== undefined ? { reaction: bot } : {}), ...(Object.keys(pieces).length > 0 ? { ownReactions: pieces } : {}) };
 }
 
+/** A bot's message naming a connector's page (MCP Apps, `MessagePerson`'s `page`): the call it was drawn for and the connector's name, for
+ *  whoever can't open it. Read with care: a log may come from another environment's own engine, of a version that shapes it otherwise. */
+function pageOf(e: Record<string, unknown>): { callId: string; from: string } | undefined {
+  const p = e.page as { callId?: unknown; from?: unknown } | undefined;
+  return typeof p === "object" && p !== null && typeof p.callId === "string" && p.callId !== "" && p.callId.length <= 256 && typeof p.from === "string" && p.from !== "" ? { callId: p.callId, from: p.from.slice(0, 255) } : undefined;
+}
+
 /** A reply's file entries (`files` on its `assistant_message`, or a `reply_files` event) as attachments: a
  *  picture with its preview draws inline, any other file as a chip. Only an entry that parses whole is carried. */
 function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] | undefined {
@@ -155,9 +162,9 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     if (said !== undefined) return { id, from: "user", text: said.text, answered: said.answered, ...(said.quoted !== undefined ? { quoted: said.quoted } : {}), ...(said.call !== undefined ? { answers: said.call } : {}), at };
     return { id, from: "user", text: stripTokens(e.text), at, ...(all.length > 0 ? { files: all } : {}) };
   }
-  if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") {
-    const files = replyAttachmentsOf(e.files, typeof e.seq === "number" ? e.seq : undefined);
-    return { id, from: "bot", text: e.text, at, ...(files !== undefined ? { files } : {}) };
+  if (e.type === "assistant_message" && typeof e.text === "string" && (e.text.trim() !== "" || pageOf(e) !== undefined)) {
+    const files = replyAttachmentsOf(e.files, typeof e.seq === "number" ? e.seq : undefined), page = pageOf(e);
+    return { id, from: "bot", text: e.text, at, ...(files !== undefined ? { files } : {}), ...(page !== undefined ? { page } : {}) };
   }
   // The files one `send_file` call showed: a bubble of chips (and its caption), no words of its own.
   if (e.type === "reply_files") {
@@ -1442,6 +1449,22 @@ export class MossEngine {
     } catch (err) {
       return { ok: false, why: notServed(err) ? "Reactions aren't served by this engine yet." : "The engine didn't take the reaction." };
     }
+  }
+
+  /** Opens a connector's page (MCP Apps) a message of `bot`'s names, by the call it was drawn for (`page.callId`): the page's document, with
+   *  its content policy, for the sandboxed frame `conversation/McpPage.tsx` draws; undefined where it can't be shown any more. */
+  async openPage(bot: string, callId: string): Promise<{ csp: string; html: string; maxHeight: number } | undefined> {
+    const session = this.records.get(bot)?.mainSession;
+    if (this.client === undefined || session === undefined) return undefined;
+    return this.client.request<{ csp: string; html: string; maxHeight: number }>("mcpApp.open", { session, callId }, 20_000).catch(() => undefined);
+  }
+
+  /** One JSON-RPC message from that page's frame; `pressed`: main saw the person's own press land inside its rectangle just before
+   *  (`main/index.ts`, never taken from the page). Undefined: the page is gone, or the call failed. */
+  async requestPage(bot: string, callId: string, message: unknown, pressed: boolean): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined> {
+    const session = this.records.get(bot)?.mainSession;
+    if (this.client === undefined || session === undefined) return undefined;
+    return this.client.request<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string }>("mcpApp.request", { session, callId, message, ...(pressed ? { pressed: true } : {}) }, 70_000).catch(() => undefined);
   }
 
   async replyThread(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined> {

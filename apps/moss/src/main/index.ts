@@ -947,6 +947,13 @@ function on(channel: string, fn: (w: BrowserWindow, a: Record<string, unknown>) 
   });
 }
 
+/** Whether the person's own press landed just before inside `rect` (window points): a page can open a link or message only right after one
+ *  (MCP Apps, `mcp-apps/bridge.ts`'s press rule), and its own document, sandboxed with no privilege here, can never report one itself. */
+function pressedIn(w: BrowserWindow, rect: { x: number; y: number; width: number; height: number } | undefined): boolean {
+  const p = rect === undefined ? undefined : record.lastPoint(w.id, 1_500);
+  return p !== undefined && p.x >= rect!.x && p.x <= rect!.x + rect!.width && p.y >= rect!.y && p.y <= rect!.y + rect!.height;
+}
+
 /** A write the person makes in the window (a send, a new bot, holding the microphone): only right after their own press in
  *  MOSS's page (main's press record, the page's own frame), one write per press. The press's age is counted without the time
  *  this process itself was not running (press.ts `takeWrite`). A refusal leaves one line saying which check refused and by
@@ -1122,6 +1129,17 @@ function wireBridge(): void {
   handle("moss:reply-thread", (_w, a) => {
     const bot = str(a.bot, 64), message = str(a.message, 200);
     return bot === undefined || message === undefined ? undefined : engine.replyThread(bot, message);
+  });
+  // A connector's page (MCP Apps) a bot attached to its message: opened, and one JSON-RPC message of its at a time (`conversation/McpPage.tsx`).
+  handle("moss:page-open", (_w, a) => {
+    const bot = str(a.bot, 64), callId = str(a.callId, 256);
+    return bot === undefined || callId === undefined ? undefined : engine.openPage(bot, callId);
+  });
+  handle("moss:page-request", (w, a) => {
+    const bot = str(a.bot, 64), callId = str(a.callId, 256), r = a.rect as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | undefined;
+    if (bot === undefined || callId === undefined) return undefined;
+    const rect = r !== undefined && [r.x, r.y, r.width, r.height].every((n) => typeof n === "number" && Number.isFinite(n)) ? { x: r.x as number, y: r.y as number, width: r.width as number, height: r.height as number } : undefined;
+    return engine.requestPage(bot, callId, a.message, pressedIn(w, rect));
   });
   // A file the window shows, for the message to a bot: got here if it lies elsewhere, then kept as a picked one is.
   handle("moss:hand-file", async (_w, a) => {
