@@ -83,6 +83,7 @@
       "computer.acting",
       "computer.get",
       "computer.list",
+      "computer.peerFolders.review",
       "computer.rename",
       "computer.setLevel",
       "computers.atWork",

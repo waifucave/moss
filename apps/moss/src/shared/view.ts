@@ -62,6 +62,7 @@ export interface CardRow {
 export interface NoticeRow {
   id: string;
   text: string;
+  reviewFolder?: true;
   /** The computer, folder, file and bot it is about, each as a quoted name shortened in the middle, joined in one line; absent when it names none. */
   where?: string;
   /** How many more of the same kind from the same computer were folded into this one. */
@@ -793,6 +794,8 @@ export interface MossBridge {
   /** The engine's notices: one seen or dismissed, or every one when `id` is left out. `false` when the engine didn't take it. */
   noticesSeen(id?: string): Promise<boolean>;
   noticesDismiss(id?: string): Promise<boolean>;
+  /** Asks on a local card. The window never supplies a folder or answers the card. */
+  reviewFolder(id: string): Promise<boolean>;
 }
 
 /** Whether each of these changes a setting, and then how MOSS's own agent does the same when asked in a chat (the protocol's chat-reach.ts): `call`: it is a
@@ -917,6 +920,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   setRelay: "call",
   noticesSeen: "none",
   noticesDismiss: "none",
+  reviewFolder: "call",
 };
 
 /** The notices' words (the window's list), in one place. */
@@ -925,6 +929,9 @@ export const NOTICE_WORDS = {
   title: "From MOSS",
   dismiss: "Dismiss",
   dismissAll: "Dismiss all",
+  reviewFolder: "Allow changes again",
+  reviewing: "Waiting for your answer",
+  reviewFailed: "MOSS couldn't clear this folder. Check the list with moss device folders.",
   repeats: "said {} times",
   more: "and {} more",
   unseen: "{} unseen",

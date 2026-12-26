@@ -334,7 +334,7 @@ export interface DaemonPartsInput {
   peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
   /** The engine's notice door (engine-notices/store.ts): what a peer's command left in a folder MOSS couldn't check is told
    *  to the person here, beside its log line. */
-  notices?: Pick<EngineNoticeStore, "add" | "dismiss">;
+  notices?: Pick<EngineNoticeStore, "add" | "dismiss" | "list">;
   /** The daemon's update gate: the bot side's running turns keep an update waiting. */
   updateGate?: BotSideOptions["updateGate"];
   /** What holds the messages that wait for the internet (`local-model/offline.ts`). */
@@ -826,7 +826,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       }
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
-      Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry, fromThere: (raw, from) => n.peers.levelAsked(raw, from), ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }) })));
+      Object.assign(input.handlers, laneMethodHandlers(computerMethods({
+        registry: n.registry, fromThere: (raw, from) => n.peers.levelAsked(raw, from),
+        ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }),
+        ...(winPeer === undefined || !input.notices ? {} : { review: { notices: input.notices, approvals: input.approvals ?? lateApprovals } }),
+      })));
       if (input.coreEvent) { const send = input.coreEvent; closers.push(computersEvents(n.registry, (e) => void send(e as CoreEventInput))); }
       broker = new MossApprovalBroker({
         clock: input.clock,

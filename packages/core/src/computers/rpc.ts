@@ -14,6 +14,10 @@ import type { Unsubscribe } from "../contracts/common";
 import type { ComputerRegistry } from "../contracts/computer-registry";
 import { MethodError, handler, requireUser, type MethodContext, type MethodHandler } from "../rpc/handler";
 import { mountStatusSource } from "../mount/mount-status";
+import { shownCode } from "../approvals/strings";
+import { verbs } from "../approvals/verbs";
+import type { ApprovalBroker } from "../contracts/approval-broker";
+import { noticeFolderName, type EngineNoticeStore } from "../engine-notices/store";
 
 export interface ComputerMethodsDeps {
   registry: Pick<ComputerRegistry, "list" | "get" | "setLevel" | "rename" | "holds" | "userWorking">;
@@ -21,6 +25,7 @@ export interface ComputerMethodsDeps {
   fromThere?(params: unknown, from: string): Promise<ChangeResult>;
   /** A Windows holder's unchecked peer folders (peer-roots-windows.ts); elsewhere none. */
   peerFolders?: { unchecked(): readonly { path: string; why: string; at: number }[] | null; clearUnchecked(path: string): boolean };
+  review?: { notices: Pick<EngineNoticeStore, "list" | "dismiss">; approvals: Pick<ApprovalBroker, "request"> };
 }
 
 /** The environments' events for the apps and the layers: one came, went or changed (its state, level or name), or left the tree. */
@@ -33,6 +38,36 @@ export function computersEvents(registry: Pick<ComputerRegistry, "watch">, emit:
 
 /** The user in their own terminal (§5.1): a raise there needs no card. */
 const inTerminal = (ctx: MethodContext): boolean => ctx.caller.kind === "user" && ctx.caller.client === "cli";
+
+/** Only the notice id comes from the window. Match its display name to just one record, show the full folder on
+ *  this environment's card, and apply the answer only while that same notice and record still stand. */
+async function reviewFolder({ review, peerFolders }: ComputerMethodsDeps, id: string): Promise<{ cleared: boolean }> {
+  const unavailable = () => new MethodError(ERR.INVALID_REQUEST, "MOSS couldn't match this notice to one unchecked folder. Check the list with moss device folders.");
+  if (!review || !peerFolders) throw unavailable();
+  const current = () => {
+    const notice = review.notices.list().notices.find((n) => n.id === id && n.kind === "peer-folder-unchecked");
+    const folder = notice?.where?.folder;
+    if (!notice || !folder) throw unavailable();
+    const matches = peerFolders.unchecked()?.filter((u) => noticeFolderName(u.path) === folder);
+    if (matches?.length !== 1) throw unavailable();
+    return { notice, record: matches[0]! };
+  };
+  const { notice, record } = current();
+  const title = "Have you checked this folder?";
+  const line = "Commands from your other environments will be able to change files here again.";
+  const answer = await review.approvals.request({
+    kind: "confirm", origin: "user", computers: [], computersOnly: { thisOnly: true }, effect: "other",
+    words: { title, line, acts: ["paths"], labels: { paths: "Folder" } },
+    fields: { title: { type: "text", text: title }, what: { type: "text", text: line }, paths: { type: "code", code: shownCode(record.path) } },
+    options: verbs("Allow changes", "Not now"),
+  });
+  if (!answer.allowed || answer.by !== "card") return { cleared: false };
+  const now = current();
+  if (now.notice.at !== notice.at || now.notice.count !== notice.count || now.record.at !== record.at || now.record.path !== record.path) throw unavailable();
+  if (!peerFolders.clearUnchecked(record.path)) throw new MethodError(ERR.INVALID_REQUEST, "MOSS couldn't clear this folder.");
+  review.notices.dismiss(id);
+  return { cleared: true };
+}
 
 export function computerMethods(deps: ComputerMethodsDeps): Record<string, MethodHandler> {
   const M = COMPUTERS_METHODS;
@@ -56,6 +91,7 @@ export function computerMethods(deps: ComputerMethodsDeps): Record<string, Metho
     await registry.setLevel(c.name, p.level);
     return { applied: true };
   });
+  const reviewing = new Map<string, Promise<{ cleared: boolean }>>();
   return {
     [M.computerList.name]: handler(M.computerList, () => ({ computers: registry.list() })),
 
@@ -73,6 +109,14 @@ export function computerMethods(deps: ComputerMethodsDeps): Record<string, Metho
     [M.computerPeerFoldersClear.name]: handler(M.computerPeerFoldersClear, (p, ctx) => {
       if (!inTerminal(ctx)) throw new MethodError(ERR.UNAUTHORIZED, "only the person's own terminal on this environment clears these folders");
       return { cleared: deps.peerFolders?.clearUnchecked(p.path) ?? false };
+    }),
+    [M.computerPeerFoldersReview.name]: handler(M.computerPeerFoldersReview, ({ id }, ctx) => {
+      if (ctx.from || ctx.caller.kind !== "user" || ctx.caller.client !== "app") throw new MethodError(ERR.UNAUTHORIZED, "Only your window on this environment can ask about this folder.");
+      const pending = reviewing.get(id);
+      if (pending) return pending;
+      const answer = reviewFolder(deps, id).finally(() => reviewing.delete(id));
+      reviewing.set(id, answer);
+      return answer;
     }),
 
     // (What is refused there goes back whole: the card a raise takes is in it.)
