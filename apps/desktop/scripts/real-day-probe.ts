@@ -255,29 +255,44 @@ export async function run(ctx: Day): Promise<void> {
 
   async function labels() {
     const connector = mcpAppFixture({ name: "Orchard", tools: "labels" });
-    const phrase = "Have Orchard check the notes", title = "Check the harvest";
-    turns.push({ phrase, rounds: [
-      { calls: [{ tool: "Glossary", input: { load: "orchard" } }] },
-      { calls: [{ tool: "ReviewHarvestNotes", input: {} }] },
-      { text: "The harvest is recorded." },
-    ] });
+    const phrase = "Ask the connector to check the notes", title = "Localhost · Check the harvest";
     try {
       const added = await rpc.request<{ id: string }>("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: connector.url } }, 60_000);
       await allow();
       await until("Orchard on", async () => ["running", "enabled"].includes((await rpc.request<{ plugin?: { state?: string } }>("plugin.get", { id: added.id })).plugin?.state ?? ""), 60_000);
       await until("Orchard tools", async () => connector.seen.includes("tools/list"));
+      // The address, not the server's self-description, names a connector installed from a URL.
+      type Listing = { plugins: { pluginId: string; tools: { name: string; permission: string }[] }[] };
+      const listed = await until("registered connector", async () => (await rpc.request<Listing>("tool.permissions", {})).plugins
+        .find(p => p.pluginId === added.id)?.tools.find(t => t.name === "ReviewHarvestNotes"));
+      if (listed.permission !== "ask") throw new Error("The new connector is not set to ask");
+      turns.push({ phrase, rounds: [
+        { calls: [{ tool: "Glossary", input: { load: added.id } }] },
+        { calls: [{ tool: "ReviewHarvestNotes", input: {} }] },
+        { text: "The harvest is recorded." },
+      ] });
       const id = await start(first);
       await open(id); await done(firstReply);
       await rpc.request("session.setLevel", { id, level: "ask" });
       await ask(phrase);
+      const pending = ".cl-conv-approval[data-state=pending]:not([data-arriving])";
       await row("ask", "Request a connector step with a long name", "The card spells out the actual tool name", async () => {
-        await see(".cl-conv-approval[data-state=pending]:not([data-arriving])", "", 60_000);
+        await until("permission question", async () => {
+          if (await shown(pending)) return true;
+          if (await shown(answer, "The harvest is recorded.")) throw new Error("The turn ended without the permission question");
+          return false;
+        }, 60_000);
         await until("the served tool on the permission card", async () => {
           for (const d of await cdp.documents()) if (d.url.startsWith("moss-sealed://card/") && await cdp.evaluate(d.session, 'document.body.innerText.includes("Review harvest notes") && !document.body.innerText.includes("Check the harvest")').catch(() => false)) return true;
           return false;
         });
       });
-      await allow();
+      if (await shown(pending)) await allow();
+      else {
+        const history = await rpc.request<{ events: { type: string; isError?: boolean; output?: string }[] }>("session.history", { id });
+        const results = history.events.filter(e => e.type === "tool_result");
+        console.log("Connector diagnostics", J({ received: connector.seen.includes("tools/call:ReviewHarvestNotes"), results: results.map(r => ({ failed: !!r.isError, listed: !!r.output?.includes("ReviewHarvestNotes"), loaded: !!r.output?.includes(added.id) })) }));
+      }
       const clean = async (selector: string) => {
         await see(selector, title);
         const text = await page<string>(`[...document.querySelectorAll(${J(selector)})].map(e=>[e.innerText,e.title].join(" ")).join(" ")`);

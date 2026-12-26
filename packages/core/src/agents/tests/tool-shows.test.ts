@@ -23,12 +23,15 @@ describe("AgentToolDisplays", () => {
     s.listed(tools);
     const call = (n: string) => "mcp__moss_0123456789abcdef__" + n;
     expect(s.title(call(name))).toBe("Edit whiteboard");
-    expect(s.title(call(short))).toBe("papers: find the answer in the last twenty reports");
-    expect([...noticeTools(tools).values()]).toEqual(["Edit whiteboard from whiteboard-whiteboard", "find the answer in the last twenty reports from papers"]);
+    expect(s.title(call(short))).toBe("Papers · find the answer in the last twenty reports");
+    expect([...noticeTools(tools).values()]).toEqual(["Edit whiteboard from Whiteboard", "find the answer in the last twenty reports from Papers"]);
     s.put(short, {}, PIN);
     expect(s.take(call(short), {})).toEqual(PIN);
     s.listed([{ name }]);
     expect(s.title(call(name))).toBe("WhiteboardEdit " + name.slice(-6));
+    const alias = bridgeShortName("mcp-localhost-localhost", "ReviewHarvestNotes");
+    s.listed([{ name: alias, full: "mcp-localhost-localhost__ReviewHarvestNotes", displayTitle: "Check the harvest" }]);
+    expect(s.title(call(alias))).toBe("Localhost · Check the harvest");
   });
   test("a title by the call's bridge name; a display taken once, the same input first", () => {
     const s = new AgentToolDisplays();

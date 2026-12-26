@@ -113,6 +113,7 @@ function resultMeta(call: ToolCall): string | undefined {
 function callName(call: ToolCall, botId: string): string {
   const plugin = splitPluginTool(call.name);
   const short = bridgeLabel(call.name);
+  if (short && call.displayTitle) return pluginStep(call) ?? call.displayTitle;
   if (!plugin) return short ?? call.name;
   if (computerUse(call.name, {}) !== undefined) return S.computerUse;
   // A row always names the tool as the plugin serves it (its own name, never a title that could pass for MOSS's).

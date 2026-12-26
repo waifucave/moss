@@ -39,14 +39,14 @@ describe("a step with no words of its agent's", () => {
   });
 
   test("the folded count, its tooltip and opened steps use a connector's title and a long tool's original words", () => {
-    const search = { name: "mcp__mcp-catalog__search_reports_ab12cd", displayTitle: "Search reports", output: "No matches" };
-    const long = { name: "mcp__find_the_answer_in_the_last_abcdef", displayTitle: "papers: find the answer in the last twenty reports", output: "A match" };
+    const search = { name: "mcp__mcp-loc__ReviewHarvestNotes_ab12cd", displayTitle: "Localhost · Check the harvest", output: "No matches" };
+    const long = { name: "mcp__find_the_answer_in_the_last_abcdef", displayTitle: "Papers · find the answer in the last twenty reports", output: "A match" };
     const w = draw([search, search, long].map(c => tool(at(0, 1, 0), c)), () => ({ labels: [], making: [] }));
-    const words = "Catalog · Search reports × 2, papers: find the answer in the last twenty reports";
+    const words = "Localhost · Check the harvest × 2, Papers · find the answer in the last twenty reports";
     expect(w.lines()).toEqual([words]);
     expect(w.container.querySelector(".cl-conv-tools__sentence")?.getAttribute("title")).toBe(words);
     fireEvent.click(w.container.querySelector(".cl-conv-tools__summary")!);
-    expect([...w.container.querySelectorAll(".cl-conv-call__name")].map(e => e.textContent)).toEqual(["Catalog · Search reports", "Catalog · Search reports", long.displayTitle]);
+    expect([...w.container.querySelectorAll(".cl-conv-call__name")].map(e => e.textContent)).toEqual([search.displayTitle, search.displayTitle, long.displayTitle]);
     expect(w.container.textContent).not.toMatch(/ab12cd|abcdef/);
   });
 

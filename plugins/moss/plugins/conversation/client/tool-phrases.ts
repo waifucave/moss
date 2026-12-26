@@ -1,5 +1,6 @@
 // What a run of tool calls says in one line: "Ran 3 commands (1 stopped), read 2 files", "Running a command".
 // Pure, so the sentence a run reads as is tested apart from any view.
+import { bridgeLabel, connectorName } from "@waifucave/moss-plugin-sdk/plain";
 import { editVerb, editedFiles } from "./edits";
 import { formatTokens } from "./format";
 import { S } from "./strings";
@@ -111,9 +112,7 @@ export function knownTool(name: string): string | undefined {
   return word !== undefined && Object.hasOwn(PHRASES, word) ? word : undefined;
 }
 
-/** A connector's name as a person reads it: `google-drive` is "Google drive". One added by its address goes by its plugin's name and its
- *  server's, which are the same word (`mcp-notion-notion`): it is said once. */
-export const connectorName = (namespace: string): string => { const words = (namespace.replace(/^mcp-+|-+mcp$/g, "") || namespace).replace(/^(.+)-\1$/, "$1").replace(/-+/g, " ").trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
+export { bridgeLabel, connectorName };
 
 const owner = (name: string): string => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
 
@@ -143,14 +142,6 @@ export function titleFor(call: { name: string; displayTitle?: string }, botId: s
   return isOwnTool(call.name, botId) ? call.displayTitle : `${plugin.namespace}: ${call.displayTitle}`;
 }
 
-/** Old steps can have only the bridge spelling. Its short form fills exactly 34 places and ends in 6, 8, …, 16
- *  hex digits (agents/plugin-reach.ts). Only for drawing: the name on the call still identifies its result and page. */
-export function bridgeLabel(name: string): string | undefined {
-  const raw = /^mcp__(?:moss_[0-9a-f]{16}__)?([A-Za-z0-9_-]{34})$/.exec(name)?.[1];
-  if (!raw || !/_(?:[a-f0-9]{2}){3,8}$/.test(raw)) return undefined;
-  return raw.slice(0, raw.lastIndexOf("_")).replace(/^.*?__/, "").replace(/_+/g, " ");
-}
-
 /** The listing's words take the place of the internal spelling. Keep the source beside a third party's title.
  *  A single "Edit <source>" already names it. A stopped or failed edit mustn't claim it finished. */
 export function pluginStep(call: ToolCall): string | undefined {
@@ -161,6 +152,8 @@ export function pluginStep(call: ToolCall): string | undefined {
   if (!title) return undefined;
   if (!plugin) return short ? title : undefined;
   const source = connectorName(plugin.namespace);
+  // Where the short form lost part of the server too, the listing says its full name with the title.
+  if (short && title.startsWith(source) && title.includes(" · ")) return title;
   const edit = /^Edit (?:the )?(.+)$/i.exec(title)?.[1];
   if (edit && edit.toLowerCase() === source.toLowerCase()) {
     if (call.status === "succeeded") return `Edited the ${edit}`;

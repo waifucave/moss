@@ -8,6 +8,7 @@
 // and, of two calls of one tool, the one with the same input first. Display only: nothing here decides anything.
 import type { ToolDisplay } from "@waifucave/moss-protocol";
 import type { ToolApp } from "@waifucave/moss-protocol";
+import { bridgeLabel, connectorName } from "@waifucave/moss-plugin-sdk/plain";
 import type { AgentToolShows } from "./driver";
 import type { BridgeToolDef, PendingApp } from "./bridge/tools";
 import { RUN_TOOL_NAME, runToolRowTitle } from "../tree/run-tool-call";
@@ -28,12 +29,14 @@ function listedTitle(t: Listed): string | undefined {
   if (t.full === undefined) {
     // A real name can happen to fill the bridge's allowance and end in digits. A current listing knows that
     // nothing was shortened, so keep its exact last word for the display too.
-    if (!title && t.name.length === 34 && /_(?:[a-f0-9]{2}){3,8}$/.test(t.name)) return toolDisplayTitle(t.name.replace(/^.*?__/, "").replace(/_+/g, " "));
+    if (!title && bridgeLabel("mcp__" + t.name)) return toolDisplayTitle(t.name.replace(/^.*?__/, "").replace(/_+/g, " "));
     return title;
   }
   const at = t.full.indexOf("__");
   const words = title ?? t.full.slice(at + 2).replace(/_+/g, " ");
-  return toolDisplayTitle(t.name.includes("__") ? words : `${t.full.slice(0, at)}: ${words}`);
+  const source = connectorName(t.full.slice(0, at));
+  const same = t.name.includes("__") && connectorName(t.name.split("__")[0]!) === source;
+  return toolDisplayTitle(same ? words : `${source.slice(0, 24)} · ${words}`);
 }
 
 /** A notice compares identities, including for two tools with identical titles. Keep the old titles to name removals. */
@@ -41,7 +44,7 @@ export function noticeTools(tools: readonly Listed[]): Map<string, string> {
   return new Map(tools.map((t) => {
     const full = t.full ?? t.name, at = full.indexOf("__");
     const title = toolDisplayTitle(t.displayTitle);
-    const label = at < 0 ? title ?? full : `${title ?? full.slice(at + 2).replace(/_+/g, " ")} from ${full.slice(0, at)}`;
+    const label = at < 0 ? title ?? full : `${title ?? full.slice(at + 2).replace(/_+/g, " ")} from ${connectorName(full.slice(0, at))}`;
     return [full, label];
   }));
 }
