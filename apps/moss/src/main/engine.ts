@@ -188,7 +188,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const said = body.trim();
     if (said === "" && label === "") return undefined;
     // The engine's own note is written to the bot ("The person lets you use …"); a plugin's is for the person.
-    const forBot = (e.from as { kind?: unknown } | undefined)?.kind === "core";
+    const forBot = (e.from as { kind?: unknown } | undefined)?.kind === "core" && label !== "Plugin stopped" && !label.startsWith("Paused");
     return { id, from: "note", ...(forBot ? { forBot: true as const } : {}), text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
   }
   return undefined;
