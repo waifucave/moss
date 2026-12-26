@@ -114,6 +114,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
       { text: LONG, calls: [bash("ls", "See the drawers"), bash("wc -l src/*.ts", "Count the pages")], pace: 0 },
       { text: TRY, pace: 0 },
     ] },
+    { phrase: "these eight are all there is of the attic", rounds: [{ text: "All eight are by the same hand: the red is the same in each of them. I write the attic down as one lot.", pace: 0 }] },
     { phrase: "which of the atlases is the oldest?", title: "The oldest atlas", rounds: [{ text: "The one with the green back: its last map is of 1871, and the harbour has no pier yet. The one beside it only looks older, because its cover is from another book.", pace: 0 }] },
     { phrase: "what do the herons eat in the cold months?", title: "Herons in the cold months", rounds: [{ text: "Mostly what still moves near the bank: small fish where the brook doesn’t freeze, and voles on the meadow. In a long frost they stand at the mill, where the water stays open.\n\nTwo of them stayed here last year.", pace: 0 }] },
     { phrase: "let somebody press the leaves meanwhile", rounds: [{ calls: [{ tool: "Glossary", input: { load: "Sessions" } }], pace: 0 }, { calls: [{ tool: "Sessions", input: { do: "start", title: PRESSER, task: "PRESS THE LEAVES: sort the leaves by their trees, press them between two boards and write the names under them." } }], pace: 0 }, { text: "Somebody is at it now, at the small table.", pace: 0 }] },
@@ -264,9 +265,12 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await page("(() => { document.querySelector('.cl-sidebar__scroll').scrollTop = 0; return true; })()");
   });
   await scene("account", 60_000, async () => shoot("account", async () => { await escape(); await press("the person's row", ".cl-sidebar__account"); }));
-  await scene("box-words", 90_000, async () => {
+  const pasteEight = async () => {
     const paste = readBase64(paper);
     await page(`(() => { const d = new DataTransfer(); for (let i = 0; i < 8; i++) d.items.add(new File([Uint8Array.from(atob(${J(paste)}), (c) => c.charCodeAt(0))], 'page-' + i + '.png', { type: 'image/png' })); const f = document.querySelector('.cl-composer__field'); f.focus(); f.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); return true; })()`);
+  };
+  await scene("box-words", 90_000, async () => {
+    await pasteEight();
     await sleep(1_500);
     await type("these are from the attic. two of them were never in the catalogue, could you find out who painted them and when? the frames can stay as they are, only the glass of the last one needs a wipe before it goes up");
     await shoot("box-words", end);
@@ -319,8 +323,6 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await point(".cl-composer__box");
     await sleep(2_500);
     await shoot("side-chats", end); await press("the chat", ".cl-side__row"); await sleep(2_000);
-    say(`the side chat's view: ${await page("(document.querySelector('.cl-side')?.outerHTML ?? 'none').replace(/<svg[\\s\\S]*?<\\/svg>/g, '').slice(0, 3000)")}`);
-    say(`its history: ${J(await rpc.request("session.history", { id, limit: 40 })).slice(0, 2_500)}`);
     await shoot("side-chat", end);
   });
   // Off the +, whose menu comes to a pointer that rests on it.
@@ -341,7 +343,19 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await shoot("step-command", top);
     await measure("an opened command", ".cl-conv-call__body, .cl-conv-shell, .cl-conv-shell *");
   });
-  await scene("panel-changes", 120_000, async () => { await press("Changes", "button.cl-panel-toggle[aria-label=Changes]"); await sleep(3_000); await shoot("panel-changes", end); await press("the panel", `${panel}[aria-pressed=true]`); });
+  await scene("panel-changes", 120_000, async () => { await press("Changes", "button.cl-panel-toggle[aria-label=Changes]"); await point(".cl-composer__box"); await sleep(3_000); await shoot("panel-changes", end); await press("the panel", `${panel}[aria-pressed=true]`); });
+  // As many pictures as one message takes, sent as the person sends them: they stand over its words, and the agent answers.
+  await scene("pictures-sent", 120_000, async () => {
+    const turns = async () => (await rpc.request<{ events: { type?: string }[] }>("session.history", { id: work, limit: 500 })).events.filter((e) => e.type === "turn_completed").length, before = await turns();
+    await pasteEight();
+    await sleep(1_500);
+    await type("these eight are all there is of the attic");
+    await press("Send", ".cl-composer__box button[aria-label^=Send]");
+    await until("eight pictures over the message", 30_000, () => doc(".cl-conv-user__images[data-count='8']"));
+    await until("the answer", 60_000, async () => ((await turns()) > before ? true : undefined));
+    await sleep(1_500);
+    await shoot("pictures-sent", end, ["dark"]);
+  });
   for (const [name, label, ready] of [["new-session", "New session", ".cv-start__field"], ["projects", "Projects", undefined], ["library", "Library", undefined], ["plugins", "Plugins", undefined], ["routines", "Routines", undefined]] as const) {
     await scene(name, 90_000, async () => { await press(label, ".cl-sidebar__action", label); if (ready !== undefined) await until(label, 20_000, () => doc(ready)); await sleep(2_500); await shoot(name, () => point(undefined)); });
   }
