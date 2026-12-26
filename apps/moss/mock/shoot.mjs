@@ -47,6 +47,51 @@ try {
     await open({ look, mac: size });
     await shot(`mac-${size}-${look}`);
   }
+  // The right strip's pages and both Settings in the window alone, as large as a laptop's screen leaves it, and narrow.
+  for (const look of ["light", "dark"]) for (const [size, width, height] of [["full", 1512, 949], ["narrow", 760, 820]]) {
+    const own = await browser.newPage({ viewport: { width, height }, colorScheme: look, deviceScaleFactor: 2 });
+    own.on("pageerror", (e) => errors.push(`${size} ${look}: ${e.message}`));
+    await own.goto(`${site}app?look=${look}`);
+    await own.locator('[data-bot-row="juniper"]').click();
+    await own.locator(".messages .bubble").first().waitFor({ timeout: 20_000 });
+    const take = async (name) => { await own.waitForTimeout(700); await own.screenshot({ path: join(out, `mock-${name}-${size}-${look}.png`) }); };
+    const at = async (name) => { await own.locator(`.side__rail [aria-label="${name}"]`).click(); await own.locator(".side__page").waitFor({ timeout: 10_000 }); };
+    await own.locator('[aria-label="Open the sidebar"]').click();
+    await own.waitForTimeout(500);
+    for (const name of ["Routines", "Agents", "Screen"]) {
+      await at(name);
+      await own.waitForTimeout(500);
+      await take(name.toLowerCase());
+      await own.locator('[aria-label="Fill the window"]').click();
+      await take(`${name.toLowerCase()}-filled`);
+      await own.locator('[aria-label="Back beside the chat"]').click();
+    }
+    await at("Routines");
+    await own.locator("[data-routine-new]").first().click();
+    await take("routine-new");
+    await own.locator("[data-routine-cancel]").click();
+    await own.locator("[data-routine-edit]").first().click();
+    await take("routine-edit");
+    await own.locator('.side__page input[type="search"]').fill("9:00");
+    await take("routines-search");
+    // The Library is as wide as the window: its list, one kind of it, and a file beside it.
+    await at("Library");
+    await own.locator(".library-page [data-item]").first().waitFor({ timeout: 10_000 });
+    await take("library");
+    await own.locator('.library-page [title="List"], .library-page [aria-label="List"]').first().click();
+    await take("library-list");
+    await own.locator(".library-page [data-item]").first().click();
+    await own.locator(".cl-library__beside").waitFor({ timeout: 10_000 });
+    await take("library-beside");
+    check(`${size} ${look}: one way out beside a file`, await own.locator('[aria-label="Close the library"]').isHidden());
+    await own.locator(".cl-library__close").click();
+    await own.locator('[aria-label="Close the library"]').click();
+    await own.locator(".side__last").click();
+    await own.locator("[data-bot-panel]").waitFor({ timeout: 10_000 });
+    await take("bot-settings");
+    await own.close();
+  }
+
   // A file is let go of on the card that stands in the message box, as the browser itself does it: it is said over the card, which stays where it
   // was, and lies in the box once the card is answered.
   const wire = await page.context().newCDPSession(page);

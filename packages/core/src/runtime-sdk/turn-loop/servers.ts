@@ -19,6 +19,7 @@ import type { ToolUi } from "../../computers/mcp";
 import type { HereJudge } from "../../tree/here-judge";
 import type { CopyPoint } from "./copied-chat";
 import { actsOnScreen, endedByPause, type ActGate } from "./held-acts";
+import { descriptionDigest } from "./description-by-level";
 
 /** A core tool in lane K's neutral shape (`agents/tools.ts`, `bots/tools.ts`). */
 export interface CoreToolDef {
@@ -63,6 +64,8 @@ export const CORE_TOOLS_SERVER = "moss_core";
 export interface BotMcpTool {
   name: string;
   description?: string;
+  /** Only on a local tool with a description selected by level. Never in the model's schema. */
+  descriptionLevel?: Level;
   inputSchema: { type: "object"; [k: string]: unknown };
   /** `preload` is always visible; `on-demand` is found and loaded through `Glossary` (the default). */
   load?: "preload" | "on-demand";
@@ -103,7 +106,7 @@ export interface BotMcpServer {
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
 export interface McpRunner {
   /** `at`: the computer a local server's call runs on (`McpCallContext.at`): an attached session names it itself. */
-  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level; at?: string; inlineImages?: boolean; /** Who asks can be shown a tool's page, now (`McpCallContext.pages`). */ pages?: boolean }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown; _meta?: unknown }; computer: string }>;
+  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level; descriptionShown?: string; at?: string; inlineImages?: boolean; /** Who asks can be shown a tool's page, now (`McpCallContext.pages`). */ pages?: boolean }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown; _meta?: unknown }; computer: string }>;
 }
 
 function text(t: string, isError: boolean): { content: unknown[]; isError: boolean } {
@@ -208,13 +211,17 @@ export function routedMcpServer(o: {
 }): McpSdkServerConfigWithInstance {
   const { server } = o;
   const names = new Set(server.tools.map((t) => t.name));
+  const shown = new Map<string, string>();
   const instance: WinterMcpServerInstance = {
-    listTools: () => server.tools.map((t) => ({
-      name: t.name,
-      ...(t.description === undefined ? {} : { description: t.description }),
-      inputSchema: t.inputSchema,
-      ...(t.load === "preload" ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
-    })),
+    listTools: () => server.tools.map((t) => {
+      if (t.load === "preload" && t.descriptionLevel !== undefined && t.description) shown.set(t.name, descriptionDigest(t.descriptionLevel, t.description));
+      return {
+        name: t.name,
+        ...(t.description === undefined ? {} : { description: t.description }),
+        inputSchema: t.inputSchema,
+        ...(t.load === "preload" ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
+      };
+    }),
     async callTool(name, args, extra) {
       if (!names.has(name)) return text(`unknown tool: ${name}`, true);
       // The runtime's own id for this very call (`_meta`, agent SDK 0.0.93): never inferred from arrival order.
@@ -229,6 +236,7 @@ export function routedMcpServer(o: {
           session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(signal === undefined ? {} : { signal }),
           ...(here === undefined ? {} : { here }),
           ...(sessionLevel === undefined ? {} : { sessionLevel }),
+          ...(shown.has(name) ? { descriptionShown: shown.get(name)! } : {}),
           ...(place === undefined ? {} : { at: place.at }),
           // A picture in the result reaches the model as the picture (a screenshot), here or from another environment.
           inlineImages: true,

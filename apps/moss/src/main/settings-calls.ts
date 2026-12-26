@@ -1,5 +1,5 @@
 // The engine's calls Settings makes for what it draws from the settings list and its neighbours (plugins/moss/plugins/settings/client/
-// door.ts), and which of them are a change: a change goes only right after the person's own press (main asks `personPressed`), a
+// door.ts), and the Library's (plugins/moss/plugins/panel/client/library), and which of them are a change: a change goes only right after the person's own press (main asks `personPressed`), a
 // read any time. A method that isn't here is never sent, whatever the page asks. The engine holds each to its own rule and cards.
 export const SETTINGS_CALLS: Readonly<Record<string, "read" | "press">> = {
   "settings.list": "read",
@@ -23,6 +23,10 @@ export const SETTINGS_CALLS: Readonly<Record<string, "read" | "press">> = {
   "tool.takeBackRule": "press",
   "device.rename": "press",
   "main.set": "press",
+  "library.list": "read",
+  "library.preview": "read",
+  "library.read": "read",
+  "library.open": "press",
   "library.space": "read",
   "library.remove": "press",
   "usage.plans": "read",

@@ -204,6 +204,8 @@ if (readme) {
     engine.say("fern", { type: "question_resolved", callId: "call_render_withdrawn", answers: {}, by: "aborted" });
   }
   ask("onyx", "call_render_lines", [{ question: "Before I resume on Monday, three things are unclear.\n\n1. Should the weekly report still go to the whole team?\n2. Do you want the numbers in euros or dollars?\n3. Is the old archive folder still in use?\n\nWhich of these should I settle first?", header: "Resume", multiSelect: false, options: opts("The report's recipients", "The currency", "The archive folder") }]);
+  // A file she sent, over her question (the scene that opens one at the top of the window).
+  engine.say("ada", { type: "reply_files", files: [{ n: 1, name: "Reading list.pdf", kind: "file", state: "ok", size: 310_000 }] });
   ask("ada", "call_render_long", [{ question: "How should I update the reading list?", header: "Update", multiSelect: false, options: [{ label: "Add the three new books to the end of the list, keep the order I gave you, and mark each one with the month I should start it so that nothing is read twice or skipped", description: "A long label, to see it wrap." }, { label: "Leave it", description: "No change." }] }]);
   ask("brook", "call_render_skipped", [{ question: "Should I archive last year's photos to the backup drive?", header: "Archive", multiSelect: false, options: [{ label: "Yes, archive", description: "Move them now." }, { label: "Leave them", description: "Keep them where they are." }] }]);
   engine.say("brook", { type: "question_resolved", callId: "call_render_skipped", answers: {}, by: "user", skipped: true, toBot: true });

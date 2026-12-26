@@ -56,7 +56,7 @@ import { toolOffMessage } from "../../approvals/tool-settings";
 import { isConnectorServer } from "../../approvals/connector-tools";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
 import { actsOnScreen } from "./held-acts";
-import { LEVEL_META, SESSION_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
+import { DESCRIPTION_SHOWN_META, LEVEL_META, SESSION_META, descriptionAt, descriptionDigest, readDescriptionByLevel } from "./description-by-level";
 import { blocking, during, point } from "../../loop-watch";
 import type { ConnectorTasks } from "./connector-tasks";
 import { CURRENT_PROTOCOL, currentParams, headerParams, isCurrentError, PARAM_HEADERS, paramHeaders, SERVER_INFO_META, UNSUPPORTED_VERSION } from "../../agent/mcp/current-protocol";
@@ -1797,6 +1797,7 @@ export class PluginMcp {
         const description = descriptionAt(t.description, t.descriptionByLevel, opts?.level);
         return {
           name: t.name,
+          ...(opts?.level !== undefined && t.descriptionByLevel !== undefined ? { descriptionLevel: opts.level } : {}),
           ...(description === undefined ? {} : { description }),
           inputSchema: t.inputSchema,
           load: declaredLoad(l.bundled, loads, t.name),
@@ -2078,7 +2079,7 @@ export class PluginMcp {
   }
 
   /** Runs one tool call on this computer (lane J's `McpCaller`), as the session's caller. */
-  readonly call: McpCaller = async ({ server: named, tool, input, as, signal, session, sessionLevel, pages }) => {
+  readonly call: McpCaller = async ({ server: named, tool, input, as, signal, session, sessionLevel, descriptionShown, pages }) => {
     const server = this.#resolve(named, tool);
     if (server === undefined && named === this.#o.bundledServer) throw new ContractError("not_found", `no tool ${mcpToolName(named, tool)}`);
     let l = server === undefined ? undefined : this.#listed.get(server);
@@ -2106,16 +2107,20 @@ export class PluginMcp {
     }
     if (l.stopped !== undefined) throw new ContractError("plugin_stopped", l.stopped);
     const who = session && actsOnScreen(l) ? await this.#o.appAccess?.who?.({ as, session }).catch(() => ({})) : undefined;
-    const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}), ...who };
+    const meta: Record<string, unknown> = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}), ...who };
     if (session && actsOnScreen(l)) this.#onScreen.set(session, (this.#onScreen.get(session) ?? new Set<string>()).add(server));
     const running = session ? this.#calls(server, session, as) : undefined;
     // Only a session of this environment's own can be told later: for any other caller the server isn't offered that.
     const tasks = session !== undefined && as.kind === "session" && l.entry.type !== "host" && !l.bundled ? this.#o.tasks?.() : undefined;
     const later = tasks !== undefined && tasks.holds(session!) ? tasks : undefined;
-    const params = { name: tool, arguments: input, ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }) };
     // Where nobody can be shown a page the server isn't told that one can; a tool it has only for who can is asked as it is offered.
     const shown = pages === true || (l.plain !== undefined && !l.plain.some((t) => t.name === tool));
     const def = (shown ? l.tools : l.plain ?? l.tools).find((t) => t.name === tool);
+    if (session && descriptionShown && sessionLevel && def?.descriptionByLevel) {
+      const current = descriptionAt(def.description, def.descriptionByLevel, sessionLevel);
+      if (current && descriptionDigest(sessionLevel, current) === descriptionShown) meta[DESCRIPTION_SHOWN_META] = descriptionShown;
+    }
+    const params = { name: tool, arguments: input, ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }) };
     let r: unknown;
     try {
       const stopped = session !== undefined && running !== undefined && this.#wordOf(server) !== undefined ? await this.#o.appAccess?.before?.({ as, session, input }) : undefined;
@@ -2287,7 +2292,7 @@ export function localMcpRunner(mcp: PluginMcp, self: () => string, files?: { scr
       const args = { ...input };
       const saveTo = mcp.fields(server, tool).saveTo;
       if (saveTo !== undefined) delete args[saveTo];
-      const result = await mcp.call({ server, tool, input: args, as: ctx.as, session: ctx.session, ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.sessionLevel === undefined ? {} : { sessionLevel: ctx.sessionLevel }), ...(ctx.pages === true ? { pages: true } : {}) });
+      const result = await mcp.call({ server, tool, input: args, as: ctx.as, session: ctx.session, ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.sessionLevel === undefined ? {} : { sessionLevel: ctx.sessionLevel }), ...(ctx.descriptionShown ? { descriptionShown: ctx.descriptionShown } : {}), ...(ctx.pages === true ? { pages: true } : {}) });
       // A file handed back by path goes into the session's scratch folder (`files.scratch`, a real folder on this disk), or
       // is said not to be saved; a `file:` link never reaches the model.
       return { result: await saveHandedFiles(result, files === undefined ? undefined : () => files.scratch(ctx.session), ctx.callId), computer: self() };

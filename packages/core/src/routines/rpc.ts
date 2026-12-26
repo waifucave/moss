@@ -1,6 +1,6 @@
 // Lane D's routine methods (protocol sessions area): `routine.list`, `routine.runs`, `routine.runNow`,
-// `routine.webhookKey` (the user's only: a webhook key is shown once, then only a rotated one), and `routine.get` and
-// `routine.edit` (the person's window and their paired phone only: the routine's own file, read and rewritten). Owner: lane D.
+// `routine.webhookKey` (the user's only: a webhook key is shown once, then only a rotated one), and `routine.get`,
+// `routine.create`, `routine.edit` and `routine.remove` (the person's window and their paired phone only: the routine's own file, read and rewritten). Owner: lane D.
 // The list is this computer's routines; lane H's sync makes it the synced list every device shows (§8.5).
 import { MOSS_ERR, SESSIONS_METHODS } from "@waifucave/moss-protocol";
 import { handler, MethodError, requireUser, type MethodContext, type MethodHandler } from "../bots/rpc";
@@ -45,6 +45,10 @@ export function routineMethods(deps: { routines: RoutineEngine; phoneMay?: Phone
       // Resumed though its bot's "Starts things by itself" is off: the person wants it, so it is theirs from now on.
       const theirs = patch.paused === false && before?.own !== undefined && before.state === "paused" && routines.file(id)?.paused !== true;
       return { routine: await routines.edit(id, bot, { ...patch, unasked: null, ...(theirs ? { own: null } : {}) }) };
+    }),
+    [M.routineCreate.name]: handler(M.routineCreate, async ({ bot, ...made }, ctx) => {
+      theWindowOrPhone(ctx, phoneMay, "make a routine");
+      return { routine: await routines.create(bot, made) };
     }),
     [M.routineRemove.name]: handler(M.routineRemove, async ({ bot, id }, ctx) => {
       theWindowOrPhone(ctx, phoneMay, "remove a routine");

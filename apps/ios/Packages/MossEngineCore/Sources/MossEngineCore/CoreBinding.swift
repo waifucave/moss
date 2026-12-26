@@ -485,11 +485,11 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
             return MossPhoneKit.FilePiece(size: Int64(clamping: p.size), bytes: p.bytes, next: p.next.map { Int64(clamping: $0) })
         }
     }
-    func library(_ query: String, cursor: String?) async throws -> MossPhoneKit.LibraryPage {
+    func library(_ ask: MossPhoneKit.LibraryAsk, cursor: String?) async throws -> MossPhoneKit.LibraryPage {
         try await mapped {
-            let page = try await c.libraryList(query: query, cursor: cursor)
+            let page = try await c.libraryList(ask: .init(words: ask.words, kinds: ask.kinds, by: ask.by?.rawValue, bot: ask.bot, sort: ask.sort == .newest ? nil : ask.sort.rawValue), cursor: cursor)
             return MossPhoneKit.LibraryPage(items: page.items.map { i in
-                MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, attached: i.attached, own: i.own, kept: i.kept)
+                MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, session: i.session, chat: i.chat, bot: i.bot, attached: i.attached, own: i.own, kept: i.kept)
             }, next: page.next, asking: page.asking)
         }
     }

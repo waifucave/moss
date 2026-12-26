@@ -27,8 +27,12 @@ const result = (text: string, isError: boolean) => ({ content: [{ type: "text", 
 export async function inProcessBridgeServer(h: BridgeHandlers, o: InProcessBridgeOptions): Promise<McpSdkServerConfigWithInstance> {
   const { tools } = await h.tools(o.sessionId);
   const list: BridgeToolDef[] = [...tools];
+  const shown = new Map<string, string>();
   const instance: WinterMcpServerInstance = {
-    listTools: () => list.map(listedBridgeTool),
+    listTools: () => list.map((t) => {
+      if (t.preload && t.descriptionDigest) shown.set(t.name, t.descriptionDigest);
+      return listedBridgeTool(t);
+    }),
     async callTool(name, args) {
       if (!o.live()) return result("Not run: this agent's bridge was closed.", true);
       try {
@@ -51,7 +55,7 @@ export async function inProcessBridgeServer(h: BridgeHandlers, o: InProcessBridg
           const load = (r.load ?? []).map((n) => (n === ASK_PERSON.name ? n : `mcp__${o.name}__${n}`));
           return { ...result(glossaryResultText(r), false), ...(load.length > 0 ? { _meta: { [RUNTIME_LOAD_KEY]: load } } : {}) };
         }
-        const r = await h.call(o.sessionId, { callId: randomUUID(), tool: name, input: args });
+        const r = await h.call(o.sessionId, { callId: randomUUID(), tool: name, input: args }, shown.get(name));
         return { content: r.content, isError: r.isError };
       } catch (err) {
         return result(err instanceof Error ? err.message : String(err), true);

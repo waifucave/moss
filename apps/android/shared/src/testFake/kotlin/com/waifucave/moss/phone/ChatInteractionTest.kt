@@ -320,7 +320,7 @@ class ChatInteractionTest {
         compose.onNodeWithTag("tab-Library").assertIsSelected()
         compose.onNodeWithTag("tab-Chat").assertIsNotSelected()
         compose.onNodeWithContentDescription("Routines").performClick().assertIsSelected()
-        compose.onNodeWithText("Morning brief").assertIsDisplayed()
+        compose.onNodeWithTag("routines").performScrollToNode(hasAnyDescendant(hasText("Morning brief")))
         compose.onNodeWithContentDescription("Chat").performClick().assertIsSelected()
         compose.waitForIdle()
         assertEquals(y, first.fetchSemanticsNode().boundsInRoot.top, 1f)
@@ -334,13 +334,21 @@ class ChatInteractionTest {
         compose.onNodeWithText("Instructions").assertDoesNotExist()
     }
 
-    @Test fun theRoutinesTabShowsOnlyThisBotsRoutines() {
+    @Test fun theRoutinesTabHasEveryBotsCardAndOneIsPausedInItsForm() {
         chat()
         compose.onNodeWithTag("tab-Routines").performClick()
-        compose.onNodeWithText("Morning brief").assertIsDisplayed()
-        compose.onNodeWithText("Weekly review").assertDoesNotExist()
+        compose.onNodeWithTag("routines-of-luna").assertExists()
         compose.onNodeWithTag("routines-Paused").performClick()
         compose.onNodeWithText("Weekly review").assertIsDisplayed()
+        compose.onNodeWithText("Morning brief").assertDoesNotExist()
+        compose.onNodeWithTag("routines-Active").performClick()
+        compose.onNodeWithTag("routines").performScrollToNode(hasAnyDescendant(hasTestTag("routine-edit-morning")))
+        compose.onNodeWithTag("routine-edit-morning").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("routine-pause").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("routine-pause").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("routines-Paused").performClick()
+        compose.onNodeWithText("Morning brief").assertIsDisplayed()
     }
 
     @Test fun aLongAskedQuestionIsReadToItsEndByAPress() {

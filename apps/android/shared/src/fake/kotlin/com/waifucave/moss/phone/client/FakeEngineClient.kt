@@ -681,7 +681,7 @@ class FakeEngineClient(
     var routinesAway = emptyList<String>()
     override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
-        return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.map { it.view(bot) }, routinesAway)
+        return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.filter { it.bot == bot }.map { it.view(bot) }, routinesAway)
     }
 
     override suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing {
@@ -1239,11 +1239,13 @@ class FakeEngineClient(
     val removed = mutableListOf<List<String>>()
     /** The next so many answers come before the list was made: nothing in them, and it is still looked for. */
     var libraryLooks = 0
-    override suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
+    override suspend fun library(ask: com.waifucave.moss.phone.model.LibraryAsk, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
         maybeFail()
         if (libraryLooks > 0) { libraryLooks--; return com.waifucave.moss.phone.model.LibraryPage(emptyList(), null, asking = true) }
-        val words = query.lowercase().split(" ").filter { it.isNotEmpty() }
-        val all = libraryItems.filter { i -> words.all { it in i.name.lowercase() } }; val from = cursor?.toInt() ?: 0
+        val words = ask.words.lowercase().split(" ").filter { it.isNotEmpty() }
+        fun by(i: com.waifucave.moss.phone.model.LibraryItem) = if (i.attached || i.own) com.waifucave.moss.phone.model.LibraryAsk.By.person else if (i.session == null && i.bot != null) com.waifucave.moss.phone.model.LibraryAsk.By.bots else com.waifucave.moss.phone.model.LibraryAsk.By.sessions
+        val found = libraryItems.filter { i -> words.all { it in i.name.lowercase() } && (ask.kinds.isEmpty() || i.kind in ask.kinds) && (ask.by == null || ask.by == by(i)) && (ask.bot == null || ask.bot == i.bot) }
+        val all = when (ask.sort) { com.waifucave.moss.phone.model.LibraryAsk.Sort.newest -> found; com.waifucave.moss.phone.model.LibraryAsk.Sort.oldest -> found.sortedBy { it.at }; else -> found.sortedBy { it.name.lowercase() } }; val from = cursor?.toInt() ?: 0
         return com.waifucave.moss.phone.model.LibraryPage(all.drop(from).take(60), (from + 60).takeIf { it < all.size }?.toString())
     }
     override suspend fun librarySpace(): com.waifucave.moss.phone.model.LibrarySpace { maybeFail(); return com.waifucave.moss.phone.model.LibrarySpace("Studio", 1_240_000_000, 2) }

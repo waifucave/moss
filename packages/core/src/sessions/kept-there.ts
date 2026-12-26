@@ -109,6 +109,9 @@ export class KeptThere {
   /** The other environment that runs the bots now, for a bot's conversation; undefined where it runs here. */
   botAt(id: string): string | undefined { const v = this.o.host.get(id); return this.asks && v?.kind === "bot" && this.o.host.runsNowHere?.(id) === false ? (v.bot === undefined ? undefined : this.o.botOn?.(v.bot)) ?? v.computer : undefined; }
 
+  /** The same by the bot's own name, for what is made there for it. */
+  runsBot(bot: string): string | undefined { const at = this.o.botOn?.(bot)?.toLowerCase(); return at === undefined ? undefined : this.others().find((c) => c.toLowerCase() === at); }
+
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
 

@@ -137,8 +137,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func libraryPreview(_ id: String) async throws -> Data?
     /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
-    /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.
-    func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    /// The library's list (`library.list`): `ask`, what of it and in which order; `cursor`: where the last page ended.
+    func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage
     /// What the kept files take, and where.
     func librarySpace() async throws -> LibrarySpace
     /// Deletes files the library keeps, on every environment.
@@ -372,7 +372,7 @@ public extension EngineClient {
     func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
-    func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
+    func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
     func librarySpace() async throws -> LibrarySpace { throw NoEngineClient.NoEngine() }
     func removeFromLibrary(_ files: [String]) async throws { throw NoEngineClient.NoEngine() }
     func hosts() async -> [PairedHost] {

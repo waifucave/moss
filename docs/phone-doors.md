@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 181 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 193 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.create`, `routine.edit`, `routine.remove` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -201,9 +201,9 @@ with no retry, and gives the app a fixed sentence when it fails.
 
 ## A bot's routines
 
-A paired phone reads, runs, pauses, resumes and edits a routine as the bot's own window does: `routine.get` (its words as its file has them now),
-`routine.edit` (its name, schedule, instructions, model, effort and whether it is paused) and `routine.runNow`. The phone has an answer key and
-isn't revoked. No plugin, bot, web page or other environment reads or edits one this way, and the terminal only runs one. A webhook's key is never told to a phone.
+A paired phone reads, makes, runs, pauses, resumes, edits and removes a routine as the bot's own window does: `routine.get` (its words as its file has them now),
+`routine.edit` (its name, schedule, instructions, model, effort and whether it is paused), `routine.create` (one the person makes by hand), `routine.remove` and `routine.runNow`. The phone has an answer key and
+isn't revoked. No plugin, bot, web page or other environment reads, makes or edits one this way, and the terminal only runs one. A webhook's key is never told to a phone.
 
 ## What a phone still cannot do
 

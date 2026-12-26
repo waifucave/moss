@@ -58,6 +58,12 @@ class KnownSiteTest {
         assertEquals("YouTube", KnownSite.of("https://m.youtube.com/watch?v=x")?.name)
         assertNull(KnownSite.of("https://github.com.example.org/a/b"))
         assertNull(KnownSite.of("mailto:a@github.com"))
+        fun of(address: String) = KnownSite.of("https://$address")?.let { it.site.name to it.name }
+        assertEquals("x" to "@example", of("x.com/example/status/1")); assertEquals("x" to "X", of("twitter.com/search?q=a"))
+        assertEquals("reddit" to "r/gardening", of("old.reddit.com/r/gardening/comments/1")); assertEquals("reddit" to "u/example", of("www.reddit.com/user/example"))
+        assertEquals("spotify" to "Spotify", of("open.spotify.com/track/1")); assertEquals("wechat" to "WeChat", of("mp.weixin.qq.com/s/1"))
+        assertEquals("wikipedia" to "Harbour seal", of("en.wikipedia.org/wiki/Harbour_seal")); assertEquals("wikipedia" to "Wikipedia", of("wikipedia.org"))
+        assertNull(of("notreddit.com/r/a"))
         assertTrue(KnownSite.bare("github.com/example/", "https://github.com/example"))
         assertFalse("words of its own stay", KnownSite.bare("the repository", "https://github.com/example"))
     }

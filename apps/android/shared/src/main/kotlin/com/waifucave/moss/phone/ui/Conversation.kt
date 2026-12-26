@@ -521,7 +521,7 @@ fun ConversationScreen(
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
         LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
         LocalConnectorPages provides connectorPages, LocalAskForPage provides model::sendPress,
-        LocalHolding provides holding, LocalOpenedSessions provides remember(model.messages) { model.messages.filter { it.opened != null }.asReversed().associate { it.opened!! to it.id } }) {
+        LocalHolding provides holding, LocalRepeatedSessions provides remember(model.messages) { repeatedSessions(model.messages) }) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {

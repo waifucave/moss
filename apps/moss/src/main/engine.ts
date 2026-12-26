@@ -29,7 +29,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, LibraryPage, LibraryRow, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, BotLookRow, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineNew, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -469,6 +469,13 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   else if (p.effort === null) out.effort = null;
   if (p.offline === null || p.offline === "wait" || p.offline === "local" || p.offline === "skip") out.offline = p.offline;
   return Object.keys(out).length === 0 ? undefined : out;
+}
+
+/** A routine the window asks for, kept as an edit is; undefined while its name, its schedule or its instructions are missing. */
+export function routineNewOf(v: unknown): RoutineNew | undefined {
+  const e = routineEditOf(v);
+  if (e?.name === undefined || e.schedule === undefined || e.instructions === undefined) return undefined;
+  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.model != null ? { model: e.model } : {}), ...(e.effort != null ? { effort: e.effort } : {}), ...(e.offline != null ? { offline: e.offline } : {}) };
 }
 
 /** What MOSS says when the engine gave up starting the background host (MOSS Code's `host-down`, MOSS's own words). */
@@ -1609,6 +1616,11 @@ export class MossEngine {
     return r.ok ? { ok: true } : r;
   }
 
+  async createRoutine(bot: string, routine: RoutineNew): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
+    const r = await this.act<{ routine: RoutineView }>("routine.create", { bot, ...routine }, "Making a routine here", 15_000);
+    return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
+  }
+
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
     const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, "Changing a routine", 15_000);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
@@ -1617,11 +1629,6 @@ export class MossEngine {
   async removeRoutine(bot: string, id: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const r = await this.act("routine.remove", { bot, id }, "Removing a routine", 15_000);
     return r.ok ? { ok: true } : r;
-  }
-
-  async botHome(bot: string, path: string): Promise<BotHomeView> {
-    const r = await this.act<Exclude<BotHomeView, { why: string }>>("bot.home", { bot, path }, "Reading the bot's files");
-    return r.ok ? r.value : { why: r.why };
   }
 
   async memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }> {
@@ -1793,7 +1800,7 @@ export class MossEngine {
     const client = this.client;
     if (client === undefined || !Object.hasOwn(SETTINGS_CALLS, method)) return { ok: false };
     try {
-      return { ok: true, value: await client.request(method, params, 30_000) };
+      return { ok: true, value: await client.request(method, params, method === "library.open" ? 30 * 60_000 : 30_000) };
     } catch (err) {
       // What is missing before a plugin can go on is for the person ("Fill in App id first …").
       if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: err.message.slice(0, 300) };
@@ -2209,16 +2216,7 @@ export class MossEngine {
     return why === undefined ? { ok: true } : { ok: false, why };
   }
 
-  /** The library's list (`library.list`), a page at a time, newest first. */
-  async library(query: string, cursor?: string): Promise<LibraryPage> {
-    const r = await this.act<{ items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean }>("library.list", { limit: 60, ...(query === "" ? {} : { query }), ...(cursor === undefined ? {} : { cursor }) }, "Reading the library");
-    if (!r.ok) return { why: r.why };
-    const items = r.value.items.map((i): LibraryRow => {
-      const of = i.kept?.bot ?? i.title;
-      return { id: i.id, name: i.name, kind: i.kind, at: i.at, ...(i.size !== undefined ? { size: i.size } : {}), ...(of !== undefined ? { of } : {}), ...(i.kept?.attached === true ? { attached: true as const } : {}), ...(i.own !== undefined ? { own: true as const } : {}), ...(i.off === true ? { away: i.computer } : {}), ...(i.kept !== undefined ? { kept: { on: i.computer, files: i.kept.files } } : {}) };
-    });
-    return { items, asking: r.value.asking, ...(r.value.more && r.value.cursor !== undefined ? { next: r.value.cursor } : {}) };
-  }
+  /** A small preview of one of the library's files: a picture (a data URL), or a text's beginning. */
   async libraryPreview(id: string): Promise<{ picture?: string; text?: string }> {
     const r = await this.act<{ picture?: string; text?: string }>("library.preview", { id }, "Reading a file", 30_000);
     return !r.ok ? {} : r.value.picture !== undefined ? { picture: `data:image/jpeg;base64,${r.value.picture}` } : r.value;
