@@ -228,7 +228,14 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     /// in an older one.
     var pages: [Int64?: LinkPage]?
     var pagesRead: [Int64?] = []
+    /// When set, the conversation's log by its places, a page of it being so many events, as an engine gives it.
+    var log: [LinkItem]?
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
+        if let log {
+            pagesRead.append(beforeSeq)
+            let end = min(beforeSeq.map { Int($0) } ?? log.count, log.count), start = max(0, end - Int(limit))
+            return LinkPage(session: "s1", items: (start..<end).map { (UInt64($0), log[$0]) }, hasMore: start > 0)
+        }
         if let pages { pagesRead.append(beforeSeq); return pages[beforeSeq] ?? LinkPage(session: "s1", items: [], hasMore: false) }
         return LinkPage(session: "s1", items: [(3, .message(ChatMessage(id: "s1#3", role: .agent, text: "Hi", at: 1))), (4, .turnEnded)], hasMore: true)
     }
@@ -752,6 +759,30 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(older.messages.first?.text, "Earlier")
         _ = try await reader.conversation(bot: "alpha", before: 9, limit: 60)
         XCTAssertEqual(conn.pagesRead, [nil, nil, 10, 10])
+    }
+
+    /// 300 calls since the last message, on an engine that gives them as they are: read on back to the messages before them.
+    func testAPageIsReadOnBackToAMessageOrToWhatIsShown() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        conn.log = (0..<130).map { .message(ChatMessage(id: "s1#\($0)", role: $0 % 2 == 0 ? .user : .agent, text: "m\($0)", at: Int64($0))) } + Array(repeating: .other, count: 900)
+        let (c, _) = client(conn)
+        let page = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertEqual(page.messages.map(\.text), (70..<130).map { "m\($0)" })
+        XCTAssertEqual(page.messages.last?.role, .bot)
+        XCTAssertTrue(page.hasMore)
+        XCTAssertEqual([page.low, page.high], [70, 1029])
+        XCTAssertEqual(conn.pagesRead.count, 16)
+        // Read again: only as far back as what is shown.
+        conn.pagesRead = []
+        conn.log! += Array(repeating: .other, count: 90)
+        let again = try await c.conversation(bot: "alpha", before: nil, limit: 60, from: nil, back: 1029)
+        XCTAssertEqual(conn.pagesRead, [nil, 1060])
+        XCTAssertEqual([again.low, again.high], [1000, 1119])
+        XCTAssertTrue(again.messages.isEmpty)
+        // Further back from where the conversation begins, though the newest page was read since.
+        let older = try await c.conversation(bot: "alpha", before: 70, limit: 60, from: 70, back: nil)
+        XCTAssertEqual(older.messages.map(\.text), (10..<70).map { "m\($0)" })
     }
 
     func testPagesByPlaceForTheScreensTime() async throws {

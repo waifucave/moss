@@ -219,9 +219,42 @@ class ConversationModel(
         is Source.OfSession -> if (source.session.chat) "Reply" else "Message"
     }
 
-    private suspend fun page(before: Long?): com.waifucave.moss.phone.client.MessagePage = when (source) {
-        is Source.OfBot -> client.conversation(source.bot.id, before, 60)
-        is Source.OfSession -> client.history(source.session.id, before, 60)
+    private suspend fun page(before: Long?, from: Long? = null, back: Long? = null): com.waifucave.moss.phone.client.MessagePage = when (source) {
+        is Source.OfBot -> if (from == null && back == null) client.conversation(source.bot.id, before, 60) else client.conversation(source.bot.id, before, 60, from, back)
+        is Source.OfSession -> if (from == null && back == null) client.history(source.session.id, before, 60) else client.history(source.session.id, before, 60, from, back)
+    }
+
+    /** Where what is shown begins in the log, and up to where nothing of it is missing; `null` where the client doesn't say. */
+    private var low: Long? = null
+    private var whole: Long? = null
+    /** Something may be missing after [whole]: it stands still until a page was read. */
+    private var behind = false
+    /** The log was set back at this place, or before it: what is shown from there on is read again. */
+    private var setBack: Long? = null
+
+    /**
+     * The newest page and what is shown before it. Within its stretch the page is right: what was changed, taken back or deleted there is so here as
+     * well. What lies before it stays, but only where the page reaches it ([back]): never two pieces with something missing between them, and nothing
+     * of a log that is no longer that long. [coming]: the bubbles of an answer being written stay after it.
+     */
+    private fun join(p: com.waifucave.moss.phone.client.MessagePage, back: Long?, coming: Boolean) {
+        val from = p.low
+        val to = p.high
+        val first = p.messages.firstOrNull()?.id
+        val before: List<ChatMessage> = when {
+            p.session != sessionID || !p.hasMore -> emptyList()
+            from != null && to != null -> if (back != null && from <= back + 1 && to >= back) {
+                // (A reasoning row names no place: it stays with the ones around it.)
+                val read = p.messages.mapTo(HashSet()) { it.id }
+                kept.takeWhile { m -> !m.coming && seqOf(m.id).let { it == null || it < from } }.filter { it.id !in read }
+            } else emptyList()
+            else -> kept.take(kept.indexOfFirst { it.id == first }.coerceAtLeast(0))
+        }
+        sessionID = p.session
+        kept = ChatMessage.named(foldQuestions(before + if (coming) withComing(p.messages) else p.messages))
+        if (before.isEmpty()) { hasEarlier = p.hasMore; low = from }
+        whole = to
+        behind = false
     }
 
     var firstRead by mutableStateOf(false)
@@ -233,46 +266,56 @@ class ConversationModel(
 
     private suspend fun read() {
         try {
-            val p = page(null)
-            sessionID = p.session
-            kept = ChatMessage.named(foldQuestions(p.messages))
-            hasEarlier = p.hasMore
+            val back = whole
+            join(page(null, back = back), back, coming = false)
             firstRead = true
             errorText = null
             val s = source
             if (s is Source.OfBot) runCatching { client.markRead(s.bot.id) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // What it already shows stays, with no error under it: it is read again when the link is back.
-            if (kept.isEmpty()) errorText = UNREACHABLE_TEXT else readAgain = true
+            if (kept.isEmpty()) errorText = UNREACHABLE_TEXT else { behind = true; readAgain = true }
         }
     }
 
     /**
-     * Reads the newest page again and puts it in place of what is shown, whole. Until it arrives (or when it fails) what is shown
+     * Reads the newest page again and joins it to what is shown ([join]). Until it arrives (or when it fails) what is shown
      * stays: the conversation is never blank. Events heard meanwhile are applied after it, in order.
      */
     suspend fun reread() {
+        val back = setBack?.let { minOf(whole ?: it, it - 1) } ?: whole
         try {
-            val p = page(null)
-            sessionID = p.session
-            kept = ChatMessage.named(foldQuestions(withComing(p.messages)))
-            hasEarlier = p.hasMore
+            join(page(null, back = back), back, coming = true)
+            setBack = null
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            // Kept as it is; the next sign reads it again.
+            // Kept as it is: something is missing in it until it is read again, at the latest when the link is back.
+            behind = true
+            readAgain = true
         }
     }
 
     /** `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are. */
     suspend fun loadEarlier(arriving: () -> Unit = {}) {
-        val first = kept.firstOrNull() ?: return
-        if (!hasEarlier) return
+        if (!hasEarlier || readingEarlier) return
+        readingEarlier = true
         try {
-            val p = page(first.at)
-            arriving()
-            kept = ChatMessage.named(foldQuestions(p.messages + kept))
-            hasEarlier = p.hasMore
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
+            while (hasEarlier) {
+                val from = low
+                // (With nothing shown the place alone says where to go on.)
+                val p = page(kept.firstOrNull()?.at ?: Long.MAX_VALUE, from)
+                // Read again meanwhile, it begins elsewhere now.
+                if (low != from) continue
+                arriving()
+                val known = kept.mapTo(HashSet()) { it.id }
+                val earlier = p.messages.filter { it.id !in known }
+                kept = ChatMessage.named(foldQuestions(earlier + kept))
+                hasEarlier = p.hasMore
+                p.low?.let { low = it }
+                if (earlier.any { !(source is Source.OfBot && it.forBot) } || low == from) break
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT } finally { readingEarlier = false }
     }
+    private var readingEarlier = false
 
     private var fileHistory by mutableStateOf<List<ChatMessage>>(emptyList())
     val fileMessages: List<ChatMessage>
@@ -406,16 +449,19 @@ class ConversationModel(
                 if (m.role == MessageRole.user) waits(m)
                 val held = kept.firstOrNull { it.id == m.id }
                 val newer = m.thinking
+                val place = EarlierShown.seqOfMessage(m.id)?.takeIf { !EarlierShown.isShown(it) }
                 when {
                     // A reasoning block's row, heard again (its title changed, or it closed): updated where it is.
                     m.role == MessageRole.thinking && newer != null && held != null ->
                         kept = kept.map { if (it.id == m.id) it.copy(thinking = it.thinking?.merged(newer) ?: newer) else it }
                     // Another record at a place this conversation holds: the computer's log was set back there (what it held was set
                     // aside for the computer running it). The page is read again; what is shown stays until then.
-                    held != null -> if (held.at != m.at || held.device != m.device) reread()
-                    // A record the computer shows as set aside, which this conversation never read: its page is read again.
-                    EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> reread()
+                    held != null -> if (held.at != m.at || held.device != m.device) { setBack = listOfNotNull(setBack, place).minOrNull(); reread() }
+                    // A record the computer shows as set aside, which this conversation never read: its page is read again, back over all that is
+                    // shown, for the place in the log it was set aside from isn't said.
+                    EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> { setBack = low ?: setBack; reread() }
                     else -> {
+                        whole?.let { if (place != null && place > it && !behind) whole = place }
                         hear(m)
                         if (isRunning) m.action?.let {
                             runningActions = if (it.failed == null) runningActions + it.callId else runningActions - it.callId

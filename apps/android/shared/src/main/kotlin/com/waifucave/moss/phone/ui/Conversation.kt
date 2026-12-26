@@ -298,7 +298,7 @@ fun ConversationScreen(
     @Suppress("NAME_SHADOWING") val scrollTo = scrollTo ?: model.startsAtMessage
     val aims = scrollTo != null || model.startsAt != null
     val openAtCard = listed.isNotEmpty() && !startsAtTop && !aims
-    val emptyRow = model.messages.isEmpty() && model.errorText == null
+    val emptyRow = model.messages.isEmpty() && !model.hasEarlier && model.errorText == null
     val itemCount = rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0)
     val list = rememberLazyListState(
         initialFirstVisibleItemIndex = if (openAtCard) itemCount - 1 else 0,
@@ -551,7 +551,7 @@ fun ConversationScreen(
                             Text("Show earlier messages", style = MossType.footnote, color = c.text)
                         }
                     }
-                    if (model.messages.isEmpty() && model.errorText == null) item("empty") {
+                    if (emptyRow) item("empty") {
                         Text(
                             if (model.source is ConversationModel.Source.OfBot) "This is the start of your conversation with ${model.title}." else "Nothing has been said in this session yet.",
                             style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().padding(top = 40.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,

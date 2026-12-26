@@ -58,6 +58,13 @@ public final class ConversationModel {
     /// The one status line under the conversation: the turn's, or "Reconnecting…" while the link comes back.
     public var statusLine: String? { turnLine ?? (link?.reconnecting == true ? reconnectingText : nil) }
     public private(set) var hasEarlier = false
+    /// Where what is shown begins in the log, and up to where nothing of it is missing; `nil` where the client doesn't say.
+    @ObservationIgnored private var low: Int64?
+    @ObservationIgnored private var whole: Int64?
+    /// Something may be missing after `whole`: it stands still until a page was read.
+    @ObservationIgnored private var behind = false
+    /// The log was set back at this place, or before it: what is shown from there on is read again.
+    @ObservationIgnored private var setBack: Int64?
     public private(set) var errorText: String?
     /// A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice).
     public private(set) var failedSend: (text: String, id: String, waits: Bool)?
@@ -201,18 +208,12 @@ public final class ConversationModel {
         if first { rereading = true; rereadAgain = false; heardWhileRereading = [] }
         do {
             defer { if first { heardWhileRereading = []; rereading = false; if rereadAgain { reread() } } }
-            let page: MessagePage
-            switch source {
-            case .bot(let b): page = try await client.conversation(bot: b.id, before: nil, limit: 60)
-            case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
-            }
-            sessionID = page.session
-            held = shown(withHeard(page.messages))
-            hasEarlier = page.hasMore
+            let back = whole
+            join(try await newest(back: back), back: back, coming: false)
             errorText = nil
         } catch {
             // What it already shows stays, with no error under it: it is read again when the link is back.
-            if held.isEmpty { errorText = Self.unreachable } else { readAgain = true }
+            if held.isEmpty { errorText = Self.unreachable } else { behind = true; readAgain = true }
             loaded = true
             return
         }
@@ -235,20 +236,32 @@ public final class ConversationModel {
         return await kept.fetch(KeptFiles.key(file, message), kept: file.file != nil, name: file.name, at: at)
     }
 
+    @ObservationIgnored private var readingEarlier = false
     /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are.
     public func loadEarlier(arriving: () -> Void = {}) async {
-        guard let first = held.first, hasEarlier else { return }
+        guard hasEarlier, !readingEarlier else { return }
+        readingEarlier = true
+        defer { readingEarlier = false }
         do {
-            let page: MessagePage
-            switch source {
-            case .bot(let b): page = try await client.conversation(bot: b.id, before: first.at, limit: 60)
-            case .session(let s): page = try await client.history(session: s.id, before: first.at, limit: 60)
+            while hasEarlier {
+                let from = low
+                // (With nothing shown the place alone says where to go on.)
+                let time = held.first?.at ?? .max
+                let page: MessagePage
+                switch source {
+                case .bot(let b): page = try await client.conversation(bot: b.id, before: time, limit: 60, from: from, back: nil)
+                case .session(let s): page = try await client.history(session: s.id, before: time, limit: 60, from: from, back: nil)
+                }
+                // Read again meanwhile, it begins elsewhere now.
+                if low != from { continue }
+                arriving()
+                // (The page may begin again above a page an intent read meanwhile: nothing is shown twice.)
+                let known = Set(held.map(\.id)), earlier = shown(page.messages.filter { !known.contains($0.id) })
+                held = shown(earlier + held)
+                hasEarlier = page.hasMore
+                if let begins = page.low { low = begins }
+                if !earlier.isEmpty || low == from { break }
             }
-            arriving()
-            // (The page may begin again above a page an intent read meanwhile: nothing is shown twice.)
-            let known = Set(held.map(\.id))
-            held = shown(page.messages.filter { !known.contains($0.id) } + held)
-            hasEarlier = page.hasMore
         } catch { errorText = Self.unreachable }
     }
 
@@ -352,6 +365,7 @@ public final class ConversationModel {
         switch event {
         case .message(let subject, let m) where subject == sessionID:
             if rereading { heardWhileRereading.append(m) }
+            let place = EarlierShown.seq(ofMessage: m.id).flatMap { EarlierShown.isShown($0) ? nil : $0 }
             if m.role == .user { boxHeard(m) }
             if m.role == .thinking, let newer = m.thinking, let i = held.firstIndex(where: { $0.id == m.id }) {
                 // A reasoning block's row, heard again (its title changed, or it closed): updated where it is.
@@ -359,15 +373,22 @@ public final class ConversationModel {
             } else if let shown = held.first(where: { $0.id == m.id }) {
                 // Another record at a place this conversation holds: the computer's log was set back there (what it held
                 // was set aside for the computer running it). The page is read again; what is shown stays until then.
-                if shown.at != m.at || shown.device != m.device { reread() }
+                if shown.at != m.at || shown.device != m.device {
+                    if let place { setBack = min(setBack ?? place, place) }
+                    reread()
+                }
             } else if let seq = EarlierShown.seq(ofMessage: m.id), EarlierShown.isShown(seq) {
-                // A record the computer shows as set aside, which this conversation never read: its page is read again.
+                // A record the computer shows as set aside, which this conversation never read: its page is read again, back over all that is shown,
+                // for the place in the log it was set aside from isn't said.
+                setBack = low ?? setBack
                 reread()
             } else {
+                if let place, let at = whole, place > at, !behind, !rereading { whole = place }
                 hear(m)
                 if m.role == .user { sentRevision += 1 }
             }
         case .eventsMissed:
+            behind = true
             toolMarks.removeAll()
             reread()
             refreshBox(asking: true)
@@ -540,7 +561,7 @@ public final class ConversationModel {
     /// The re-read on its way, if any (tests wait for it).
     @ObservationIgnored public private(set) var rereadTask: Task<Void, Never>?
 
-    /// Reads the newest page again and puts it in place of what is shown, whole. Until it arrives (or when it fails) what is
+    /// Reads the newest page again and joins it to what is shown (`join`). Until it arrives (or when it fails) what is
     /// shown stays: the conversation is never blank. A message heard while it was on its way and not in it is kept after it.
     /// Asked again meanwhile: one more read after it.
     public func reread() {
@@ -561,21 +582,52 @@ public final class ConversationModel {
         return fresh
     }
 
+    /// The newest page, back to a place that is shown already; with none, back to a message.
+    private func newest(back: Int64?) async throws -> MessagePage {
+        switch source {
+        case .bot(let b): return try await client.conversation(bot: b.id, before: nil, limit: 60, from: nil, back: back)
+        case .session(let s): return try await client.history(session: s.id, before: nil, limit: 60, from: nil, back: back)
+        }
+    }
+    /// The newest page and what is shown before it. Within its stretch the page is right: what was changed, taken back or deleted there is so here
+    /// as well. What lies before it stays, but only where the page reaches it (`back`): never two pieces with something missing between them, and
+    /// nothing of a log that is no longer that long. `coming`: the bubbles of an answer being written stay after it.
+    private func join(_ page: MessagePage, back: Int64?, coming: Bool) {
+        let heard = withHeard(page.messages), fresh = coming ? withComing(heard) : heard
+        var before: [ChatMessage] = []
+        if page.session == sessionID, page.hasMore {
+            if let from = page.low, let to = page.high {
+                if let back, from <= back + 1, to >= back {
+                    // (A reasoning row names no place: it stays with the ones around it.)
+                    let read = Set(fresh.map(\.id))
+                    before = held.prefix { !$0.coming && (seq(of: $0.id).map { $0 < from } ?? true) }.filter { !read.contains($0.id) }
+                }
+            } else if let first = page.messages.first?.id, let i = held.firstIndex(where: { $0.id == first }) {
+                before = Array(held[..<i])
+            }
+        }
+        sessionID = page.session
+        held = shown(before + fresh)
+        if before.isEmpty { hasEarlier = page.hasMore; low = page.low }
+        whole = page.high
+        behind = rereadAgain
+    }
+
     private func rereadPages() async {
         repeat {
             rereadAgain = false
             heardWhileRereading = []
             do {
-                let page: MessagePage
-                switch source {
-                case .bot(let b): page = try await client.conversation(bot: b.id, before: nil, limit: 60)
-                case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
+                let place = setBack, back = place.map { min(whole ?? $0, $0 - 1) } ?? whole
+                setBack = nil
+                do { join(try await newest(back: back), back: back, coming: true) } catch {
+                    if let place { setBack = min(setBack ?? place, place) }
+                    throw error
                 }
-                sessionID = page.session
-                held = shown(withComing(withHeard(page.messages)))
-                hasEarlier = page.hasMore
             } catch {
-                // Kept as it is; the next sign reads it again.
+                // Kept as it is: something is missing in it until it is read again, at the latest when the link is back.
+                behind = true
+                readAgain = true
             }
         } while rereadAgain
         heardWhileRereading = []

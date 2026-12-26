@@ -187,7 +187,7 @@ public struct ConversationScreen: View {
                         }
                             .font(.footnote).frame(maxWidth: .infinity)
                     }
-                    if messages.isEmpty, model.errorText == nil {
+                    if messages.isEmpty, !model.hasEarlier, model.errorText == nil {
                         Text(emptyText).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     ForEach(blocks) { block in
