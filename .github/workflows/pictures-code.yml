@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       full_window_scenes:
-        description: "Its scenes by name, with commas (empty: all)"
+        description: "Its scenes by name, with commas (empty: all), or large-home alone to measure both apps"
         type: string
         default: ""
 
@@ -220,7 +220,12 @@ jobs:
           cat "$RUNNER_TEMP/screen.txt"
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
           mkdir -p "$TMPDIR"
-          code=0; bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/full-window-probe.ts || code=$?
+          probe=apps/desktop/scripts/full-window-probe.ts
+          if [ "$FULL_WINDOW_SCENES" = large-home ]; then
+            (cd apps/moss && bun run build --test-build)
+            probe=scripts/large-home/run.ts
+          fi
+          code=0; bun scripts/acceptance/ui-probe.ts "$probe" || code=$?
           kill "$screen" || true
           exit "$code"
 

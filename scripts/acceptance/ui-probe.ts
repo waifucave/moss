@@ -106,16 +106,23 @@ async function main(): Promise<void> {
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
   // One start of the app with its own debugging port, and the client on it. PROBE_APP_ENV may name the run's folder as @ROOT@.
   let app: ChildProcess;
-  const startApp = async (): Promise<Cdp> => {
+  const startWindow = async (bots = false): Promise<{ cdp: Cdp; proc: ChildProcess }> => {
     const port = 9300 + Math.floor(Math.random() * 500);
-    app = start("app", exe, [DESKTOP, ...(REAL_WINDOW ? [`--user-data-dir=${join(root, "user-data")}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+    const data = join(root, bots ? "moss-user-data" : "user-data");
+    const proc = start(bots ? "moss" : "app", exe, [bots ? join(REPO, "apps", "moss") : DESKTOP, ...(REAL_WINDOW ? [`--user-data-dir=${data}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+      ...(bots ? { MOSS_USER_DATA: data } : {}),
       ...env(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", ...(JSON.parse((process.env.PROBE_APP_ENV ?? "{}").replaceAll("@ROOT@", root.replaceAll("\\", "/"))) as Record<string, string>),
     });
     for (let i = 0; i < 120; i++) {
       await sleep(500);
-      try { return await Cdp.connect(port); } catch { /* not yet */ }
+      try { return { cdp: await Cdp.connect(port), proc }; } catch { /* not yet */ }
     }
     throw new Error("no devtools endpoint");
+  };
+  const startApp = async (): Promise<Cdp> => {
+    const window = await startWindow();
+    app = window.proc;
+    return window.cdp;
   };
   let cdp = await startApp();
   const connect = async () => (await hello(resolveEndpoint(join(home, "run")).path, "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-ui-probe", MOSS_PROTOCOL_VERSION)).client;
@@ -123,6 +130,8 @@ async function main(): Promise<void> {
   const over = async (p: ChildProcess, ms: number) => { for (let t = 0; t < ms && p.exitCode === null && p.signalCode === null; t += 200) await sleep(200); return p.exitCode !== null || p.signalCode !== null; };
   /** What a script that walks a whole day needs beside the window: the engine gone and back, the app quit and opened again. */
   const again = {
+    startWindow,
+    enginePid: () => daemon.pid!,
     async stopEngine(): Promise<void> { end(daemon, "SIGTERM"); if (!(await over(daemon, 20_000))) { end(daemon, "SIGKILL"); await over(daemon, 5_000); } },
     /** The engine gone at once, as after a crash (asked to stop, it asks the app to quit with it). */
     async crashEngine(): Promise<void> { end(daemon, "SIGKILL"); await over(daemon, 5_000); },

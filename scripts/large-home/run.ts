@@ -1,0 +1,143 @@
+// pictures-code.yml: full_window_only=true full_window_scenes=large-home. Both windows on one
+// GitHub Mac, the source engine and fake streaming provider from ui-probe, one disposable home.
+import type { ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { cpus } from "node:os";
+import { join } from "node:path";
+import type { Cdp } from "../acceptance/cdp";
+import type { MossClient } from "../acceptance/client";
+import type { FakeProvider } from "../acceptance/fake-anthropic";
+import { engineBlocks, lateSyncClocks } from "../ci/acceptance-unit";
+import { cost, disk, report, sample, time } from "./meter";
+import { MODEL, OTHER, seed, type Bot } from "./seed";
+import { until, Window } from "./window";
+
+interface Context {
+  cdp: Cdp; rpc: MossClient; root: string; home: string; fake: FakeProvider; dummyKey: string;
+  again: {
+    closeApp(quit: (proc: ChildProcess) => void): Promise<boolean>;
+    startWindow(bots?: boolean): Promise<{ cdp: Cdp; proc: ChildProcess }>;
+    startEngine(): Promise<MossClient>;
+    stopEngine(): Promise<void>;
+    enginePid(): number;
+  };
+}
+
+async function library(rpc: MossClient) {
+  interface Page { items: { id: string }[]; asking: boolean; more: boolean; cursor?: string }
+  const first = () => rpc.request<Page>("library.list", { limit: 100 });
+  let page = await until("library read", async () => {
+    const p = await first();
+    return !p.asking && p.items.length ? p : undefined;
+  }, 100);
+  const files = new Set<string>();
+  for (;;) {
+    for (const f of page.items) {
+      if (files.has(f.id)) throw new Error("duplicate library entry");
+      files.add(f.id);
+    }
+    if (!page.more) break;
+    if (!page.cursor) throw new Error("missing library cursor");
+    page = await rpc.request<Page>("library.list", { limit: 100, cursor: page.cursor });
+  }
+  report("library_files", files.size);
+  if (files.size !== 2000) throw new Error("library count");
+}
+
+async function start(ctx: Context) {
+  const { rpc, again } = ctx;
+  await Window.ready(ctx.cdp, "code", true);
+  const plugin = "moss/model-anthropic";
+  const { auth } = await rpc.request<{ auth: { method: string; index: number }[] }>("plugin.auth.list", { id: plugin });
+  await rpc.request("plugin.auth.signIn", { id: plugin, index: auth.find(a => a.method === "api-key")!.index, key: ctx.dummyKey });
+  const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
+  const bots: Bot[] = [];
+  for (const name of ["River", "Oak", "Dawn", "Moon"]) {
+    bots.push((await rpc.request<{ bot: Bot }>("bot.create", { name, model: MODEL })).bot);
+  }
+  await again.closeApp(p => p.kill("SIGTERM"));
+  await again.stopEngine();
+  const ids = seed(ctx.home, join(ctx.root, "user"), computer, bots);
+  report("disk_mib", { home: disk(ctx.home), repository: disk(join(ctx.root, "user/work/ledger")), codeBuild: disk("apps/desktop/out"), mossBuild: disk("apps/moss/out") });
+  const client = await time("engine_to_hello", () => again.startEngine());
+  return { ids, bots, client };
+}
+
+export async function run(ctx: Context) {
+  if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted" || process.platform !== "darwin") throw new Error("GitHub Mac only");
+  report("runner", { cores: cpus().length, head: process.env.GITHUB_SHA });
+  const { ids, bots, client } = await start(ctx);
+  const errors: string[] = [];
+  async function measure(label: string, f: () => Promise<void>) {
+    try { await f(); }
+    catch (e) {
+      errors.push(label);
+      report("failed", { label, reason: (e as Error).message.slice(0, 250) });
+    }
+  }
+  const launch = async (name: "code" | "moss") => time(name + "_launch", async () => {
+    const { cdp, proc } = await ctx.again.startWindow(name === "moss");
+    return { window: await Window.ready(cdp, name), pid: proc.pid! };
+  });
+  const { window: code, pid: codePid } = await launch("code");
+  const sessions = async () => (await client.request<{ sessions: { id: string; status: string }[] }>("session.list", { kinds: ["coding"] })).sessions;
+  const list = await time("engine_list", sessions);
+  const count = (await client.request<{ bots: Bot[] }>("bot.list", {})).bots.length;
+  report("loaded", { coding: list.length, bots: count });
+  if (list.length !== 300 || count !== 5) throw new Error("wrong home");
+  await measure("code conversation", () => code.conversation(ids[0]!, ids[1]!));
+  await measure("changes", () => code.changes());
+  await measure("search", () => code.search());
+  await measure("library", () => code.library());
+  await measure("library count", () => time("engine_library_walk", () => library(client)));
+  await measure("engine history", () => time("engine_history", async () => {
+    const { events, hasMore } = await client.request<{ events: { type: string }[]; hasMore: boolean }>("session.history", { id: ids[0], limit: 200 });
+    if (!hasMore || !events.some(e => e.type === "tool_result")) throw new Error("missing history");
+  }));
+  await measure("engine changes", () => time("engine_changes", async () => {
+    const diff = await client.request<{ files: { path: string }[] }>("session.diff", { id: ids[0] });
+    if (!diff.files.some(f => f.path === "part-0/page-0.txt")) throw new Error("missing change");
+  }));
+  await measure("code for work", () => code.open(ids[1]!, "prepare", OTHER));
+  const { window: moss, pid: mossPid } = await launch("moss");
+  const roots = { engine: ctx.again.enginePid(), code: codePid, moss: mossPid };
+  await measure("moss conversation", () => moss.conversation(bots[0]!.id, bots[1]!.id));
+  await measure("moss for work", () => moss.open(bots[1]!.id, "prepare", OTHER));
+  await Bun.sleep(20_000);
+  let before = sample(roots);
+  for (let i = 0; i < 3; i++) {
+    await Bun.sleep(10_000);
+    const after = sample(roots);
+    cost("idle", before, after);
+    before = after;
+  }
+  const working = [...ids.slice(1, 10), bots[1]!.mainSession];
+  const running = async () => {
+    const { sessions } = await client.request<{ sessions: { id: string; status: string }[] }>("session.list", {});
+    return sessions.filter(s => working.includes(s.id) && s.status === "prompting").length;
+  };
+  await measure("ten replies", async () => {
+    const from = ctx.fake.requests.length;
+    const streams = () => ctx.fake.requests.slice(from).filter(r => r.stream && r.answered === "stream").length;
+    await time("requests_to_ten_streams", async () => {
+      await Promise.all(working.map(id => client.request("session.send", { id, message: { text: "ACCEPTANCE-STREAM-8", clientMessageId: crypto.randomUUID() } }, 60_000)));
+      await until("ten active replies", async () => streams() >= 10 && await running() === 10 ? true : undefined, 250);
+    });
+    const first = sample(roots);
+    await measure("typing in MOSS", () => moss.type());
+    await measure("typing in MOSS Code", () => code.type());
+    await Bun.sleep(5000);
+    cost("working", first, sample(roots));
+    const active = await running();
+    report("still_working", { active, streams: streams() });
+    if (active !== 10) throw new Error("incomplete overlap");
+  });
+  client.close();
+  await ctx.again.stopEngine();
+  const file = join(ctx.home, "logs", "daemon.log");
+  const logs = [{ file: "daemon.log", text: readFileSync(file, "utf8") }];
+  const blocks = engineBlocks(logs);
+  report("main_thread", blocks.lines);
+  errors.push(...blocks.problems, ...lateSyncClocks(logs));
+  if (errors.length) throw new Error(errors.join(", "));
+}
