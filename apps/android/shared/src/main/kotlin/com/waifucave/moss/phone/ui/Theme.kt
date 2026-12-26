@@ -65,6 +65,8 @@ data class MossColors(
 )
 
 val Ink = Color(0xFF1B1D2B)
+/** Behind white words (the bell's count): the same readable orange in light and dark, the iPhone's `Theme.waitingFill`. */
+internal val WaitingFill = Color(0xFFB24F00)
 
 private val Light = MossColors(
     dark = false, background = Color.White, text = Color(0xFF111111), secondary = Color(0xFF5C5C5C), tertiary = Color(0xFFC4C4C7),

@@ -133,6 +133,7 @@ class ChatContrastTest {
                 for ((on, ground) in listOf("page" to c.background, "bubble" to c.botBubble, "soft" to c.softButton, "card" to c.card, "file" to c.cardGround, "code" to c.code, "grouped" to c.grouped))
                     assertTrue("$ink on $on ${if (c.dark) "dark" else "light"} ${ratio(colour, ground)}", ratio(colour, ground) >= 4.5f)
             assertTrue(ratio(c.secondary, c.barPill) >= 4.5f)
+            assertTrue(ratio(Color.White, com.waifucave.moss.phone.ui.WaitingFill) >= 4.5f)
             // A line that came or went in a file's changes.
             for (tint in listOf(c.success, c.destructive)) assertTrue(ratio(c.text, tint.copy(alpha = 0.13f).compositeOver(c.background)) >= 4.5f)
             for ((name, ground) in listOf("page" to c.background, "bubble" to c.botBubble, "box" to c.messageBox, "file" to c.cardGround)) assertTrue("$name ${c.dark} ${ratio(c.quiet, ground)}", ratio(c.quiet, ground) >= 4.5f)

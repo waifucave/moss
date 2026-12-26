@@ -53,7 +53,7 @@ fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, /** Something 
             Icon(icon, label, tint = c.text)
             // On the sign's shoulder, not over it.
             Box(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-2).dp).size(8.dp).background(c.waiting, androidx.compose.foundation.shape.CircleShape))
-        } else BadgedBox(badge = { if (badge > 0) Badge(containerColor = c.waiting) { Text(badge.toString()) } }) {
+        } else BadgedBox(badge = { if (badge > 0) Badge(containerColor = WaitingFill, contentColor = Color.White) { Text(badge.toString()) } }) {
             Icon(icon, label, tint = c.text)
         }
     }
