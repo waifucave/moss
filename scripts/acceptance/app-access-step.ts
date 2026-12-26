@@ -17,12 +17,15 @@ const CHROME = /^opensky:(?:google-chrome|com\.google\.chrome|(?:.*[\\/])?chrome
 
 interface AccessCard { kind: string; access?: string; accessRow?: string; fields?: Record<string, { text?: string }>; options: { id: string; label?: unknown; more?: boolean }[]; say?: { always?: string } }
 
-/** Where the first call that needs an app spends its time on Windows: OpenSky's driver starts with it, a PowerShell that compiles driver.cs, inside js's own 30
- *  seconds. On a fresh runner that start took 16.2 s, a second one 0.6, and finding the app by its name under one (12-26, 51963582980). One driver of the
- *  step's own, timed; nothing is opened. */
+/** Where the first call that needs an app spends its time on Windows: OpenSky's driver (a PowerShell that compiles driver.cs) starts with it, inside js's own 30
+ *  seconds. The first start on a fresh runner took 16.2 s, the next two 0.6, and finding the app by its name under one (12-26, 51963582980). So a slow first
+ *  start is read from OpenSky's own driver, which goes on after js gave up: its age and what it worked. A second one is timed beside it: slow as well, the
+ *  computer is slow now; quick, only the first start was. Nothing is opened. */
 export async function windowsDriverTimes(home: string, name: string, longest = 60_000): Promise<string> {
   const driver = [...new Bun.Glob("run/**/runtime/drivers/windows/driver.ps1").scanSync({ cwd: home, onlyFiles: true })][0];
   if (driver === undefined) return "OpenSky's Windows driver is not under the home";
+  const asked = `Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*driver.ps1*' } | ForEach-Object { '{0:n1} s old, {1:n1} s of processor time' -f ((Get-Date) - $_.CreationDate).TotalSeconds, (($_.KernelModeTime + $_.UserModeTime) / 1e7) }`;
+  const own = spawnSync("powershell.exe", ["-NoProfile", "-Command", asked], { encoding: "utf8", timeout: 20_000 }).stdout?.trim().replace(/\s*\r?\n\s*/g, "; ");
   const from = performance.now(), s = (): string => `${((performance.now() - from) / 1000).toFixed(1)} s`;
   const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(home, driver)], { stdio: ["pipe", "pipe", "ignore"] });
   const seen: string[] = [];
@@ -45,7 +48,7 @@ export async function windowsDriverTimes(home: string, name: string, longest = 6
     child.stdin.write([{ id: 1, cmd: "ping" }, { id: 2, cmd: "identify_app", query: name }, { id: 3, cmd: "identify_app", query: name }].map((m) => `${JSON.stringify(m)}\n`).join(""));
   });
   child.kill();
-  return `a driver of the step's own, started now: ${seen.join(", ") || "no answer"}${seen.length < 3 ? ` (ended after ${s()})` : ""}`;
+  return `OpenSky's own driver: ${own || "none runs"}; a second one, started after the failure: ${seen.join(", ") || "no answer"}${seen.length < 3 ? ` (ended after ${s()})` : ""}`;
 }
 
 export async function appAccessStep(ctx: ExampleCtx, session: string, bot: string): Promise<string> {
