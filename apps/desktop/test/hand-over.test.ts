@@ -86,20 +86,23 @@ test("a letter being put together ends with the focus, too; and once the new doc
   expect(note()).toBeNull();
 });
 
-test.each([[5, 40, 3_000], [40, 15, 6_000]])("somebody who types on without a pause, the box drawn in %i ms and a letter every %i: the change comes all the same, after %i ms", async (draws, every, after) => {
+test.each([[5, 40], [40, 25]])("somebody who types on without a pause, the box drawn in %i ms and a letter every %i: the change comes after three seconds, just after a letter", async (draws, every) => {
   box().focus();
   leave(from);
   const now = anew();
   follow(() => undefined);
   let value = "Half a sen", over = false;
   now.addEventListener("input", () => Bun.sleepSync(draws));
-  const typist = (async () => { while (!over) { value += "x"; sessionStorage.setItem(NOTE, JSON.stringify({ ...note(), value, start: value.length, end: value.length, at: Date.now() })); await Bun.sleep(every); } })();
+  const typist = (async () => { while (!over) { value += "x"; sessionStorage.setItem(NOTE, JSON.stringify({ ...note(), value, start: value.length, end: value.length, at: Date.now() })); await Bun.sleep(every); } })(), last = () => (JSON.parse(sessionStorage.getItem(NOTE)!) as { at: number }).at;
+  let asked = Infinity;
+  const to = answers.push.bind(answers);
+  answers.push = (...a) => { if (a[0] === NOW) asked = Date.now() - last(); return to(...a); };
   const began = Date.now();
   word(KEYBOARD);
   while (said().length === 0 && Date.now() - began < 9_000) await Bun.sleep(5);
   over = true;
   await typist;
-  expect([said(), Date.now() - began >= after, answers.filter((a) => a === WAIT).length > 5]).toEqual([[NOW], true, true]);
+  expect([said(), Date.now() - began >= 3_000, answers.filter((a) => a === WAIT).length > 5, asked < 20]).toEqual([[NOW], true, true, true]);
   word(YOURS);
   expect([now.value, said().at(-1)]).toEqual([value, TAKEN]);
 }, 15_000);

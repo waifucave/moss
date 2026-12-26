@@ -2,8 +2,8 @@
 // goes on typing meanwhile: the field they are in, if it is one of those that go on (`data-moss-types-on`, its name: the message box, the start page's box),
 // stays alive in the old document, and only that; each change of it is written as a note in the window's session storage: the words, where the cursor stands and
 // what is selected. The new document puts them into its own field again and again while the old one still has the keyboard. Before the change the root gives it
-// the word, and it says when: the very same words stand in both, nothing is left to draw, no letter is half put together, and the person has paused (or, when
-// they don't, one letter has just been drawn). Then the ROOT moves the focus to it, and only when it says it has it is the change made.
+// the word, and it says when: the person has paused and the very same words stand in both (or, when they don't pause, a letter has just come), and none is half put
+// together. Then the ROOT moves the focus to it, and only when it says it has it is the change made.
 //
 // Never does the new document take the focus by itself: the two are one process, so the old field would have lost it before the browser knows, and what the
 // browser sent there meanwhile, all that was typed while the new one drew the words, would be dropped with no word to either. Moved from the root, another
@@ -19,9 +19,8 @@ const NOTE = "moss.typing";
 export const HERE = "moss:here", KEYBOARD = "moss:keyboard", WAIT = "moss:wait", NOW = "moss:now", YOURS = "moss:yours", TAKEN = "moss:taken";
 /** No letter for this long is a pause. */
 const PAUSE_MS = 600;
-/** Somebody who types on without one: after this long the change is made just after a letter was drawn, and after twice as long also where the letters come
- *  faster than they are drawn. */
-const NO_PAUSE_MS = 3_000;
+/** Somebody who types on without one: after this long the change is made just after a letter, one that came this short a while ago. */
+const NO_PAUSE_MS = 3_000, JUST_MS = 20;
 /** The old document has waited this long: the change doesn't come about (main's own limit is 5 s). */
 export const GIVEN_UP_MS = 30_000;
 /** The name of a field that goes on. Only for one whose words the window keeps anyway (`useKept`): a field that may hold a secret never has it. */
@@ -37,7 +36,7 @@ interface Typing {
   end: number;
   dir: "forward" | "backward" | "none";
   scroll: number;
-  /** When the last letter came; 0 before any. */
+  /** When the last letter came; when the document was let go, before any. */
   at: number;
   /** Letters are being put together (an input method): the document must not change under them. */
   composing?: true;
@@ -95,13 +94,15 @@ export function leave(self: string, last?: Element | null): void {
     for (const other of el.parentElement.children) if (other !== el) (other as HTMLElement).inert = true;
   }
   const name = field.getAttribute(TYPES_ON) ?? "";
-  let composing = putting === field, over = false, begun = false, at = 0;
+  let composing = putting === field, over = false, begun = false;
+  let at = 0;
+  const since = Date.now();
   const write = (): void => {
     // Gone: the new document has it all.
     if (over || (begun && noteOf(self) === undefined)) return;
     begun = true;
     const note: Typing = {
-      doc: self, name, value: field.value, start: field.selectionStart, end: field.selectionEnd, dir: field.selectionDirection, scroll: field.scrollTop, at,
+      doc: self, name, value: field.value, start: field.selectionStart, end: field.selectionEnd, dir: field.selectionDirection, scroll: field.scrollTop, at: at || since,
       ...(composing ? { composing: true as const } : {}),
     };
     try { globalThis.sessionStorage?.setItem(NOTE, JSON.stringify(note)); } catch { /* no storage: the new document has the words as they were */ }
@@ -180,12 +181,13 @@ export function follow(focus: (el: HTMLElement) => void): { /** False while the 
     from ??= leavingDoc()?.__mossLeaving;
     const n = noteOf(from), there = n === undefined ? undefined : named(n.name);
     if (n === undefined || there === undefined) { arrived(false); return say(TAKEN); }
+    const now = Date.now(), paused = now - n.at > PAUSE_MS;
     if (n.composing !== true) {
-      const drawn = there.value === n.value || Date.now() - since > 2 * NO_PAUSE_MS;
-      take();
-      const now = Date.now();
-      // (Drawn just now, it took its time, and what was typed meanwhile has yet to be heard of: another look first.)
-      if (drawn && (now - n.at > PAUSE_MS || now - since > NO_PAUSE_MS)) { coming = true; return say(NOW); }
+      // Just after a letter the next is farthest away: one sent in the very instant the focus moves can still miss both. From then on nothing is drawn here
+      // before the change, so that letter is heard of at once.
+      const between = now - since > NO_PAUSE_MS && now - n.at < JUST_MS;
+      if ((paused && there.value === n.value) || between) { coming = true; return say(NOW); }
+      if (paused || now - since <= NO_PAUSE_MS) take();
     }
     if (Date.now() - told > 200) { told = Date.now(); say(WAIT); }
     setTimeout(() => takeOver(since, told), 4);
