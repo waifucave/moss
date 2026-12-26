@@ -23,7 +23,11 @@ final class SessionWorkTests: XCTestCase {
 
     func testProposedSessionKeepsItsPlaceAndBothOutcomesAreHandled() async throws {
         var proposed = ChatMessage(id: "c3#8", role: .note, text: "", at: 20)
-        proposed.proposal = WorkProposal(id: "offer", state: "open", title: "Check changes", task: "Review the patch.", root: "home/Studio/shop", session: nil, worktree: true)
+        proposed.proposal = WorkProposal(id: "offer", state: "open", title: "Check changes", task: "Review the patch.", root: "home/Studio/shop", session: nil, worktree: true, conversation: true)
+        XCTAssertEqual(proposed.proposal?.knowledge, "Knows this conversation")
+        XCTAssertEqual(proposed.proposal?.whereItWorks, "shop on Studio · New worktree")
+        let fresh = WorkProposal(id: "other", state: "open", title: "Check", task: "Review.", root: nil, session: nil, worktree: false)
+        XCTAssertEqual(fresh.knowledge, "Knows only its task")
         let client = FakeEngineClient(scenario: .work)
         let opened = try await client.answerProposal("c3", proposal: "offer", start: true)
         XCTAssertEqual(opened, "c1")
@@ -33,6 +37,7 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertEqual(lines.count, 1)
         XCTAssertEqual(lines.first?.id, proposed.id)
         XCTAssertEqual(lines.first?.proposal?.session, "c1")
+        XCTAssertTrue(lines.first?.proposal?.conversation == true)
         let declined = try await client.answerProposal("c3", proposal: "other", start: false)
         XCTAssertNil(declined)
     }

@@ -201,9 +201,9 @@ enum Records {
             text.isEmpty ? .other : .message(ChatMessage(id: i.id, role: role, text: text, at: i.at))
         }
         switch i.kind {
-        case .sessionProposal(let proposal, let state, let title, let task, let root, let worktree, let session):
+        case .sessionProposal(let proposal, let state, let title, let task, let root, let worktree, let session, let conversation):
             var row = ChatMessage(id: i.id, role: .note, text: "", at: i.at)
-            row.proposal = WorkProposal(id: proposal, state: state, title: title, task: task, root: root, session: session, worktree: worktree)
+            row.proposal = WorkProposal(id: proposal, state: state, title: title, task: task, root: root, session: session, worktree: worktree, conversation: conversation)
             return .message(row)
         case .user(let text, _, let answers, let disposition, let files):
             guard !text.isEmpty || !files.isEmpty else { return .other }

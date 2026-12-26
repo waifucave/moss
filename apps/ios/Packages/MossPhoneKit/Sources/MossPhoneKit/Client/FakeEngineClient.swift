@@ -343,6 +343,20 @@ public actor FakeEngineClient: EngineClient {
                 sessionList[i].title = "Check the folder picker"
                 sessionList[i].backend = "moss-code"
             }
+            for id in ["c1", "c2"] {
+                if let index = sessionList.firstIndex(where: { $0.id == id }) {
+                    sessionList[index].status = .idle
+                    sessionList[index].title = "Check the shopping list"
+                }
+                var suggestion = ChatMessage(id: id + "#2", role: .note, text: "", at: SampleData.ago(8))
+                suggestion.proposal = WorkProposal(id: "addition", state: "open", title: "Test the list offline",
+                    task: "Check that items added on the train are still there when the connection returns.",
+                    root: "home/Studio/shop", session: nil, worktree: id == "c1", conversation: id == "c1")
+                conversations[id] = [
+                    ChatMessage(id: id + "#1", role: .agent, text: "I can check offline changes in a separate session.", at: SampleData.ago(12)),
+                    suggestion,
+                ]
+            }
             var call = ChatMessage(id: "c3#2", role: .note, text: "", at: SampleData.ago(60))
             call.step = WorkStep(call: "watch", name: "Bash", mark: .longLabel)
             var result = ChatMessage(id: "c3#3", role: .note, text: "", at: SampleData.ago(55))
@@ -1405,7 +1419,7 @@ public actor FakeEngineClient: EngineClient {
         return count
     }
     public func clearTasks(_ id: String) async throws { jobs.removeAll { !$0.running } }
-    public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { start ? "c1" : nil }
+    public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { start ? (id == "c1" ? "c3" : "c1") : nil }
     public func outputs(_ id: String) async throws -> SessionOutputs {
         SessionOutputs(items: [.init(id: "Test report.html", name: "Test report.html", kind: "page")], more: 0)
     }

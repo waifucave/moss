@@ -31,8 +31,23 @@ public struct WorkProposal: Hashable, Sendable {
     public let id, state, title: String
     public let task, root, session: String?
     public let worktree: Bool
-    public init(id: String, state: String, title: String, task: String?, root: String?, session: String?, worktree: Bool) {
+    public private(set) var conversation: Bool
+    public init(id: String, state: String, title: String, task: String?, root: String?, session: String?, worktree: Bool, conversation: Bool = false) {
         self.id = id; self.state = state; self.title = title; self.task = task; self.root = root; self.session = session; self.worktree = worktree
+        self.conversation = conversation
+    }
+    var knowledge: String { conversation ? "Knows this conversation" : "Knows only its task" }
+    var whereItWorks: String? {
+        guard let root else { return nil }
+        let parts = root.split(separator: "/")
+        let place = parts.count >= 3 && parts.first == "home" ? "\(parts.last!) on \(parts[1])" : root
+        return Sealed.visible(place + (worktree ? " · New worktree" : ""))
+    }
+    func after(_ previous: WorkProposal?) -> WorkProposal {
+        // The receipt records the new session's id but does not repeat the original choice.
+        var result = self
+        if state == "started", previous?.id == id, previous?.conversation == true { result.conversation = true }
+        return result
     }
 }
 
@@ -52,7 +67,11 @@ func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMes
             guard style == "all" || step.starts || step.command || step.mark == .longLabel else { continue }
             calls[step.call] = rows.count
         } else if let proposal = m.proposal {
-            if let index = offers[proposal.id] { rows[index].proposal = proposal; continue }
+            if let index = offers[proposal.id] {
+                let updated = proposal.after(rows[index].proposal)
+                rows[index].proposal = updated
+                continue
+            }
             offers[proposal.id] = rows.count
         } else if m.role == .note && m.text == DeliveryWords.interrupted {
             for i in calls.values where rows[i].step?.starts == true { rows[i].step?.mark = .stopped }

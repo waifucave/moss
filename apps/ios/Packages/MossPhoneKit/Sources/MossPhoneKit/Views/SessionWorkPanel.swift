@@ -236,11 +236,12 @@ struct ProposalLine: View {
     @Environment(\.sessionControls) private var controls
     @Environment(SessionsListModel.self) private var sessions
     @State private var answering = false
+    @State private var starting = false
     @State private var decided: String?
     @State private var failure = false
     private func answer(_ start: Bool) {
         guard !answering else { return }
-        answering = true; failure = false
+        answering = true; starting = start; failure = false
         Task {
             defer { answering = false }
             do {
@@ -254,27 +255,39 @@ struct ProposalLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if proposal.state == "dismissed" || decided == "" {
-                Text("Not started: \(proposal.title)").foregroundStyle(Theme.subtle)
+                Text("Not started · \(Sealed.visible(proposal.title))").foregroundStyle(Theme.subtle)
             } else if proposal.state == "started" || decided != nil {
+                if proposal.conversation { Text("Started a session that knows this conversation").font(.footnote).foregroundStyle(Theme.subtle) }
                 if let row = sessions.rows.first(where: { $0.id == (proposal.session ?? decided) }) {
-                    Button { controls?.openSession(row) } label: { Text(row.title ?? proposal.title).frame(minHeight: 44) }
-                } else { Text("Started a session").foregroundStyle(Theme.subtle); Text(proposal.title) }
+                    Button { controls?.openSession(row) } label: { Text(Sealed.visible(row.title ?? proposal.title)).frame(minHeight: 44) }
+                } else {
+                    if !proposal.conversation { Text("Started a session").foregroundStyle(Theme.subtle) }
+                    Text(Sealed.visible(proposal.title))
+                }
             } else {
-                Text(proposal.title).font(.headline)
-                if let root = proposal.root { Text(root + (proposal.worktree ? " · New worktree" : "")).font(.footnote).foregroundStyle(Theme.subtle) }
+                Text(Sealed.visible(proposal.title)).font(.headline).accessibilityAddTraits(.isHeader)
                 if let task = proposal.task {
-                    Text(verbatim: task).textSelection(.enabled)
+                    Text(verbatim: Sealed.visible(task)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    if let place = proposal.whereItWorks {
+                        Text(verbatim: place).font(.footnote).foregroundStyle(Theme.subtle)
+                            .accessibilityValue(Sealed.visible(proposal.root ?? ""))
+                    }
+                    Text(proposal.knowledge).font(.subheadline.weight(.medium)).accessibilityIdentifier("proposal-knowledge")
                     if controls?.row.archived != true {
-                        HStack {
-                            Button("Not now") { answer(false) }
-                            Spacer()
-                            Button(answering ? "Starting" : "Start") { answer(true) }.buttonStyle(.borderedProminent)
-                        }.controlSize(.large).disabled(answering)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 16) { answers }.fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .trailing, spacing: 6) { answers }
+                        }.frame(maxWidth: .infinity, alignment: .trailing).controlSize(.large).disabled(answering)
                     }
                 }
                 if failure { Text("Couldn’t answer. Try again.").font(.footnote) }
             }
         }.padding(16).background(.quaternary, in: RoundedRectangle(cornerRadius: 18)).tint(.primary)
+    }
+    @ViewBuilder private var answers: some View {
+        Button("Not now") { answer(false) }.frame(minHeight: 44).accessibilityIdentifier("proposal-dismiss")
+        Button(answering && starting ? "Starting" : "Start") { answer(true) }
+            .buttonStyle(.borderedProminent).frame(minHeight: 44).accessibilityIdentifier("proposal-start")
     }
 }
 

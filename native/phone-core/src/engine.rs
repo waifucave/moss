@@ -585,7 +585,7 @@ fn agent_end(reason: Option<&str>) -> AgentEnd {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ItemKind {
     /// A session offered to the person in the conversation, and the decision that replaces it.
-    SessionProposal { proposal: String, state: String, title: String, task: Option<String>, root: Option<String>, worktree: bool, session: Option<String> },
+    SessionProposal { proposal: String, state: String, title: String, task: Option<String>, root: Option<String>, worktree: bool, session: Option<String>, conversation: bool },
     /// The person's message (`user_message`); `device` names the device it came from, when the engine says.
     /// `answers_question` is the `callId` of a bot's open question this message answers or skips (`answersQuestion`):
     /// the conversation draws it as that question's answer, from the question's own record, never from these words.
@@ -1342,6 +1342,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             ItemKind::SessionProposal {
                 proposal, state: state.into(), title, task: text(v, "task", 20_000), root: text(v, "root", 4096),
                 worktree: boolean(v, "worktree") == Some(true), session: raw_str(v, "session").filter(|s| is_session_id(s)).map(str::to_string),
+                conversation: boolean(v, "conversation") == Some(true),
             }
         }
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v), files: attached(v) },

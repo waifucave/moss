@@ -460,7 +460,10 @@ fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
 #[test]
 fn proposed_session_keeps_the_task_and_decision() {
     let mut event = json!({"sessionId":"s1", "seq":1, "type":"session_proposal", "proposal":"p", "state":"open", "title":"Tests", "task":"Run tests", "worktree":true});
-    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { task: Some(t), worktree: true, .. } if t == "Run tests"));
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { task: Some(t), worktree: true, conversation: false, .. } if t == "Run tests"));
+    event["conversation"] = json!(true);
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { conversation: true, .. }));
+    event.as_object_mut().unwrap().remove("conversation");
     event["state"] = json!("started");
     event["session"] = json!("s2");
     assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { session: Some(s), .. } if s == "s2"));
