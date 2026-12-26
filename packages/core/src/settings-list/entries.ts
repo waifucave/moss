@@ -354,7 +354,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       id: bot === undefined ? "coding.toolType" : `bot:${bot}.toolType`,
       section: bot === undefined ? "devices" : `bot:${bot}`, title: "Tool type",
       help: "Normal tools are called directly. Script tool lets MOSS combine calls in JavaScript. Changes apply on the next turn."
-        + (self.os === "windows" ? " On Windows the script tool isn't available yet, so MOSS uses normal tools here with either choice." : ""),
+        + (self.os === "windows" ? " On Windows the script tool isn't available yet because scripts need their own sandbox, so MOSS uses normal tools at every level." : ""),
       apps: bot === undefined ? CODE : MOSS, kind: "choice",
       choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }],
       value: toolType, belongs: bot === undefined ? "person" : { bot }, rule: "open",
