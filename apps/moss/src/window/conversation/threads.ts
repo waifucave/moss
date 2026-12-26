@@ -33,7 +33,20 @@ export function rootOf(id: string, messages: readonly Message[]): string {
   for (let to = up.get(at); to !== undefined && !seen.has(to); to = up.get(at)) { seen.add(to); at = to; }
   return at;
 }
-export const threadOf = <M extends Message>(root: string, messages: readonly M[]): M[] => messages.filter((m) => rootOf(m.id, messages) === root);
+/** Walk the links once, including replies to replies from before the engine named their root.
+ *  Building the entire index for every bubble stalls a long conversation on each keystroke. */
+export function threadOf<M extends Message>(root: string, messages: readonly M[]): M[] {
+  const children = new Map<string, string[]>();
+  for (const m of messages) {
+    const parent = m.thread ?? m.replyTo;
+    if (parent === undefined) continue;
+    const list = children.get(parent);
+    if (list) list.push(m.id); else children.set(parent, [m.id]);
+  }
+  const ids = new Set([root]);
+  for (const id of ids) for (const child of children.get(id) ?? []) ids.add(child);
+  return messages.filter(m => ids.has(m.id));
+}
 
 /** A thread with what of it isn't loaded in the conversation (`whole`, as the environment reads it): what is here is the newer. */
 export function wholeThread<M extends Message>(here: readonly M[], whole: readonly M[]): M[] {

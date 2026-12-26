@@ -1,6 +1,7 @@
 // The sandboxed preload can read a pasted File only while it has that File. A fresh
 // screenshot has no path. Keep the two forms in order and send nothing back to the page
 // but what main took (names, ids and thumbnails) or one reason it couldn't take them.
+import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 export const PICTURE_MAX_BYTES = 10 * 1024 * 1024;
 export type PastedPicture = { name: string; mediaType: "image/png" | "image/jpeg" | "image/webp"; bytes: Uint8Array };
 export type Dropped = string | PastedPicture;
@@ -17,7 +18,7 @@ export async function readDrop(files: readonly File[], pathOf: (file: File) => s
     if (mediaType !== "image/png" && mediaType !== "image/jpeg" && mediaType !== "image/webp") {
       return { why: "MOSS couldn't read this paste. Try a PNG, JPEG or WebP picture." };
     }
-    if (++pictures > 4) return { why: "Paste up to 4 pictures at a time." };
+    if (++pictures > USER_SEND_PICTURES_MAX) return { why: `Paste up to ${USER_SEND_PICTURES_MAX} pictures at a time.` };
     if (file.size > PICTURE_MAX_BYTES) return { why: "This picture is too large to paste. Attach it as a file instead." };
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());

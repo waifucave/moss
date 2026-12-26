@@ -560,6 +560,8 @@ export class MossEngine {
   private questions = new QuestionLog();
   /** The bot session the window follows live now. */
   private attached: string | undefined;
+  /** Only the last conversation opened can change the live subscription. Paging and search don't open one. */
+  private opening = 0;
   /** The highest event seq heard (or read) on the attached session: a reconnect attaches again from there. */
   private attachedSeq: number | undefined;
   /** The pairing the person started in Settings (the engine's steps fill it in), and how often the devices changed. */
@@ -872,6 +874,7 @@ export class MossEngine {
     this.client = client;
     // The conversation that was open stays open: it is attached again below, from the last event seen, on the new connection.
     const reopen = this.attached !== undefined ? { session: this.attached, since: this.attachedSeq } : undefined;
+    const opening = ++this.opening;
     this.attached = undefined;
     this.attachedSeq = undefined;
     this.placements.clear();
@@ -897,7 +900,7 @@ export class MossEngine {
     this.deviceRows.clear();
     if (this.connectedOnce) this.devicesRev++;
     this.connectedOnce = true;
-    if (reopen !== undefined) {
+    if (reopen !== undefined && opening === this.opening && client === this.client) {
       // The engine replays what came after `since` as events on this connection: what was missed while away is drawn once (the window
       // keeps a message by its id).
       this.attached = reopen.session;
@@ -1393,9 +1396,13 @@ export class MossEngine {
   // What the window asks
   // ---------------------------------------------------------------------------------------------
 
-  async conversation(bot: string, before?: number, followed = false): Promise<ConversationPage | { waiting: true }> {
+  async conversation(bot: string, before?: number): Promise<ConversationPage | { waiting: true }> {
+    return this.readConversation(bot, before, before === undefined ? ++this.opening : undefined);
+  }
+
+  private async readConversation(bot: string, before: number | undefined, opening: number | undefined, followed = false): Promise<ConversationPage | { waiting: true }> {
     const r = await this.read<{ session: string; events: Record<string, unknown>[]; hasMore: boolean }>("bots", "bot.conversation", { id: bot, limit: 100, ...(before !== undefined ? { before } : {}) });
-    if (r === undefined) return { waiting: true };
+    if (r === undefined || (opening !== undefined && opening !== this.opening)) return { waiting: true };
     // An empty conversation has no event to follow from: followed from now and read once more, so a first message written in between is in the page.
     if (before === undefined && r.events.length === 0 && !followed && this.client !== undefined) {
       const client = this.client;
@@ -1403,7 +1410,8 @@ export class MossEngine {
       this.attached = r.session;
       this.attachedSeq = undefined;
       await client.request("session.attach", { id: r.session }, 10_000).catch(() => undefined);
-      return this.conversation(bot, undefined, true);
+      if (client !== this.client || opening !== this.opening) return { waiting: true };
+      return this.readConversation(bot, undefined, opening, true);
     }
     this.sessionBot.set(r.session, bot);
     this.questions.learn(r.events);
@@ -1472,6 +1480,7 @@ export class MossEngine {
     const started = Date.now();
     try {
       const answers = replyTo === undefined ? undefined : this.messageIdOf(replyTo);
+      if (replyTo !== undefined && answers === undefined) return { ok: false, why: "That message isn’t here anymore. Open the thread again to reply." };
       const params = { to: { bot }, text, clientMessageId, ...(answers !== undefined ? { replyTo: answers, ...(on !== undefined ? { replyOn: on } : {}) } : {}), ...(files.length > 0 ? { files } : {}) };
       if (images.length) {
         // Each picture has to fit when staged, and all of them travel in one request. Count the

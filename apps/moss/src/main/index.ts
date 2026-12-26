@@ -43,6 +43,7 @@ import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
+import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { canShow, DragsOut, fileNameOf, lookAt } from "./shown-files";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
@@ -69,7 +70,7 @@ import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
 import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
-import { runSmoke, runRender, runIdleMeasure, renderTheme } from "./test-runs";
+import { runSmoke, runRender, runIdleMeasure, renderTheme, nativeDay } from "./test-runs";
 import { referencePicture } from "./reference-picture";
 
 declare const __MOSS_TEST_BUILD__: string | false;
@@ -1030,7 +1031,7 @@ function wireBridge(): void {
     if (!fromPanel && w !== mainWindow) return;
     if (typeof a.bot === "string" && engine.hasBot(a.bot) && typeof a.draft === "string") {
       if (a.draft) drafts.set(a.bot, a.draft.slice(0, 100_000));
-      else drafts.delete(a.bot);
+      else if (a.sent === undefined || a.sent === drafts.get(a.bot)) drafts.delete(a.bot);
     }
     if (!fromPanel || menuPanel === undefined) return;
     if (typeof a.height === "number") menuPanel.resize(a.height, a.reduced === true);
@@ -1088,7 +1089,8 @@ function wireBridge(): void {
   handle("moss:send", async (w, a) => {
     const bot = str(a.bot, 64);
     const text = typeof a.text === "string" ? a.text.slice(0, 100_000).trim() : "";
-    const ids = Array.isArray(a.images) ? a.images.filter((x): x is string => typeof x === "string").slice(0, 4) : [];
+    if (Array.isArray(a.images) && a.images.length > USER_SEND_PICTURES_MAX) return { ok: false, why: `A message can carry at most ${USER_SEND_PICTURES_MAX} pictures.` };
+    const ids = Array.isArray(a.images) ? a.images.filter((x): x is string => typeof x === "string") : [];
     const images = ids.flatMap((id) => { const p = attachments.images.get(id); return p === undefined ? [] : [p]; });
     const fileIds = Array.isArray(a.files) ? a.files.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
     const files = fileIds.flatMap((id) => { const f = attachments.files.get(id); return f === undefined ? [] : [f]; });
@@ -1098,14 +1100,20 @@ function wireBridge(): void {
     if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
     // The file in front goes along as an attached one does.
     const about = fileNameOf(a.about);
+    let alongside: string | undefined;
     if (about !== undefined) {
       const at = await engine.placeOf(about.bot, about.file), along = at.path === undefined ? undefined : await attachments.takeShown(at.path, smallPicture);
       if (along === undefined) return { ok: false, about: false, why: `“${about.name}” can’t go along now. Press Send again to send your words alone.` };
-      ids.push(along.id); fileIds.push(along.id);
+      if (along.kind === "image" && images.length === USER_SEND_PICTURES_MAX) {
+        attachments.release([along.id]);
+        return { ok: false, about: false, why: `There are already ${USER_SEND_PICTURES_MAX} pictures. Press Send again without the open picture.` };
+      }
+      alongside = along.id;
       const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
       if (picture !== undefined) images.push(picture); else if (paper !== undefined) files.push(paper);
     }
     const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })), str(a.replyTo, 200), MessageReplyOn.safeParse(a.on).data);
+    if (alongside !== undefined) attachments.release([alongside]);
     if (r.ok) {
       attachments.release([...ids, ...fileIds]);
       if (drafts.get(bot)?.trim() === text) drafts.delete(bot);
@@ -2018,6 +2026,7 @@ if (!app.requestSingleInstanceLock()) {
     if ((typeof __MOSS_TEST_BUILD__ === "string") && args.smoke !== undefined) void runSmoke({ win, engine, file: args.smoke, log, logLines, connection });
     else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.idleMeasure !== undefined) void runIdleMeasure({ win, engine, referencePicture, file: args.idleMeasure, log, logLines });
     else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.render !== undefined) void runRender({ win, engine, dir: args.render, log, logLines });
+    else if (typeof __MOSS_TEST_BUILD__ === "string" && !headless && process.env.MOSS_RENDER_SCENES === "native-day") void nativeDay(win, home);
   });
 }
 

@@ -123,6 +123,13 @@ export function App() {
    *  scene's open draws the panel afresh, on its face unless the scene names a tab (as a person's open always starts there). */
   const [botTab, setBotTab] = useState<string | undefined>(undefined);
   const [botOpens, setBotOpens] = useState(0);
+  // Archiving here or elsewhere takes the dialog's bot away. Close it for good, so shortcuts
+  // still work and bringing the bot back cannot also bring back an old edit.
+  useEffect(() => {
+    if (view.botsLoading || view.connection.kind !== "connected") return;
+    if (botPanel && !view.bots.some(b => b.id === botPanel)) { setBotPanel(undefined); setBotTab(undefined); }
+    if (look && !view.bots.some(b => b.id === look)) setLook(undefined);
+  }, [botPanel, look, view.bots, view.botsLoading, view.connection.kind]);
   // Counts the bot panel's closes: the side panel under it stayed open, and reads its routines again on each (one written
   // meanwhile is listed once the dialog is gone).
   const [panelCloses, setPanelCloses] = useState(0);
@@ -160,8 +167,10 @@ export function App() {
   const edges = useEdges();
   const [, setTick] = useState(0);
   useEffect(() => {
-    void bridge().view().then(setView);
-    return bridge().onView(setView);
+    let updated = false;
+    const off = bridge().onView(v => { updated = true; setView(v); });
+    void bridge().view().then(v => { if (!updated) setView(v); });
+    return () => { updated = true; off(); };
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {

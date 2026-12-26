@@ -47,6 +47,12 @@ if (built.status !== 0) {
   console.error(built.stderr);
   process.exit(1);
 }
+// The day uses the same headless test build and pictures job, with a source engine on its own home.
+if (process.env.MOSS_RENDER_SCENES === "real-day") {
+  const { realDay } = await import("../test/real-day");
+  await realDay(root, electron, resolve(out));
+  process.exit(0);
+}
 const home = mkdtempSync(join(tmpdir(), "mr-"));
 let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).

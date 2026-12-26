@@ -340,7 +340,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.156 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.156 → 0.0.157 (the models on Amazon Bedrock have prices): checked 2026-12-26 with
     // `git diff v0.0.132 v0.0.157 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.157");
+    // 0.0.157 → 0.0.159 (a compaction keeps whole tool rounds, tool answers say how much was shown): checked 2026-12-26 with
+    // `git diff v0.0.132 v0.0.159 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.159");
   });
 
 
