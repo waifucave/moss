@@ -3,12 +3,12 @@
 
   mac-busy.py sample <file>             writes a look every 5 s until it is ended: the processor time each program took, memory, swap
   mac-busy.py report <file> <xcodebuild log>   prints it, minute by minute, and closer for each test that failed or has no result
-  mac-busy.py wallpapers <file>         gives the simulator's wallpaper programs the lowest priority as they start, until it is ended
+  mac-busy.py wallpapers <file>         gives the wallpaper programs the lowest priority as they start, until it is ended
 
 Tests that usually take 20 s sometimes stand almost still for minutes while the app does what it always does. The first run that wrote this down
 (51869240918) named it: iOS's wallpaper programs. The home screen's own job `com.apple.springboard.posterboardupdate.prewarm`, handed in as a new
 simulator starts, draws 368 pictures of all of iOS's wallpapers within two minutes, at a moment iOS chooses (16 to 30 minutes after the start).
-It is left to do that, at the lowest priority: the home screen, its widgets and its wallpaper stay the real ones.
+It is left to do that, at the lowest priority; the program that draws the home screen's own wallpaper is not touched.
 Waiting for a calm Mac before the tests is no way round it: over the first five minutes none of twelve Macs had a tenth of its processors free.
 """
 import json
@@ -20,7 +20,10 @@ import time
 
 EVERY = 5.0
 CORES = os.cpu_count() or 1
-WALLPAPER = re.compile(r"/(\w*Poster\w*)\.appex/")
+# By the short names, 16 letters: asked for whole paths, `ps` hung for up to five minutes while the tests ran on, and nothing was written down.
+LOOK = ("ps", "-Axo", "pid=,time=,ucomm=")
+# iOS's wallpaper programs. Not PosterBoard, which puts the wallpaper on the screen, nor Mercury, the wallpaper the test simulator's home screen has.
+WALLPAPER = re.compile(r"^(?!PosterBoard|Mercury)(\w*Poster\w*|AmbientPhotoFram|ImagePlaygroundP)")
 STARTED = re.compile(r"Test Case '-\[\w+\.(\w+ \w+)\]' started")
 ENDED = re.compile(r"Test Case '-\[\w+\.(\w+ \w+)\]' (passed|failed) \(([\d.]+) seconds\)")
 BEGAN = re.compile(r"Start Test at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
@@ -43,13 +46,13 @@ def seconds(clock):
 
 
 def programs(text):
-    """By process: its name and the processor time it has had, from `ps -Axo pid=,time=,comm=`."""
+    """By process: its name and the processor time it has had, from `ps -Axo pid=,time=,ucomm=`."""
     found = {}
     for line in text.splitlines():
         parts = line.split(None, 2)
         if len(parts) == 3 and parts[0].isdigit():
             try:
-                found[int(parts[0])] = (parts[2].rsplit("/", 1)[-1], seconds(parts[1]))
+                found[int(parts[0])] = (parts[2].strip(), seconds(parts[1]))
             except ValueError:
                 continue
     return found
@@ -73,12 +76,12 @@ def memory():
 
 
 def sample(path):
-    parent, before, last = os.getppid(), programs(out("ps", "-Axo", "pid=,time=,comm=")), time.time()
+    parent, before, last = os.getppid(), programs(out(*LOOK)), time.time()
     with open(path, "a") as f:
         # Ends with the step that started it, also where that was stopped at its limit.
         while os.getppid() == parent:
             time.sleep(EVERY)
-            now, at = programs(out("ps", "-Axo", "pid=,time=,comm=")), time.time()
+            now, at = programs(out(*LOOK)), time.time()
             if not now:
                 continue
             by = took(before, now)
@@ -88,28 +91,23 @@ def sample(path):
             before, last = now, at
 
 
-def wallpapers(text):
-    """The wallpaper programs, by process, from `ps -Axo pid=,comm=`: each is an extension of its own. PosterBoard, which shows the wallpaper, is none."""
-    found = {}
-    for line in text.splitlines():
-        pid, _, path = line.strip().partition(" ")
-        m = WALLPAPER.search(path)
-        if m and pid.isdigit():
-            found[int(pid)] = m.group(1)
-    return found
+def wallpapers(looked):
+    """The wallpaper programs that draw for others than the home screen, by process, from `programs`."""
+    return {pid: name for pid, (name, _) in looked.items() if WALLPAPER.search(name)}
 
 
 def last(path):
     parent, done = os.getppid(), set()
     with open(path, "a") as f:
         while os.getppid() == parent:
-            now = wallpapers(out("ps", "-Axo", "pid=,comm="))
+            looked = programs(out(*LOOK))
+            now = wallpapers(looked)
             for pid, name in now.items():
                 if pid not in done:
                     how = [subprocess.run(c, capture_output=True).returncode for c in (["taskpolicy", "-b", "-p", str(pid)], ["renice", "20", "-p", str(pid)])]
                     f.write("%s %s %s\n" % (time.strftime("%H:%M:%S"), name, "last" if how == [0, 0] else "gone or refused %s" % how))
                     f.flush()
-            done = set(now)
+            done = set(now) if looked else done
             time.sleep(1)
 
 

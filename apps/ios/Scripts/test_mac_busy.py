@@ -17,19 +17,14 @@ class MacBusy(unittest.TestCase):
         self.assertEqual([busy.seconds(t) for t in ("0:01.50", "12:03.00", "1:02:03.00", "2-00:00:01.00")], [1.5, 723, 3723, 172801])
 
     def test_a_program_counts_with_what_it_took_since_the_look_before(self):
-        before = busy.programs("  10   0:05.00 /usr/libexec/mds stores\n  11   0:01.00 /A/MOSS\n")
-        now = busy.programs("  10   0:09.00 /usr/libexec/mds stores\n  11   0:01.00 /A/MOSS\n  12   0:02.00 /A/MOSS\n")
+        before = busy.programs("  10   0:05.00 mds stores\n  11   0:01.00 MOSS\n")
+        now = busy.programs("  10   0:09.00 mds stores\n  11   0:01.00 MOSS\n  12   0:02.00 MOSS\n")
         self.assertEqual(busy.took(before, now), {"mds stores": 4.0, "MOSS": 2.0})
 
     def test_the_wallpaper_programs_are_known_and_the_home_screens_own_are_not_among_them(self):
-        root = "/x/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot"
-        self.assertEqual(busy.wallpapers("\n".join([
-            "  71 %s/Applications/EmojiPoster.app/Extensions/EmojiPosterExtension.appex/EmojiPosterExtension" % root,
-            "  72 %s/System/Library/ExtensionKit/Extensions/PhotosPosterProvider.appex/PhotosPosterProvider" % root,
-            "  73 %s/System/Library/CoreServices/PosterBoard.app/PosterBoard" % root,
-            "  74 %s/System/Library/CoreServices/SpringBoard.app/SpringBoard" % root,
-            "  75 %s/Applications/MobileCal.app/PlugIns/CalendarWidgetExtension.appex/CalendarWidgetExtension" % root,
-        ])), {71: "EmojiPosterExtension", 72: "PhotosPosterProvider"})
+        names = ["EmojiPosterExten", "PhotosPosterProv", "AegirPoster", "AmbientPhotoFram", "PosterBoard", "MercuryPosterExt", "SpringBoard", "CalendarWidgetEx"]
+        looked = busy.programs("\n".join("  %d   0:01.00 %s" % (70 + i, n) for i, n in enumerate(names)))
+        self.assertEqual(sorted(busy.wallpapers(looked).values()), ["AegirPoster", "AmbientPhotoFram", "EmojiPosterExten", "PhotosPosterProv"])
 
     def test_the_tests_that_failed_or_have_no_result_are_found_with_their_times(self):
         log = "\n".join([
