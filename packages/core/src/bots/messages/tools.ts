@@ -45,8 +45,8 @@ export interface PersonMessages {
 export interface MessageToolsDeps {
   messages: PersonMessages;
   session: string;
-  /** The connector whose page a call of this conversation's was drawn from; undefined where nothing is (`McpAppsService.serverOf`). */
-  page?(callId: string): string | undefined;
+  /** The page a call of this conversation's drew goes with a message: its connector's name; undefined where there is none (`McpAppsService.sent`). */
+  page?(callId: string): Promise<string | undefined>;
   /** Which message one answers: the one named, else the person's when they wrote it in a thread of replies. */
   answers(given: string | undefined): string | undefined;
   /** What the plugins' `message.out` hooks make of the text. */
@@ -124,16 +124,18 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       const title = said(i["files_title"])?.slice(0, 500) ?? given.title;
       const asked = said(i["reply_to"]), replyTo = d.answers(asked);
       const pageId = said(i["page"]);
-      const from = pageId === undefined ? undefined : d.page?.(pageId);
+      const from = pageId === undefined ? undefined : await d.page?.(pageId);
       if (pageId !== undefined && from === undefined) return wrong(`page is a tool call's id that drew the person a page there: ${pageId} isn't one of yours (it may be gone, or belong to another conversation).`);
       const page = from === undefined ? undefined : { callId: pageId!, from };
       const text = given.text.trim() === "" ? "" : await d.out(given.text).catch(() => given.text);
-      if (text.trim() === "" && files.length === 0 && page === undefined) return wrong("Not sent: a message needs text, files, or a page.");
+      if (text.trim() === "" && files.length === 0 && page === undefined) return wrong("Not sent: a message needs text or files.");
+      // Its words are what stands where the page can't show: an older MOSS, no network, a connector that is gone.
+      if (text.trim() === "" && page !== undefined) return wrong("Not sent: a page needs a line of text with it, for where it can't be shown.");
       const before = messages.latest(session);
       await d.ready();
       const lines: string[] = [];
       let id: string | undefined, noSuch = asked !== undefined && asked.toLowerCase() !== BESIDE && replyTo === undefined;
-      if (text.trim() !== "" || page !== undefined) {
+      if (text.trim() !== "") {
         const r = await messages.say(session, { text, ...(replyTo === undefined ? {} : { replyTo }), ...(page === undefined ? {} : { page }) });
         if ("why" in r) return wrong(`Not sent: ${r.why}.`);
         id = r.message.id;

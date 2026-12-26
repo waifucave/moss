@@ -304,12 +304,13 @@ import { machineName } from "./platform/machine-name";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
 import { SessionMessaging } from "./agent/session-messaging";
-import { McpAppsService } from "./mcp-apps/service";
+import { McpAppsService, type AppSite } from "./mcp-apps/service";
 import { pageResult, type PageResult } from "./mcp-apps/bridge";
 import { KeptPages, secretParts } from "./mcp-apps/kept";
 import type { UiResourceContent } from "./mcp-apps/resource";
 import { loggedCall } from "./agents/page-again";
 import { mcpAppMethods } from "./mcp-apps/methods";
+import { botCall, type PageCall } from "./mcp-apps/again";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { AllowanceWait, withAllowanceWait } from "./allowance-wait";
 import { compactionPolicyFor } from "./sessions/compaction";
@@ -2961,6 +2962,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   // MCP Apps (spec §5.5, `mcp-apps/`): the pages of tool results and the bridge their frames talk through. A page's
   // `ui/message` reaches its session as outside content, through the same door another session's message does.
+  const botPagesAgain = new Map<string, (callId: string, call: PageCall) => Promise<AppSite | undefined>>();
   const mcpApps = new McpAppsService({
     version: CORE_VERSION,
     deliver: async (sid, m) => {
@@ -2971,15 +2973,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     log: (line) => console.error(`mcp-apps: ${line}`),
     kept: new KeptPages({
       home: mossHome,
-      may: (sid) => { const v = daemonParts?.bots?.host.get(sid); return v?.kind === "coding" && v.private !== true; },
+      may: (sid) => { const v = daemonParts?.bots?.host.get(sid); return (v?.kind === "coding" || v?.kind === "bot") && v.private !== true; },
       secrets: async (plugin) => {
         const items = (await Promise.all([...new Set([plugin, topPluginIdOf(plugin)])].map((pluginId) => contractSecrets.list({ kind: "plugin", pluginId })))).flat();
         return (await Promise.all(items.map((m) => contractSecrets.get(m.ref)))).flatMap((v) => (v === null ? [] : secretParts(v.value.reveal())));
       },
       log: (line) => console.error(`mcp-apps: ${line}`),
     }),
-    // A page of a coding session's tool, made again after a start of MOSS (a bot's conversation shows its result's text).
+    // A page of a tool of a coding session's or a bot's, made again after a start of MOSS.
     again: async (sid, callId, kept) => {
+      const host = daemonParts?.bots?.host;
+      if (host?.get(sid)?.kind === "bot") {
+        const call = kept === undefined ? await botCall({ length: () => host.length(sid), read: (from, to) => host.history(sid, { afterSeq: from - 1, limit: to - from }) }, callId) : { ...kept, result: kept.result as PageResult };
+        return call === undefined ? undefined : botPagesAgain.get(sid)?.(callId, call);
+      }
       const reach = agentReach, facts = daemonParts?.agents?.manager.pageFacts(sid);
       if (reach === undefined || facts === undefined) return undefined;
       if (kept !== undefined) return agentPageAgain(reach, facts, { ...kept, result: kept.result as PageResult });
@@ -7072,7 +7079,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         })),
         mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: judgedLevel, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: async (signal, ctx) => (await mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal)).filter((p) => partsServe(registry, p.id, { kind: ctx.kind, bot: ctx.botId })).map((p) => p.name), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
           ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
-        mcpApps,
+        mcpApps, pagesAgain: botPagesAgain,
         // A's file fence over this computer's ONE MossFence (the parts', with the parts' user home), never a second one.
         // The user's secret places (`SECRET_READ_PLACES`) too: never read, and skipped by a search from above.
         fileFence: botFileFence(fence, mossHome, hostOs(), opts.parts?.userHome ?? homedir()),

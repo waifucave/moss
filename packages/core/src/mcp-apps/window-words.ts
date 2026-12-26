@@ -12,13 +12,21 @@ import type { TurnInput } from "../contracts/session-host";
 const KEPT = 2_000;
 
 export class WindowWords {
-  readonly #ids = new Set<string>();
+  /** By message: whether it was a window of MOSS Code, or another place that shows pages (MOSS's window, a phone). */
+  readonly #ids = new Map<string, "window" | "pages">();
 
-  /** The message `clientMessageId` came from a window of MOSS Code. */
-  heard(clientMessageId: string): void {
+  /** The message `clientMessageId` came from a place that can show a page. */
+  heard(clientMessageId: string, where: "window" | "pages" = "window"): void {
     this.#ids.delete(clientMessageId);
-    this.#ids.add(clientMessageId);
-    while (this.#ids.size > KEPT) this.#ids.delete(this.#ids.values().next().value!);
+    this.#ids.set(clientMessageId, where);
+    while (this.#ids.size > KEPT) this.#ids.delete(this.#ids.keys().next().value!);
+  }
+
+  /** How it says so to another environment. One that is older knows MOSS Code's window alone, and would hand a phone a page the phone can't open there:
+   *  it reads past `pages`, and the work is done as it always was. */
+  carried(clientMessageId: string): { window?: true; pages?: true } {
+    const where = this.#ids.get(clientMessageId);
+    return where === undefined ? {} : where === "window" ? { window: true } : { pages: true };
   }
 
   has(clientMessageId: string): boolean { return this.#ids.has(clientMessageId); }

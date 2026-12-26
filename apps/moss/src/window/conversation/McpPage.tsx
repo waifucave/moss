@@ -23,7 +23,7 @@ function useDark(): boolean {
 /** What a page is told of the place it is in (the extension's `hostContext`): the theme, one way to be shown, and the most height it gets. */
 const hostContext = (dark: boolean, maxHeight: number) => ({ theme: dark ? "dark" : "light", displayMode: "inline", availableDisplayModes: ["inline"], containerDimensions: { maxHeight } });
 
-export function McpPage({ bot, callId, from }: { bot: string; callId: string; from: string }) {
+export function McpPage({ bot, callId, from, message }: { bot: string; callId: string; from: string; /** The message it came with. */ message: string }) {
   const dark = useDark();
   const frame = useRef<HTMLIFrameElement>(null);
   const [doc, setDoc] = useState<{ src: string; maxHeight: number } | "gone">();
@@ -72,12 +72,25 @@ export function McpPage({ bot, callId, from }: { bot: string; callId: string; fr
     try { frame.current?.contentWindow?.postMessage({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: hostContext(dark, doc.maxHeight) }, "*"); } catch { /* the frame went */ }
   }, [dark, doc]);
 
-  if (doc === "gone") return <div className="mcp-page mcp-page--gone">{from}’s page can’t be shown here any more.</div>;
+  if (doc === "gone") return <GonePage bot={bot} from={from} message={message} />;
   return (
-    <div className="mcp-page" style={{ height: Math.max(MIN_HEIGHT, height) }}>
-      {doc === undefined
-        ? <div className="mcp-page__wait" aria-hidden="true" />
-        : <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" title={from} src={doc.src} />}
+    <figure className="mcp-page">
+      <div className="mcp-page__place" style={{ height }}>
+        {doc !== undefined && <iframe ref={frame} className="mcp-page__frame" sandbox="allow-scripts" title={`Page from ${from}`} src={doc.src} />}
+      </div>
+      <figcaption className="mcp-page__from">{from}</figcaption>
+    </figure>
+  );
+}
+
+/** Its connector is gone, or nothing is left to draw it from: the message's words stand, and the bot can be asked for it again. */
+function GonePage({ bot, from, message }: { bot: string; from: string; message: string }) {
+  const [asked, setAsked] = useState(false);
+  const ask = () => { setAsked(true); void bridge().send(bot, "Show me that page again.", [], [], undefined, message).then((r) => { if (!r.ok) setAsked(false); }, () => setAsked(false)); };
+  return (
+    <div className="mcp-page mcp-page--gone" data-gone>
+      <span>{`The page from ${from} can’t be shown now.`}</span>
+      {!asked && <button type="button" onClick={ask}>Ask for it again</button>}
     </div>
   );
 }

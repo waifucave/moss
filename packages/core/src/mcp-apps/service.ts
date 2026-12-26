@@ -112,10 +112,20 @@ export class McpAppsService {
     return { resourceUri: site.resourceUri };
   }
 
-  /** The connector whose page a call of this session's was drawn from, for the person to know whose it is (a message's `page`, its `from`):
-   *  undefined where nothing is bound under it (it isn't this session's, or it is no such call). */
-  serverOf(sessionId: string, callId: string): string | undefined {
-    return this.#sessions.get(sessionId)?.get(callId)?.site.server;
+  /** A bot sends the page of `callId` with a message: whose it is, or undefined where this session has no such page. It is kept from now on, not only once
+   *  somebody saw it: MOSS may start again before they do. */
+  async sent(sessionId: string, callId: string): Promise<string | undefined> {
+    const b = await this.#binding(sessionId, callId).catch(() => undefined);
+    if (b !== undefined) await this.#keep(sessionId, callId, b);
+    return b?.site.server;
+  }
+
+  /** What can't be kept of it (a private chat, a secret in it, too much) is said to the page and to nobody else. */
+  #keep(sessionId: string, callId: string, b: Binding): Promise<boolean> {
+    return b.kept ??= this.#write(sessionId, callId, b).then(() => true, (err: unknown) => {
+      if (this.deps.kept?.may(sessionId) === true) this.deps.log?.(`a page of ${b.site.pluginId} isn't kept (${err instanceof McpAppRefusal ? err.code : "error"})`);
+      return false;
+    });
   }
 
   /** The session ended: its pages' calls stop. */
@@ -192,12 +202,8 @@ export class McpAppsService {
     // ONE BRIDGE PER BINDING, for the binding's life: a second open (an ordinary event here: a far frame sleeps and wakes, the
     // conversation re-mounts, the shell reloads) attaches another view to it, so a call waiting for its card is never cut off.
     // Only the binding's end (`detach`, `bind` of the same call again, the cap) closes it.
-    // Shown now, so kept from now on; what can't be kept of it (a private chat, a secret in it, too much) is said to the page and to nobody else.
-    b.kept ??= this.#write(sessionId, callId, b).then(() => true, (err: unknown) => {
-      if (this.deps.kept?.may(sessionId) === true) this.deps.log?.(`a page of ${site.pluginId} isn't kept (${err instanceof McpAppRefusal ? err.code : "error"})`);
-      return false;
-    });
-    const kept = await b.kept;
+    // Shown now, so kept from now on.
+    const kept = await this.#keep(sessionId, callId, b);
     b.bridge ??= new AppBridge(this.#hostFor(sessionId, callId, b, tool, kept));
     b.opens++;
     return { csp: uiCspHeader(page.csp), html: page.html, ...(page.prefersBorder !== undefined ? { prefersBorder: page.prefersBorder } : {}), ...(page.modes === undefined ? {} : { modes: page.modes }), maxHeight: MCP_APP_HEIGHT_MAX };

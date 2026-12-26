@@ -76,7 +76,7 @@ export interface AgentMethodsOptions {
 }
 
 /** `from`: another of the person's environments carried it here. `by`, `named`: what the engine starts for an agent (`MethodContext`). */
-export type AgentMethod = (params: unknown, ctx: Pick<MethodContext, "caller" | "from" | "by" | "named" | "once" | "window">) => Promise<unknown>;
+export type AgentMethod = (params: unknown, ctx: Pick<MethodContext, "caller" | "from" | "by" | "named" | "once" | "window" | "pages">) => Promise<unknown>;
 
 /** How long a phone's `agent.backends` and `agent.options` answers are reused: each looks at programs on this computer (a
  *  version line, a model list command), and a phone's sheet may ask on every open. */
@@ -190,7 +190,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
   /** The id of the message a session begins with; one written in a window, or a phone, that can show a tool's page is known by it. */
   const firstWords = (ctx: { once?: string | undefined; window?: true | undefined; pages?: true | undefined }): string => {
     const id = ctx.once ?? randomUUID();
-    if (ctx.window === true || ctx.pages === true) windowWords.heard(id);
+    if (ctx.window === true || ctx.pages === true) windowWords.heard(id, ctx.window === true ? "window" : "pages");
     return id;
   };
   /** The person's first message to a session just begun on `computer`, which keeps it. `by`: another session's agent began it, so these aren't their words. */

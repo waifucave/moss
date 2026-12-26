@@ -820,7 +820,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   onMessage: "none",
   onConversationReset: "none",
   send: "none",
-  replyThread: "none",
+  replyThread: "none", pageOpen: "none", pageClose: "none", pageRequest: "none",
   pickAttachments: "none",
   dropAttachments: "none",
   releaseAttachments: "none",

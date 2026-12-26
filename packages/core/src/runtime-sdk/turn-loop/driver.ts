@@ -65,6 +65,7 @@ import { botChatCacheLife } from "../../sessions/cache-life";
 import { createProjector, type Projector } from "../../projector";
 import { ToolDisplays } from "../tool-display";
 import { ToolApps, type AppSite, type McpAppsService } from "../../mcp-apps/service";
+import type { PageCall } from "../../mcp-apps/again";
 import type { UiResourceContent } from "../../mcp-apps/resource";
 import { windowWords } from "../../mcp-apps/window-words";
 import { clearQueuedInput, hostInputFoldedCount } from "../fold";
@@ -391,6 +392,8 @@ export interface BotDriverDeps {
   kept?(ctx: BotSessionContext): string | undefined;
   /** The bots' own conversations open here, by session: what a run that begins as a copy of one asks (`BotSessionContext.copyOf`). `botDriverFactory` keeps it. */
   chats?: Map<string, { copyBase(): Promise<CopiedChat | undefined>; copyOver(): void }>;
+  /** The doors of a page a bot's tool drew before MOSS started again (`McpAppsDeps.again`), by session: its session's own, as for a page drawn now. `botDriverFactory` keeps it. */
+  pagesAgain?: Map<string, (callId: string, call: PageCall) => Promise<AppSite | undefined>>;
   /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
   replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
   /** `get_file` for a session (`sessions/get-file-tool.ts`). */
@@ -1125,7 +1128,10 @@ export class BotSessionDriver implements SessionDriver {
     this.#ctx = ctx;
     this.#d = deps;
     this.#restClock = deps.rest?.clock ?? new SystemClock();
-    if (ctx.kind === "bot" && deps.small === undefined) deps.chats?.set(ctx.sessionId, this);
+    if (ctx.kind === "bot" && deps.small === undefined) {
+      deps.chats?.set(ctx.sessionId, this);
+      deps.pagesAgain?.set(ctx.sessionId, (callId, call) => this.#pageAgain(callId, call));
+    }
     this.#fileFence = deps.fileFence?.(ctx);
     this.#stoppedWrites = deps.stoppedWrites?.(ctx, () => this.#origin);
     const shell = deps.tree === undefined ? undefined : (deps.tree.shell ?? shellModeOf(ctx.shellMode));
@@ -2778,14 +2784,36 @@ export class BotSessionDriver implements SessionDriver {
     return judge === undefined ? undefined : mintHereJudge(command, judge(ctx, origin, signal));
   }
 
+  /** The doors of a page drawn before MOSS started again. Undefined: the tool names no such page here any more, or its connector is gone. */
+  async #pageAgain(callId: string, call: PageCall): Promise<AppSite | undefined> {
+    // Its connector may still be starting, as MOSS is.
+    await this.#d.mcp?.settled?.(AbortSignal.timeout(8_000), this.#ctx).catch(() => undefined);
+    const server = this.#mcpServers().find((s) => s.server === call.server), tool = server?.tools.find((t) => t.name === call.tool);
+    if (server === undefined || tool?.ui?.resourceUri !== call.resourceUri) return undefined;
+    return this.#siteOf(this.#ctx, () => this.#origin ?? "user", server, call.resourceUri, call);
+  }
+
   /** MCP Apps: for one plugin server of this session, what happens when a call of its succeeds: a tool that names a page is
    *  bound (the site: this server's doors only, a page's call asking this session's own gate, hooks and approval). */
   #appsFor(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, server: BotMcpServer, apps: ToolApps): { put: (callId: string, call: { tool: string; input: Record<string, unknown>; result: { content: unknown[]; isError?: boolean } }) => string | undefined; drop: (callId: string) => void } | undefined {
     const svc = this.#d.mcpApps;
-    const ui = this.#d.mcp?.ui;
-    const runner = this.#d.mcp?.runner;
-    if (svc === undefined || ui === undefined || runner === undefined) return undefined;
-    // The driver's own pieces: a page's call goes through the very functions a model's call does (`page-calls.ts`).
+    if (svc === undefined) return undefined;
+    return {
+      drop: (callId) => apps.drop(callId),
+      put: (callId, call) => {
+        const resourceUri = server.tools.find((t) => t.name === call.tool)?.ui?.resourceUri, site = resourceUri === undefined ? undefined : this.#siteOf(ctx, origin, server, resourceUri, call);
+        if (site === undefined) return undefined;
+        apps.put(callId, svc.bind(ctx.sessionId, callId, site));
+        // The model knows no call's id by itself: said here, or it could never name the page.
+        return this.#ownThread ? pageLine(callId) : undefined;
+      },
+    };
+  }
+
+  /** The doors of one page: this server's tools and pages alone, and for its own calls the very functions a model's call goes through (`page-calls.ts`). */
+  #siteOf(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, server: BotMcpServer, resourceUri: string, call: Pick<PageCall, "tool" | "input" | "result">): AppSite | undefined {
+    const ui = this.#d.mcp?.ui, runner = this.#d.mcp?.runner;
+    if (ui === undefined || runner === undefined) return undefined;
     const doors: PageCallDoors = {
       preTool: (raw, id, signal) => this.#preTool(raw, id, signal),
       postTool: (raw, id, signal) => this.#postTool(raw, id, signal),
@@ -2793,20 +2821,10 @@ export class BotSessionDriver implements SessionDriver {
       here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
     };
     return {
-      drop: (callId) => apps.drop(callId),
-      put: (callId, call) => {
-        const resourceUri = server.tools.find((t) => t.name === call.tool)?.ui?.resourceUri;
-        if (resourceUri === undefined) return undefined;
-        const site: AppSite = {
-          pluginId: server.plugin, server: server.server, tool: call.tool, resourceUri, input: call.input, result: call.result, hears: true,
-          listTools: async () => ui.tools(server.server, call.tool).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
-          readResource: (uri) => ui.read(server.server, call.tool, uri, ctx.caller),
-          ...botPageCalls({ ctx, server, runner, doors, ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }) }),
-        };
-        apps.put(callId, svc.bind(ctx.sessionId, callId, site));
-        // The model knows no call's id by itself: said here, or it could never name the page.
-        return this.#ownThread ? pageLine(callId) : undefined;
-      },
+      pluginId: server.plugin, server: server.server, tool: call.tool, resourceUri, input: call.input, result: call.result, hears: true,
+      listTools: async () => ui.tools(server.server, call.tool).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
+      readResource: (uri) => ui.read(server.server, call.tool, uri, ctx.caller),
+      ...botPageCalls({ ctx, server, runner, doors, ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }) }),
     };
   }
 
@@ -2936,7 +2954,7 @@ export class BotSessionDriver implements SessionDriver {
     const messages = this.#d.messages!, session = this.#ctx.copyOf ?? this.#ctx.sessionId;
     return messageTools({
       messages, session,
-      page: (callId) => this.#d.mcpApps?.serverOf(session, callId),
+      page: async (callId) => this.#d.mcpApps?.sent(session, callId),
       answers: (given) => this.#answers(given),
       out: (text) => this.#hooks.messageOut(this.#hookSession, text),
       ready: () => this.#recordChain.catch(() => {}),
@@ -3910,7 +3928,7 @@ export class BotSessionDriver implements SessionDriver {
 
 /** Lane D's `DriverFactory` for bots and side threads. */
 export function botDriverFactory(deps: BotDriverDeps): (ctx: BotSessionContext) => BotSessionDriver {
-  const kept: BotDriverDeps = { ...deps, chats: deps.chats ?? new Map() };
+  const kept: BotDriverDeps = { ...deps, chats: deps.chats ?? new Map(), pagesAgain: deps.pagesAgain ?? new Map() };
   return (ctx) => new BotSessionDriver(ctx, kept);
 }
 
