@@ -123,7 +123,7 @@ fun NeedsYouTag() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).background(c.waiting, CircleShape))
         Spacer(Modifier.width(4.dp))
-        Text("Needs you", style = MossType.line, fontWeight = FontWeight.Medium, color = c.waiting, maxLines = 1)
+        Text("Needs you", style = MossType.line, fontWeight = FontWeight.Medium, color = c.waitingText, maxLines = 1)
     }
 }
 
