@@ -209,6 +209,8 @@ export async function run(ctx: Day): Promise<void> {
       ({ cdp, rpc } = await ctx.again.openApp());
       await findWindow();
       seam("WINDOW_SIZE_FILE", "1512x949 ");
+      // The size file is read asynchronously. Locate the next control after the window has reached its requested size.
+      await until("restored window size", async () => page<boolean>("innerWidth === 1512 && innerHeight === 949"));
       if (!quit) throw new Error("Quit did not finish in 20s");
     } else {
       const connections = () => [join(ctx.home, "logs", "app.log"), join(ctx.logs, "app.log")].map((p) => existsSync(p) ? readFileSync(p, "utf8") : "").join("").split("pair: connected").length;
@@ -540,7 +542,11 @@ export async function run(ctx: Day): Promise<void> {
       await before("helper", session); await see(".cl-conv-user", "Ask a helper");
       await until("end of turn", async () => !(await shown(stop)), 60_000); await ask(again); await done("Ready for picking.");
     });
-    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<title>Pear calendar</title>September", { headers: { "content-type": "text/html" } }) });
+    let loads = 0;
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (req) => {
+      if (new URL(req.url).pathname === "/") loads++;
+      return new Response("<title>Pear calendar</title>September", { headers: { "content-type": "text/html" } });
+    } });
     try {
       await row("panels", "Restart the " + which + " with Files, Changes, Terminal and a local page open", "The tabs and browser title return, with the disk change intact", async () => {
         const session = await prepare(); await panel("files"); await press(".cl-files__row", "crates.txt"); await see(".cl-files__viewer", "twelve");
@@ -552,7 +558,11 @@ export async function run(ctx: Day): Promise<void> {
         await until("restored browser page or address", async () => await shown("[data-panel-tab]", "Pear calendar") || await shown(resumePage, "Show the live page here"));
         if (await shown(resumePage, "Show the live page here")) {
           await holds(".cl-browser__address", `http://127.0.0.1:${server.port}/`);
+          const beforeLoad = loads;
+          await page("document.querySelector('.cl-browser__retry').addEventListener('click', () => { window.resumePressed = true; }, { once: true })");
           await press(resumePage, "Show the live page here");
+          console.log("The restored page received the press: " + await page<boolean>("window.resumePressed === true"));
+          await until("request for the saved address", async () => loads > beforeLoad);
         }
         await see("[data-panel-tab]", "Pear calendar");
         for (const name of ["Files", "Changes", "Terminal", "Browser"]) await see(`[data-panel-type="${name}"]`);

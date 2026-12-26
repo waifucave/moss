@@ -21,9 +21,9 @@ export async function remoteOutput({ cdp, until, press, check, rests, approve, i
   const link = ".cl-conv-tools__live";
   const page = async <T>(js: string) => await cdp.evaluate(doc, js) as T;
   const shot = async (name: string) => {
-    const root = (await cdp.documents()).find((d) => d.url === "moss-core://app/");
+    const root = cdp.mainPage();
     if (!root) throw new Error("Missing window");
-    const { data } = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 85 }, root.session);
+    const { data } = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 85 }, root);
     console.log(`@@OUTPUT ${name}`);
     for (const line of data.match(/.{1,3000}/g) ?? []) console.log("@@D " + line);
     console.log("@@ENDOUTPUT " + name);
