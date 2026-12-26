@@ -189,6 +189,31 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(identified("session-title"))
     }
 
+    /// A new session goes on from an answer: from the menu, the mark under it, or an earlier one held; where it works is asked.
+    func testBranch() throws {
+        try launch("session", session: "c2", scenario: "branches")
+        try capture("branch-answer", when: app.buttons["branch-answer"])
+        app.buttons["session-more"].tap()
+        try capture("branch-menu", when: item("Branch off"))
+        item("Branch off").tap()
+        try capture("branch-where", when: app.buttons["branch-worktree"])
+        app.buttons["branch-worktree"].tap()
+        try ready(item("Move the settings page to the new form (branch)"))
+        // In the list it stands under the session it goes on from.
+        identified("sidebar-open").tap()
+        try capture("branch-made", when: identified("list-row"))
+        try launch("session", session: "c2", scenario: "branches")
+        let earlier = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Starting with profile'")).firstMatch
+        try ready(earlier)
+        earlier.press(forDuration: 1)
+        try capture("branch-held", when: app.buttons["Go on from here in a new session"].firstMatch)
+        try launch("session", session: "c4", scenario: "branches")
+        app.buttons["session-more"].tap()
+        try ready(item("Branch off"))
+        item("Branch off").tap()
+        try capture("branch-refused", when: app.descendants(matching: .any)["branch-refused"].firstMatch)
+    }
+
     /// A session is put under another one from its menu, and stands there in the list.
     func testNest() throws {
         try launch("session", session: "c3", scenario: "nested")

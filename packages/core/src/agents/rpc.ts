@@ -317,11 +317,10 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     ...Object.fromEntries([SESSIONS_METHODS.sessionSideChat, SESSIONS_METHODS.sessionBranch].map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
       const { id } = parse(spec, raw);
       if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the person does this");
-      // Both start an agent, so a phone's is held to what `agent.start` holds it to. Of the two ways to branch it has one: a chat's message
-      // written anew.
+      // Both start an agent, so a phone's is held to what `agent.start` holds it to.
       if (isPhoneCaller(ctx.caller)) {
-        requirePairedPhone(ctx.caller, o.phoneMayStart, spec === SESSIONS_METHODS.sessionSideChat ? "begin a side chat" : "write a message anew");
-        if (spec === SESSIONS_METHODS.sessionBranch && parse(SESSIONS_METHODS.sessionBranch, raw).instead === undefined) throw new ContractError("refused", "A new session from an answer is made at one of your computers.");
+        requirePairedPhone(ctx.caller, o.phoneMayStart, spec === SESSIONS_METHODS.sessionSideChat ? "begin a side chat"
+          : parse(SESSIONS_METHODS.sessionBranch, raw).instead === undefined ? "go on in a new session" : "write a message anew");
       }
       const at = o.besides?.();
       if (at === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment.");

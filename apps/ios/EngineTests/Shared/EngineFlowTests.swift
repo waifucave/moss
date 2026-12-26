@@ -150,6 +150,32 @@ class EngineFlowTests: XCTestCase {
         XCTAssertTrue(first.contains("Second question") && !first.contains("Second question, said better"), "the chat it was written anew from stays as it was")
         print("IW anew: a version up to the message, answered; the first one stays")
 
+        // A new session goes on from the first answer: it ends with it. What the agent can do is that environment's to say.
+        let agent = try await client.backends(on: "Studio").first { $0.id == "moss-code" }
+        XCTAssertEqual(agent?.branches, .answer)
+        let answer = try XCTUnwrap(conversation.first { $0.role == .agent })
+        let onward = try await client.act(session: id, .branch(XCTUnwrap(EarlierShown.seq(ofMessage: answer.id)), .folder))
+        let branch = try XCTUnwrap(onward)
+        try await eventually("the new session in the list") { await row(branch)?.branchOf == id }
+        let kept = await said(branch)
+        XCTAssertEqual(kept.map(\.text), ["First question", answer.text])
+        // The same from an answer as it is heard, not read from the log: its place is the one the mark under it names.
+        let found = await row(branch)
+        let open = ConversationModel(source: .session(try XCTUnwrap(found)), client: client)
+        open.start()
+        try await eventually("the new session loaded") { open.offers != nil }
+        open.draft = "On from there"
+        let went = await open.send()
+        XCTAssertTrue(went)
+        try await eventually("its answer, live", seconds: 60) { !open.isRunning && open.messages.filter { $0.role == .agent }.count == 2 }
+        let heard = try XCTUnwrap(open.messages.last { $0.role == .agent })
+        try await eventually("at rest", seconds: 60) { await row(branch)?.status == .idle }
+        let onceMore = try await client.act(session: branch, .branch(XCTUnwrap(EarlierShown.seq(ofMessage: heard.id)), .folder))
+        open.stopListening()
+        let third = await said(try XCTUnwrap(onceMore))
+        XCTAssertEqual(third.map(\.text), ["First question", answer.text, "On from there", heard.text])
+        print("IW branch: a new session from an earlier answer, answered, and one from an answer heard live")
+
         _ = try await harness.run("laptop")
         try await eventually("Laptop among the environments", seconds: 60) { (try? await client.environmentStates())?.contains { $0.name == "Laptop" && $0.state == "online" } == true }
         try await eventually("Laptop's agents", seconds: 60) { (try? await client.backends(on: "Laptop"))?.contains { $0.id == "moss-code" } == true }
@@ -179,6 +205,9 @@ class EngineFlowTests: XCTestCase {
         let moved = await said(version).map(\.text)
         XCTAssertTrue(moved.contains("First question") && moved.contains("Second question, said better"), "\(moved)")
         try await say("And on Laptop", in: version)
+        let far2 = try await client.act(session: version, .branch(nil, .folder))
+        let onLaptop = try XCTUnwrap(far2)
+        try await eventually("the new session, made on Laptop", seconds: 60) { await row(onLaptop)?.computer == "Laptop" }
         print("IW move: the chat went to Laptop with what was said, and goes on there")
     }
 

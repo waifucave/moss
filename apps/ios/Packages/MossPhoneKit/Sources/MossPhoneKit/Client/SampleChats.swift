@@ -12,6 +12,7 @@ extension SampleData {
     static let chatVersions: [SessionRow] = {
         var anew = chat("chat1b", nil, 20)
         anew.version = ChatVersion(root: "chat1", from: "chat1", at: 6, files: true)
+        anew.branchOf = "chat1"
         var away = chat("chat2", nil, 400)
         away.computer = "Workstation"
         return [chats[0], away, anew]

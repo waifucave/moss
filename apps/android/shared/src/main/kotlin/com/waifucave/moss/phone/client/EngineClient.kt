@@ -106,7 +106,7 @@ interface EngineClient {
     suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList()) { throw MessageBoxNotOffered() }
     /** `session.offers`: what a coding session's message box can do now. Throws [MessageBoxNotOffered] on an older MOSS. */
     suspend fun messageBox(session: String): MessageBox = throw MessageBoxNotOffered()
-    /** `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`: the words taken back, or the side chat's id. */
+    /** `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`, `session.branch`: the words taken back, or the id of what was made. */
     suspend fun act(session: String, act: BoxAct): String? = throw MessageBoxNotOffered()
     /** `session.interrupt`: Stop. */
     suspend fun stop(session: String)

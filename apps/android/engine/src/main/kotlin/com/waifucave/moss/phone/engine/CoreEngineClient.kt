@@ -1335,11 +1335,17 @@ class CoreEngineClient(
         when (act) {
             // A conversation is made short in its own time, longer than a call waits: it goes on there.
             BoxAct.Compact -> try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null }
-            // A side chat or a version whose answer never came is looked for among the session's own: never begun twice.
-            BoxAct.SideChat, is BoxAct.Anew -> {
-                suspend fun beside() = sessions().filter { if (act == BoxAct.SideChat) it.sideOf == session else it.version?.from == session }.map { it.id }
+            // A side chat, a version or a new session whose answer never came is looked for among the session's own: never begun twice.
+            BoxAct.SideChat, is BoxAct.Anew, is BoxAct.Branch -> {
+                suspend fun beside() = sessions().filter { when (act) {
+                    BoxAct.SideChat -> it.sideOf == session
+                    is BoxAct.Anew -> it.version?.from == session
+                    else -> it.branchOf == session && it.version == null
+                } }.map { it.id }
                 val before = beside()
-                ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
+                try {
+                    ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
+                } catch (e: EngineRpcError) { throw if (act !is BoxAct.Branch || e.words.isBlank()) e else EnvironmentRefused(e.words) }
             }
             is BoxAct.Folder -> try { boxed { calls.act(session, act) } }
                 catch (_: MessageBoxNotOffered) { throw EnvironmentRefused("Update MOSS on your environment to change folders from here.") }

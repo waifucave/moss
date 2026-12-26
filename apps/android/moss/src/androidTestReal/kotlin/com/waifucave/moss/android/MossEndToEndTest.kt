@@ -124,6 +124,15 @@ class MossEndToEndTest {
         assertTrue("the chat it was written anew from stays as it was", "Second question" in first && "Second question, said better" !in first)
         Log.i(TAG, "a message was written anew in a version of its own")
 
+        // A new session goes on from the first answer: it ends with it. What the agent can do is that environment's to say.
+        assertEquals(BranchesFrom.answer, client.backends("Studio").first { it.id == "moss-code" }.branches)
+        val answer = said(id).first { it.role == MessageRole.agent }
+        val branch = client.act(id, BoxAct.Branch(EarlierShown.seqOfMessage(answer.id), BranchPlace.folder))!!
+        eventually("the new session in the list") { row(branch)?.branchOf == id }
+        assertEquals(listOf("First question", answer.text), said(branch).map { it.text })
+        say("On from there", branch)
+        Log.i(TAG, "a new session went on from an earlier answer")
+
         Runner.text("/laptop")
         eventually("Laptop among the environments") { client.codeDirectory().environments.any { it.name == "Laptop" && it.state == "online" } }
         eventually("Laptop's agents") { runCatching { client.backends("Laptop") }.getOrDefault(emptyList()).any { it.id == "moss-code" } }
@@ -139,6 +148,11 @@ class MossEndToEndTest {
         val moved = said(version).map { it.text }
         assertTrue("$moved", "First question" in moved && "Second question, said better" in moved)
         say("And on Laptop", version)
+        val onLaptop = client.act(version, BoxAct.Branch(null, BranchPlace.folder))!!
+        eventually("the new session, made on Laptop") { row(onLaptop)?.computer == "Laptop" }
+        // Put away: MOSS Code's test looks at the same engine's list next, and what stands above its session would push it out of sight.
+        for (made in listOf(branch, onLaptop)) client.organizeSession(made, SessionEdit.Archived(true))
+        eventually("both put away") { row(branch)?.archived == true && row(onLaptop)?.archived == true }
         Log.i(TAG, "the chat went to Laptop with what was said, and goes on there")
     }
 

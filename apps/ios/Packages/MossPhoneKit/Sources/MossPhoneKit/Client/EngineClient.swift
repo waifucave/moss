@@ -84,7 +84,7 @@ public protocol EngineClient: AnyObject, Sendable {
     func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
     /// `session.offers`: what a coding session's message box can do now. Throws `MessageBoxNotOffered` on an older MOSS.
     func messageBox(session: String) async throws -> MessageBox
-    /// `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`: the words taken back, or the side chat's id.
+    /// `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`, `session.branch`: the words taken back, or the id of what was made.
     @discardableResult
     func act(session: String, _ act: BoxAct) async throws -> String?
     /// `session.interrupt`: Stop.

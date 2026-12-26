@@ -88,6 +88,10 @@ These are open to a paired phone today and were not changed by the later doors:
   choose. Beginning one is a phone's too
   (`session.sideChat {id}`), held to what `agent.start` holds a phone to (the registry's record of it at the call); renaming and deleting one, and
   sending an answer on to the session, stay on the person's computers.
+- Go on from an answer in a new session, as the desktop does with "Branch off" (`session.branch {id, place, seq?}`): in the session's own folder or in a
+  worktree of its own, held to what `agent.start` holds a phone to, and made on the environment that keeps the session. What an agent can do is read from
+  `agent.backends` (`branches`: any finished answer, or the last one only; absent: it can't copy its conversation). The new session names the one it goes on
+  from (`branchOf`), and stands under it in the list. An engine from before this refuses it, and the app shows its words.
 - What a coding session's message box does on the desktop, by the same calls: read what its agent takes after a `/`, whether a message joins the
   running turn, and the person's own messages still waiting (`session.offers {id}`, which changes nothing); take one of those back
   (`session.takeBack {id, seq}`) or send it now (`session.sendWaiting {id, seq}`); and make the conversation short (`session.compact {id}`). Each is done

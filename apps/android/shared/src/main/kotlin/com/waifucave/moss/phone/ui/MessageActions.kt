@@ -62,6 +62,7 @@ internal fun QuoteStrip(text: String, edits: Boolean = false, close: (() -> Unit
 
 @Composable
 internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, /** A message of a chat the person can write anew. */ edit: (() -> Unit)? = null,
+    /** An answer a new session can go on from. */ branch: (() -> Unit)? = null,
     /** Its pieces are held one by one ([Held]): here is only the pull to the left. */ holds: Boolean = false, content: @Composable () -> Unit) {
     if (message.takenBack || message.question != null || message.role !in setOf(MessageRole.bot, MessageRole.user, MessageRole.agent) || message.text.isBlank() && message.files.isEmpty() || message.opened != null) {
         content()
@@ -76,7 +77,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
     fun copy() = copyMessage(context, plain, message.role == MessageRole.user)
     Box(Modifier.semantics {
             customActions = listOfNotNull(edit?.let { e -> CustomAccessibilityAction("Edit") { e(); true } }, CustomAccessibilityAction("Reply") { startReply(message); true },
-                CustomAccessibilityAction("Copy") { copy(); true })
+                CustomAccessibilityAction("Copy") { copy(); true }, branch?.let { b -> CustomAccessibilityAction(Branches.TITLE) { b(); true } })
         }
         .then(if (holds) Modifier else Modifier.pointerInput(message.id, message.text, "menu") {
             awaitEachGesture {
@@ -118,6 +119,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
             if (edit != null) DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; edit() })
             DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; startReply(message) })
             DropdownMenuItem(text = { Text("Copy") }, onClick = { menu = false; copy() })
+            if (branch != null) DropdownMenuItem(text = { Text(Branches.TITLE) }, onClick = { menu = false; branch() })
         }
     }
 }
