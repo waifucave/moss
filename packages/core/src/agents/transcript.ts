@@ -343,13 +343,18 @@ export class AgentTranscript {
       // A full disk loses transcript lines, never the agent; the session's own log still has its events.
       this.#broken = true;
     } finally {
-      if (process.platform !== "darwin" || closing >= CLOSES_IN_FLIGHT) closeSync(fd);
-      else {
-        closing++;
-        try {
-          close(fd, err => { closing--; if (err) this.#broken = true; });
-        } catch { closing--; closeSync(fd); }
-      }
+      this.#closeWritten(fd);
     }
+  }
+
+  #closeWritten(fd: number): void {
+    if (process.platform === "darwin" && closing < CLOSES_IN_FLIGHT) {
+      closing++;
+      try {
+        close(fd, err => { closing--; if (err) this.#broken = true; });
+        return;
+      } catch { closing--; }
+    }
+    closeSync(fd);
   }
 }
