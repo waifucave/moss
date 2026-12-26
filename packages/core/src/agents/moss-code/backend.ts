@@ -34,7 +34,7 @@ import { DATA_RETENTION_TEXT, isDataRetentionRefusal, type RetentionOffer } from
 import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
-import { fittedResult, RENEW_AT_TOKENS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "../../local-model/profile";
+import { fittedResult, RENEW_AT_TOKENS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt, smallShell } from "../../local-model/profile";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -921,7 +921,7 @@ export class MossCodeBackend implements AgentBackend {
     const shellTools = chat !== undefined ? undefined : deps.windowsShell?.({ sessionId: spec.shellSession, root: spec.root, sandbox: () => sessionSandbox!, ...(open ? { open: true } : {}), served: spec.served === true, ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
     const sendFile = chat === undefined || small ? undefined : deps.chatFiles?.({ sessionId: spec.shellSession, folder: chat.folder });
     const deleteFile = chat === undefined || small ? undefined : chatDeleteTool(chat);
-    const servedTools = [...(shellTools ?? []), ...(small ? [] : routing?.tools ?? []), ...(sendFile === undefined ? [] : [sendFile]), ...(deleteFile === undefined ? [] : [deleteFile])].filter((t) =>
+    const servedTools = [...(small ? smallShell(shellTools ?? []) : shellTools ?? []), ...(small ? [] : routing?.tools ?? []), ...(sendFile === undefined ? [] : [sendFile]), ...(deleteFile === undefined ? [] : [deleteFile])].filter((t) =>
       mayHave(spec.held, t.name, true) && (!spec.coordinating || ["Bash", "PowerShell", "exec_command", "write_stdin"].includes(t.name)));
     const nativeTools = (spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : [...(chat !== undefined ? chatTools(denyOs) : MOSS_CODE_TOOLS), ...(sendsAgents ? ["Agent"] : []), ...(workflows ? ["Workflow"] : [])]).filter((t) => mayHave(spec.held, t, true));
     const shellServer = servedTools.length === 0 ? undefined : coreToolsServer(() => servedTools);
