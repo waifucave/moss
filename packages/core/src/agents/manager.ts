@@ -97,7 +97,7 @@ import type { Told } from "../notify/core-updates";
 import { windowWords } from "../mcp-apps/window-words";
 import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, ASK_PERSON, bridgeInstructions, isBridgeOwnTool, worksAlone, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
-import { LateTasks, lateWords } from "./late-words";
+import { lateWords } from "./late-words";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
@@ -509,8 +509,6 @@ interface Entry extends ReadState, Waits {
   untold?: string[];
   /** Said to it in this turn already. */
   toldNow?: Set<string>;
-  /** Which of its background tasks the line over a turn of its own is about. */
-  late?: LateTasks;
   /** What was said of those beside each message (`#newsFor`). */
   news?: WeakMap<TurnInput, readonly string[]>;
   /** It was told that the person is there now. */
@@ -2006,10 +2004,7 @@ export class AgentManager {
       },
       // A raise of the session's own level that waited for the running turn takes effect as it ends.
       turnEnded: () => {
-        if (entry.bot === undefined) {
-          void this.points?.settle(id, entry.rootPath);
-          (entry.late ??= new LateTasks()).turnEnded(tasksHere());
-        }
+        if (entry.bot === undefined) void this.points?.settle(id, entry.rootPath);
         if (entry.heldBack === undefined) return;
         entry.heldBack = undefined;
         this.#followLevel(entry);
@@ -2091,7 +2086,7 @@ export class AgentManager {
           return;
         }
         // (In the person's own session they read this line; no agent there is asked to report to anyone.)
-        const words = entry.bot === undefined ? { label: LATE_RESULT_NOTE.label, text: lateWords((entry.late ??= new LateTasks()).take(tasksHere())) } : { text: LATE_RESULT_TEXT };
+        const words = entry.bot === undefined ? { label: LATE_RESULT_NOTE.label, text: lateWords(tasksHere(), (entry.session === undefined ? undefined : lateResultsOf(entry.session)?.lateTasks?.()) ?? []) } : { text: LATE_RESULT_TEXT };
         void this.#o.host.deliver(id, { from: "task", task: LATE_RESULT_TASK, status: "completed", ...words }).catch((err: unknown) => {
           this.#o.log?.(`agents: ${id}'s late answer waits for its next turn: ${err instanceof Error ? err.message : String(err)}`);
         });

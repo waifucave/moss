@@ -14,7 +14,7 @@ import { panelIconUrl } from "./own-bar";
 import { OwnGlyph } from "./OwnPanelToggles";
 import { versionsIn } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { turnRunning } from "@waifucave/moss-plugin-sdk/session-words";
-import { PanelOptions, type PanelOption } from "./PanelOptions";
+import { firstOf, PanelOptions, type PanelOption } from "./PanelOptions";
 import { onMac, panelOfKey, windowKeyOf, writtenKey, writtenWindowKey, type WindowKey } from "./panel-keys";
 import { PanelTabRow } from "./PanelTabRow";
 import { ProjectLead, ProjectTabMark, ProjectTools } from "./ProjectHeader";
@@ -1205,7 +1205,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (refocus.current) document.querySelector<HTMLElement>(".cl-window [data-panel-button]")?.focus();
     refocus.current = false;
   }, [model.shown]);
-  const row = <PanelTabRow model={model} float={float} look={lookOf} types={options} onList={() => setListSeen(true)} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))}
+  const row = <PanelTabRow model={model} float={float} look={lookOf} types={firstOf(options)} onList={() => setListSeen(true)} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))}
     {...(model.shown && T.frontTab(model)?.kind === "tasks" ? { onTools: setTools } : {})} full={panelFull} fullBlocked={conversationCard} onFull={() => setModel((m) => T.setFull(m))} onHide={pressPanel} />;
   const optionsPage = <PanelOptions options={options} onOpen={openFromPicker} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
 

@@ -74,6 +74,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   const bash = (command: string, description: string, more: object = {}): Call => ({ tool: "Bash", input: { command, description, ...more } });
   const read = (f: string): Call => ({ tool: "Read", input: { file_path: join(shop, f) } });
   const HELPERS = ["Count the books by the window", "Labels for the lower shelves", "A plan of the reading room", "Mend the map of the valley", "New lamps over the long table", "Read the letters from 1912", "Which atlases are out on loan", "A list of torn covers", "Chairs for the story hour", "Dust and damp in the cellar"];
+  const PRESSER = "Leaves for the herbarium";
   const LONG = [
     "**Most of the books are on their new shelves,** and the last two rooms go faster than the first. The atlases took the longest, since each of them had to be measured. Four were too tall for the old case, so I looked for a lower board: 31 of the 90 boards are free, all of them in the hall. If more tall ones turn up, they can lie flat in the drawers under the map.", "",
     "**What comes after that:**", "", "1. the newspapers", "2. the letters from the mill, which are in two boxes without a year: one smells of the cellar and has to dry, the other I have not opened so far", "3. A shelf for the children", "4. the bell at the door, last", "",
@@ -115,6 +116,14 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     ] },
     { phrase: "which of the atlases is the oldest?", rounds: [{ text: "The one with the green back: its last map is of 1871, and the harbour has no pier yet. The one beside it only looks older, because its cover is from another book.", pace: 0 }] },
     { phrase: "what do the herons eat in the cold months?", title: "Herons in the cold months", rounds: [{ text: "Mostly what still moves near the bank: small fish where the brook doesn’t freeze, and voles on the meadow. In a long frost they stand at the mill, where the water stays open.\n\nTwo of them stayed here last year.", pace: 0 }] },
+    { phrase: "let somebody press the leaves meanwhile", rounds: [{ calls: [{ tool: "Sessions", input: { do: "start", title: PRESSER, task: "PRESS THE LEAVES: sort the leaves by their trees, press them between two boards and write the names under them." } }], pace: 0 }, { text: "Somebody is at it now, at the small table.", pace: 0 }] },
+    { phrase: "PRESS THE LEAVES", title: PRESSER, rounds: [
+      { text: "I begin with the big ones, since they take the longest to dry. The maple goes to the bottom, where the weight is.", calls: [bash("ls", "See which leaves there are"), bash("wc -l README.md", "Count the empty pages")], pace: 0 },
+      { text: "The birch leaves are too wet still. They lie on the stove for a moment, not longer, or they curl at the edges.", calls: [bash("date", "Look at the clock")], pace: 0 },
+      { text: "Eleven are pressed. Two had no name on them: one is a hornbeam by its rim, for the other I look into the green book.", calls: [bash("ls -a", "Look into the green book"), bash("git log --oneline -1", "See who picked them")], pace: 0 },
+      { text: "It was an elm, which nobody here has seen in years. It gets a page to itself, and the rest of them follow now.", calls: [bash("sleep 100", "Wait for the boards")], pace: 0 },
+      { text: "All of them are in the book.", pace: 0 },
+    ] },
     { phrase: "Write the shelf rule down", rounds: [
       { text: "It goes over the part about the rain.", calls: [{ tool: "Edit", input: { file_path: join(shop, "GUIDE.md"), old_string: "## When it rains\n", new_string: `## How a shelf is filled (a rule of the house)\n\nThe same in the hall and in all of the other rooms.\n\n${DIFF}\n\n## When it rains\n` } }, { tool: "Edit", input: { file_path: join(shop, "src/total.ts"), old_string: "sum + p", new_string: "sum + Math.round(p)" } }], pace: 0 },
       { text: "The hall and the porch have theirs now as well. I’m counting the boards again, hanging up the list by the door, and looking for the key of the small cupboard meanwhile:", calls: [bash("for f in src/*.ts; do echo \"== $f\"; wc -l < $f; done\ngit log --no-merges --format='%h %s' -5 -- src | sed 's/^/commit /'", "Count the boards and hang the list by the door"), read("src/prices.ts"), read("src/cards.ts"), bash("ls notes", "Look for the key of the small cupboard")], pace: 0 },
@@ -284,17 +293,31 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await shoot("panel-tasks", end);
   });
   await scene("task-open", 60_000, async () => { await press("the first task", ".cl-tasks [aria-expanded]", HELPERS[0]); await sleep(1_500); await shoot("task-open", end); });
-  await scene("agent-transcript", 60_000, async () => { await press("its transcript", ".cl-tasks__link", "transcript"); await sleep(2_000); await shoot("agent-transcript", end); });
+  // One with a conversation of its own to read: a session this one starts.
+  await scene("agent-transcript", 150_000, async () => {
+    await send(work, "let somebody press the leaves meanwhile");
+    await until("its row", 90_000, () => doc(".cl-tasks__toggle", PRESSER));
+    await sleep(12_000);
+    await press("its row", ".cl-tasks__toggle", PRESSER);
+    await sleep(1_000);
+    await shoot("task-session-open", end, ["dark"]);
+    await press("its transcript", ".cl-tasks__link", "transcript");
+    await sleep(2_500);
+    await shoot("agent-transcript", end);
+  });
   await scene("side-chat", 120_000, async () => {
     const id = (await rpc.request<{ id: string }>("session.sideChat", { id: work }, 60_000)).id;
     await send(id, "which of the atlases is the oldest?");
     await ended(id, 1, 60_000);
     await press("a new tab", ".cl-panel-tabs__new");
     await press("Side chat", "[data-panel-option=side-chat]");
+    await point(".cl-composer__box");
     await sleep(2_500);
-    if (await doc("[data-side-chat-row], .cl-side-chats__row") !== undefined) { await shoot("side-chats", end); await press("the chat", "[data-side-chat-row], .cl-side-chats__row"); await sleep(1_500); }
+    await shoot("side-chats", end); await press("the chat", ".cl-side__row"); await sleep(2_000);
     await shoot("side-chat", end);
   });
+  // Off the +, whose menu comes to a pointer that rests on it.
+  await scene("new-tab-menu", 60_000, async () => { await point(".cl-panel-tabs__new"); await sleep(900); await shoot("new-tab-menu", async () => { await point(".cl-composer__box"); await sleep(500); await point(".cl-panel-tabs__new"); await sleep(600); }, ["dark"]); await point(".cl-composer__box"); await sleep(500); });
   await scene("panel-close", 30_000, async () => press("the panel again", `${panel}[aria-pressed=true]`));
   await scene("overview", 90_000, async () => { await press("the session's column", "button.cl-panel-toggle[aria-label=Session]"); await sleep(1_500); await shoot("overview", end); await press("it again", "button.cl-panel-toggle[aria-label=Session]"); });
 
@@ -324,7 +347,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await shoot("projects-list", () => point(undefined));
   });
   await scene("projects-menu", 60_000, async () => shoot("projects-menu", async () => { await escape(); await press("a project's menu", ".cv-projects__card .cv-start__icon[aria-haspopup=menu]"); }));
-  await scene("projects-sort", 60_000, async () => shoot("projects-sort", async () => { await escape(); await press("the order", ".cv-projects button[aria-label^=Sort], button[aria-haspopup=menu][aria-label^=Sort]"); }));
+  await scene("projects-sort", 60_000, async () => shoot("projects-sort", async () => { await escape(); await press("the order", ".cv-projects button[aria-haspopup=menu][aria-label^='Order:'], button[aria-haspopup=menu][aria-label^='Order:']"); }));
   await scene("projects-new", 60_000, async () => { await escape(); await press("New project", ".cv-projects button, .cl-page__head button", "New project"); await sleep(1_500); await shoot("projects-new"); await escape(); });
   await scene("new-session-folder", 60_000, async () => { await press("New session", ".cl-sidebar__action", "New session"); await sleep(1_500); await shoot("new-session-folder", async () => { await escape(); await press("the folder", "[data-start=folder]"); }, ["dark"]); });
   await scene("search", 60_000, async () => { await open(ids.get("Wicks and oil for the year")!); await shoot("search", async () => { await escape(); await press("Search", ".cl-sidebar__action", "Search"); await sleep(800); }); });
@@ -336,7 +359,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   await scene("private-chat", 120_000, async () => {
     await page("document.querySelector('.cv-start__field')?.focus()");
     await type("what do the herons eat in the cold months?");
-    await key("Enter", 13);
+    await press("Send", ".cv-start button[aria-label^=Send], .cv-start__send");
     await until("its answer", 60_000, () => doc(".cl-conv-bot"));
     await sleep(2_500);
     await shoot("private-chat", end);

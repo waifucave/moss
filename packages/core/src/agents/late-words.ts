@@ -21,29 +21,11 @@ function nameOf(title: string): string {
   return cut.slice(0, Math.max(cut.lastIndexOf(" "), NAME_MAX / 2)).trim();
 }
 
-/** What ended, the oldest first; with nothing known of it, the plain line. */
-export function lateWords(ended: readonly KeptTask[]): string {
+/** The line for the tasks of these ids; with none of them known it is the plain one. */
+export function lateWords(tasks: readonly KeptTask[], ids: readonly string[]): string {
+  const ended = tasks.filter((t) => ids.includes(t.id));
   if (ended.length === 0) return LATE_RESULT_NOTE.text;
   const one = (t: KeptTask) => `${nameOf(t.title)} (${t.failed === true ? "failed after " : ""}${tookWords((t.endedAt ?? t.startedAt) - t.startedAt)})`;
   const more = ended.length - NAMED_MAX;
   return `${LATE_RESULT_NOTE.text}: ${ended.slice(0, NAMED_MAX).map(one).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
-}
-
-/** Which of a session's tasks such a turn is about: those that ended since its last turn did. (One that ended in that turn's very last moment is
- *  told by the turn after it, so where none ended since, it is the last one nobody has been told of.) */
-export class LateTasks {
-  /** Ended by the end of the last turn; told of on a line. */
-  #before = new Set<string>();
-  readonly #told = new Set<string>();
-
-  turnEnded(tasks: readonly KeptTask[]): void { this.#before = new Set(tasks.filter((t) => t.endedAt !== undefined).map((t) => t.id)); }
-
-  /** What ended and is told of now. */
-  take(tasks: readonly KeptTask[]): KeptTask[] {
-    // (The agents of a task of many are told of with it; a connector's work comes with a line of its own.)
-    const open = tasks.filter((t) => t.endedAt !== undefined && t.of === undefined && t.connector !== true && !this.#told.has(t.id));
-    const since = open.filter((t) => !this.#before.has(t.id)), now = since.length > 0 ? since : open.slice(-1);
-    for (const t of now) this.#told.add(t.id);
-    return now;
-  }
 }

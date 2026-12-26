@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ReactElement, ReactNode } from "react";
 import { PanelHost } from "../client/PanelHost";
-import { PanelOptions } from "../client/PanelOptions";
+import { firstOf, PanelOptions } from "../client/PanelOptions";
 import { FULL_SLOT, layoutFor, PanelTabRow, revealFront, roomOf, TAB_GAP, TAB_ICON, TAB_READABLE } from "../client/PanelTabRow";
 import { belongsIn, PanelToggles } from "../client/PanelToggles";
 import * as T from "../client/panel-tabs";
@@ -353,6 +353,8 @@ describe("the row, the options page and the host", () => {
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
     expect(document.activeElement!.getAttribute("data-panel-option")).toBe("p#0");
     cleanup();
+    // The + menu lists the same: its last row leads to the page with the rest.
+    expect([firstOf([...own, ...added]).map((o) => o.id), firstOf([...own, ...added.slice(0, 3)]).length]).toEqual([["diff", "browser", "files", "terminal", "tasks", "p#3"], 8]);
     render(<PanelOptions options={[...own, ...added.slice(0, 3)]} onOpen={none} />);
     expect(shown().length).toBe(8);
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();

@@ -22,6 +22,11 @@ export interface PanelOption {
 /** As many rows as show without a "More". */
 export const ROWS_SHOWN = 10;
 
+/** What a long list shows before its "More"; a short one is shown whole. `besides`: rows it has besides. */
+export function firstOf<T extends { later?: boolean }>(options: readonly T[], besides = 0): readonly T[] {
+  return options.length + besides > ROWS_SHOWN ? options.filter((o) => o.later !== true) : options;
+}
+
 export interface PanelOptionsProps {
   options: readonly PanelOption[];
   onOpen: (id: string) => void;
@@ -32,8 +37,8 @@ export interface PanelOptionsProps {
 export function PanelOptions({ options, onOpen, column }: PanelOptionsProps) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLUListElement>(null);
-  const folded = !all && options.length + (column === undefined ? 0 : 1) > ROWS_SHOWN && options.some((o) => o.later === true);
-  const first = options.filter((o) => o.later !== true), shown = folded ? first : [...first, ...options.filter((o) => o.later === true)];
+  const short = firstOf(options, column === undefined ? 0 : 1), folded = !all && short.length < options.length;
+  const first = options.filter((o) => o.later !== true), shown = folded ? short : [...first, ...options.filter((o) => o.later === true)];
   // Opened with the keyboard or a press: the focus goes on to the first of what came.
   useEffect(() => { if (all) list.current?.querySelectorAll<HTMLElement>("[data-panel-option]")[first.length]?.focus({ preventScroll: true }); }, [all]); // eslint-disable-line react-hooks/exhaustive-deps
   return (

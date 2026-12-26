@@ -199,6 +199,8 @@ export interface InProcessAgent {
   /** The agent has begun a turn of its own (background work ended), held until one of the session's covers it. */
   onLate(fn: () => void): Unsubscribe;
   hasLate(): boolean;
+  /** The background tasks that answer is about, by id. */
+  lateTasks?(): readonly string[];
   /** The next prompt is only that turn's. */
   takeLate(): void;
   canSteer(): boolean;
@@ -639,6 +641,7 @@ export class AcpAgentSession implements AgentSession {
   /** What `driver.ts` starts a turn for (MOSS's own agent's alone). */
   onLate(fn: () => void): Unsubscribe { return this.#inProcess?.onLate(fn) ?? (() => {}); }
   hasLate(): boolean { return this.#inProcess?.hasLate() ?? false; }
+  lateTasks(): readonly string[] { return this.#inProcess?.lateTasks?.() ?? []; }
 
   /** Compacts the idle conversation now (MOSS's own agent's alone). */
   async compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }> {
