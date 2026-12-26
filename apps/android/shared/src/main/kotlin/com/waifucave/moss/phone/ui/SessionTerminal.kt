@@ -45,10 +45,8 @@ internal fun RunLines(model: ConversationModel, message: ChatMessage) {
         TextButton(enabled = !op.busy && !model.reconnecting, onClick = {
             op.run("Couldn’t run this line in the session.") {
                 val tab = model.engine.code.runLine(id, line)
-                model.terminal = null
-                model.page = CodePage.Terminal
-                model.engine.code.joinTerminal(id, tab)
                 model.terminal = tab
+                model.page = CodePage.Terminal
             }
         }) { Text("Run  ${line.text}", fontFamily = FontFamily.Monospace) }
     }
@@ -81,16 +79,28 @@ internal fun SessionTerminal(model: ConversationModel, row: SessionRow, op: Shee
             details.tabs.sortedByDescending { it.id == highlighted }.forEach { tab ->
                 SheetRow(if (tab.id == highlighted) "For review · " + tab.title else tab.title, if (tab.away) "Offline" else if (tab.running) "Running" else "Ended", false,
                     "join-terminal", enabled = !op.busy && !tab.away) {
-                    op.run("Couldn’t join that terminal.") { code.joinTerminal(id, tab.id); model.terminal = tab.id }
+                    model.terminal = tab.id
                 }
             }
         }
         return
     }
+    val front = inFront() && !model.reconnecting
+    var ready by remember(active, front) { mutableStateOf(false) }
+    var failed by remember(active, front) { mutableStateOf(false) }
+    LaunchedEffect(model, active, front) {
+        if (front) try { model.watchTerminal(active) { ready = true } }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { failed = true }
+    }
     val output = all[active] ?: TerminalText()
-    val mine = active in model.shells
     var line by remember(active) { mutableStateOf("") }
     TextButton({ model.terminal = null }) { Text("All terminals") }
+    if (!ready) {
+        if (failed) CodeNote("Couldn’t join this terminal. Choose another tab or check the environment.")
+        else LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
     if (output.pipes) CodeNote("This program uses plain text input and output.")
     SelectionContainer {
         Text(output.data, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace), softWrap = false,
@@ -119,7 +129,7 @@ internal fun SessionTerminal(model: ConversationModel, row: SessionRow, op: Shee
     } else CodeNote(output.exitCode?.let { "Exit code $it" } ?: "Ended")
     TextButton(enabled = !op.busy, onClick = {
         op.run {
-            if (!mine || !output.ended) code.closeTerminal(id, active)
+            code.closeTerminal(id, active)
             model.shells = model.shells - active
             model.terminal = null
         }

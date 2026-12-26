@@ -825,6 +825,21 @@ class ConversationModel(
     var page by mutableStateOf<CodePage?>(null)
     var turnInfo by mutableStateOf(TurnInfo())
     var terminal by mutableStateOf<String?>(null)
+    private val watch = Mutex()
+    /** On a quick return, the preceding pause must finish before joining again. A close is a separate, explicit action. */
+    internal suspend fun watchTerminal(tab: String, ready: () -> Unit): Unit = watch.withLock {
+        val session = sessionID
+        try {
+            client.code.joinTerminal(session, tab)
+            ready()
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            withContext(NonCancellable) {
+                try { client.code.pauseTerminal(session, tab) }
+                catch (_: Exception) { /* Already closed or disconnected. */ }
+            }
+        }
+    }
     var shells by mutableStateOf(emptyList<String>())
     var requestedPanel by mutableStateOf<PanelRequest?>(null)
     var targetSeq by mutableStateOf<Long?>(null)

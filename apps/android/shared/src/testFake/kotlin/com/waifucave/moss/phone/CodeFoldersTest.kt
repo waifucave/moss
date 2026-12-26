@@ -4,6 +4,8 @@ import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.NewSessionModel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -68,6 +70,22 @@ class CodeFoldersTest {
         assertEquals(rows[2], sessions.neighbour(1))
         sessions.visited(rows[0].id)
         assertNull(sessions.neighbour(1))
+    }
+
+    @Test fun leavingTheScreenStopsOutputAndKeepsTheShell() = runBlocking {
+        val client = FakeEngineClient()
+        val row = client.sessions().first { it.id == "c1" }
+        val model = com.waifucave.moss.phone.vm.ConversationModel(com.waifucave.moss.phone.vm.ConversationModel.Source.OfSession(row), client)
+        val shell = client.code.openTerminal(row.id, row.computer, 60, 16)
+        repeat(2) {
+            val joined = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val watching = launch { model.watchTerminal(shell) { joined.complete(Unit) } }
+            joined.await()
+            assertTrue(row.id to shell in client.code.watching)
+            watching.cancelAndJoin()
+            assertTrue(client.code.watching.isEmpty())
+            assertTrue(shell in client.code.terminalText.value)
+        }
     }
 
     @Test fun runKeepsTheExactPositionInTheAnswer() {

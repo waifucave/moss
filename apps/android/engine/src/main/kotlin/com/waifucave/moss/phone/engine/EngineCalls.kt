@@ -396,6 +396,9 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val kept = terminalData(call("terminal.join", p("session" to id, "terminalId" to tab)))
         synchronized(this) { terminalText.value = ((terminalText.value - tab).toList().takeLast(31) + (tab to kept)).toMap() }
     }
+    override suspend fun pauseTerminal(id: String, tab: String) {
+        call("terminal.join", p("session" to id, "terminalId" to tab, "watch" to false))
+    }
     override suspend fun runLine(id: String, line: TerminalLine) = requireNotNull(call("terminal.runLine",
         p("session" to id, "seq" to line.seq, "at" to line.at, "line" to line.text))["terminalId"].str())
     override suspend fun writeTerminal(id: String, tab: String, text: String, paste: Boolean) {

@@ -81,6 +81,23 @@ class CodeToolsTest {
         assertEquals(listOf("shown Hello", "shown Hi"), page.items.map { it.detail })
     }
 
+    @Test fun leavingATabPausesWithoutClosingAndReturningReplacesTheHistory() = runBlocking {
+        val seen = mutableListOf<Boolean?>()
+        val calls = EngineCalls({ method, p ->
+            assertEquals("terminal.join", method)
+            assertEquals("session", p["session"].str())
+            assertEquals("tab", p["terminalId"].str())
+            seen.add(p["watch"].bool())
+            Decode.parse(if (seen.size == 1) """{"data":"First"}""" else """{"data":"Latest"}""")
+        }) { it }
+        calls.joinTerminal("session", "tab")
+        calls.pauseTerminal("session", "tab")
+        assertEquals("First", calls.terminalText.value["tab"]?.data)
+        calls.joinTerminal("session", "tab")
+        assertEquals("Latest", calls.terminalText.value["tab"]?.data)
+        assertEquals(listOf(null, false, null), seen)
+    }
+
     @Test fun eachTerminalOperationNamesItsSession() = runBlocking {
         val methods = mutableListOf<String>()
         val calls = EngineCalls({ method, p ->

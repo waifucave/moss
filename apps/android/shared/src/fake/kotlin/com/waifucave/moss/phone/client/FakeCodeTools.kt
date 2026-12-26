@@ -25,13 +25,18 @@ class FakeCodeTools : CodeTools {
         terminalText.value += tab to TerminalText("$computer > ")
         return tab
     }
-    override suspend fun joinTerminal(id: String, tab: String) { terminalText.value += tab to TerminalText("Done", true, 0) }
+    val watching = mutableSetOf<Pair<String, String>>()
+    override suspend fun joinTerminal(id: String, tab: String) {
+        watching.add(id to tab)
+        if (tab !in terminalText.value) terminalText.value += tab to TerminalText("Done", true, 0)
+    }
+    override suspend fun pauseTerminal(id: String, tab: String) { watching.remove(id to tab) }
     override suspend fun runLine(id: String, line: TerminalLine) = "command"
     override suspend fun writeTerminal(id: String, tab: String, text: String, paste: Boolean) {
         terminalText.value += tab to TerminalText(terminalText.value[tab]?.data.orEmpty() + text)
     }
     override suspend fun resizeTerminal(id: String, tab: String, cols: Int, rows: Int) {}
-    override suspend fun closeTerminal(id: String, tab: String) { terminalText.value -= tab }
+    override suspend fun closeTerminal(id: String, tab: String) { watching.remove(id to tab); terminalText.value -= tab }
     override suspend fun previews(id: String, callId: String, after: Long) = emptyList<PreviewImage>()
     override suspend fun search(query: String) = HistoryHits(listOf(HistoryHit("c1", null, "Review the garden plan", false))
         .filter { it.text.contains(query, true) }, false, false, emptyList())

@@ -110,6 +110,7 @@ interface CodeTools {
     val terminalText: kotlinx.coroutines.flow.StateFlow<Map<String, TerminalText>>
     suspend fun openTerminal(id: String, computer: String, cols: Int, rows: Int): String
     suspend fun joinTerminal(id: String, tab: String)
+    suspend fun pauseTerminal(id: String, tab: String)
     suspend fun runLine(id: String, line: TerminalLine): String
     suspend fun writeTerminal(id: String, tab: String, text: String, paste: Boolean)
     suspend fun resizeTerminal(id: String, tab: String, cols: Int, rows: Int)
