@@ -525,6 +525,9 @@ export interface StorageApi {
  *  Failures carry a closed code (`KEYED_FETCH_ERROR_CODES`) and never a key, a token or a response body. */
 export interface NetApi {
   fetch(url: string, init?: RequestInit, opts?: KeyedFetchOptions): Promise<Response>;
+  /** One public page after its scripts have run, in a fresh, hidden browser tab on this environment.
+   *  The core closes it before returning. Only a bundled host holding `browser.page`. */
+  page(url: string): Promise<PublicPage>;
   /**
    * A WebSocket to a host the plugin's OK names, for sound and other live traffic (host halves only). As for `fetch`, the
    * core adds the `auth` entry's key to the handshake and the plugin never sees it. `wss` only, public addresses only, and
@@ -537,6 +540,8 @@ export interface NetApi {
    */
   socket(url: string, init?: KeyedSocketInit, opts?: KeyedSocketOptions): Promise<KeyedSocket>;
 }
+
+export type PublicPage = "battery" | "unavailable" | { url: string; html: string; status: number; retryAfter?: string };
 
 /** The handshake's headers, the sub-protocols offered, and an abort for the opening only. */
 export interface KeyedSocketInit {

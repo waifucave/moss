@@ -273,6 +273,12 @@
       "warns": true
     },
     {
+      "name": "browser.page",
+      "lets": "Read a public page after its scripts run in the built-in browser, without a session or access to existing tabs. Bundled host halves only",
+      "ok": "opens public pages in the background without your sign-ins. The sites see your IP address",
+      "warns": true
+    },
+    {
       "name": "call:<plugin-id>",
       "lets": "Run that plugin's commands",
       "ok": "runs commands of {plugin}",
@@ -3491,6 +3497,10 @@
     "net.fetch": {
       "capability": "network:*",
       "where": "both"
+    },
+    "net.page": {
+      "capability": "browser.page",
+      "where": "moss"
     },
     "net.socket": {
       "capability": "network:*",

@@ -149,19 +149,40 @@ export class BrowserHost {
   // -----------------------------------------------------------------------------------------------
 
   /** `app.tab.open`. */
-  async open(args: { id: string; owner: TabOwner; url?: string; place: TabPlace }): Promise<TabView> {
+  async open(args: { id: string; owner: TabOwner; url?: string; place: TabPlace; publicPage?: string[] }): Promise<TabView> {
     if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
-    const partition = partitionFor(args.owner); // refuses a bad owner before anything is made
+    const ordinary = partitionFor(args.owner); // refuses a bad owner before anything is made
+    const read = args.publicPage !== undefined;
+    if (read && (args.owner.kind !== "plugin" || args.url !== undefined)) throw new Error("a public page starts in a plugin's blank tab");
+    const partition = read ? `page-${args.id}` : ordinary;
     if (args.url !== undefined && !isBrowserUrlAllowed(args.url)) throw new Error(`the browser doesn't open ${args.url}`);
     // Locked down, its traffic through the network filter for its owner (R13), before the tab exists: `isBrowserTab`
     // holds from `web-contents-created` on, and no page loads before its proxy is set.
-    await prepareTabSession(partition, await this.network.proxyFor(this.policyOf(args.owner)));
+    const proxy = args.publicPage !== undefined ? await this.network.publicPageProxy(args.publicPage) : await this.network.proxyFor(this.policyOf(args.owner));
+    const session = await prepareTabSession(partition, proxy, args.publicPage);
     if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
     // The switch decides where a NEW tab starts, and never moves one (decision 93).
-    const tab = this.screenReader.on
+    // A one-use page has no view, popup or icon. Only its document's response goes back to the reader.
+    const env: TabEnv = read ? {
+      ...this.env, windowOpen: () => ({ action: "deny" }),
+      report: (e) => {
+        if (e.kind === "closed" || (e.kind === "cdp" && (e.method === "Page.frameNavigated" ||
+          (e.method === "Network.responseReceived" && (e.params as { type?: string }).type === "Document")))) this.queue(e);
+      },
+    } : this.env;
+    const tab = !read && this.screenReader.on
       ? HostTab.create(args.id, args.owner, this.hostWindow.get(), this.env)
-      : OffscreenTab.create(args.id, args.owner, this.env);
+      : OffscreenTab.create(args.id, args.owner, env, partition);
     this.tabs.set(args.id, tab);
+    if (read) {
+      // The core closes it first in ordinary use. A disconnected core can't leave a page running.
+      const end = setTimeout(() => tab.close(), 20_000);
+      tab.contents.once("destroyed", () => {
+        clearTimeout(end);
+        void session.closeAllConnections().catch(() => {});
+        void session.clearStorageData().catch(() => {});
+      });
+    }
     tab.contents.once("destroyed", () => this.forget(args.id));
     if (tab instanceof HostTab) this.hostWindow.tabStarting(tab.contents);
     if (args.url !== undefined) await tab.navigate(args.url);
@@ -216,7 +237,7 @@ export class BrowserHost {
 
   /** `app.tab.list`. */
   list(): TabView[] {
-    return [...this.tabs.values()].filter((t) => !t.closed).map((t) => t.toView());
+    return [...this.tabs.values()].filter((t) => !t.closed && !t.partition.startsWith("page-")).map((t) => t.toView());
   }
 
   /** `app.browser.configure`: the proxy setting (R14) and the bots whose LAN setting is on. Each new connection takes

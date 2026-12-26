@@ -2260,7 +2260,7 @@ function makePair(): Pair {
   // its `plugin` field, as the browser host's own contract does (lane L's `contract.ts`), so it passes through as is.
   p.handle("app.tab.open", async (params) => {
     const a = BROWSER_METHODS.appTabOpen.params.parse(params);
-    return { tab: await (await browserHostMounted()).open({ id: a.id, owner: a.owner, ...(a.url !== undefined ? { url: a.url } : {}), place: a.place }) };
+    return { tab: await (await browserHostMounted()).open(a) };
   });
   p.handle("app.tab.command", async (params) => {
     // lane HS: the engine's stream commands (a tab's pictures for the windows and the live picture), checked here.

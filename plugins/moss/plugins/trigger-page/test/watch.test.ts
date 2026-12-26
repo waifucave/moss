@@ -1,15 +1,17 @@
 // A watched page, on a clock and a site of the test's own: one change wakes its routine once, the same text never.
 import { describe, expect, test } from "bun:test";
+import type { NetApi } from "@waifucave/moss-plugin-sdk";
 import { PageWatch, PAGES_MAX, type Kept } from "../src/watch";
 
 const MIN = 60_000, HOUR = 60 * MIN, URL_ = "https://tickets.example/porto";
 type Answer = (() => string) | string | { status: number; headers?: Record<string, string>; to?: string; type?: string } | Error;
 
-function world(first: Answer, over: { kept?: Record<string, Kept> } = {}) {
+function world(first: Answer, over: { kept?: Record<string, Kept>; page?: NetApi["page"] } = {}) {
   let now = Date.UTC(2026, 11, 26, 12), timers: { at: number; fn: () => void }[] = [];
   const pages = new Map<string, Answer>([[URL_, first]]), asked: { url: string; headers: Record<string, string> }[] = [], fired: { routine: string; text: string }[] = [];
   let store = over.kept ?? {}, refuse: Error | undefined;
   const make = () => new PageWatch({
+    page: over.page,
     now: () => now,
     after: (ms, fn) => { const t = { at: now + ms, fn }; timers.push(t); return () => { timers = timers.filter((x) => x !== t); }; },
     fetch: async (url, init) => {
@@ -44,6 +46,92 @@ function world(first: Answer, over: { kept?: Record<string, Kept> } = {}) {
 }
 const page = (tickets: string, more = "") => `<nav><a href="/">Home</a> <a href="/x">Tickets</a></nav><h1>Porto, 14 March</h1><p>Doors open at eight.</p><h2>Tickets</h2><p>${tickets}</p><h2>How to get there</h2><p>Tram 1.${more}</p><footer>12 visitors</footer>`;
 const FIELDS = { url: URL_, part: "Tickets" };
+
+describe("text made by scripts", () => {
+  const shell = "<div id=root></div><script src=/app.js></script>";
+  const shown = (tickets: string) => ({ status: 200, url: URL_, html: page(tickets) });
+
+  test("one look at setup, then the saved browser watch wakes once with both texts, even after restart", async () => {
+    let reads = 0, tickets = "Sold out";
+    const w = world(shell, { page: async () => { reads++; return shown(tickets); } });
+    const made = await w.watch.check({ ...FIELDS, every: "10m" });
+    expect(made.says).toContain("needs a browser, so it is looked at every 30 minutes");
+    expect(made.says).toContain("Tickets · Sold out");
+    expect(w.watch.arm("a", FIELDS).summary).toBe(made.summary);
+    await w.pass(MIN);
+    expect(w.store().a).toMatchObject({ browser: true, text: "## Tickets\nSold out" });
+    w.again();
+    expect(w.watch.arm("a", FIELDS).summary).toContain("every 30 minutes");
+    tickets = "12 left";
+    await w.pass(28 * MIN);
+    expect(reads).toBe(1);
+    await w.pass(31 * MIN);
+    expect(reads).toBe(3);
+    expect(w.asked).toHaveLength(1);
+    expect(w.fired.map((r) => r.text.split("\n").slice(1))).toEqual([["Before: Tickets · Sold out", "Now: Tickets · 12 left"]]);
+  });
+
+  test("even short plain text stays plain, and a part only in the rendered page uses the browser by itself", async () => {
+    let reads = 0;
+    const w = world("<p>Porto</p>" + shell, { page: async () => { reads++; return shown("Sold out"); } });
+    for (const fields of [{ url: URL_ }, { url: URL_, part: "Porto" }]) expect((await w.watch.check(fields)).summary).toContain("15 minutes");
+    expect(reads).toBe(0);
+    const fields = { ...FIELDS, every: "2h" };
+    expect((await w.watch.check(fields)).summary).toContain("every 2 hours");
+    await expect(w.watch.check({ ...FIELDS, part: "Waiting list" })).rejects.toThrow("aren't on the page");
+    w.watch.arm("tickets", fields);
+    w.watch.arm("porto", { url: URL_, part: "Porto" });
+    await w.pass(HOUR);
+    expect(w.store().tickets?.browser).toBe(true);
+    expect(w.store().porto?.browser).toBeUndefined();
+    expect(w.asked).toHaveLength(5);
+    expect(reads).toBe(1);
+    await w.pass(HOUR);
+    expect(reads).toBe(2);
+  });
+
+  test("a whole page skips the minute look, shares a render and reports the first change", async () => {
+    let reads = 0;
+    const w = world(shell, { page: async () => shown(++reads === 1 ? "Sold out" : "12 left") });
+    w.watch.arm("all", { url: URL_ });
+    w.watch.arm("tickets", FIELDS);
+    await w.pass(29 * MIN);
+    expect(reads).toBe(1);
+    expect(w.asked).toHaveLength(1);
+    await w.pass(MIN);
+    expect(reads).toBe(2);
+    expect(w.fired.map((f) => f.routine).sort()).toEqual(["all", "tickets"]);
+    expect(w.fired[0]!.text).toContain("12 left");
+  });
+
+  test("battery time is neither a failed look nor missed runs, and the next power check reads once", async () => {
+    let battery = false, opens = 0;
+    const w = world(shell, { page: async () => battery ? "battery" : shown(++opens === 1 ? "Sold out" : "12 left") });
+    w.watch.arm("a", FIELDS);
+    await w.pass(MIN);
+    battery = true;
+    await w.pass(7 * HOUR);
+    expect(opens).toBe(1);
+    expect(w.fired).toEqual([]);
+    expect(w.store().a?.failing).toBeUndefined();
+    battery = false;
+    await w.pass(2 * MIN);
+    expect(opens).toBe(2);
+    expect(w.fired).toHaveLength(1);
+    expect(w.asked).toHaveLength(1);
+  });
+
+  test("a missing browser, no power at setup or a sign-in gives the reason. A site gets the rest it asks for", async () => {
+    await expect(world(shell, { page: async () => "unavailable" }).watch.check(FIELDS)).rejects.toThrow("no text before its scripts run");
+    await expect(world(shell, { page: async () => "battery" }).watch.check(FIELDS)).rejects.toThrow("plugged in");
+    await expect(world(shell, { page: async () => ({ ...shown("Sign in"), url: "https://tickets.example/login" }) }).watch.check(FIELDS)).rejects.toThrow("sign-in");
+    let reads = 0;
+    const w = world(shell, { page: async () => { reads++; return { ...shown("Busy"), status: 429, retryAfter: "7200" }; } });
+    w.watch.arm("a", FIELDS);
+    await w.pass(119 * MIN);
+    expect(reads).toBe(1);
+  });
+});
 
 describe("a watched part", () => {
   test("a change wakes the routine once, with the text before and now; the same text never, and neither does the rest of the page", async () => {

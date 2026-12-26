@@ -37,9 +37,29 @@ export interface AddressPolicy {
   loopback: boolean;
   privateNetworks: boolean;
   linkLocal: boolean;
+  /** One-use page reads apply the public fetch's rules to every connection. */
+  publicPage?: true;
 }
 
 export const BOT_POLICY: AddressPolicy = Object.freeze({ loopback: false, privateNetworks: false, linkLocal: false });
+export const PUBLIC_PAGE_POLICY: AddressPolicy = Object.freeze({ ...BOT_POLICY, publicPage: true });
+
+/** The engine sends the shipped and user-added entries already normalized. As in dangerousHostMatch,
+ *  a single label or a literal matches only itself. */
+function blockedPageHost(host: string, blocked: readonly string[]): boolean {
+  const h = host.toLowerCase().replace(/\.+$/, "");
+  const ip = isIP(h.replace(/^\[|\]$/g, "")) !== 0;
+  return blocked.some((e) => h === e || (!ip && e.includes(".") && !isIP(e) && h.endsWith(`.${e}`)));
+}
+
+/** Called before the first load and at each resource and redirect in both browser hosts. */
+export function pageRequestAllowed(raw: string, resource: string, blocked: readonly string[]): boolean {
+  if (/^(image|font|media)$/i.test(resource)) return false;
+  let url: URL;
+  try { url = new URL(raw); } catch { return false; }
+  if (["about:", "data:", "blob:"].includes(url.protocol)) return true;
+  return raw.length <= 4096 && url.protocol === "https:" && !url.port && !url.username && !url.password && !blockedPageHost(url.hostname, blocked);
+}
 export const SESSION_POLICY: AddressPolicy = Object.freeze({ loopback: true, privateNetworks: false, linkLocal: false });
 export const PERSON_POLICY: AddressPolicy = Object.freeze({ loopback: true, privateNetworks: true, linkLocal: true });
 /** A bot whose LAN setting is on: its LAN (private and link-local addresses), still never loopback or metadata. */
@@ -255,6 +275,13 @@ function failureWord(code: string | undefined): string {
 
 /** The filtering proxies: SOCKS5 listeners on loopback, three per policy (one per kind of URL), each its own port. */
 export class NetworkFilter {
+  private pageBlocks: readonly string[] = [];
+
+  /** Reads are serial. Reuse just one set of listeners, separate from ordinary tabs. */
+  publicPageProxy(blocked: readonly string[]): Promise<string> {
+    this.pageBlocks = blocked;
+    return this.proxyFor(PUBLIC_PAGE_POLICY);
+  }
   private readonly listeners = new Map<string, Promise<{ server: Server; port: number }>>();
   private readonly ports = new Set<number>();
   private readonly sockets = new Set<Socket>();
@@ -307,7 +334,7 @@ export class NetworkFilter {
   /** One listener, `socks5://127.0.0.1:<port>`: for a policy and a kind of URL. */
   async listenerFor(policy: AddressPolicy, scheme: UrlKind): Promise<string> {
     if (this.closed) throw new Error("the browser's network filter is closed");
-    const key = `${+policy.loopback}${+policy.privateNetworks}${+policy.linkLocal}:${scheme}`;
+    const key = policy.publicPage ? `page:${scheme}` : `${+policy.loopback}${+policy.privateNetworks}${+policy.linkLocal}:${scheme}`;
     let listener = this.listeners.get(key);
     if (listener === undefined) {
       listener = this.listen(policy, scheme);
@@ -340,7 +367,16 @@ export class NetworkFilter {
     const addresses = isIP(literal) !== 0 ? [literal]
       : /^(.+\.)?localhost\.?$/i.test(literal) ? ["::1", "127.0.0.1"]
       : await this.lookup(literal).catch(() => [] as string[]);
-    return { found: addresses.length > 0, allowed: addresses.filter((ip) => addressAllowed(ip, policy)) };
+    const allowed = addresses.filter((ip) => addressAllowed(ip, policy));
+    // Like a public fetch, refuse the name if any address is private, including an IPv6 tunnel.
+    if (policy.publicPage && (allowed.length !== addresses.length || addresses.some((ip) => {
+      if (isIP(ip) !== 6) return false;
+      const g = v6Groups(ip)!;
+      if (g[0] === 0x2001 && g[1] === 0) return true;
+      if (g[0] !== 0x64 || g[1] !== 0xff9b || g[2] !== 1) return false;
+      return classifyV4([g[3]! >> 8, g[3]! & 255, g[4]! & 255, g[5]! >> 8]) !== "public";
+    }))) return { found: true, allowed: [] };
+    return { found: addresses.length > 0, allowed };
   }
 
   async close(): Promise<void> {
@@ -357,6 +393,7 @@ export class NetworkFilter {
   }
 
   private async targets(host: string, port: number, policy: AddressPolicy): Promise<{ found: boolean; ips: string[] }> {
+    if (policy.publicPage && (port !== 443 || blockedPageHost(host, this.pageBlocks))) return { found: true, ips: [] };
     // A page never reaches one of these proxies through another (a looser policy's port, or its own).
     const { found, allowed } = await this.lookupChecked(host, policy);
     return { found, ips: allowed.filter((ip) => !(classifyAddress(ip) === "loopback" && this.ports.has(port))) };

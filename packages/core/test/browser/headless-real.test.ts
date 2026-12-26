@@ -12,7 +12,8 @@ import { pathToFileURL } from "node:url";
 import { BOT_POLICY, NetworkFilter, policyFor, type AddressPolicy } from "../../src/browser/network";
 import { BrowserError, partitionFor } from "../../src/browser/policy";
 import type { AppTabEvent, StreamChunk, TabOwner, TabView } from "../../src/browser/contract";
-import { HeadlessBrowser, imageSize } from "../../src/browser/headless";
+import { HeadlessBrowser, imageSize, launchHeadlessShell } from "../../src/browser/headless";
+import { PublicPages } from "../../src/browser/public-page";
 import { startBrowser } from "../../src/browser/daemon";
 import type { BrowserEvent } from "../../src/browser/service";
 
@@ -117,6 +118,56 @@ describe.skipIf(!RUN)("the headless shell, for real", () => {
     expect(await evaluate("t1", "document.getElementById('m').textContent")).toBe("LOOPBACK-MARKER");
     expect(await evaluate("t1", "innerWidth + 'x' + innerHeight + '@' + devicePixelRatio")).toBe("1280x800@1");
     expect(existsSync(join(dir, "profiles", "bot-lab"))).toBe(true);
+  }, T);
+
+  test("a public page runs its script in a hidden tab and its own private request is refused", async () => {
+    // Serve only the fixture's document and script, at the browser's normal request interception point
+    // after it approves each. The script's fetch uses the actual proxy and the test's own resolver.
+    const url = "https://concert.example/porto", script = "https://concert.example/app.js";
+    const resources = new Map([
+      [url, '<html><body><main></main><script src="/app.js"></script><img src="/poster"></body></html>'],
+      [script, `fetch("https://inside.example/seats").then(() => "answered", () => "refused").then(result => {
+        document.querySelector("main").innerHTML = "<h2>Tickets</h2><p>12 left</p><p>Inside " + result + "</p>";
+      })`],
+    ]);
+    const asked: string[] = [], names: string[] = [], dialled: string[] = [];
+    const net = new NetworkFilter({
+      lookup: async (name) => { names.push(name); return ["10.0.0.4"]; },
+      dial: (_port, ip) => { dialled.push(ip); throw new Error("no outside network in this test"); },
+    });
+    const host: HeadlessBrowser = new HeadlessBrowser({
+      dir, computer: "Server", network: net, report: (events) => { for (const e of events) reader.report(e); },
+      launch: async (spec) => {
+        const c = await launchHeadlessShell(spec);
+        const requests = new Map<unknown, string>();
+        c.on(({ method, params }) => {
+          if (method === "Fetch.requestPaused") requests.set(params.requestId, (params.request as { url: string }).url);
+        });
+        const send = c.send.bind(c);
+        c.send = <T>(method: string, params?: Record<string, unknown>, session?: string, timeout?: number) => {
+          const at = requests.get(params?.requestId);
+          if (method === "Fetch.continueRequest" && at) {
+            asked.push(at);
+            const body = resources.get(at);
+            if (body !== undefined) return send<T>("Fetch.fulfillRequest", {
+              requestId: params!.requestId, responseCode: 200, body: Buffer.from(body).toString("base64"),
+              responseHeaders: [{ name: "Content-Type", value: at === url ? "text/html" : "application/javascript" }],
+            }, session, timeout);
+          }
+          return send<T>(method, params, session, timeout);
+        };
+        return c;
+      },
+    });
+    const reader = new PublicPages({ app: () => host, newId: () => "reading", battery: async () => false });
+    try {
+      const read = await reader.read("moss/trigger-page", url, () => []);
+      expect(read).toMatchObject({ status: 200, url, html: expect.stringContaining("<h2>Tickets</h2><p>12 left</p><p>Inside refused</p>") });
+      expect(asked).not.toContain("https://concert.example/poster");
+      expect(names).toContain("inside.example");
+      expect(dialled).toEqual([]);
+      expect(host.browserPids()).toEqual([]);
+    } finally { reader.dispose(); await host.shutdown(); await net.close(); }
   }, T);
 
   test("screenshots are 1280×800 in each format", async () => {

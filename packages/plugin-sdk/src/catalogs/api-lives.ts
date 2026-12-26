@@ -10,7 +10,7 @@ export const API_LIVES = {
   "commands.run": "command.run", "commands.list": "command.list", "host.call": HERE, "host.on": HERE,
   "outside.run": HERE, "outside.serve": HERE, "outside.stop": HERE, "outside.spawn": HERE, "ui.send": HERE,
   "storage.synced.get": HERE, "storage.synced.keys": HERE, "storage.synced.set": HERE, "storage.synced.delete": HERE, "storage.synced.watch": HERE,
-  "net.fetch": HERE, "net.socket": HERE, "secrets.get": HERE, "keys.publicKey": HERE, "keys.open": HERE, "keys.delete": HERE,
+  "net.fetch": HERE, "net.page": HERE, "net.socket": HERE, "secrets.get": HERE, "keys.publicKey": HERE, "keys.open": HERE, "keys.delete": HERE,
   "settings.get": "plugin.settings.get", "settings.watch": "plugin.settings.get", "settings.set": "plugin.settings.set",
   "conversation.list": "session.list", "conversation.get": "session.get", "conversation.history": "session.history", "conversation.watch": "session.list",
   "conversation.follow": "session.attach", "conversation.note": "session.post", "conversation.send": "session.post", "conversation.answer": "session.answer",

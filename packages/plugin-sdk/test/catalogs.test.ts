@@ -80,6 +80,13 @@ describe("capabilities", () => {
     expect(web({ readOnly: ["Search"], webSearch: ["Search"] }).issues.map((i) => i.code)).toEqual(["tool_in_both_lists"]);
   });
 
+  test("reading a public page needs its own grant and a bundled host, and gives no browser control", () => {
+    expect(apiCallAllowed("net.page", "moss", ["browser.page"])).toBe(true);
+    for (const where of ["shared", "own", "ui"] as const) expect(apiCallAllowed("net.page", where, ["browser.page"])).toBe(false);
+    expect(apiCallAllowed("net.page", "moss", ["network:public", "browser"])).toBe(false);
+    expect(apiCallAllowed("browser.open", "moss", ["browser.page"])).toBe(false);
+  });
+
   test("network:public: any public host through the core's fetch, no host for its components", () => {
     expect(parseCapability("network:public")).toEqual({ kind: "fixed", name: "network:public" });
     expect(reachesPublicNetwork(["network:public"])).toBe(true);

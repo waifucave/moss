@@ -86,8 +86,8 @@ export abstract class BrowserTab {
     return this.touchFromMouse;
   }
 
-  protected constructor(readonly id: string, readonly owner: TabOwner, readonly kind: "offscreen" | "host", readonly contents: WebContents, protected readonly env: TabEnv) {
-    this.partition = partitionFor(owner);
+  protected constructor(readonly id: string, readonly owner: TabOwner, readonly kind: "offscreen" | "host", readonly contents: WebContents, protected readonly env: TabEnv, partition = partitionFor(owner)) {
+    this.partition = partition;
     this.debugger = new TabDebugger(contents, (method, params) => env.report({ kind: "cdp", id, method, params }));
   }
 
@@ -109,7 +109,7 @@ export abstract class BrowserTab {
       this.failed = this.env.whyFailed(url, description || `error ${code}`).slice(0, 200);
       this.changed();
     });
-    c.on("page-favicon-updated", (_e, favicons) => this.loadIcon(favicons));
+    if (!this.partition.startsWith("page-")) c.on("page-favicon-updated", (_e, favicons) => this.loadIcon(favicons));
     for (const ev of ["did-start-loading", "did-stop-loading", "page-title-updated", "did-navigate", "did-navigate-in-page"] as const) {
       c.on(ev as "did-start-loading", () => this.changed());
     }
@@ -259,12 +259,12 @@ export class OffscreenTab extends BrowserTab {
   private drawn = false;
   private streamFps = 0;
 
-  private constructor(id: string, owner: TabOwner, window: BrowserWindow, env: TabEnv) {
-    super(id, owner, "offscreen", window.webContents, env);
+  private constructor(id: string, owner: TabOwner, window: BrowserWindow, env: TabEnv, partition: string) {
+    super(id, owner, "offscreen", window.webContents, env, partition);
     this.window = window;
   }
 
-  static create(id: string, owner: TabOwner, env: TabEnv): OffscreenTab {
+  static create(id: string, owner: TabOwner, env: TabEnv, partition = partitionFor(owner)): OffscreenTab {
     const window = new BrowserWindow({
       show: false,
       width: AGENT_VIEWPORT.width,
@@ -272,18 +272,18 @@ export class OffscreenTab extends BrowserTab {
       useContentSize: true,
       title: "MOSS Code",
       skipTaskbar: true,
-      webPreferences: tabWebPreferences(partitionFor(owner), true),
+      webPreferences: tabWebPreferences(partition, true),
     });
-    return OffscreenTab.adopt(id, owner, window, env);
+    return OffscreenTab.adopt(id, owner, window, env, partition);
   }
 
   /** A window Electron already made (a page's cross-site popup, made offscreen by the open handler). */
-  static adopt(id: string, owner: TabOwner, window: BrowserWindow, env: TabEnv): OffscreenTab {
+  static adopt(id: string, owner: TabOwner, window: BrowserWindow, env: TabEnv, partition = partitionFor(owner)): OffscreenTab {
     // macOS lists every window in the Window and Dock menus unless told not to, shown or not (S7 check2).
     if (process.platform === "darwin") window.excludedFromShownWindowsMenu = true;
     // Windows fits a new window to the screen's work area: the page's size is set after it is made (S7 §7.1).
     sizeContent(window, AGENT_VIEWPORT.width, AGENT_VIEWPORT.height);
-    const tab = new OffscreenTab(id, owner, window, env);
+    const tab = new OffscreenTab(id, owner, window, env, partition);
     tab.contents.setFrameRate(BOT_FPS);
     tab.contents.on("paint", (_e, dirty, image) => {
       const fitted = tab.fit(image);
