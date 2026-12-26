@@ -23,7 +23,7 @@ export function lookLines(looks: readonly BotLookRow[]): LookLine[] {
     const last = out.at(-1);
     if (last !== undefined && "quiet" in last) last.quiet.push(l); else out.push({ quiet: [l], words: "" });
   });
-  for (const l of out) if ("quiet" in l) l.words = `Looked ${l.quiet.length === 1 ? "once" : ""}${l.quiet.length === 1 ? (acted ? " more" : "") : `${l.quiet.length} ${acted ? "more " : ""}times`}, nothing to do`;
+  for (const l of out) if ("quiet" in l) l.words = windowText(acted ? "moss.bots.quietAgain" : "moss.bots.quietChecks", { count: l.quiet.length });
   return out;
 }
 
@@ -32,18 +32,18 @@ const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() ==
 const clock = (at: number): string => new Date(at).toLocaleTimeString(windowLanguage(), { hour: "numeric", minute: "2-digit" });
 /** When it was, the same everywhere: "Today 4:26 PM", "Wed", "Dec 18". */
 export function lookDay(at: number, now = Date.now()): string {
-  if (sameDay(at, now)) return `Today ${clock(at)}`;
+  if (sameDay(at, now)) return windowText("moss.bots.find.today", { hour: clock(at) });
   return now - at < 6 * DAY ? new Date(at).toLocaleDateString(windowLanguage(), { weekday: "short" }) : new Date(at).toLocaleDateString(windowLanguage(), { month: "short", day: "numeric" });
 }
 /** "Next look around 6 PM", by the nearest hour. */
 export function nextLookLine(at: number, now = Date.now()): string {
-  const hour = Math.round(at / 3_600_000) * 3_600_000, day = sameDay(hour, now) ? "" : sameDay(hour, now + DAY) ? "tomorrow " : `${new Date(hour).toLocaleDateString(windowLanguage(), { weekday: "short" })} `;
-  return `Next look ${day}around ${new Date(hour).toLocaleTimeString(windowLanguage(), { hour: "numeric" })}`;
+  const hour = Math.round(at / 3_600_000) * 3_600_000, day = sameDay(hour, now) ? "" : sameDay(hour, now + DAY) ? windowText("moss.bots.tomorrow") : `${new Date(hour).toLocaleDateString(windowLanguage(), { weekday: "short" })} `;
+  return windowText("moss.bots.nextCheck", { day, time: new Date(hour).toLocaleTimeString(windowLanguage(), { hour: "numeric" }) });
 }
 
 function Look(props: { look: BotLookRow }) {
   const l = props.look, end = LOOK_WORDS[l.outcome];
-  const under = l.said !== undefined ? `Wrote: ${l.said}` : l.outcome === "did" ? "Done, without a message to you" : l.found !== undefined ? end : undefined;
+  const under = l.said !== undefined ? windowText("moss.bots.dynamic.wrote", { message: l.said }) : l.outcome === "did" ? windowText("moss.bots.dynamic.silentDone") : l.found !== undefined ? end : undefined;
   return (
     <li className="ma2-look" data-look={l.outcome}>
       <span className="muted small">{lookDay(l.at)}</span>
@@ -81,7 +81,7 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
           <label className="ma2-switch">
             <input
               type="checkbox" role="switch" data-own-work checked={rec.ownWork !== false} aria-label={windowText("moss.bots.named.startsTasks", { name: rec.name })}
-              onChange={(e) => void edit({ ownWork: e.target.checked }, e.target.checked ? `${rec.name} starts things by itself.` : `${rec.name} waits for you to write.`)}
+              onChange={(e) => void edit({ ownWork: e.target.checked }, e.target.checked ? windowText("moss.bots.dynamic.proactive", { name: rec.name }) : windowText("moss.bots.dynamic.passive", { name: rec.name }))}
             />
             <span aria-hidden="true" />
           </label>
@@ -89,7 +89,7 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
       </section>
       <section className="settings-section" data-settings="looks" aria-label={windowText("moss.bots.whatItDid")}>
         <p className="ma2-looks__title">{windowText("moss.bots.whatItDid")}</p>
-        {seen === undefined ? <Pending /> : seen === "waiting" ? <Waiting what="own work" /> : (
+        {seen === undefined ? <Pending /> : seen === "waiting" ? <Waiting what={windowText("moss.bots.dynamic.own")} /> : (
           <>
             {seen.next !== undefined && rec.ownWork !== false ? <p className="muted small ma2-looks__next" data-next-look>{nextLookLine(seen.next)}</p> : null}
             {lines.length === 0 ? <p className="muted small" data-looks-empty>{rec.name} {windowText("moss.bots.hasnTDoneAnythingByItselfYet")}</p> : (

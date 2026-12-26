@@ -101,13 +101,13 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
   const current = tabs.some((t) => t.id === tab) || (rows === undefined && tab.startsWith("plugin:")) ? tab : "model";
   const group = groups.find((g) => pluginTab(g.pluginId) === current);
   const name = rec !== undefined && rec !== "waiting" ? rec.name : props.bot.name;
-  const next = `Changes apply from ${name}'s next turn.`;
+  const next = windowText("moss.bots.dynamic.nextTurn", { name });
   const help: Partial<Record<BuiltInTab, string>> = {
     model: next,
-    "visual-answers": `Replies can include links, photos, maps and sessions. ${next}`,
-    "own-work": `${name} looks a few times a day for something useful to do for you. It writes only when it has something, and asks before anything that can't be undone.`,
-    instructions: `Who the bot is, how it talks, what it cares about. ${next}`,
-    memory: `What ${name} keeps in its memory folder, read only.`,
+    "visual-answers": windowText("moss.bots.dynamic.visual", { next }),
+    "own-work": windowText("moss.bots.dynamic.ownWork", { name }),
+    instructions: windowText("moss.bots.dynamic.instructions", { next }),
+    memory: windowText("moss.bots.dynamic.memory", { name }),
   };
   const title = group !== undefined ? group.name : (BOT_TAB_TITLES as Record<string, string>)[current] ?? "";
   const tip = (help as Record<string, string | undefined>)[current];
@@ -120,7 +120,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
       closeLabel={windowText("moss.bots.close")}
       close={{ "data-bot-panel-close": true }}
       onClose={props.onClose}
-      navLabel="Sections"
+      navLabel={windowText("moss.bots.dynamic.sections")}
       tabs={tabs}
       current={current}
       onPick={(t) => { setTab(t); setNote(undefined); }}
@@ -165,7 +165,7 @@ function BuiltIn(props: {
             <label className="ma2-switch">
               <input
                 type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={windowText("moss.bots.named.visualAnswers", { name: rec.name })}
-                onChange={(e) => void edit({ visualAnswers: e.target.checked }, e.target.checked ? "Visual answers are on." : "Visual answers are off.")}
+                onChange={(e) => void edit({ visualAnswers: e.target.checked }, e.target.checked ? windowText("moss.bots.dynamic.visualsOn") : windowText("moss.bots.dynamic.visualsOff"))}
               />
               <span aria-hidden="true" />
             </label>
@@ -177,7 +177,7 @@ function BuiltIn(props: {
     case "instructions":
       return (
         <section className="settings-section" data-settings="instructions">
-          <Instructions name={rec.name} bytes={rec.instructionsBytes} state={props.instructions} onSave={(instructions) => edit({ instructions }, "Instructions saved.")} />
+          <Instructions name={rec.name} bytes={rec.instructionsBytes} state={props.instructions} onSave={(instructions) => edit({ instructions }, windowText("moss.bots.dynamic.savedInstructions"))} />
         </section>
       );
     case "memory":
@@ -186,12 +186,12 @@ function BuiltIn(props: {
       return (
         <>
           <Card title={windowText("moss.bots.archive")} id="archive" help={windowText("moss.bots.named.aboutArchive", { name: rec.name })}>
-            <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't archive the bot."); })}>{windowText("moss.bots.archive")} {rec.name}</button>
+            <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) props.setNote(windowText("moss.bots.dynamic.archiveFailed")); })}>{windowText("moss.bots.archive")} {rec.name}</button>
           </Card>
-          <Card title={windowText("moss.bots.delete")} id="delete" note="Deleting is for good, on this environment." help={windowText("moss.bots.yourOtherEnvironmentsKeepTheirCopiesUntil")}>
+          <Card title={windowText("moss.bots.delete")} id="delete" note={windowText("moss.bots.dynamic.deleteDetail")} help={windowText("moss.bots.yourOtherEnvironmentsKeepTheirCopiesUntil")}>
             <div className="ma2-pair__row">
-            <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't take the ask to delete the conversation."); })}>{windowText("moss.bots.deleteTheConversationWith")} {rec.name}</button>
-            <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't take the ask to delete the bot."); })}>{windowText("moss.bots.delete")} {rec.name}</button>
+            <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) props.setNote(windowText("moss.bots.dynamic.deleteChatFailed")); })}>{windowText("moss.bots.deleteTheConversationWith")} {rec.name}</button>
+            <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) props.setNote(windowText("moss.bots.dynamic.deleteBotFailed")); })}>{windowText("moss.bots.delete")} {rec.name}</button>
             </div>
           </Card>
         </>
@@ -225,7 +225,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
               const next = v === "" ? dflt?.model : v;
               const levels = models.find((m) => m.id === next)?.efforts ?? [];
               const clear = rec.effort !== undefined && !levels.includes(rec.effort);
-              void edit({ model: v === "" ? null : v, ...(clear ? { effort: null } : {}) }, "Model saved.");
+              void edit({ model: v === "" ? null : v, ...(clear ? { effort: null } : {}) }, windowText("moss.bots.dynamic.modelSaved"));
             }}
             options={[
               { value: "", label: windowText("moss.bots.yourDefaultModel") },
@@ -244,7 +244,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
                   // A mode is a model of its own: the pick sets the bot's model to it (or back to its standard one).
                   const levels = models.find((m) => m.id === v)?.efforts ?? [];
                   const clear = rec.effort !== undefined && !levels.includes(rec.effort);
-                  void edit({ model: v, ...(clear ? { effort: null } : {}) }, "Speed saved.");
+                  void edit({ model: v, ...(clear ? { effort: null } : {}) }, windowText("moss.bots.dynamic.speedSaved"));
                 }}
                 options={[{ value: runsOnBase, label: windowText("moss.bots.standard") }, ...modes.map((m) => ({ value: m.id, label: m.variantOf!.label }))]}
               />
@@ -254,10 +254,10 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
             <div className="ma2-row" data-settings="effort">
               <span className="ma2-row__label">{windowText("moss.bots.effort")}</span>
               <Pick
-                value={rec.effort ?? ""} label={windowText("moss.bots.named.effortOf", { name: rec.name })} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
+                value={rec.effort ?? ""} label={windowText("moss.bots.named.effortOf", { name: rec.name })} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, windowText("moss.bots.dynamic.effortSaved"))}
                 options={[
                   // What the bot runs at with none picked: the person's default effort when it runs on the default model, else the model's own.
-                  { value: "", label: ((e) => e !== undefined ? `Default (${e})` : "Default")(rec.model === undefined ? dflt?.effort ?? runsOn?.defaultEffort : runsOn?.defaultEffort) },
+                  { value: "", label: ((e) => e !== undefined ? windowText("moss.bots.defaultValue", { name: e }) : windowText("moss.bots.dynamic.default"))(rec.model === undefined ? dflt?.effort ?? runsOn?.defaultEffort : runsOn?.defaultEffort) },
                   ...(rec.effort !== undefined && !levels.includes(rec.effort) ? [{ value: rec.effort, label: rec.effort }] : []),
                   ...levels.map((l) => ({ value: l, label: l })),
                 ]}
@@ -386,7 +386,7 @@ export function FacePicker(props: { name: string; face?: BotFace; onPick: (face:
   const now: Record<string, string> = { material: pinned.material ?? "flat", shape: made.shape, color: made.colorName, eyes: made.eye.kind, temper: made.temper };
   const set = (change: Partial<BotFace>): void => {
     if (Object.entries(change).every(([k, v]) => now[k] === v)) return;
-    props.onPick({ ...pinned, ...change }, "Face saved.");
+    props.onPick({ ...pinned, ...change }, windowText("moss.bots.dynamic.faceSaved"));
   };
   return (
     <div className="ma2-face">

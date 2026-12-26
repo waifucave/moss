@@ -6,7 +6,7 @@ import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceMotion } from "../faces/Face";
 
 export type JumpKind = "arrow" | "thinking" | "answer";
-const SAYS: Record<JumpKind, string> = { arrow: "Go to the end", thinking: "Thinking, go to the end", answer: "Answer ready, go to the end" };
+const SAYS: Record<JumpKind, string> = { get arrow() { return windowText("moss.bots.dynamic.jump"); }, get thinking() { return windowText("moss.bots.dynamic.thinkingJump"); }, get answer() { return windowText("moss.bots.dynamic.replyJump"); } };
 export const calm = (): boolean => faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function JumpToEnd({ shown, kind, onPress }: { shown: boolean; kind: JumpKind; onPress: () => void }) {

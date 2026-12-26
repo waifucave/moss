@@ -1,3 +1,4 @@
+import { scheduleWords as routineInterval } from "@waifucave/moss-plugin-sdk/ui";
 import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "../window-text";
 // The screen is a tool's live picture (§3.6): inert pixels, an <img> fed with the frames main checked (a data URL of a
@@ -232,7 +233,7 @@ export function BotHome({ bot, title = "Home", onFile }: { bot: string; /** Its 
     setView(undefined);
     void bridge().botHome(bot, path).then(
       result => { if (live) setView(result); },
-      () => { if (live) setView({ why: "Files are unavailable." }); },
+      () => { if (live) setView({ why: windowText("moss.bots.dynamic.filesMissing") }); },
     );
     return () => { live = false; };
   }, [bot, path, revision]);
@@ -289,17 +290,17 @@ export const scheduleSent = (shown: string): string => {
   return d === undefined || Number.isNaN(d.getTime()) ? shown.trim() : `at ${d.toISOString()}`;
 };
 
-const UNITS: Record<string, string> = { m: "minute", h: "hour", d: "day" };
+
 /** A schedule in words ("Every 12 hours", "Weekdays at 7:00 AM"), as the phones say it; a line of any other form stays as it is written. */
 export const scheduleWords = (spec: string): string => {
   const every = /^every\s+([1-9]\d{0,4})([mhd])$/.exec(spec.trim());
-  if (every !== null) return `Every ${every[1] === "1" ? "" : `${every[1]} `}${UNITS[every[2]!]}${every[1] === "1" ? "" : "s"}`;
+  if (every !== null) return routineInterval("every " + every[1] + every[2]);
   const cron = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-7](?:,[0-7])*)$/.exec(spec.trim());
   if (cron === null || Number(cron[1]) > 59 || Number(cron[2]) > 23) return spec;
   const days = [...new Set(cron[3]!.split(",").map((d) => Number(d) % 7))].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-  const which = cron[3] === "*" ? "Every day" : cron[3] === "1-5" ? "Weekdays" : days.join() === "6,0" ? "Weekends"
+  const which = cron[3] === "*" ? windowText("moss.bots.dynamic.daily") : cron[3] === "1-5" ? windowText("moss.bots.dynamic.weekdays") : days.join() === "6,0" ? windowText("moss.bots.dynamic.weekends")
     : days.map((d) => new Date(2001, 0, 7 + d).toLocaleDateString(windowLanguage(), { weekday: "short" })).join(", ");
-  return `${which} at ${new Date(2001, 0, 1, Number(cron[2]), Number(cron[1])).toLocaleTimeString(windowLanguage(), { hour: "numeric", minute: "2-digit" })}`;
+  return windowText("moss.bots.weeklyTime", { days: which, time: new Date(2001, 0, 1, Number(cron[2]), Number(cron[1])).toLocaleTimeString(windowLanguage(), { hour: "numeric", minute: "2-digit" }) });
 };
 
 /** The bot's routines, each usable: run now, pause or resume, edit, remove. A change is the person's own press (main checks it);
@@ -329,7 +330,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
     setBusy(r.id);
     const out = await bridge().runRoutine(r.id);
     setBusy(undefined);
-    setSaid({ id: r.id, words: out.ok ? "Started. The bot will tell you about it." : out.why });
+    setSaid({ id: r.id, words: out.ok ? windowText("moss.bots.dynamic.started") : out.why });
     setReload((n) => n + 1);
   };
   const pause = async (r: RoutineRow, paused: boolean): Promise<void> => {
@@ -362,7 +363,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
                 // the engine's save response so the old model cannot come back.
                 if (saved) setRoutines((rows) => Array.isArray(rows) ? rows.map((row) => row.id === saved.id ? { ...saved, ...(row.on === undefined ? {} : { on: row.on }) } : row) : rows);
                 setEditing((was) => (was === r.id ? undefined : was));
-                setSaid(saved ? { id: r.id, words: "Saved." } : undefined);
+                setSaid(saved ? { id: r.id, words: windowText("moss.bots.dynamic.saved") } : undefined);
                 setReload((n) => n + 1);
               }} />
             ) : (

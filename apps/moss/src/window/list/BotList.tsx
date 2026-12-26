@@ -52,7 +52,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   const row = (id: string): HTMLElement | null => document.querySelector(`[data-bot-row="${CSS.escape(id)}"]`);
   const go = (bot: string): void => { setOpen(undefined); hush(); props.onPage({ bot }); };
   const shownTip = tip === undefined || menu !== undefined || open !== undefined ? undefined : bots.find((b) => b.id === tip.bot);
-  const empty = view.pieces.bots === "waiting" ? "Waiting for the engine's bots." : view.botsLoading === true ? "Loading your bots…" : "No bots yet. Make one with +.";
+  const empty = view.pieces.bots === "waiting" ? windowText("moss.bots.dynamic.waiting") : view.botsLoading === true ? windowText("moss.bots.dynamic.loading") : windowText("moss.bots.dynamic.noBots");
   return (
     <nav className="list" data-col="list" aria-label={windowText("moss.bots.bots")}>
       <div className="list__top">

@@ -180,7 +180,7 @@ export function Conversation(props: { /** While the window is small: where the m
     if (pressing.current) return;
     pressing.current = true;
     void bridge().send(id, text, [], [])
-      .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now." }))
+      .catch((): { ok: false; why: string } => ({ ok: false, why: windowText("moss.bots.dynamic.unsent") }))
       .then((r) => {
         setPressWhy(r.ok ? undefined : r.why);
         if (r.ok) { clearTimeout(pressTimer.current); pressTimer.current = setTimeout(() => { pressing.current = false; }, 3_000); } else pressing.current = false;
@@ -749,8 +749,8 @@ export const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message
           const { on, state } = (f.n === undefined ? undefined : lies.get(f.n)) ?? {};
           const isGone = (f.n !== undefined && gone.has(f.n)) || f.state === "missing" || f.state === "refused" || state === "deleted";
           const elsewhere = !isGone && state === undefined && on !== undefined;
-          const word = state === "deleted" ? "deleted from the library" : isGone ? "not found" : state === "away" && on !== undefined ? `on ${on}, which is off` : elsewhere && f.n !== undefined && getting.has(f.n) ? "getting it" : undefined;
-          const does = elsewhere ? `Get ${f.name} from ${on} and open it` : `Open ${f.name}`;
+          const word = state === "deleted" ? windowText("moss.bots.dynamic.deleted") : isGone ? windowText("moss.bots.dynamic.missing") : state === "away" && on !== undefined ? windowText("moss.bots.dynamic.away", { on }) : elsewhere && f.n !== undefined && getting.has(f.n) ? windowText("moss.bots.dynamic.getting") : undefined;
+          const does = elsewhere ? windowText("moss.bots.dynamic.getFile", { file: f.name, on }) : `Open ${f.name}`;
           const label = (
             <>
               <span className="attachment__icon" aria-hidden="true">
@@ -1058,8 +1058,8 @@ function FailedNote(props: { text: string; bot: string }) {
 
 export function kindOf(name: string): string {
   const ext = /\.([A-Za-z0-9]{1,6})$/.exec(name)?.[1]?.toLowerCase();
-  if (ext === undefined) return "File";
-  if (["png", "jpg", "jpeg", "gif", "webp", "heic"].includes(ext)) return "Image";
+  if (ext === undefined) return windowText("moss.bots.dynamic.file");
+  if (["png", "jpg", "jpeg", "gif", "webp", "heic"].includes(ext)) return windowText("moss.bots.dynamic.image");
   return ext.toUpperCase();
 }
 
@@ -1137,7 +1137,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   const stop = async (): Promise<void> => {
     // Small, the window shows whoever has the screen for this bot, which can be an agent of its: that one's turn ends.
     const there = props.smallStop === undefined ? undefined : bridge().stopScreenWork;
-    const r = await (there ?? bridge().stop)(props.bot.id).catch(() => ({ ok: false as const, why: "The turn could not be stopped. Press Stop again." }));
+    const r = await (there ?? bridge().stop)(props.bot.id).catch(() => ({ ok: false as const, why: windowText("moss.bots.dynamic.stopFailed") }));
     setWhy(r.ok ? undefined : r.why);
   };
   // The small window's Stop, at its top, is this one: a refusal shows here all the same.
@@ -1160,7 +1160,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     const about = bridge().handFile !== undefined && props.about !== undefined && told.current !== props.about.name && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
     const plain = images.length === 0 && files.length === 0 && about === undefined && props.answers === undefined;
     const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers, ...(props.on !== undefined ? [props.on] : [])] : about !== undefined ? [about] : []) as [ShownFile?, string?, HeldBubble?])))
-      .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
+      .catch((): { ok: false; why: string } => ({ ok: false, why: windowText("moss.bots.dynamic.retrySend") }));
     if (r.ok) {
       props.onAnswered?.();
       told.current = props.about?.name;
@@ -1195,8 +1195,8 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     setImages((was) => [...was, ...keepPics]);
     setFiles((was) => [...was, ...keepDocs]);
     const said: string[] = [];
-    if (docs.length > keepDocs.length) said.push(`A message can carry at most 10 files: ${docs.length - keepDocs.length} not attached.`);
-    if (pics.length > keepPics.length) said.push(`A message can carry at most 4 pictures: ${pics.length - keepPics.length} not attached.`);
+    if (docs.length > keepDocs.length) said.push(windowText("moss.bots.dynamic.tooManyFiles", { count: docs.length - keepDocs.length }));
+    if (pics.length > keepPics.length) said.push(windowText("moss.bots.dynamic.tooManyPictures", { count: pics.length - keepPics.length }));
     for (const g of got) if (g.note !== undefined) said.push(g.note);
     setWhy(said.length > 0 ? said.join(" ") : undefined);
   };

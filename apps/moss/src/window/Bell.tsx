@@ -52,7 +52,7 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
           {cards.length + items.length === 0 ? <p>{windowText("moss.bots.whenABotNeedsYourAnswerIt")}</p> : <ul>
             {cards.map((c) => {
               const bot = bots.find((b) => b.id === c.bot), name = bot?.name ?? "MOSS";
-              return row(`card-${c.id}`, name, c.title ?? `${name} needs you`,
+              return row(`card-${c.id}`, name, c.title ?? windowText("moss.bots.dynamic.needsYou", { name }),
                 bot !== undefined ? <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood="idle" size={28} surface="page" /> : <MossIcon name="hand" size={18} />,
                 () => <CardFrame bare card={c} />);
             })}

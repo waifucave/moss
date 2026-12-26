@@ -37,7 +37,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
   useEffect(load, []);
   const add = async (from: { link: string } | { file: true } | { folder: true }): Promise<void> => {
     const r = await bridge().addPlugin(from);
-    setNote(r.ok ? { ok: true, text: "Look for its card. Nothing runs until you OK it." } : { ok: false, text: r.why });
+    setNote(r.ok ? { ok: true, text: windowText("moss.bots.dynamic.pluginConfirm") } : { ok: false, text: r.why });
     if (r.ok) { setLink(""); load(); }
   };
   const onLinkKey = (e: KeyboardEvent<HTMLInputElement>): void => {
@@ -56,7 +56,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
       <UltraThinMaterial as="header" surface="bar" className="page__head"><h1>{windowText("moss.bots.plugins")}</h1></UltraThinMaterial>
       {props.strip}
       <div className="ma2-scroll"><div className="page__body ma2-body">
-        <p className="ma2-lede" data-what-moss-shows>{WHAT_MOSS_SHOWS}</p>
+        <p className="ma2-lede" data-what-moss-shows>{windowText("moss.bots.toolsDescription")}</p>
         <section className="add">
           <h2>{windowText("moss.bots.addAPlugin")}</h2>
           <p className="muted">{windowText("moss.bots.toolsModelsVoicesOrSomethingThatShows")}</p>

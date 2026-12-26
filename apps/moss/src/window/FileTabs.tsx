@@ -63,7 +63,6 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
   );
 }
 
-const MOVED = "It couldn’t be opened. It may have been moved.";
 
 /** The file in front, as large as the page. */
 export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell and the strip's button. */ corner?: ReactNode; /** The cards of other bots that wait. */ strip?: ReactNode }) {
@@ -71,7 +70,7 @@ export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell
   const file = shownFile(open), { bot, seq, n } = file;
   const act = bridge().openShown !== undefined ? (action: "open" | "reveal") => bridge().openShown!(file, action)
     : seq !== undefined && n !== undefined && bridge().openReplyFile !== undefined ? (action: "open" | "reveal") => bridge().openReplyFile!(bot, seq, n, action) : undefined;
-  const press = (action: "open" | "reveal"): void => void act?.(action).then((r) => setFailed(r.ok ? undefined : r.why ?? MOVED), () => setFailed(MOVED));
+  const press = (action: "open" | "reveal"): void => void act?.(action).then((r) => setFailed(r.ok ? undefined : r.why ?? windowText("moss.bots.filesMoved")), () => setFailed(windowText("moss.bots.filesMoved")));
   return (
     <main className="file-page" aria-label={open.name}>
       {corner !== undefined ? <div className="conversation__actions">{corner}</div> : null}
@@ -91,7 +90,7 @@ function HomeFile({ bot, path }: { bot: string; path: string }) {
   useEffect(() => {
     let live = true;
     setView(undefined);
-    void bridge().botHome(bot, path).then((v) => { if (live) setView(v); }, () => { if (live) setView({ why: "The file can’t be read right now." }); });
+    void bridge().botHome(bot, path).then((v) => { if (live) setView(v); }, () => { if (live) setView({ why: windowText("moss.bots.dynamic.fileUnavailable") }); });
     return () => { live = false; };
   }, [bot, path]);
   if (view === undefined) return null;

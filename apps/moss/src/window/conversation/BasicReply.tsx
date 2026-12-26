@@ -121,7 +121,7 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
       onPointerCancel={e => { delete e.currentTarget.dataset.pulled; pull.current = undefined; }}
       onClickCapture={e => { if (pull.current?.moved === true) { e.preventDefault(); e.stopPropagation(); } pull.current = undefined; }}>
       {photos.map((item, n) => {
-        const image = message.files?.find(f => f.n === item.file && f.kind === "image"), label = item.title ?? image?.name ?? "Photo";
+        const image = message.files?.find(f => f.n === item.file && f.kind === "image"), label = item.title ?? image?.name ?? windowText("moss.bots.dynamic.photo");
         return <button className="basic-photos__open" type="button" key={n} aria-label={[`Open ${label}`, item.caption].filter(Boolean).join(", ")} onClick={e => { if (e.nativeEvent.isTrusted) void open(item); }}>
           {image?.preview ? <img alt="" src={image.preview} draggable={false} /> : <span className="basic-photos__none">{windowText("moss.bots.photoUnavailable")}</span>}
           {item.title !== undefined || item.caption !== undefined ? <span className="basic-photos__words">{item.title}{item.caption && <small>{item.caption}</small>}</span> : null}

@@ -82,7 +82,7 @@ export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; 
       setHeld(false);
       setSaid(undefined);
       keys.current?.blur();
-    } else setSaid(`${name}'s tab wasn't given back. Try again.`);
+    } else setSaid(windowText("moss.bots.dynamic.returnFailed", { name }));
   };
 
   return (

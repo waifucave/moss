@@ -1,3 +1,4 @@
+import { sessionStateText } from "../../shared/window-words";
 import { windowText } from "../window-text";
 // A coding session a bot points to: a block of its own with the bubble's grey and corners and a thin rim, the coding agent's mark,
 // the session's name, and under it where it runs and what it is doing, as far as the engine knows. Both are one line, so every block is as
@@ -64,7 +65,7 @@ export function SessionBlock({ session }: { session: SessionRef }) {
     {now?.agent !== undefined ? <AgentMark backend={now.agent} size={24} /> : <span className="basic-session__mark">{now?.task ? <MossIcon name="agent" size={20} /> : missing && <MossIcon name="terminal" size={20} />}</span>}
     <span className="basic-session__words"><span className="basic-session__name">{now?.title ?? session.title}</span><small role={failed ? "alert" : undefined}>
       {/* What it is doing is always read whole: a long environment's name gives way. */}
-      <span className="basic-session__name">{line ?? now?.computer}</span>{line === undefined && now?.state ? <span>{now.computer ? " · " : ""}{now.state}</span> : null}</small></span>
+      <span className="basic-session__name">{line ?? now?.computer}</span>{line === undefined && now?.state ? <span>{now.computer ? " · " : ""}{sessionStateText(now.state)}</span> : null}</small></span>
     {!missing && !now?.task && <MossIcon name="open" size={16} />}
   </button>;
 }

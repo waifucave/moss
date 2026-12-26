@@ -1,3 +1,4 @@
+import { windowText } from "../shared/window-words";
 import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import japanese from "../window/locales/ja.json" with { type: "json" };
 import { parseBasicReply, sessionKey } from "../shared/basic-reply";
@@ -997,7 +998,7 @@ const talk = new Talk(async (held, bot) => {
     // The hold names its bot: the plugin's handler gives what is said to nobody else.
     // On the release it answers the words, for MOSS to send as his message (`waiting`: still written down, asked again), or why there are none.
     const until = Date.now() + TALK_WRITTEN_MS;
-    if (held === "up") engine.talkSaid({ bot, why: "Writing it down…" });
+    if (held === "up") engine.talkSaid({ bot, why: windowText("moss.bots.engine.listening") });
     for (;;) {
       const { result } = await client.request<{ result?: { ok?: unknown; why?: unknown; text?: unknown; waiting?: unknown; settings?: unknown } | null }>("command.run", { name: command.command, held, bot }, 12_000);
       if (result?.ok === false) {
@@ -1021,7 +1022,7 @@ const talk = new Talk(async (held, bot) => {
     }
   } catch {
     engine.setSpeaking(false);
-    if (held !== "cancel") engine.talkSaid({ bot, why: "That didn't work. Hold to talk again." });
+    if (held !== "cancel") engine.talkSaid({ bot, why: windowText("moss.bots.engine.again") });
     return false;
   }
 }, log);
@@ -1105,8 +1106,8 @@ function wireBridge(): void {
     const images = ids.flatMap((id) => { const p = attachments.images.get(id); return p === undefined ? [] : [p]; });
     const fileIds = Array.isArray(a.files) ? a.files.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
     const files = fileIds.flatMap((id) => { const f = attachments.files.get(id); return f === undefined ? [] : [f]; });
-    if (images.length !== ids.length || files.length !== fileIds.length) return { ok: false, why: "An attachment is no longer available. Remove it and attach it again." };
-    if (bot === undefined || (text === "" && images.length === 0 && files.length === 0)) return { ok: false, why: "Nothing to send." };
+    if (images.length !== ids.length || files.length !== fileIds.length) return { ok: false, why: windowText("moss.bots.engine.noAttachment") };
+    if (bot === undefined || (text === "" && images.length === 0 && files.length === 0)) return { ok: false, why: windowText("moss.bots.engine.nothingSend") };
     const pressed = pressOf(w, "send");
     if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
     // The file in front goes along as an attached one does.
@@ -1127,7 +1128,7 @@ function wireBridge(): void {
   });
   handle("moss:react", async (w, a) => {
     const bot = str(a.bot, 64), message = str(a.message, 200), piece = a.piece === undefined ? "0" : str(a.piece, 4), emoji = a.emoji === null ? null : str(a.emoji, 32);
-    if (bot === undefined || message === undefined || piece === undefined || emoji === undefined) return { ok: false, why: "Nothing to react to." };
+    if (bot === undefined || message === undefined || piece === undefined || emoji === undefined) return { ok: false, why: windowText("moss.bots.engine.nothingReact") };
     const pressed = pressOf(w, "react");
     if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
     return engine.react(bot, message, emoji, piece, typeof a.words === "string" ? a.words : undefined);
@@ -1191,10 +1192,10 @@ function wireBridge(): void {
   });
   handle("moss:create-bot", async (w, a) => {
     const name = typeof a.name === "string" ? a.name.trim().slice(0, 80) : "";
-    if (name === "") return { ok: false, why: "A bot needs a name." };
-    if (!personPressed(w)) return { ok: false, why: "A bot is made only right after your own key press or click." };
+    if (name === "") return { ok: false, why: windowText("moss.bots.engine.name") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.botPress") };
     const face = ProtocolBotFace.safeParse(a.face);
-    if (a.face !== undefined && !face.success) return { ok: false, why: "Choose a face again." };
+    if (a.face !== undefined && !face.success) return { ok: false, why: windowText("moss.bots.engine.chooseFace") };
     return engine.createBot(name, str(a.model, 200), face.data, str(a.effort, 32), str(a.instructions, 200_000));
   });
   on("moss:mark-read", (w, a) => {
@@ -1214,33 +1215,33 @@ function wireBridge(): void {
   handle("moss:routine-instructions", (_w, a) => {
     const bot = str(a.bot, 64);
     const id = str(a.id, 128);
-    if (bot === undefined || id === undefined) return { ok: false, why: "No routine." };
+    if (bot === undefined || id === undefined) return { ok: false, why: windowText("moss.bots.engine.routineMissing") };
     return engine.routineInstructions(bot, id);
   });
   handle("moss:run-routine", (w, a) => {
     const id = str(a.id, 128);
-    if (id === undefined) return { ok: false, why: "No routine." };
-    if (!personPressed(w)) return { ok: false, why: "A routine runs only right after your own click." };
+    if (id === undefined) return { ok: false, why: windowText("moss.bots.engine.routineMissing") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.runPress") };
     return engine.runRoutine(id);
   });
   handle("moss:edit-routine", (w, a) => {
     const bot = str(a.bot, 64);
     const id = str(a.id, 128);
     const patch = routineEditOf(a.patch);
-    if (bot === undefined || id === undefined || patch === undefined) return { ok: false, why: "Nothing to change." };
-    if (!personPressed(w)) return { ok: false, why: "A routine is changed only right after your own key press or click." };
+    if (bot === undefined || id === undefined || patch === undefined) return { ok: false, why: windowText("moss.bots.engine.nothingChange") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.editPress") };
     return engine.editRoutine(bot, id, patch);
   });
   handle("moss:remove-routine", (w, a) => {
     const bot = str(a.bot, 64), id = str(a.id, 128);
-    if (bot === undefined || id === undefined) return { ok: false, why: "No routine." };
-    if (!personPressed(w)) return { ok: false, why: "A routine is removed only right after your own click." };
+    if (bot === undefined || id === undefined) return { ok: false, why: windowText("moss.bots.engine.routineMissing") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.deletePress") };
     return engine.removeRoutine(bot, id);
   });
   handle("moss:bot-home", (_w, a) => {
     const bot = str(a.bot, 64);
     const path = a.path === "" ? "" : str(a.path, 1024);
-    if (!bot || path === undefined) return { why: "No file." };
+    if (!bot || path === undefined) return { why: windowText("moss.bots.engine.fileMissing") };
     return engine.botHome(bot, path);
   });
   handle("moss:memory", (_w, a) => engine.memory(str(a.bot, 64) ?? ""));
@@ -1248,7 +1249,7 @@ function wireBridge(): void {
   handle("moss:memory-file", (_w, a) => {
     const bot = str(a.bot, 64);
     const path = str(a.path, 1024);
-    if (bot === undefined || path === undefined) return { ok: false, why: "No file." };
+    if (bot === undefined || path === undefined) return { ok: false, why: windowText("moss.bots.engine.fileMissing") };
     return engine.memoryFile(bot, path);
   });
   handle("moss:pictures", (_w, a) => engine.pictures(str(a.bot, 64) ?? ""));
@@ -1272,8 +1273,8 @@ function wireBridge(): void {
   handle("moss:screen-watch", (w, a) => {
     const computer = str(a.computer, 200);
     const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
-    if (computer === undefined || (display === undefined && a.display !== undefined)) return { ok: false, why: "No display." };
-    if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: "Watching a screen starts only right after your own click." };
+    if (computer === undefined || (display === undefined && a.display !== undefined)) return { ok: false, why: windowText("moss.bots.engine.noDisplay") };
+    if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: windowText("moss.bots.engine.screenPress") };
     return remoteScreens.watch(computer, display);
   });
   on("moss:screen-consumed", (_w, a) => { const s = str(a.session, 128); if (s !== undefined && typeof a.bytes === "number") remoteScreens.consumed(s, a.bytes); });
@@ -1313,12 +1314,12 @@ function wireBridge(): void {
     if (a.folder === true || a.file === true) {
       if (headless) return { ok: false, why: "No dialog in a headless run." };
       const folder = a.folder === true;
-      const r = await dialog.showOpenDialog(w, { properties: [folder ? "openDirectory" : "openFile"], title: folder ? "Add a plugin from a folder" : "Add a plugin from a file" });
-      if (r.canceled || r.filePaths[0] === undefined) return { ok: false, why: "Nothing picked." };
+      const r = await dialog.showOpenDialog(w, { properties: [folder ? "openDirectory" : "openFile"], title: folder ? windowText("moss.bots.engine.pluginFolder") : windowText("moss.bots.engine.pluginFile") });
+      if (r.canceled || r.filePaths[0] === undefined) return { ok: false, why: windowText("moss.bots.engine.noChoice") };
       return engine.addPlugin(folder ? { folder: r.filePaths[0] } : { file: r.filePaths[0] });
     }
     const link = str(a.link, 2_000);
-    return link === undefined ? { ok: false, why: "No link." } : engine.addPlugin({ link });
+    return link === undefined ? { ok: false, why: windowText("moss.bots.engine.noLink") } : engine.addPlugin({ link });
   });
 
   handle("moss:settings", () => engine.settings());
@@ -1354,7 +1355,7 @@ function wireBridge(): void {
   handle("moss:set-notification", (w, a) => {
     const key = (NOTIFICATION_KEYS as readonly unknown[]).includes(a.key) ? (a.key as NotificationKey)
       : typeof a.key === "string" && a.key.startsWith("push.") && a.key.length <= 300 ? a.key as `push.${string}` : undefined;
-    if (key === undefined || typeof a.on !== "boolean" || !personPressed(w)) return { ok: false as const, why: "A notification setting changes only right after your own key press or click." };
+    if (key === undefined || typeof a.on !== "boolean" || !personPressed(w)) return { ok: false as const, why: windowText("moss.bots.engine.noticePress") };
     return engine.setNotification(key, a.on);
   });
   handle("moss:set-level", (w, a) => {
@@ -1381,7 +1382,7 @@ function wireBridge(): void {
   // (itself, once the other device is in: the joining window shows the words for comparison) and for removing, and the router places
   // it in this window. Nothing here applies either, and there is no call that confirms.
   const pairingPress = (w: BrowserWindow): { ok: false; why: string } | undefined =>
-    personPressed(w) ? undefined : { ok: false, why: "Pairing starts only right after your own key press or click." };
+    personPressed(w) ? undefined : { ok: false, why: windowText("moss.bots.engine.pairPress") };
   handle("moss:secret-submit", (w, a) => {
     if (!personPressed(w) || typeof a.request !== "string" || (a.value !== null && typeof a.value !== "string")) return false;
     return engine.submitSecret(a.request, a.value);
@@ -1389,7 +1390,7 @@ function wireBridge(): void {
   handle("moss:pair-begin", (w) => pairingPress(w) ?? engine.pairBegin());
   handle("moss:pair-join", (w, a) => {
     const code = str(a.code, 4_096);
-    return pairingPress(w) ?? (code === undefined ? { ok: false as const, why: "No code." } : engine.pairJoin(code));
+    return pairingPress(w) ?? (code === undefined ? { ok: false as const, why: windowText("moss.bots.engine.noCode") } : engine.pairJoin(code));
   });
   // The engine's notices: marking one seen or dismissing it is the person's own click in the window.
   handle("moss:notices-seen", (_w, a) => engine.noticesSeen(str(a.id, 64)));
@@ -1400,7 +1401,7 @@ function wireBridge(): void {
     const c = (a.choice !== null && typeof a.choice === "object" ? a.choice : {}) as { mode?: unknown; url?: unknown };
     const mode = c.mode === "n0" || c.mode === "off" || c.mode === "custom" ? c.mode : undefined;
     const url = str(c.url, 2_048);
-    if (mode === undefined || !personPressed(w)) return { ok: false as const, why: "The relay is chosen only right after your own key press or click." };
+    if (mode === undefined || !personPressed(w)) return { ok: false as const, why: windowText("moss.bots.engine.relayPress") };
     return engine.setRelay({ mode, ...(url !== undefined ? { url } : {}) });
   });
   handle("moss:pair-cancel", (w) => (personPressed(w) ? engine.pairCancel() : false));
@@ -1421,8 +1422,8 @@ function wireBridge(): void {
     const pluginId = str(a.pluginId, 200);
     const index = typeof a.index === "number" && Number.isInteger(a.index) && a.index >= 0 && a.index < 32 ? a.index : undefined;
     const key = typeof a.key === "string" && a.key.length > 0 && a.key.length <= 8192 ? a.key : undefined;
-    if (pluginId === undefined || index === undefined) return { ok: false, why: "Not a sign-in." };
-    if (!personPressed(w)) return { ok: false, why: "A sign-in starts only right after your own key press or click." };
+    if (pluginId === undefined || index === undefined) return { ok: false, why: windowText("moss.bots.engine.invalidSignIn") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.signInPress") };
     const r = await engine.signIn(pluginId, index, key);
     if ("authorizeUrl" in r && typeof r.authorizeUrl === "string") {
       // The browser sign-in's page opens in the person's own browser, from main; the window never sees the link.
@@ -1434,8 +1435,8 @@ function wireBridge(): void {
   // "Renew here instead": only right after the person's own click, for a sign-in's record id.
   handle("moss:renew-here", (w, a) => {
     const id = str(a.id, 600);
-    if (id === undefined || !/^(named|plugin):\S+$/.test(id)) return { ok: false, why: "Not a sign-in." };
-    if (!personPressed(w)) return { ok: false, why: "Renewing starts only right after your own click." };
+    if (id === undefined || !/^(named|plugin):\S+$/.test(id)) return { ok: false, why: windowText("moss.bots.engine.invalidSignIn") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.renewPress") };
     return engine.renewHere(id);
   });
   handle("moss:sign-out", (w, a) => {
@@ -1448,11 +1449,11 @@ function wireBridge(): void {
   // page opens in their browser from main, https only.
   handle("moss:account-sign-in", (w, a) => {
     const provider = a.provider === "discord" || a.provider === "google" ? a.provider : undefined;
-    if (provider === undefined) return { ok: false, why: "Not a sign-in." };
-    if (!personPressed(w, "the account's sign-in")) return { ok: false, why: "Signing in starts only right after your own key press or click." };
+    if (provider === undefined) return { ok: false, why: windowText("moss.bots.engine.invalidSignIn") };
+    if (!personPressed(w, "the account's sign-in")) return { ok: false, why: windowText("moss.bots.engine.loginPress") };
     return startAccountSignIn(engine, provider, (url) => { if (!headless) void shell.openExternal(url); });
   });
-  handle("moss:account-sign-out", (w) => (personPressed(w, "the account's sign-out") ? engine.accountSignOut() : { ok: false, why: "Signing out goes only right after your own key press or click." }));
+  handle("moss:account-sign-out", (w) => (personPressed(w, "the account's sign-out") ? engine.accountSignOut() : { ok: false, why: windowText("moss.bots.engine.signOutPress") }));
   handle("moss:bot-record", (_w, a) => engine.botRecord(str(a.id, 64) ?? ""));
   handle("moss:set-bot-tool-type", (w, a) => {
     const bot = str(a.bot, 64);
@@ -1493,8 +1494,8 @@ function wireBridge(): void {
   });
   handle("moss:set-default-model", (w, a) => {
     const model = str(a.model, 200);
-    if (model === undefined) return { ok: false, why: "Not a model." };
-    if (!personPressed(w)) return { ok: false, why: "A default model is picked only right after your own click." };
+    if (model === undefined) return { ok: false, why: windowText("moss.bots.engine.invalidModel") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.modelPress") };
     return engine.setDefaultModel(model);
   });
   handle("moss:skip-setup", (w) => (personPressed(w) ? engine.skipSetup() : false));
@@ -1529,8 +1530,8 @@ function wireBridge(): void {
   handle("moss:archived-bots", () => engine.archivedBots());
   handle("moss:retry", (w, a) => {
     const bot = str(a.bot, 64);
-    if (bot === undefined) return { ok: false, why: "No bot." };
-    if (!personPressed(w)) return { ok: false, why: "Try again goes only right after your own click." };
+    if (bot === undefined) return { ok: false, why: windowText("moss.bots.engine.noBot") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.retryPress") };
     return engine.retry(bot);
   });
   // A bot's waiting question is answered only right after the person's own press (a click on Send answer, or Enter in its box),
@@ -1540,28 +1541,28 @@ function wireBridge(): void {
     const callId = str(a.callId, 200);
     const answers = textMap(a.answers);
     const notes = a.notes === undefined ? undefined : textMap(a.notes);
-    if (bot === undefined || callId === undefined || answers === null || Object.keys(answers).length === 0 || notes === null) return { ok: false, why: "Not an answer." };
-    if (!personPressed(w)) return { ok: false, why: "A question is answered only right after your own key press or click." };
+    if (bot === undefined || callId === undefined || answers === null || Object.keys(answers).length === 0 || notes === null) return { ok: false, why: windowText("moss.bots.engine.invalidAnswer") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.answerPress") };
     return engine.answerQuestion(bot, callId, answers, notes);
   });
   handle("moss:skip-question", (w, a) => {
     const bot = str(a.bot, 64);
     const callId = str(a.callId, 200);
-    if (bot === undefined || callId === undefined) return { ok: false, why: "Not a question." };
-    if (!personPressed(w)) return { ok: false, why: "A question is skipped only right after your own click." };
+    if (bot === undefined || callId === undefined) return { ok: false, why: windowText("moss.bots.engine.invalidQuestion") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.skipPress") };
     return engine.answerQuestion(bot, callId, {}, undefined, true);
   });
   // Stop on the composer: the person's own press ends the bot's turn (background tasks keep running).
   handle("moss:stop", (w, a) => {
     const bot = str(a.bot, 64);
-    if (bot === undefined) return { ok: false, why: "No bot." };
-    if (!personPressed(w)) return { ok: false, why: "Stop goes only right after your own click." };
+    if (bot === undefined) return { ok: false, why: windowText("moss.bots.engine.noBot") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.stopPress") };
     return engine.stop(bot);
   });
   handle("moss:stop-screen-work", (w, a) => {
     const bot = str(a.bot, 64);
-    if (bot === undefined) return { ok: false, why: "No bot." };
-    if (!personPressed(w)) return { ok: false, why: "Stop goes only right after your own click." };
+    if (bot === undefined) return { ok: false, why: windowText("moss.bots.engine.noBot") };
+    if (!personPressed(w)) return { ok: false, why: windowText("moss.bots.engine.stopPress") };
     return engine.stopScreenWork(bot);
   });
   // A link in a bot's reply: the person's own click, an http, https or mailto address only, opened in their browser.
@@ -1644,7 +1645,7 @@ function wireBridge(): void {
     if (!on || headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${!on ? "off" : headless ? "headless" : "no notifications"})`); return; }
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
-      const n = notices.keep(new Notification({ title: `${who} needs you`, body: "Open MOSS to answer.", silent: true }));
+      const n = notices.keep(new Notification({ title: `${who} needs you`, body: windowText("moss.bots.engine.openToAnswer"), silent: true }));
       n.on("click", () => { if (bot !== undefined && engine.hasBot(bot)) showInWindow({ bot }); else bringWindowForward(() => mainWindow, openWindow); });
       n.show();
     } catch { /* the desktop has no notifications */ }
@@ -1871,8 +1872,8 @@ function wireSealed(): void {
     const s = sealedSender(event, a?.token);
     const cardId = s === undefined ? undefined : sealed.cardOf(s.token);
     const client = connection.client;
-    if (cardId === undefined || client === undefined) return { state: "failed", why: "This card can't be reviewed here." };
-    return client.request("plugin.review", { card: cardId, ...(a.peek === true ? { peek: true } : {}) }, 15_000).catch(() => ({ state: "failed", why: "The review couldn't start." }));
+    if (cardId === undefined || client === undefined) return { state: "failed", why: windowText("moss.bots.engine.noReview") };
+    return client.request("plugin.review", { card: cardId, ...(a.peek === true ? { peek: true } : {}) }, 15_000).catch(() => ({ state: "failed", why: windowText("moss.bots.engine.reviewFailed") }));
   });
 }
 
@@ -2024,7 +2025,7 @@ if (!app.requestSingleInstanceLock()) {
       void startUpdater({
         packaged: true, home, resourcesPath: process.resourcesPath, feedPrefix: MOSS_APP_FEED_PREFIX, log,
         onReady: (version) => {
-          new Notification({ title: "A MOSS update is ready", body: `MOSS ${version} installs as soon as your bots are between tasks, and MOSS opens again.` }).show();
+          new Notification({ title: windowText("moss.bots.engine.update"), body: `MOSS ${version} installs as soon as your bots are between tasks, and MOSS opens again.` }).show();
           void installs.downloaded(version);
         },
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${err instanceof Error ? err.message : String(err)}`));

@@ -177,7 +177,7 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
           {pick(windowText("moss.bots.library.allKinds"), kind === undefined, () => setKind(undefined))}{KINDS.filter((k) => items?.some((i) => kindOf(i) === k)).map((k) => pick(category(k), kind === k, () => setKind(k)))}
           <hr />{pick(windowText("moss.bots.library.allBots"), from === undefined, () => setFrom(undefined))}{senders.map((name) => pick(name, from === name, () => setFrom(name)))}
           {/* The open bot's own folder: the controller's choice of 2026-12-24, all of it in this entry and the page below. */}
-          <hr />{pick(`${bot.name}'s folder`, false, () => setFolder(true), true)}
+          <hr />{pick(windowText("moss.bots.dynamic.folder", { name: bot.name }), false, () => setFolder(true), true)}
         </div> : null}
       </div>
       {held !== undefined ? <FileMenu key={held.row.id} {...held} onDelete={() => remove(held.row)} onClose={() => setHeld(undefined)} /> : null}

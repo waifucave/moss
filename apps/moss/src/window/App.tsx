@@ -108,7 +108,7 @@ export function App() {
     }
     if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
       const why = view.connection.reason;
-      startup.current.fail(view.connection.kind === "refused" ? "The engine refused MOSS. Start MOSS again."
+      startup.current.fail(view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied")
         : why === "MOSS can't verify the engine." || why === "The engine has no token for MOSS yet." ? why : undefined);
     }
   }, [waiting, settings, view.connection.kind]);

@@ -19,7 +19,7 @@ for (const [name, tags] of Object.entries({
 })) for (const tag of tags.split(" ")) NAMES[tag] = name;
 
 /** The language as a person writes it; one that isn't known as the bot wrote it, and none is just code. */
-export const languageName = (language: string): string => language === "" ? "Code" : NAMES[language.toLowerCase()] ?? language;
+export const languageName = (language: string): string => language === "" ? windowText("moss.bots.dynamic.code") : NAMES[language.toLowerCase()] ?? language;
 
 const DATA = /^(?:jsonc?|ya?ml|toml)$/i, SHELL = /^(?:bash|sh|shell|zsh|fish)$/i;
 /** A shell command as the phones cut it: each command's own word, quoted text, variables, numbers and the shell's words; what else a command is given stays

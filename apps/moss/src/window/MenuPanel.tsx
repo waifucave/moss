@@ -92,7 +92,7 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
   const working = at.length > 0 ? <div className="menu-work" role="group" aria-label={windowText("moss.bots.atWorkHere")}>{at.map(w => {
     const { who, does } = workParts(w);
     return <div key={w.session + (w.on ?? "")} role="status" aria-label={workLine(w)} title={workLine(w)}><MossIcon name="computer-use" size={15} />{who && <b>{who}</b>}<span>{does}</span>
-      {!w.unreached && <button aria-label={"Stop " + w.name} onClick={() => api.menuAction?.({ stopWork: w.session })}>{WORK_WORDS.stop}</button>}</div>;
+      {!w.unreached && <button aria-label={windowText("moss.bots.menuStop", { name: w.name })} onClick={() => api.menuAction?.({ stopWork: w.session })}>{WORK_WORDS.stop}</button>}</div>;
   })}</div> : null;
   return <div className="menu-bar-panel" ref={box} style={tint as CSSProperties}>
     <button className="menu-full icon-button" aria-label={windowText("moss.bots.openConversationInMOSS")} onClick={() => api.menuAction?.({ open: "conversation" })}>
@@ -102,9 +102,9 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
       <div className="menu-face" role="img" aria-label={bot.name + ", " + mood}>
         <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} />
       </div>
-      <button className="menu-name" aria-label={"Switch bot, " + bot.name} aria-expanded={list} onClick={() => showList(!list)}><span>{bot.name}</span></button>
+      <button className="menu-name" aria-label={windowText("moss.bots.menuSwitch", { name: bot.name })} aria-expanded={list} onClick={() => showList(!list)}><span>{bot.name}</span></button>
       {list && <div className="menu-bots">{view.bots.map(b => {
-        const status = view.cards.some(c => c.bot === b.id) ? "needs you" : b.unread ? "unread" : undefined;
+        const status = view.cards.some(c => c.bot === b.id) ? windowText("moss.bots.dynamic.needs") : b.unread ? windowText("moss.bots.menuUnread") : undefined;
         return <button key={b.id} aria-pressed={b.id === bot.id} aria-label={status ? b.name + ", " + status : b.name}
           onClick={() => { select(b.id); showList(false); }}><span>{b.name}</span>{status && <MossIcon name="dot" size={20} />}</button>;
       })}</div>}

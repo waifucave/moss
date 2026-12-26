@@ -30,23 +30,22 @@ export function screenOffersAllow(g: ScreenGrantsRow): boolean {
 
 /** What the card is for (and, on a Mac, macOS's two permissions): behind the question mark beside its title. */
 export function screenDetailLine(g: ScreenGrantsRow): string {
-  if (g.os === undefined) return "Lets your phone and your other environments watch and control this environment's screen. macOS asks for two permissions, both for MOSS Screen.";
-  return "Lets your phone and your other environments watch and control this environment's screen.";
+  return g.os === undefined ? S.screenDetail : S.screenDetailPlain;
 }
 
 /** The state line for what is allowed. */
 export function screenStateLine(g: ScreenGrantsRow): string {
-  if (g.os === "windows" && g.available) return SCREEN_LINE_WINDOWS;
-  if (g.os === "linux" && g.available && g.session === "x11") return SCREEN_LINE_X11;
+  if (g.os === "windows" && g.available) return S.screenWindows;
+  if (g.os === "linux" && g.available && g.session === "x11") return S.screenX11;
   if (g.os === "linux" && g.session === "wayland" && g.available) {
-    if (!g.screenRecording) return SCREEN_LINE_WAYLAND_ASK;
-    return g.accessibility ? SCREEN_LINE_WAYLAND_ALLOWED : SCREEN_LINE_WAYLAND_WATCH_ONLY;
+    if (!g.screenRecording) return S.screenWaylandAsk;
+    return g.accessibility ? S.screenWaylandAllowed : S.screenWaylandWatchOnly;
   }
-  if (!g.available) return g.reason === undefined || g.reason === "" ? "Not available on this environment yet" : `Not available on this environment yet: ${g.reason}`;
+  if (!g.available) return S.screenUnavailable(g.reason);
   if (!g.screenRecording) return S.screenRecordingOff;
   if (!g.accessibility) return S.screenAccessibilityOff;
   if (g.limited === true) return S.screenLimited;
-  return "Allowed";
+  return S.screenAllowed;
 }
 
 export function ScreenCard() {

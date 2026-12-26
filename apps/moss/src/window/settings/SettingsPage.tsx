@@ -225,7 +225,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     })), ...(s.removedHere ?? []).map((d) => ({ id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : "computer" as const, removedHere: true })),
     ...(s.unconfirmed ?? []).map((d) => ({ id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, unconfirmed: true }))],
     plugins: listed.plugins,
-    ...(props.botsRun ? { botsRun: props.botsRun.state === "paused" ? `Bots paused. Can't reach ${props.botsRun.name ?? "the other environment"}` : `Bots running on ${props.botsRun.name ?? "another environment"}` } : {}),
+    ...(props.botsRun ? { botsRun: props.botsRun.state === "paused" ? windowText("moss.bots.pausedThere", { name: props.botsRun.name ?? windowText("moss.bots.otherEnvironment") }) : windowText("moss.bots.runningThere", { name: props.botsRun.name ?? windowText("moss.bots.anotherEnvironment") }) } : {}),
     appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system", appIcon: appIcon as SettingsValues["appearance"]["appIcon"] },
     ...(notices !== undefined ? { notifications: notices } : {}),
     phoneAlerts,
@@ -259,13 +259,13 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       saves={saves}
       {...(listed.tools !== undefined ? { tools: listed.tools } : {})}
       {...(call !== undefined ? {
-        onSetTool: (server, tool, permission) => act("tool.setPermission", toolChange(server, tool, permission), listed.reload, "The tool wasn't changed. Try again."),
-        onSetAvailability: (server, tool, availability) => act("tool.setAvailability", { server, ...(tool !== undefined ? { tool } : {}), availability }, listed.reload, "The tool wasn't changed. Try again."),
-        onTakeBackRule: (server, tool, bot) => act("tool.takeBackRule", { server, tool, ...(bot === undefined ? {} : { bot }) }, listed.reload, "The rule wasn't taken back. Try again."),
-        onMakeMain: (device) => act("main.set", { device }, load, "The main environment wasn't changed. Try again."),
-        onLeave: () => act("device.leave", {}, load, "Nothing was changed. Try again."),
-        onAddBack: (id) => act("device.addBack", { id }, load, "The device wasn't added. Try again."),
-        ...(listed.oneAtATime !== undefined ? { oneAtATime: listed.oneAtATime, onPickActive: (point, entry) => act("point.active.set", { point, entry }, listed.reload, "The choice wasn't kept. Try again.") } : {}),
+        onSetTool: (server, tool, permission) => act("tool.setPermission", toolChange(server, tool, permission), listed.reload, windowText("moss.bots.dynamic.toolFailed")),
+        onSetAvailability: (server, tool, availability) => act("tool.setAvailability", { server, ...(tool !== undefined ? { tool } : {}), availability }, listed.reload, windowText("moss.bots.dynamic.toolFailed")),
+        onTakeBackRule: (server, tool, bot) => act("tool.takeBackRule", { server, tool, ...(bot === undefined ? {} : { bot }) }, listed.reload, windowText("moss.bots.dynamic.ruleFailed")),
+        onMakeMain: (device) => act("main.set", { device }, load, windowText("moss.bots.dynamic.mainFailed")),
+        onLeave: () => act("device.leave", {}, load, windowText("moss.bots.dynamic.unchanged")),
+        onAddBack: (id) => act("device.addBack", { id }, load, windowText("moss.bots.dynamic.addDeviceFailed")),
+        ...(listed.oneAtATime !== undefined ? { oneAtATime: listed.oneAtATime, onPickActive: (point, entry) => act("point.active.set", { point, entry }, listed.reload, windowText("moss.bots.dynamic.choiceFailed")) } : {}),
       } satisfies Partial<Parameters<typeof SettingsModal>[0]> : {})}
       onRemoveDevice={(id) => { setFailure(undefined); void bridge().removeDevice(id).then((ok) => { if (!ok) setFailure(windowText("moss.bots.theEngineDidnTTakeIt")); }); }}
       {...(relay !== undefined ? { relay } : {})}
@@ -316,19 +316,19 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
         if (r === undefined) return undefined;
         const res = await bridge().signIn(r.pluginId, r.index, key);
         load();
-        return "ok" in res ? res.why : res.state === "signed-in" ? "Key saved." : "The key wasn't taken.";
+        return "ok" in res ? res.why : res.state === "signed-in" ? windowText("moss.bots.dynamic.keySaved") : windowText("moss.bots.dynamic.keyRefused");
       }}
       onKeySignIn={async (id) => {
         const r = byId(id);
         if (r === undefined) return undefined;
         const res = await bridge().signIn(r.pluginId, r.index);
         load();
-        return "ok" in res ? res.why : res.state === "signed-in" ? "Signed in." : "Finish signing in in your browser.";
+        return "ok" in res ? res.why : res.state === "signed-in" ? windowText("moss.bots.dynamic.signedIn") : windowText("moss.bots.dynamic.finishLogin");
       }}
       onKeyRemove={async (id) => {
         const r = byId(id);
         if (r === undefined) return undefined;
-        return (await bridge().signOut(r.pluginId, r.index)) ? `Look for the card to confirm ${r.method === "api-key" ? "removing the key" : "signing out"}.` : "The engine didn't take it.";
+        return (await bridge().signOut(r.pluginId, r.index)) ? (r.method === "api-key" ? windowText("moss.bots.named.keyRemoval") : windowText("moss.bots.named.signOut")) : windowText("moss.bots.dynamic.rejected");
       }}
       extraSections={extraSections}
     />
@@ -368,8 +368,8 @@ export function useAccount(a: SettingsView["account"] | undefined, onChanged: ()
   return {
     signedIn, waiting: waiting > 0, busy, ...(note !== undefined ? { note } : {}),
     ...(a.signedIn && (a.name ?? a.email) !== undefined ? { who: (a.name ?? a.email)! } : {}),
-    onSignIn: (provider) => { setWaiting(0); void run(() => bridge().accountSignIn(provider), () => setWaiting((n) => n + 1), "The engine didn't take the sign-in."); },
-    onSignOut: () => void run(() => bridge().accountSignOut(), onChanged, "The engine didn't take it."),
+    onSignIn: (provider) => { setWaiting(0); void run(() => bridge().accountSignIn(provider), () => setWaiting((n) => n + 1), windowText("moss.bots.dynamic.loginFailed")); },
+    onSignOut: () => void run(() => bridge().accountSignOut(), onChanged, windowText("moss.bots.dynamic.rejected")),
   };
 }
 
@@ -457,13 +457,13 @@ function Heard({ door, signIns, onSigned }: { door: NonNullable<Listed["door"]>;
     return () => { live = false; };
   }, [read, list, computer]);
   if (entry === undefined || computer === undefined || all === undefined) return null;
-  const pick = (id: string) => { setSaid(undefined); setGiving(undefined); void door.set(computer, entry.id, id).catch(() => setSaid("The choice wasn't kept. Try again.")); };
+  const pick = (id: string) => { setSaid(undefined); setGiving(undefined); void door.set(computer, entry.id, id).catch(() => setSaid(windowText("moss.bots.dynamic.choiceFailed"))); };
   const save = async (l: Listener, key: string) => {
     setGiving(undefined);
     const row = signIns?.find((r) => r.pluginId === l.id.slice(0, l.id.indexOf("#")) && r.method === "api-key");
     const res = row === undefined ? undefined : await bridge().signIn(row.pluginId, row.index, key).catch(() => undefined);
     onSigned();
-    if (res === undefined || "ok" in res || res.state !== "signed-in") { setSaid(res !== undefined && "ok" in res && res.why !== undefined ? res.why : "The key wasn't taken. Try again."); return; }
+    if (res === undefined || "ok" in res || res.state !== "signed-in") { setSaid(res !== undefined && "ok" in res && res.why !== undefined ? res.why : windowText("moss.bots.dynamic.keyFailed")); return; }
     const now = await read().catch(() => [] as Listener[]);
     const got = now.find((x) => x.id === l.id);
     if (now.length > 0) setAll(now);

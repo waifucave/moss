@@ -40,7 +40,7 @@ export function Person(props: { view: MossView; page?: "plugins" | "settings"; o
                 {run.state === "paused" ? (
                   <HelpMark
                     label={windowText("moss.bots.aboutYourPausedBots")}
-                    text={`Your bots carry on here as soon as ${run.name ?? "that environment"} is back. To run them here instead, make this environment the main one in a terminal with \`moss device main set\`, naming this environment.`}
+                    text={windowText("moss.bots.whenBack", { name: run.name ?? windowText("moss.bots.awayEnvironment") })}
                   />
                 ) : null}
               </p>

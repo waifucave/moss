@@ -1,3 +1,4 @@
+import { sessionStateText } from "../shared/window-words";
 import { windowText } from "./window-text";
 // The strip on the right: the bots' strip mirrored, with what belongs to the open bot (its screen, the files it sent, its agents, its
 // routines, a computer's screen, the plugins, its settings). It takes the bots' place: while it stands open the bots are away. It
@@ -15,12 +16,12 @@ import type { Attachment, BotRow, CodingSessionNow, PluginRow } from "../shared/
 
 export type SideEntry = "screen" | "files" | "agents" | "routines" | "environment" | "plugins";
 const ENTRIES: { id: SideEntry; name: string; icon: "monitor" | "library" | "agent" | "calendar" | "laptop" | "plugin" }[] = [
-  { id: "screen", name: "Screen", icon: "monitor" },
-  { id: "files", name: "Library", icon: "library" },
-  { id: "agents", name: "Agents", icon: "agent" },
-  { id: "routines", name: "Routines", icon: "calendar" },
-  { id: "environment", name: "Computer", icon: "laptop" },
-  { id: "plugins", name: "Plugins", icon: "plugin" },
+  { id: "screen", get name() { return windowText("moss.bots.dynamic.screen"); }, icon: "monitor" },
+  { id: "files", get name() { return windowText("moss.bots.dynamic.library"); }, icon: "library" },
+  { id: "agents", get name() { return windowText("moss.bots.dynamic.agents"); }, icon: "agent" },
+  { id: "routines", get name() { return windowText("moss.bots.dynamic.routines"); }, icon: "calendar" },
+  { id: "environment", get name() { return windowText("moss.bots.dynamic.environment"); }, icon: "laptop" },
+  { id: "plugins", get name() { return windowText("moss.bots.dynamic.plugins"); }, icon: "plugin" },
 ];
 
 /** Shows a file a reply sent in the strip beside the conversation; none where there is no strip (the menu bar's panel). */
@@ -91,13 +92,12 @@ export function SideStrip(now: {
 const None = ({ children }: { children: ReactNode }) => <p className="side__none">{children}</p>;
 const kindOf = (name: string): string => (endOf(name) || "file").toUpperCase();
 
-const MOVED = "It couldn’t be opened. It may have been moved.";
 /** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
 export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /** Without the two buttons under it: its page has them. */ bare?: boolean }) {
   const [failed, setFailed] = useState<string>();
   const act = (action: "open" | "reveal"): void => {
     const done = file.library !== undefined ? bridge().openShown?.({ ...file, bot }, action) : file.seq === undefined || file.n === undefined ? undefined : bridge().openReplyFile?.(bot, file.seq, file.n, action);
-    void done?.then((r) => setFailed(r.why ?? (r.ok ? undefined : MOVED)), () => setFailed(MOVED));
+    void done?.then((r) => setFailed(r.why ?? (r.ok ? undefined : windowText("moss.bots.filesMoved"))), () => setFailed(windowText("moss.bots.filesMoved")));
   };
   const small = usePreview(file), [whole, setWhole] = useState<{ picture?: string; text?: string }>(), { library, seq, n, name, kind } = file;
   // On its own page the file itself: the small preview stands there until it has come.
@@ -175,9 +175,9 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
         return <li key={a.id}><button type="button" disabled={a.task} onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
           <span className="agents__mark">{a.agent !== undefined ? <AgentMark backend={a.agent} size={22} /> : <MossIcon name={a.task ? "agent" : "terminal"} size={20} />}</span>
           <span className="side__words"><span>{a.title ?? name}</span><small {...(lost ? { role: "alert" } : {})}>{lost ? windowText("moss.bots.couldnTOpenMOSSCode") : [name, places ? a.computer : ""].filter(Boolean).join(" · ")}</small></span>
-          {a.state !== undefined ? <span className="agents__state" data-state={a.state}>{a.state}</span> : null}
+          {a.state !== undefined ? <span className="agents__state" data-state={a.state}>{sessionStateText(a.state)}</span> : null}
         </button></li>;
-      })}{all ? null : <li><button type="button" className="agents__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>{windowText("moss.bots.show")} {own.length - shown.length} {windowText("moss.bots.more")}</button></li>}</ul>
+      })}{all ? null : <li><button type="button" className="agents__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>{windowText("moss.bots.showAdditional", { count: own.length - shown.length })}</button></li>}</ul>
     </section>;
   })}</div>;
 }

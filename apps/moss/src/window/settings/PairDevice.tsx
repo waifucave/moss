@@ -45,7 +45,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined; chat?: bool
   }
   return (
     <div className="ma2-pair" data-pairing data-active={p ? "" : undefined}>
-      <h3 className={p === undefined ? "cl-settings__subhead" : "small"}>{windowText("moss.bots.pairADevice")}<HelpMark text="Show a code here and enter it on the other device, or enter the code another device shows. No account needed." /></h3>
+      <h3 className={p === undefined ? "cl-settings__subhead" : "small"}>{windowText("moss.bots.pairADevice")}<HelpMark text={windowText("moss.bots.dynamic.pairing")} /></h3>
       {p === undefined ? (
         <>
           <div className="ma2-pair__row">
