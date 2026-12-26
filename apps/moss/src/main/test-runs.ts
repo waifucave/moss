@@ -1338,8 +1338,10 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       if (!listens) {
         listens = true;
         input.on("message", (_e, method, params: { sessionId?: string; targetInfo?: { url?: string } }) => { if (method === "Target.attachedToTarget" && params.targetInfo?.url?.startsWith("moss-page://") === true) pageSession = params.sessionId; else if (method === "Target.detachedFromTarget" && params.sessionId === pageSession) pageSession = undefined; });
-        await Promise.race([input.sendCommand("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }), sleep(2_000)]);
       }
+      // Asked anew each time: a frame that came with a reload isn't told of by itself.
+      pageSession = undefined;
+      for (const autoAttach of [false, true]) await Promise.race([input.sendCommand("Target.setAutoAttach", { autoAttach, waitForDebuggerOnStart: false, flatten: true }), sleep(2_000)]);
       for (let i = 0; i < 30 && pageSession === undefined; i++) await sleep(100);
       if (pageSession === undefined) return false;
       const session = pageSession;
