@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { S } from "./strings";
@@ -37,8 +37,9 @@ export function InputPill({ viewport, question, card, onGo, onDismiss }: {
   onGo: () => void;
   onDismiss: () => void;
 }) {
-  const [direction, setDirection] = useState<"up" | "down" | "here">("up");
-  useLayoutEffect(() => {
+  // The transcript follows the end in its own layout effect. Measure after that move, with a card hidden until then.
+  const [direction, setDirection] = useState<"up" | "down" | "here">(card === undefined ? "up" : "here");
+  useEffect(() => {
     const view = viewport.current;
     if (!view) return;
     const target = card === undefined

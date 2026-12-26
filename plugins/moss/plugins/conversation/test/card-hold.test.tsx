@@ -56,16 +56,18 @@ const waiting = { turn: { running: true, phase: "waiting" as const } };
 test("the reminder points to an offscreen card and stays out of the way of a visible one", () => {
   const set = open(start, { ...waiting, input: { question: { seq: 1, start: 0, end: 8 }, cards: 0, onGo: () => {}, onDismiss: () => {} } });
   const pill = () => document.querySelector(".cl-conv-input");
-  expect(pill()).toBeNull();
+  expect(pill() === null).toBe(true);
   top = 0;
   fireEvent.scroll(view());
   expect(pill()?.querySelector('[data-moss-icon="chevron-down"]')).toBeTruthy();
-  expect(pill()?.querySelector(".cl-conv-input__dismiss")).toBeNull();
-  top = ROW;
+  expect(pill()?.querySelector(".cl-conv-input__dismiss") === null).toBe(true);
+  question().scrollIntoView = () => { top = ROW; };
+  fireEvent.click(pill()!.querySelector("button")!);
+  expect(top).toBe(ROW);
   fireEvent.scroll(view());
-  expect(pill()).toBeNull();
+  expect(pill() === null).toBe(true);
   set([said(1), said(2), card("a")]);
-  expect(pill()).toBeNull();
+  expect(pill() === null).toBe(true);
 });
 
 test("a question under the pointer stays where it is while answers come in under it, and the way down counts them; left, the end is followed again", async () => {
