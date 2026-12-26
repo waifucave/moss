@@ -160,7 +160,7 @@ struct LibraryView: View {
                     MossGlyph(.filterLines, size: 22).foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
                         .frame(width: 46, height: 46).background(on ? Theme.inverse : Color.clear, in: .circle).contentShape(.circle)
                 }
-                .menuOrder(.fixed).glassEffect(.regular.interactive(), in: .circle)
+                .menuOrder(.fixed).glassEffect(.regular.interactive(), in: .circle).dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .accessibilityLabel("Whose and order").accessibilityIdentifier("library-filter")
             }
         }

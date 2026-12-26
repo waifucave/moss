@@ -16,6 +16,8 @@ struct PageSearch: View {
         }
         .padding(.leading, 14).padding(.trailing, 8).frame(height: 46).contentShape(.capsule).onTapGesture { typing = true }
         .glassEffect(.regular.interactive(), in: .capsule)
+        // (So large that they still stand whole in it; the page itself grows on.)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 
@@ -42,6 +44,7 @@ struct PageTabs<Choice: Hashable>: View {
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).scrollClipDisabled(!small)
             // Where they go on past the strip's edge they fade there instead of being cut.
             .contentMargins(.trailing, small ? 28 : 0, for: .scrollContent)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .mask { if small { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28) } } else { Rectangle().padding(-60) } }
         }
     }
