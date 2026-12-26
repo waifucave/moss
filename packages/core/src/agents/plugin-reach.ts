@@ -36,6 +36,7 @@ import { agentDefinitionOf, glossaryIndex, moreLine, noMatches, parseFrontmatter
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 import { toolDisplay } from "../runtime-sdk/tool-display";
+import { actsOnScreen, endedByPause } from "../runtime-sdk/turn-loop/held-acts";
 import { routedMcpServer, type BotMcpServer, type McpRunner } from "../runtime-sdk/turn-loop/servers";
 import { withBackgroundStart } from "../plugin-host/background";
 import { pageResult, type PageResult } from "../mcp-apps/bridge";
@@ -337,7 +338,10 @@ function pipeline(d: AgentPluginReachDeps) {
     const served = `mcp__${found.server.server}__${found.tool.name}`;
     at("the plugin's server (sent, no answer yet)");
     // `place`: the environment the call runs on (an attached session's built-in that follows it, or `run_tool`'s), judged there.
-    const { result, computer } = await d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as, callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true, ...(d.mcpApps !== undefined && ctx.inWindow === true ? { pages: true } : {}) });
+    const run = (signal: AbortSignal | undefined) => d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as, callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true, ...(d.mcpApps !== undefined && ctx.inWindow === true ? { pages: true } : {}) });
+    const ended = ctx.pause === undefined || !actsOnScreen(found.server) ? { result: await run(signal) } : await endedByPause(ctx.pause.gate, signal, run, () => ctx.pause!.lifted());
+    if ("paused" in ended) throw new ContractError("cancelled", ended.paused);
+    const { result, computer } = ended.result;
     const out = { content: Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }], isError: result.isError === true };
     try { d.observeResult?.(agentCheckContext(s, ctx.level), served, out, g.input); } catch { /* an observer never fails a call */ }
     let final = out;

@@ -13,6 +13,8 @@
 //    redirected: that folder is not guarded, and looking into it is as free as into any folder. A call that still reaches one another way (`os.userInfo()` read earlier, a path written
 //    out, a variable copied before the switch) fails the test that made it, or the file for a call outside any test.
 //    `MOSS_TEST_REAL_HOME_GUARD=off` leaves the guard out (to measure what it costs); the throwaway home stays.
+// 4. The PATH loses its entries inside those folders (`~/.claude`, `~/.moss`, and with them `~/.codex`): the engine resolves every folder on
+//    the PATH, so a shell that has one there (each that Claude Code starts has) would stop tests that have nothing to do with it.
 //
 // Windows: not covered by M19; Windows test runs happen on CI's throwaway machines. There this file changes nothing (no
 // throwaway home, no guard), as before it existed, for two reasons: `SHGetKnownFolderPath` (the known folders, such as
@@ -26,12 +28,12 @@
 import "./per-process-tmp";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, normalize } from "node:path";
 import { afterAll, afterEach, mock } from "bun:test";
 import { createRequire } from "node:module";
 import { underTest } from "../src/auth/test-isolation";
 import { accountHomeFolders } from "../src/fence/real-home-guard";
-import { describeRefusals, homesToGuard, guardStillWrapped, installRealHomeFsGuard, takeRefusals } from "./real-home-fs-guard";
+import { describeRefusals, guardedHomes, homesToGuard, guardStillWrapped, installRealHomeFsGuard, refusedClass, takeRefusals } from "./real-home-fs-guard";
 
 const require = createRequire(import.meta.url);
 
@@ -65,10 +67,17 @@ if (!throwawayHomeCovered) {
   process.stderr.write("throwaway-home: this process is not marked as a test (NODE_ENV is not \"test\" and no test keychain variable is set), so HOME is left as it is; the real-home guard still runs\n");
 }
 
+/** A PATH without its entries in the real home's app folders: what the guard refuses, and Codex's folder. The others stay, in their order. */
+export function pathForTests(path: string): string {
+  const inCodex = (e: string): boolean => guardedHomes().some((h) => `${normalize(e).toLowerCase()}/`.startsWith(`${h.toLowerCase()}/.codex/`));
+  return path.split(delimiter).filter((e) => refusedClass(e) === undefined && !inCodex(e)).join(delimiter);
+}
+
 export const realHomeFsGuardOn = throwawayHomeCovered && process.env.MOSS_TEST_REAL_HOME_GUARD !== "off";
 
 if (realHomeFsGuardOn) {
   installRealHomeFsGuard(homesToGuard(realHomeAtStart, accountHomeFolders()));
+  if (process.env.PATH !== undefined) process.env.PATH = pathForTests(process.env.PATH);
   // A refused call fails the test that made it, or the file for one made outside a test, even where the caller swallowed the refusal.
   // And the guard must still be in place at each file's end (a later mock of `node:fs` would drop it).
   try {

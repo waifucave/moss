@@ -169,8 +169,8 @@ function BashView({ call }: { call: ToolCall }) {
   const r = splitBash(call.output ?? "");
   const badExit = r.exit !== undefined && r.exit !== 0;
   const failed = call.status === "failed" || badExit;
-  // That it ran in its sandbox is how a command runs here, no news; any other note is.
-  const notes = r.notes.filter((n) => n !== "sandbox: sandboxed");
+  // With its sandbox or without one is how a command runs here at the session's level, no news; any other note is.
+  const notes = r.notes.filter((n) => n !== "sandbox: sandboxed" && n !== "sandbox: config-disabled");
   const said = [r.stdout, r.stderr].filter((t) => t !== "").join("\n");
   return (
     <div className="cl-conv-shell" data-result="bash" data-error={failed || undefined}>

@@ -316,6 +316,8 @@ export interface AppAccessOptions {
   /** An act was let through; and the conversation's turn, or itself, ended (at-work.ts). */
   acted?: (q: AccessQuestion, who: AccessAsker) => void;
   ended?: (session: string) => void;
+  /** The person took the answer for their screen, mouse and keyboard back. */
+  screenBack?: () => void;
   log?: (line: string) => void;
   /** Tests: a shorter wait. */
   agentWaitMs?: number;
@@ -535,6 +537,7 @@ export class AppAccess {
   }
 
   #dropGrants(id: string): void {
+    if (id === APP_ACCESS_FOREGROUND) this.#o.screenBack?.();
     for (const ids of this.#session.values()) ids.delete(id);
     for (const ids of this.#once.values()) ids.delete(id);
   }

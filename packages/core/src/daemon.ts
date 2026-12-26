@@ -240,6 +240,7 @@ import { pagesOwner } from "./host/tab-frames";
 import { browserCallerOf } from "./browser/service";
 import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
+import type { HelperLauncher } from "./registry/plugin-helper";
 import { readDesktopSession, RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
 import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
@@ -855,6 +856,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Starts MOSS or MOSS Code for `app.openIn` when it isn't running. Default: the engine's own launcher (`host/world.ts` `launchApp`).
    *  A test injects one that starts nothing real. */
   launchProgram?: (program: "moss" | "code") => Promise<void>;
+  /** How a plugin's helper app is started (default: Launch Services). A test starts it directly. */
+  helperLauncher?: HelperLauncher;
   /** How long `app.openIn` waits for a started program's window (the acceptance run scales it to its time scale). Default 20 s. */
   openInStartMs?: number;
   /** The app's heartbeat limit (ruling R9): how long an app may go without answering `app.ping` before the engine ends it. Default 15 s.
@@ -1887,6 +1890,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Told after each settled change of settings.json (the settings sync's look at its keys, lead L12). */
   const settingsChangeListeners = new Set<() => void>();
   const pauseListeners = new Set<() => void>();
+  // The pause: every session that it holds is done with the screen for now.
+  pauseListeners.add(() => {
+    const side = daemonParts?.bots;
+    if (side?.gate.paused !== true) return;
+    for (const session of pluginMcp?.screenSessions() ?? []) {
+      const view = side.host.get(session);
+      if (view !== undefined && !side.gate.mayAct({ kind: view.kind })) pluginMcp?.screenEnded(session);
+    }
+  });
   // WS-21: the two claude-format files in `sdk/`. Feature code reads them live (`sdk-files.ts`); these
   // watchers add the same debounce + keep-last-good notification the settings watcher gives
   // `settings.json`, for the one reaction a moved key still drives here (the memory importer).
@@ -4320,7 +4332,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         name: (bot ?? (view?.title?.trim() || who.agent || (who.bot === undefined ? "An agent" : "A bot"))).slice(0, 200), action: q.action, about: q,
       });
     },
-    ended: (session) => { atWork.ended(session); display.ended(session); },
+    // Its turn, the person's stop and its own end, here and of a conversation on another environment (app-access-link.ts).
+    ended: (session) => { atWork.ended(session); display.ended(session); pluginMcp?.screenEnded(partsOfPeerSession(session)?.session ?? session); },
+    screenBack: () => { for (const session of pluginMcp?.screenSessions() ?? []) pluginMcp?.screenEnded(session); },
     store: fileAccessStore(mossHome), icons: appIcons, broker: () => daemonParts?.broker, computer: accessComputer,
     now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
     about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "Bots and agents can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),
@@ -5576,6 +5590,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       approvals: pluginsBroker,
       // MOSS Screen, for a plugin of MOSS's own whose helper is a part of it: macOS's permissions are that app's, and so is the window that asks for them.
       helperApp: screenPartApp(() => daemonParts?.screen?.host),
+      ...(opts.helperLauncher !== undefined ? { helperLauncher: opts.helperLauncher } : {}),
       ...(bundled !== undefined ? { bundledDigests: bundled.digests, bundledStagedDir: bundled.dir, bundledInPlace: bundled.inPlace } : {}),
       activity: activityFeed, pictures: livePictures, pictureSessions,
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),
