@@ -74,7 +74,7 @@ import {
   FILE_EDIT_PATH_MAX, FILE_EDITS_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH,
   type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin, SESSION_LABEL_MAX, standsUnder,
   type MessageReply,
-  type MessageReplyOn,
+  type MessageReplyOn, isForkedTask,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -199,6 +199,9 @@ export interface CompactingDriver extends SessionDriver {
 export function canCompact(driver: SessionDriver): driver is CompactingDriver {
   return typeof (driver as Partial<CompactingDriver>).compact === "function";
 }
+
+/** What is said of a task that was cut off. */
+const FORK_NOT_RESUMED = "It isn't resumed: start it again with Fork if it is still needed.";
 
 /** What `deliver` takes: every input but the user's. */
 /** The longest agent's report a bot is handed (`task-notification`); the rest is in the agent's transcript. */
@@ -422,6 +425,9 @@ export interface DurableSessionHostOptions {
    *  is only switched off (its plugin disabled, or not loading) keeps what its sessions owe it, delivered when it is back.
    *  Left out, a bot whose conversation is held here with no driver counts as let go. */
   botLetGo?: (bot: string) => boolean;
+  /** The report in the last words of a copy that did a task (`isForkedTask`), or undefined while the task goes on: `goesOn`, something it started still runs or a word
+   *  to it waits. Without it, its last words. */
+  forkReport?: (id: string, text: string, goesOn: boolean) => string | undefined;
   warn?: (message: string) => void;
   /** A line for the engine's log that warns of nothing. */
   log?: (message: string) => void;
@@ -587,6 +593,8 @@ interface Hosted {
   /** What waits to leave the engine, in order: each once the drive holds the log's first `after` records (`#out`). */
   out: { after: number; run: () => void; fail?: (err: unknown) => void }[];
   projectReports?: Map<string, { reason: string; text: string }>;
+  /** A copy's task (`isForkedTask`): its end is owed to its conversation. */
+  forkTold?: true;
   meta: SessionMeta;
   view: SessionView;
   /** Undefined for an ended session restored without reading its log: `#logOf` reads it when asked. */
@@ -604,6 +612,8 @@ interface Hosted {
   reacted?: ReturnType<Clock["setTimeout"]>;
   /** The words of the answer a code session is writing now, all of them; none once the answer is in the log or its turn ended. */
   written?: string;
+  /** A suggestion for the row only. Never written to the session's meta or its log. */
+  statusLabel?: string;
   /** The same of a bot that runs on another computer, as that one says it; none once its answer or its turn's end is here. */
   mirrored?: string;
   /** The message that the answer being written (here, or `mirrored`) is a reply to. */
@@ -1198,6 +1208,7 @@ export class DurableSessionHost implements SessionHost {
   readonly #forward: DurableSessionHostOptions["forward"];
   readonly #forwardStop: DurableSessionHostOptions["forwardStop"];
   readonly #botLetGoOf: DurableSessionHostOptions["botLetGo"];
+  readonly #forkReport: DurableSessionHostOptions["forkReport"];
   readonly #warn: (message: string) => void;
   readonly #log: (message: string) => void;
   readonly #sessions = new Map<string, Hosted>();
@@ -1244,6 +1255,7 @@ export class DurableSessionHost implements SessionHost {
     this.#forward = opts.forward;
     this.#forwardStop = opts.forwardStop;
     this.#botLetGoOf = opts.botLetGo;
+    this.#forkReport = opts.forkReport;
     this.#warn = opts.warn ?? (() => {});
     this.#log = opts.log ?? (() => {});
     this.#replyFiles = opts.replyFiles;
@@ -1350,6 +1362,7 @@ export class DurableSessionHost implements SessionHost {
     // A coding session's own approval level is recorded here too, once; `update` is what changes it. A bot, its side threads and its agents have none.
     if (spec.level !== undefined && spec.kind === "coding") meta.level = spec.level;
     if (spec.chat !== undefined && spec.kind === "coding") meta.chat = { ...spec.chat };
+    if (spec.branchOf !== undefined && spec.kind === "coding") meta.branchOf = spec.branchOf;
     if (spec.transcript !== undefined && spec.kind === "coding") meta.transcript = spec.transcript;
     // What a private chat starts is as private as it is.
     const by = spec.parent ?? (spec.startedBy?.kind === "session" ? spec.startedBy.session : undefined);
@@ -1412,6 +1425,19 @@ export class DurableSessionHost implements SessionHost {
   get(id: string): SessionView | undefined {
     const s = this.#sessions.get(id);
     return s ? this.#viewOf(s) : undefined;
+  }
+
+  /** The person's own label always wins. Only the displayed row takes the suggestion. */
+  statusLabel(id: string, label: string | undefined): void {
+    const s = this.#sessions.get(id);
+    if (!s || s.statusLabel === label || (label && (s.meta.label || s.meta.archived || s.view.status !== "idle"))) return;
+    if (label) s.statusLabel = label;
+    else delete s.statusLabel;
+    this.#emitView(s);
+  }
+
+  clearStatusLabels(): void {
+    for (const s of this.#sessions.values()) if (!s.copy && s.statusLabel) this.statusLabel(s.meta.id, undefined);
   }
 
   #inputQuestions = true;
@@ -2048,7 +2074,8 @@ export class DurableSessionHost implements SessionHost {
     } else this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
     // A bot that let go of its conversation (archived or removed: its sessions are stopped after) is told nothing: nothing may
     // start a turn in a conversation that is leaving.
-    if (reportsTurns(s.meta, running?.origin) && !deleting && !moving && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
+    if (isForkedTask(s.meta)) { if (!deleting && !moving && !this.#botLetGo(this.#botOf(s))) this.#oweFork(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }); }
+    else if (reportsTurns(s.meta, running?.origin) && !deleting && !moving && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
     this.#setStatus(s, "stopped");
     this.#settleOwed(s);
     await this.settled(id);
@@ -2518,6 +2545,7 @@ export class DurableSessionHost implements SessionHost {
     else if ("label" in edit) {
       const label = edit.label === null ? "" : titleText(edit.label, SESSION_LABEL_MAX);
       if (edit.label !== null && !label) throw new ContractError("refused", "Enter a label");
+      delete s.statusLabel;
       if (label) next.label = label; else delete next.label;
     }
     else if ("under" in edit) {
@@ -3120,7 +3148,13 @@ export class DurableSessionHost implements SessionHost {
   /** A session of an agent `from` keeps, as it lists it: shown here under it. One whose conversation is here follows by its records. */
   listAs(view: SessionView, meta: HandedMeta, from: string): void {
     let s = this.#sessions.get(view.id);
-    if (s !== undefined && (!s.copy || s.meta.kept?.listed === undefined)) return;
+    // A row can have a temporary label with no label in the person's own settings. The keeper
+    // supplies it to the other environments. A copy never spends a second model call on it.
+    const suggested = meta.label === undefined ? view.label : undefined;
+    if (s !== undefined && (!s.copy || s.meta.kept?.listed === undefined)) {
+      if (s.copy && s.meta.kept?.by === from) this.statusLabel(view.id, suggested);
+      return;
+    }
     const listed = { status: view.status, at: view.updatedAt, needsYou: view.needsYou };
     if (s === undefined) {
       this.ingest(view, [], { from, late: false, arriving: true });
@@ -3131,6 +3165,8 @@ export class DurableSessionHost implements SessionHost {
       const { root, backend, model, effort, level, planning, awake, project } = view;
       this.#writeMeta(s, { root, backend, model, effort, level, planning, awake, project, kept: { by: from, move: view.id, listed }, computer: from });
     }
+    if (suggested) s.statusLabel = suggested;
+    else delete s.statusLabel;
     this.#emitView(s);
     if (!isEnded(view.status)) this.#settleTo(view.id);
   }
@@ -3968,8 +4004,10 @@ export class DurableSessionHost implements SessionHost {
     // next start): one per turn end, named by the turn's start, so a retry is taken once. A stop reports on its own.
     // A turn that ended by itself while a stop was on its way (it finished first) still reports, before the stop's own.
     const finishedFirst = s.stopping === true && (end.reason === "end_turn" || end.reason === "refusal");
-    if (end.held !== true && reportsTurns(s.meta, running.origin) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
-      this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`, this.#logOf(s).read(running.startedSeq, running.startedSeq + 1)[0]?.ts));
+    const fork = isForkedTask(s.meta), forkSays = fork ? this.#forkSays(s, end) : undefined, goesOn = fork && forkSays === undefined;
+    if (end.held !== true && !goesOn && reportsTurns(s.meta, running.origin) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
+      if (fork) this.#oweFork(s, stopReasonOf(end), { ...end, text: forkSays! });
+      else this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`, this.#logOf(s).read(running.startedSeq, running.startedSeq + 1)[0]?.ts));
     }
     // An answer cut off (the person's Stop or next message, a failure): the bubbles there were stay in the conversation. Where
     // the engine goes away instead, the turn may run again and answer anew.
@@ -4014,17 +4052,41 @@ export class DurableSessionHost implements SessionHost {
         this.#settleOwed(s);
         return;
       }
+      const driver = s.driver;
       this.#setStatus(s, "failed", end.failure ?? "error");
       this.#settleOwed(s);
+      // A run or a task that failed is over: what ran it goes, and the copy of the conversation it began with.
+      if (s.meta.kind === "side-thread" && driver !== undefined) void this.#bounded(s, driver, (d) => d.stop(), "stop").catch((err: unknown) => this.#warn(`session ${s.meta.id}: its driver didn't end: ${errorText(err)}`));
       return;
     }
     this.#setStatus(s, "idle", s.view.failure === undefined ? undefined : null);
     this.#settleOwed(s);
+    // A copy whose task is done has nothing more to do: what it left running ends with it.
+    if (s.forkTold === true) { void this.stop(s.meta.id, "its task is done").catch((err: unknown) => this.#warn(`session ${s.meta.id}: it didn't end: ${errorText(err)}`)); return; }
     if (s.queue.length > 0 || s.deferredCompact.length > 0) {
       this.#pump(s);
       if (s.queue.length > 0 || s.running || s.compacting) return;
     }
     this.#idleChild(s);
+  }
+
+  /** The end of a copy's task, for its conversation: said once, however it ended, by one id for all of them. */
+  #oweFork(s: Hosted, reason: AgentStopReason, end: Partial<TurnEnd>): void {
+    if (s.forkTold === true) return;
+    s.forkTold = true;
+    let usage: TurnEnd["usage"];
+    for (const u of [...this.history(s.meta.id, { written: true }).map((r) => (r.type === "turn_ended" ? r.end.usage : undefined)), end.usage]) if (u !== undefined) usage = { inputTokens: (usage?.inputTokens ?? 0) + u.inputTokens, outputTokens: (usage?.outputTokens ?? 0) + u.outputTokens };
+    const { usage: _last, ...rest } = end;
+    this.#owe(s, this.#report(s, reason, { ...rest, ...(usage === undefined ? {} : { usage }) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}`, s.meta.startedAt));
+  }
+
+  /** What a copy's turn brings its conversation, undefined where its task goes on after it. */
+  #forkSays(s: Hosted, end: TurnEnd): string | undefined {
+    if (end.held === true) return undefined;
+    if (end.reason === "interrupted") return `Cut off: ${s.releasing ? "MOSS stopped while it worked (a restart or a shutdown)" : "it was interrupted"}. ${FORK_NOT_RESUMED}${end.text ? `\n\n${end.text}` : ""}`;
+    if (end.reason !== "end_turn") return end.text ?? "";
+    const goesOn = s.queue.length > 0 || s.driver?.goesOn?.() === true;
+    return this.#forkReport === undefined ? (goesOn ? undefined : end.text ?? "") : this.#forkReport(s.meta.id, end.text ?? "", goesOn);
   }
 
   /** The words of an agent's report: its final text, after a line saying it was cut off and why when it was. */
@@ -4056,7 +4118,8 @@ export class DurableSessionHost implements SessionHost {
         // Capped: an agent's report is data its bot reads, never a way to fill its context; the whole is in its transcript.
         text: agentReportText(end.text ?? ""),
         ...(end.said === undefined ? {} : { said: agentReportText(end.said) }),
-        transcript: ((path) => (away ? thereIn(this.#computer!, path) : path))(s.meta.kind === "coding" ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`),
+        // (A copy's work is in no file its bot reads: its report names what it left.)
+        transcript: isForkedTask(s.meta) ? "" : ((path) => (away ? thereIn(this.#computer!, path) : path))(s.meta.kind === "coding" ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`),
         ...(end.usage === undefined ? {} : { usage: { inputTokens: end.usage.inputTokens, outputTokens: end.usage.outputTokens } }),
         ...(began === undefined ? {} : { tookMs: Math.max(0, Math.round(this.#clock.now() - began)) }),
         deliveryId: deliveryId.slice(0, DELIVERY_ID_MAX),
@@ -4226,7 +4289,10 @@ export class DurableSessionHost implements SessionHost {
     const name = s.meta.title === undefined ? s.meta.id : `${s.meta.title} (${s.meta.id})`;
     const owed: Owed[] = [];
     const sessionBot = this.#botOf(s);
+    // (A copy's task that never began: its report says so, and it is no message that wasn't delivered.)
+    const task = isForkedTask(s.meta) ? this.#logOf(s).read(0, 16).find((r) => r.type === "input")?.seq : undefined;
     for (const item of dropped) {
+      if (task !== undefined && orderOf(item) === task) continue;
       if (item.input.from === "task-notification" || item.input.from === "notice") {
         const bot = sessionBot ?? (item.input.from === "task-notification" ? this.#sessions.get(item.input.agent)?.meta.bot : undefined);
         const main = bot === undefined ? undefined : mainSessionIdFor(bot);
@@ -4517,7 +4583,8 @@ export class DurableSessionHost implements SessionHost {
       this.#putBack(s, wentBack);
       if (meta.kind === "agent" || meta.kind === "coding") this.#oweCutOff(s, replay, wentBack);
       // An agent cut off by a crash: its bot is told, once (the same report a clean stop would have owed is not owed twice).
-      if (reportsTurns(meta, replay.runningOrigin) && replay.runningSeq >= 0) {
+      if (isForkedTask(meta)) this.#oweFork(s, "cancelled", { text: `Cut off: MOSS stopped unexpectedly while it worked (a crash). ${FORK_NOT_RESUMED}` });
+      else if (reportsTurns(meta, replay.runningOrigin) && replay.runningSeq >= 0) {
         this.#owe(s, this.#report(s, "cancelled", { reason: "interrupted", text: `Cut off: MOSS stopped unexpectedly while it worked (a crash). ${s.queue.length > 0 || s.pending.length > 0 ? "The cut turn was not resumed; a message waiting for it starts its next turn." : "It was not resumed; message it to go on."}` }, `${ENGINE_DELIVERY_PREFIX}report:${meta.id}:${replay.runningSeq}`));
       }
       this.#tryRecord(s, { type: "turn_ended", end: { reason: "interrupted" } });
@@ -5098,6 +5165,7 @@ export class DurableSessionHost implements SessionHost {
     const { icon: _copied, turnTokens: _then, manyAgents: _many, inputQuestion: _old, ...was } = structuredClone(s.view);
     const listed = s.meta.kept?.listed;
     const view = listed === undefined ? was : { ...was, status: listed.status, updatedAt: listed.at, listed: true as const };
+    if (s.statusLabel && !view.label && view.status === "idle") view.label = s.statusLabel;
     const hint = s.meta.inputHint;
     if (this.#inputQuestions && hint && !("closed" in hint)) Object.assign(view, { inputQuestion: { ...hint } });
     // So are a project's name and its main session's pin; a finished one's sessions stand alone, their copies here too.
@@ -5141,14 +5209,14 @@ function specPatchOf(spec: SessionSpec): Pick<SessionMeta, "computer"> & Partial
 // Project membership never makes a coding session a disposable child. Only the report destination changes.
 /** Whether what comes of a session's turns is told to another: an agent's, a project member's, and one another session's agent started. */
 function reports(meta: SessionMeta): boolean {
-  if (meta.kind !== "coding") return meta.kind === "agent";
+  if (meta.kind !== "coding") return meta.kind === "agent" || isForkedTask(meta);
   return meta.project === undefined ? meta.reports === true : meta.project.id !== meta.id;
 }
 
 /** Whether a turn's end is told. `origin`: what started that turn (none: no turn ran). A coding session that another's agent started tells that one
  *  what came of the turns nobody typed: one the person started there is between them. */
 function reportsTurns(meta: SessionMeta, origin: TurnOrigin | undefined): boolean {
-  return reports(meta) && (meta.kind === "agent" || meta.project !== undefined || (origin !== undefined && origin !== "user"));
+  return reports(meta) && (meta.kind !== "coding" || meta.project !== undefined || (origin !== undefined && origin !== "user"));
 }
 
 function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number, failure?: SessionFailure): SessionView {

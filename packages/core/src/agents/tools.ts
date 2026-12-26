@@ -272,8 +272,8 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
       description: !opts.stopRuntimeTask
         ? "Stop one of your background agents by its session id: it is cancelled, its process ends, and you get its task notification."
         : opts.stopReaches === "approved"
-          ? "Stop one of your background agents by its session id (it is cancelled, its process ends, and you get its task notification), or, by its task id, a command the person allowed that MOSS is running for you in the background. It doesn't stop your own background Bash commands or monitors."
-          : "Stop one of your background agents by its session id (it is cancelled, its process ends, and you get its task notification), or one of your background commands or monitors by its task id.",
+          ? "Stop one of your background agents, or a task you gave to Fork, by its session id (it is cancelled, its process ends, and you get its task notification), or, by its task id, a command the person allowed that MOSS is running for you in the background. It doesn't stop your own background Bash commands or monitors."
+          : "Stop one of your background agents, or a task you gave to Fork, by its session id (it is cancelled, its process ends, and you get its task notification), or one of your background commands or monitors by its task id.",
       inputSchema: {
         type: "object",
         properties: {

@@ -55,8 +55,8 @@ export class SessionProposals {
   propose(id: string, start: SessionStart & { title: string }, task: string): { refused: string } | undefined {
     const open = this.of(id).find((p) => p.state === "open");
     if (open !== undefined) return { refused: `You proposed a session already (${JSON.stringify(open.title)}), and the user hasn't decided on it yet.` };
-    const { root, computer: _computer, worktree, title, ...with_ } = start;
-    this.#record(id, { type: SESSION_PROPOSAL_EVENT, threadId: id, proposal: randomUUID(), state: "open", title, task, root, ...with_, ...(worktree === undefined ? {} : { worktree: true }) });
+    const { root, computer: _computer, worktree, title, copyOf, ...with_ } = start;
+    this.#record(id, { type: SESSION_PROPOSAL_EVENT, threadId: id, proposal: randomUUID(), state: "open", title, task, root, ...with_, ...(worktree === undefined ? {} : { worktree: true }), ...(copyOf === undefined ? {} : { conversation: true }) });
     return undefined;
   }
 
@@ -73,6 +73,8 @@ export class SessionProposals {
     if (backend === undefined || root === undefined || computer === undefined) throw new ContractError("invalid", "This proposal doesn't say where to work.");
     const run = this.o.start({
       backend, root, computer, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(p.worktree === undefined ? {} : { worktree: {} }), title: p.title,
+      // (The conversation as it is at the press.)
+      ...(p.conversation === undefined ? {} : { copyOf: id }),
     }, p.task).then((r) => end("started", r.session)).finally(() => this.#starting.delete(key));
     this.#starting.set(key, run);
     return run;

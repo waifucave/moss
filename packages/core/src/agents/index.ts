@@ -153,7 +153,7 @@ export interface AgentsOptions {
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "openHere" | "readRules" | "questions" | "routing" | "chatFiles">;
+  mossCode?: Pick<MossCodeDeps, "helperLimit" | "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "openHere" | "readRules" | "questions" | "routing" | "chatFiles">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -257,7 +257,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   const socketPath = o.socketPath;
   // Each agent's models: its plugin's declared list, and what a session of it reported (lane MS).
   const lists = new BackendModelLists({ home: o.home, userHome: o.userHome ?? homedir(), ...(o.log ? { log: o.log } : {}) });
-  let backends: () => AgentBackend[] = () => [];
+  let backends: (forId?: string) => AgentBackend[] = () => [];
   const manager: AgentManager = new AgentManager({
     home: o.home, computer: o.computer, host: o.host, approvals: o.approvals, tree: o.tree, fence: o.fence, clock: o.clock, tokens,
     ...(o.environments === undefined ? {} : { environments: o.environments }),
@@ -265,7 +265,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.readRules ? { readRules: o.readRules } : {}),
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
     ...(o.memoryFolder ? { memoryFolder: o.memoryFolder } : {}),
-    backends: () => backends(),
+    backends: (id) => backends(id),
     bridge: { ...bridgeCommand(), socketPath },
     ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),
     ...(o.judgeHere === undefined ? {} : { judgeHere: o.judgeHere }),
@@ -353,7 +353,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     backends = () => fixed;
   } else {
     const registry = o.registry;
-    backends = () => [...(registry ? cache.backends(registry, o.log) : []), ...core];
+    backends = (id) => [...(registry ? cache.backends(registry, o.log, id) : []), ...core];
   }
   const moss = bridgeMossParts(tokens, manager.bridgeHandlers());
   const peers = o.peers

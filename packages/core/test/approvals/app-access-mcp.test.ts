@@ -224,6 +224,11 @@ describe("attached to a phone", () => {
     for (const what of ['"Notes"', '"your own browser"', "the person's mouse and keyboard", 'the person\'s mouse and keyboard in "Notes"']) {
       expect(withRefusals({ content: [{ type: "text", text: `Error: ${sky(what)}\n  at line 2` }], isError: true }, refusals)).toEqual({ content: [{ type: "text", text: `Error: ${LINE}\n  at line 2` }], isError: true });
     }
+    // Behind a locked screen, in the words of OpenSky before and since 26 December.
+    for (const locked of [
+      "The host did not allow this action while the Mac is locked. Nothing was done.",
+      "The Mac is locked, and this isn't allowed while it is. Nothing was done. Until it is unlocked you can still look at an app that is allowed then (its window's picture and its menus), press an item in its menus and open it; nothing inside a window can be read, clicked or typed in. For anything else, ask the person to unlock the Mac.",
+    ]) expect(withRefusals({ content: [{ type: "text", text: `Error: ${locked}\n  at line 2` }], isError: true }, refusals)).toEqual({ content: [{ type: "text", text: `Error: ${LINE}\n  at line 2` }], isError: true });
     expect(withRefusals({ content: [{ type: "text", text: "done" }] }, refusals).content).toEqual([{ type: "text", text: "done" }, { type: "text", text: LINE }]);
     // No refusal of the engine's: the person's own stays said as theirs.
     expect(withRefusals({ content: [{ type: "text", text: sky('"Notes"') }] }, new Set()).content).toEqual([{ type: "text", text: sky('"Notes"') }]);

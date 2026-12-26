@@ -1,0 +1,31 @@
+{
+  "name": "@waifucave/moss-plugin-whiteboard",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Whiteboard and data page panels and tools.",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "@waifucave/moss-plugin-sdk": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/bun": "1.4.4",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3"
+  },
+  "exports": {
+    "./client": "./client/index.tsx",
+    "./host": "./host/index.ts",
+    "./package.json": "./package.json"
+  }
+}

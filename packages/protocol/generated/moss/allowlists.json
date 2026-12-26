@@ -83,6 +83,7 @@
       "computer.acting",
       "computer.get",
       "computer.list",
+      "computer.peerFolders.review",
       "computer.rename",
       "computer.setLevel",
       "computers.atWork",
@@ -413,6 +414,7 @@
       "usage_changed"
     ],
     "daemonSends": [
+      "app.atDesk",
       "app.notify",
       "app.notify.close",
       "app.ping",

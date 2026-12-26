@@ -214,6 +214,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           </small>}
           {session.why !== undefined && <small className="cl-sidebar__why" title={session.why}><Fade className="cl-sidebar__title">{session.why}</Fade></small>}
         </span>
+        {session.label && <Fade className="cl-sidebar__row-label">{session.label}</Fade>}
         {fold !== undefined && <span className="cl-sidebar__fold-room" aria-hidden="true" />}
         {session.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(session.elsewhere)} title={S.onEnvironment(session.elsewhere)}><IconElsewhere /></span>}
         {own && (

@@ -15641,6 +15641,10 @@
             "type": "boolean",
             "const": true
           },
+          "conversation": {
+            "type": "boolean",
+            "const": true
+          },
           "session": {
             "type": "string",
             "minLength": 1,

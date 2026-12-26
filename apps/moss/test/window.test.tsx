@@ -68,6 +68,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     answer: async (bot, callId, answers, notes) => { answered.push({ bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     stop: async (bot) => { stopped.push(bot); return { ok: true }; }, openLink: async (url) => { opened.push(url); return true; },
     noticesSeen: async (id) => { noticeCalls.push(`seen:${id ?? "*"}`); return true; }, noticesDismiss: async (id) => { noticeCalls.push(`dismiss:${id ?? "*"}`); return true; },
+    reviewFolder: async (id) => { noticeCalls.push(`review:${id}`); return true; },
   };
 }
 
@@ -1358,7 +1359,7 @@ describe("the engine's notices in the window", () => {
   const notices = (over: Partial<NonNullable<MossView["notices"]>> = {}): MossView["notices"] => ({
     unseen: 2,
     items: [
-      { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
+      { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, reviewFolder: true, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
       { id: "n-1", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", at: now - 3_600_000, count: 1, seen: false },
     ],
     ...over,
@@ -1402,6 +1403,10 @@ describe("the engine's notices in the window", () => {
     expect(r.container.querySelectorAll("[data-notices-list] img, [data-notices-list] b, [data-notices-list] script").length).toBe(0);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     expect(noticeCalls).toEqual(["seen:*"]);
+    expect(items[1]!.querySelector("[data-review-folder]")).toBeNull();
+    await act(async () => items[0]!.querySelector<HTMLButtonElement>("[data-review-folder]")!.click());
+    expect(noticeCalls).toEqual(["seen:*", "review:n-2"]);
+    expect(items[0]!.isConnected).toBe(true);
     r.unmount();
   });
 

@@ -1,0 +1,135 @@
+import type { Cdp } from "../acceptance/cdp";
+import { millis, report, time } from "./meter";
+import { LAST, NEEDLE, OTHER } from "./seed";
+
+const j = JSON.stringify;
+export async function until<T>(label: string, probe: () => Promise<T | undefined>, delay = 50): Promise<T> {
+  const end = Date.now() + 90_000;
+  do {
+    const value = await probe();
+    if (value !== undefined) return value;
+    await Bun.sleep(delay);
+  } while (Date.now() < end);
+  throw new Error("not seen: " + label);
+}
+
+/** Wait in the document itself, through a paint after the requested content is laid out.
+ *  Start the clock only after locating the target. Include the input round trip. */
+export class Window {
+  private constructor(readonly cdp: Cdp, readonly page: string, readonly name: "code" | "moss") {}
+
+  static async ready(cdp: Cdp, name: "code" | "moss", setup = false) {
+    const selector = name === "code" ? ".cl-sidebar__action" : "[data-bot-row]";
+    return until(name + " ready", async () => {
+      for (const d of await cdp.documents()) {
+        const skip = setup && await cdp.centerOf(d.session, "[data-moss-welcome=skip]").catch(() => undefined);
+        if (skip) { await cdp.click(d.session, skip.x, skip.y); return; }
+        if (await cdp.centerOf(d.session, selector).catch(() => undefined)) {
+          const w = new Window(cdp, d.session, name);
+          await w.paint(`document.querySelector(${j(selector)})?.getBoundingClientRect().width > 0`);
+          return w;
+        }
+      }
+      return undefined;
+    });
+  }
+
+  private read<T>(expr: string) { return this.cdp.evaluate(this.page, expr) as Promise<T>; }
+
+  async paint(ready: string) {
+    await this.read(`new Promise((resolve, reject) => {
+      const end = performance.now() + 30000;
+      function frame() {
+        if (${ready}) requestAnimationFrame(() => resolve(true));
+        else if (performance.now() > end) reject(new Error("not painted: " + ${j(ready)}));
+        else requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })`);
+  }
+
+  async press(selector: string, text?: string) {
+    const at = await until(selector + (text ?? ""), () => this.cdp.centerOf(this.page, selector, text));
+    const since = performance.now();
+    await this.cdp.click(this.page, at.x, at.y);
+    return since;
+  }
+
+  private async key(text: string) {
+    await this.cdp.send("Input.dispatchKeyEvent", { type: "char", key: text, text }, this.page);
+  }
+
+  private get viewport() { return this.name === "code" ? ".cl-conv__viewport" : ".messages"; }
+  private get field() { return this.name === "code" ? ".cl-composer__field" : ".composer textarea"; }
+
+  async open(id: string, label: string, text: string) {
+    const code = this.name === "code";
+    const row = code ? `.cl-sidebar__row[data-session="${id}"]` : `[data-bot-row="${id}"]`;
+    if (code) await this.cdp.sessionRowCenter(this.page, id);
+    const since = await this.press(row);
+    await this.paint(`[...document.querySelectorAll(${j(this.viewport)})].some(e => e.clientWidth && e.innerText.includes(${j(text)})) && document.querySelector(${j(this.field)})?.clientWidth`);
+    report(this.name + "_" + label + "_ms", millis(since));
+  }
+
+  async conversation(long: string, other: string) {
+    await this.open(long, "open", LAST);
+    await this.open(other, "switch_away", OTHER);
+    await this.open(long, "switch_back", LAST);
+    await Bun.sleep(500);
+    const view = `document.querySelector(${j(this.viewport)})`;
+    const at = await until("messages", () => this.cdp.centerOf(this.page, this.viewport));
+    const samples: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const was = await this.read<number>(view + ".scrollTop");
+      if (was < 1) throw new Error("no older messages to scroll to");
+      const since = performance.now();
+      await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY: -450 }, this.page);
+      await this.paint(`${view}.scrollTop !== ${was}`);
+      samples.push(millis(since));
+    }
+    report(this.name + "_wheel_ms", samples);
+  }
+
+  async changes() {
+    const since = await this.press("button.cl-panel-toggle[aria-label=Changes]");
+    await this.paint(`document.querySelector('.cl-diff-file[data-path="part-0/page-0.txt"]')?.clientWidth`);
+    report("code_changes_ms", millis(since));
+    await this.press("button.cl-panel-toggle[aria-label=Changes][aria-pressed=true], button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]");
+  }
+
+  async search() {
+    await this.press(".cl-sidebar__action", "Search");
+    await this.paint("document.querySelector('.cl-search__field') === document.activeElement");
+    await time("code_search", async () => {
+      for (const c of NEEDLE) await this.key(c);
+      await this.paint(`document.querySelector('.cl-search__said')?.innerText.includes(${j(NEEDLE)})`);
+    });
+    for (const type of ["keyDown", "keyUp"]) await this.cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, this.page);
+  }
+
+  async library() {
+    const since = await this.press(".cl-sidebar__action", "Library");
+    await this.paint("document.querySelector('.cl-library__file')?.title.startsWith('review-')");
+    report("code_library_ms", millis(since));
+  }
+
+  async front() {
+    await this.cdp.send("Page.bringToFront", {}, this.name === "code" ? this.cdp.mainPage() : this.page);
+  }
+
+  async type() {
+    await this.front();
+    await this.press(this.field);
+    const samples: number[] = [];
+    let typed = "";
+    for (const c of "Add the notes here") {
+      const since = performance.now();
+      await this.key(c);
+      typed += c;
+      await this.paint(`document.querySelector(${j(this.field)})?.value === ${j(typed)}`);
+      samples.push(millis(since));
+      await Bun.sleep(50);
+    }
+    report(this.name + "_typing_ms", samples);
+  }
+}

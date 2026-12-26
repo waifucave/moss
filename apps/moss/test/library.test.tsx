@@ -62,6 +62,21 @@ test("a press opens the file by its id in the library, for the bot that sent it;
   expect(opened).toEqual([["wren", { name: "Trip plan.pdf", kind: "file", library: "k.2" }], ["luna", { name: "Budget.xlsx", kind: "file", library: "k.3" }]]);
 });
 
+test("the bots' Library shows boards with documents and data pages with tables", async () => {
+  ALL.push(row("b", "Returns.whiteboard", "file"), row("d", "Loans.datapage", "file"));
+  try {
+    const { r, names, choose } = await draw();
+    expect(r.getByTitle("Returns.whiteboard").querySelector('[data-moss-icon="board"]')).not.toBeNull();
+    expect(r.getByTitle("Loans.datapage").querySelector('[data-moss-icon="chart"]')).not.toBeNull();
+    await choose("Documents");
+    expect(names()).toContain("Returns");
+    expect(names()).not.toContain("Loans");
+    await choose("Tables");
+    expect(names()).toContain("Loans");
+    expect(names()).not.toContain("Returns");
+  } finally { ALL.splice(-2); }
+});
+
 test("the filter narrows by kind and by bot, each taken off by its chip; the search asks the engine", async () => {
   const { r, names, choose } = await draw();
   await choose("Documents");

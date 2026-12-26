@@ -435,7 +435,7 @@ export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<Win
     "",
     "Where it runs:",
     o.open === true
-      ? "- It runs as the user: any folder, the network and the tools they are signed in to, on this environment."
+      ? "- It runs as the user: any folder, the network and the tools they are signed in to, on this environment. This includes their mapped drives and network shares. File tools can't check Windows share paths against read rules and refuse those paths."
       : "- It runs as one of the sandbox's own Windows accounts, not as the user. It can read most of the user's files, but not their keys and credentials, browser data, or MOSS's own folder; it writes only the folders the sandbox allows (this session's own working folders and its temp folder), and reaches no network. A refusal says which. Don't try to work around one: say what you needed.",
     "- Each call starts fresh in this session's working folder: a `cd`, a variable or a function doesn't carry to the next call, so chain steps in one command or use full paths.",
     "- Nothing can answer a prompt: never run anything interactive (an editor, a pager, a password or y/n question); pass the flags that skip questions.",

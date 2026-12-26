@@ -396,8 +396,11 @@ export class SessionLogFile {
         const at = this.#offsets[s]! - startByte;
         const nl = buf.indexOf(10, at);
         const record = JSON.parse(buf.subarray(at, nl < 0 ? buf.length : nl).toString("utf8")) as SessionRecord;
-        this.#remember(record);
-        out.push(structuredClone(record));
+        // A restart can ask for tens of thousands of records. Only the last window can
+        // stay in the cache. #remember takes its own copy, so this fresh parse belongs
+        // to the caller, even when it changes a nested field.
+        if (s >= hi - RECENT_RECORDS) this.#remember(record);
+        out.push(record);
       }
       seq = last + 1;
     }

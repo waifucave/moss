@@ -329,7 +329,7 @@ struct SideAgents: View {
         .task {
             while !Task.isCancelled {
                 if let all = try? await client.sessions(), let bots = try? await client.bots() {
-                    let agents = Dictionary(grouping: all.filter { $0.bot != nil && $0.kind == "coding" && $0.archived != true }.sorted { ($0.stillGoing ? 1 : 0, $0.updatedAt) > ($1.stillGoing ? 1 : 0, $1.updatedAt) }) { $0.bot ?? "" }
+                    let agents = Dictionary(grouping: all.filter { $0.isBotsWork && $0.archived != true }.sorted { ($0.stillGoing ? 1 : 0, $0.updatedAt) > ($1.stillGoing ? 1 : 0, $1.updatedAt) }) { $0.bot ?? "" }
                     groups = bots.compactMap { bot in agents[bot.id].map { Group(bot: bot, agents: $0) } }.sorted { ($0.agents.map(\.updatedAt).max() ?? 0) > ($1.agents.map(\.updatedAt).max() ?? 0) }
                     failed = false
                 } else { failed = groups == nil }
@@ -365,7 +365,7 @@ struct SideAgents: View {
             .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)
             ForEach(shown) { row in
                 Button { opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID, draftStore: drafts)) } label: { agent(row, places: places) }
-                    .buttonStyle(.plain).accessibilityIdentifier("side-agent")
+                    .buttonStyle(.plain).disabled(row.isTask).accessibilityIdentifier("side-agent")
                 if row.id != shown.last?.id || !all { BubbleRim.colour.frame(height: 0.5).padding(.leading, 58) }
             }
             if !all {
@@ -383,10 +383,10 @@ struct SideAgents: View {
     private func agent(_ row: SessionRow, places: Bool) -> some View {
         let look = AgentLook.of(row.backend)
         return HStack(spacing: 12) {
-            AgentMarkView(backend: row.backend, size: 24).frame(width: 32)
+            SwiftUI.Group { if row.isTask { MossGlyph(.agent, size: 20).foregroundStyle(Theme.subtle) } else { AgentMarkView(backend: row.backend, size: 24) } }.frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: row.title ?? look.name).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 2)
-                Text(verbatim: ([look.name] + (places ? [row.computer] : [])).joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
+                Text(verbatim: ([row.isTask ? "A copy of it" : look.name] + (places ? [row.computer] : [])).joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let word = row.word, !word.isEmpty { AgentState(word: word) }
@@ -400,7 +400,7 @@ struct SideAgents: View {
 
 private extension SessionRow {
     /// It runs, waits on something, or waits for the person.
-    var stillGoing: Bool { motion == .running || motion == .waiting || word == "Needs you" }
+    var stillGoing: Bool { motion == .running || motion == .waiting || word == "Needs you" || isTask }
 }
 
 /// What an agent does now, at its row's end: a dot that breathes while it runs, orange when it waits for the person, red when it failed;

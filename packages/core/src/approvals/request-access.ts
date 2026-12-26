@@ -20,7 +20,8 @@
 //     reach either way: the sandbox denies the network (macOS `(deny network*)`, Linux a new network namespace and
 //     `socket(AF_UNIX)` refused by seccomp), whatever folder is granted.
 import { lstatSync, readdirSync, realpathSync, type Dirent } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { stat } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import type { Level, TurnOrigin } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { BotSessionContext } from "../bots/service";
@@ -259,19 +260,32 @@ export type FolderAnswer = { ok: true; granted?: string; say: string } | { ok: f
  *  command was stopped there (`stopped-writes.ts`). `shownWhy`: the card's reason, plain. */
 export async function openShellFolder(deps: RequestAccessDeps, ctx: BotSessionContext, origin: () => TurnOrigin | undefined, folder: string, shownWhy: string, signal?: AbortSignal): Promise<FolderAnswer> {
   const no = (say: string, answered = false): FolderAnswer => ({ ok: false, say, answered });
+  const os = deps.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+  const open = deps.open?.(ctx) === true;
+  // The person's Windows account already has its own shares and mapped drives. No sandbox grant is made.
+  // Even a drive letter can be a network lookup, so don't resolve it synchronously on the engine's thread.
+  if (os === "windows" && open) {
+    const path = /^~([\\/]|$)/.test(folder) ? join(deps.home, folder.slice(1)) : resolve(ctx.paths.scratch, folder);
+    try {
+      if (!(await stat(path)).isDirectory()) return no(`${path} isn't a folder: shell commands are given write access to a folder.`);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") return no(`Windows couldn't open ${path} with your account.`);
+    }
+    return { ok: true, say: `Your shell commands already run with your Windows account's access to ${path}.` };
+  }
+  if (uncPath(folder, os)) return no(`${folder} ${NETWORK_DRIVE_SAID}`);
   const real = resolveSessionPath(folder, ctx.paths.scratch, deps.home);
   // A folder on a network drive (a mapped letter resolves to its share): the file tools refuse it and the sandbox account
   // has no mapped drives, so no grant opens it; said the way the file tools say it, not sent on to them.
-  if (uncPath(real, deps.os ?? (process.platform === "win32" ? "windows" : "linux"))) return no(`${folder} ${NETWORK_DRIVE_SAID}`);
+  if (uncPath(real, os)) return no(`${folder} ${NETWORK_DRIVE_SAID}`);
   // With no sandbox at the conversation's level every folder is open: nothing to grant, no card.
-  if (deps.open?.(ctx) === true) return folderOrNothing(real) ? { ok: true, say: `Your shell commands can already write to ${real}.` } : no(`${real} isn't a folder: shell commands are given write access to a folder.`);
+  if (open) return folderOrNothing(real) ? { ok: true, say: `Your shell commands can already write to ${real}.` } : no(`${real} isn't a folder: shell commands are given write access to a folder.`);
   // A start-up place or a folder tools are run from: no grant opens it, so no card is raised for one; the answer names the way that works.
   if ((deps.heldPlace ?? ((r: string) => heldByList(r, deps)))(real)) return no(missingAboveHeld(real, deps) ? `Shell commands can't be let in there yet: ${missingFolderSentence(real, missingFolderKind(deps.home, real))} Or run that one command again with dangerouslyDisableSandbox: true; the user approves it on its own card.` : heldPlaceAnswer(real));
   // A folder, or one not made yet: never a socket, a device or a file (`run/core.sock` is refused as MOSS's own
   // anyway; a socket is never connected to from the sandbox, whose network is denied).
   if (!folderOrNothing(real)) return no(`${real} isn't a folder: shell commands are given write access to a folder.`);
   const level = deps.levelOf(ctx);
-  const os = deps.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
   const ordinary = deps.pathClass([real]) === "ordinary";
   // An ordinary folder meets the old never-given checks; a folder outside the ordinary ones meets the never-list below, which names each rule itself.
   const hidden = hiddenNameRefusal(real);
@@ -338,13 +352,16 @@ function folderInLine(real: string, home: string): string {
 export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContext, origin: () => TurnOrigin | undefined): CoreToolDef {
   return {
     name: REQUEST_ACCESS_TOOL,
-    description: [
+    description: deps.open?.(ctx) === true ? "Your commands already run as the user, including on network drives they can access. No folder grant is needed. The usual checks still apply to each command." : [
       "Ask the user to let your shell commands (Bash) write to a folder. Your commands run in a sandbox that limits the",
       "folders they write to and reaches no network. When one fails because it can't write somewhere (\"Operation not",
       "permitted\", \"Read-only file system\"), ask here with the folder and why. When it's granted your turn goes on at",
       "once with a note saying so: run the command again then. A project on another disk, in a folder such as /srv or D:\\work, or in a",
-      "dot-folder is given too: at fully automatic at once, below it on one card for that one folder (a folder on a network share, or",
-      "one too large to check fully, always asks on a card). Never given to shell",
+      "dot-folder is given too: at fully automatic at once, below it on one card for that one folder.",
+      (deps.os ?? (process.platform === "win32" ? "windows" : undefined)) === "windows"
+        ? "Network drives aren't available in the Windows sandbox. A folder too large to check fully always asks on a card."
+        : "A folder on a network share or one too large to check fully always asks on a card.",
+      "Never given to shell",
       "commands: the home or a folder above it, a whole disk or volume, a system folder, another account's home, MOSS's own",
       "folder or another MOSS profile's, ~/Library, a .git, a folder that is or holds a folder on the PATH, and a place the person's own read rules keep you out of; the answer says",
       "which rule, and Write and Edit, which ask when they need to, are the way there. Start-up places (shell start files, login items, editor and tool settings) and the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened by this tool: ask to run that one command outside the sandbox (dangerouslyDisableSandbox: true). Inside any folder your commands write to, they never change a .git, an app, a folder of commands on the PATH or",

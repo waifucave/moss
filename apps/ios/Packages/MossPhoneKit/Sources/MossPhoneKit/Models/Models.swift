@@ -442,6 +442,10 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     var isListed: Bool { bot == nil && (parent == nil || placed == true) }
     /// A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`).
     var isBots: Bool { bot != nil && kind == "agent" }
+    /// A task a bot gave to a copy of itself: it runs beside the chat as an agent does, and there is nothing to open.
+    var isTask: Bool { kind == "side-thread" && backend == "fork" }
+    /// What a bot has at work beside its chat: its coding agents, and the tasks that go on.
+    var isBotsWork: Bool { bot != nil && (kind == "agent" || kind == "coding" || (isTask && status != .stopped && status != .failed)) }
     /// What it is called while it has no title.
     var untitled: String { chat ? "New chat" : "Untitled" }
     /// What stands beside its environment: its folder, or that it is a chat.

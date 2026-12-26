@@ -151,6 +151,21 @@ describe("a search's hits through a link out of the bot's folders are dropped (f
     expect(fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [own] }), fence, scratch)).toBeUndefined();
   });
 
+  test("Grep keeps a page's total only when every hit can be shown, in all three modes", () => {
+    const { scratch, fence } = linked();
+    const own = join(scratch, "notes.txt"), hidden = join(scratch, "tok");
+    for (const [page, visible] of [
+      [{ files: [own, hidden] }, { files: [own] }],
+      [{ counts: { [own]: 2, [hidden]: 1 } }, { counts: { [own]: 2 } }],
+      [{ content: [{ file: own }, { file: hidden }] }, { content: [{ file: own }] }],
+    ] as const) {
+      const meta = { limit: 2, offset: 4, truncated: true };
+      const result = (rows: object) => fenceSearchOutput("Grep", JSON.stringify({ ...meta, total: 9, ...rows }), fence, scratch);
+      expect(JSON.parse(result(page)!)).toEqual({ ...meta, ...visible });
+      expect(result(visible)).toBeUndefined();
+    }
+  });
+
   test("it fails closed: a Grep row or entry that names no file is dropped; a skippedOversized list is filtered as files are, and a count is kept", () => {
     const { scratch, fence } = linked();
     const tok = join(scratch, "tok");
