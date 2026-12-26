@@ -344,8 +344,6 @@ jobs:
       - *fetch
       - *unpack
       - *boot
-      - name: Wallpaper programs, before (one look)
-        run: Scripts/wallpaper-log.sh before "$RUNNER_TEMP/walls"
       - name: Selected UI tests (quick)
         id: quick_ui
         # Before the job's own limit, which would take the log with it.
@@ -413,16 +411,6 @@ jobs:
           for app in moss code; do
             [ -f "$RUNNER_TEMP/ui-quick-$app.log" ] && python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui-quick-$app.log" || true
           done
-      - name: Wallpaper programs, after (one look)
-        if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
-        timeout-minutes: 6
-        run: Scripts/wallpaper-log.sh after "$RUNNER_TEMP/walls"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
-        with:
-          name: walls
-          path: ${{ runner.temp }}/walls
-          retention-days: 1
       - name: Selected UI tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
         run: |
