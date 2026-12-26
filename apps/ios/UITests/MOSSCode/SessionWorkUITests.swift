@@ -33,6 +33,7 @@ final class SessionWorkUITests: XCTestCase {
     }
     func testLiveCommand() throws { try workPictures() }
     func testProposedSessions() throws { try proposalPictures() }
+    func testFindProjectFromSearch() throws { try projectSearchPictures() }
 }
 
 @MainActor
@@ -51,6 +52,33 @@ extension XCTestCase {
             var rest = Substring(data.base64EncodedString())
             while !rest.isEmpty { print("IW @@D \(rest.prefix(280))"); rest = rest.dropFirst(280) }
             print("IW @@END \(file)")
+        }
+    }
+
+    func projectSearchPictures() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for look in ["light", "dark"] {
+            app.launchArguments = ["-screen", "sessions", "-scenario", "work", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            let menu = app.buttons["sessions-more"].firstMatch
+            XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 40))
+            menu.tap()
+            app.buttons["Search"].firstMatch.tap()
+            let search = app.searchFields.firstMatch
+            XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            search.tap()
+            search.typeText("shop")
+            let project = app.descendants(matching: .any)["search-project-c3"].firstMatch
+            XCTAssertTrue(project.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            try workShot("search", look: look)
+            project.tap()
+            XCTAssertTrue(app.navigationBars["Shop"].firstMatch.waitForExistence(timeout: 10))
+            let context = app.segmentedControls.buttons["Context"].firstMatch
+            XCTAssertTrue(context.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            context.tap()
+            XCTAssertTrue(app.buttons["Edit project"].firstMatch.waitForExistence(timeout: 10))
+            try workShot("project", look: look)
         }
     }
 

@@ -79,6 +79,7 @@ struct CodeSearch: View {
                 group("Projects", projects) { row in
                     NavigationLink { ProjectHome(client: client, sessions: sessions, id: row.id, pick: pick) }
                     label: { line(row.name, .folder, row.computer) }
+                    .accessibilityIdentifier("search-project-" + row.id)
                 }
                 group("Routines", schedules, id: \.key) { row in
                     NavigationLink { ScheduleDetail(client: client, sessions: sessions, initial: row, pick: pick) }
