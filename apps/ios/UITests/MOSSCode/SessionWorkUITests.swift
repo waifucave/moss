@@ -21,9 +21,11 @@ final class SessionWorkUITests: XCTestCase {
         shop.tap()
         let checkout = app.switches["start-worktree"].firstMatch
         XCTAssertTrue(checkout.waitForExistence(timeout: 20))
-        checkout.tap()
+        // SwiftUI can expose both the enclosing row and its native switch under the same identifier.
+        let control = checkout.switches.firstMatch
+        if control.exists { control.tap() } else { checkout.tap() }
         let use = app.buttons["start-use-folder"]
-        XCTAssertTrue(use.waitForExistence(timeout: 10))
+        XCTAssertTrue(use.wait(for: \.label, toEqual: "Use new worktree", timeout: 10))
         XCTAssertEqual(use.label, "Use new worktree")
         use.tap()
         XCTAssertTrue(place.waitForExistence(timeout: 10))

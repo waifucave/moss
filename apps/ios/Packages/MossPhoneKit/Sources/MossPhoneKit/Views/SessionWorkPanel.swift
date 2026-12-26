@@ -286,8 +286,10 @@ struct ProposalLine: View {
     }
     @ViewBuilder private var answers: some View {
         Button("Not now") { answer(false) }.frame(minHeight: 44).accessibilityIdentifier("proposal-dismiss")
-        Button(answering && starting ? "Starting" : "Start") { answer(true) }
-            .buttonStyle(.borderedProminent).frame(minHeight: 44).accessibilityIdentifier("proposal-start")
+        Button { answer(true) } label: {
+            Text(answering && starting ? "Starting" : "Start").foregroundStyle(Color(uiColor: .systemBackground))
+        }
+        .buttonStyle(.borderedProminent).tint(Theme.accent).frame(minHeight: 44).accessibilityIdentifier("proposal-start")
     }
 }
 
