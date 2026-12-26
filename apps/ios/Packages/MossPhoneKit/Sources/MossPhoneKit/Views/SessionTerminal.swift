@@ -26,7 +26,10 @@ struct SessionTerminal: View {
     let row: SessionRow
     @Environment(\.scenePhase) private var scene
     @State private var display = TerminalBuffer()
+    @State private var rendered = AttributedString()
     @State private var input = ""
+    @State private var hideEntry = false
+    @State private var enterAfterSend = true
     @State private var busy = false
     @State private var watching = false
     @State private var unavailable = false
@@ -98,10 +101,10 @@ struct SessionTerminal: View {
             Button("Close terminal", role: .destructive) { send(.close) }
         }
         .task(id: scene == .active ? board.selectedTab?.id : nil) {
-            guard scene == .active, let tab = board.selectedTab else { display = TerminalBuffer(); watching = false; return }
+            guard scene == .active, let tab = board.selectedTab else { resetDisplay(); watching = false; return }
             await read(tab.id)
         }
-        .onDisappear { input = ""; display = TerminalBuffer() }
+        .onDisappear { input = ""; resetDisplay() }
     }
 
     private func output(_ tab: SessionTab) -> some View {
@@ -109,7 +112,7 @@ struct SessionTerminal: View {
             VStack(alignment: .leading) {
                 if display.pipes { Text("Running without a console").font(.caption) }
                 if display.clipped { Text("Showing recent output").font(.caption) }
-                Text(verbatim: display.display).font(.footnote.monospaced()).textSelection(.enabled)
+                Text(rendered).font(.footnote.monospaced()).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.padding(10)
         }
@@ -118,7 +121,11 @@ struct SessionTerminal: View {
         .onGeometryChange(for: Cells.self) { proxy in
             Cells(cols: min(1000, max(2, Int((proxy.size.width - 20) / cellWidth))),
                   rows: min(1000, max(1, Int((proxy.size.height - 20) / cellHeight))))
-        } action: { size = $0 }
+        } action: {
+            size = $0
+            display.resize(cols: size.cols, rows: size.rows)
+            rendered = display.styled
+        }
         .task(id: size) {
             guard board.ownTabs.contains(where: { $0.id == tab.id }), scene == .active, display.end == nil else { return }
             try? await Task.sleep(for: .milliseconds(150))
@@ -132,18 +139,39 @@ struct SessionTerminal: View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
+                    let prefix = display.applicationKeys ? "\u{1b}O" : "\u{1b}["
                     key("Esc", "\u{1b}"); key("Tab", "\t"); key("Ctrl-C", "\u{3}"); key("Ctrl-D", "\u{4}")
-                    key("↑", "\u{1b}[A"); key("↓", "\u{1b}[B"); key("←", "\u{1b}[D"); key("→", "\u{1b}[C")
+                    key("↑", prefix + "A"); key("↓", prefix + "B"); key("←", prefix + "D"); key("→", prefix + "C")
+                    key("Return", "\r"); key("Backspace", "\u{7f}"); key("Delete", "\u{1b}[3~")
+                    key("Home", prefix + "H"); key("End", prefix + "F")
+                    key("Page up", "\u{1b}[5~"); key("Page down", "\u{1b}[6~")
+                    Menu("Ctrl") {
+                        ForEach(1...26, id: \.self) { n in
+                            if let letter = Unicode.Scalar(n + 64), let value = Unicode.Scalar(n) {
+                                Button("Ctrl-" + String(letter)) { send(.write(String(value), paste: false)) }
+                            }
+                        }
+                    }.frame(minWidth: 44, minHeight: 44)
                 }
             }
             HStack {
-                TextField("Terminal input", text: $input, axis: .vertical)
-                    .lineLimit(1...4).textFieldStyle(.roundedBorder).font(.callout.monospaced())
+                Menu {
+                    Toggle("Return after sending", isOn: $enterAfterSend)
+                    Toggle("Hide input", isOn: $hideEntry)
+                        .disabled(!input.isEmpty)
+                } label: { MossGlyph(.controls, size: 20).frame(width: 44, height: 44) }
+                .accessibilityLabel("Terminal input options")
+                Group {
+                    if hideEntry { SecureField("Hidden input", text: $input) }
+                    else { TextField("Terminal input", text: $input, axis: .vertical).lineLimit(1...4) }
+                }.textFieldStyle(.roundedBorder).font(.callout.monospaced())
                     .autocorrectionDisabled().textInputAutocapitalization(.never).privacySensitive()
                 Button("Send", moss: .send) {
                     let multiline = input.contains(where: \.isNewline)
-                    send(.write(multiline ? input : input + "\r", paste: multiline), clearing: input)
-                }.labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(input.utf16.count >= 65_536)
+                    let line = multiline || !enterAfterSend ? input : input + "\r"
+                    send(.write(line, paste: multiline), clearing: hideEntry ? nil : input)
+                    if hideEntry { input = "" }
+                }.labelStyle(.iconOnly).frame(width: 44, height: 44).disabled(input.utf16.count >= 65_536 || (!enterAfterSend && input.isEmpty))
             }
         }.disabled(busy)
     }
@@ -154,8 +182,23 @@ struct SessionTerminal: View {
 
     private func select(_ tab: SessionTab?) {
         guard board.selectedTab?.id != tab?.id else { return }
-        input = ""; display = TerminalBuffer(); watching = false; unavailable = false
+        input = ""; hideEntry = false; enterAfterSend = true
+        resetDisplay(); watching = false; unavailable = false
         board.selectedTab = tab
+    }
+
+    private func resetDisplay() {
+        if hideEntry { input = "" }
+        display = TerminalBuffer()
+        display.resize(cols: size.cols, rows: size.rows)
+        rendered = AttributedString()
+    }
+
+    private func receive(_ part: TerminalText) {
+        let previous = display.alternate
+        display.receive(part)
+        if previous != display.alternate { enterAfterSend = !display.alternate }
+        rendered = display.styled
     }
 
     private func open() {
@@ -189,12 +232,44 @@ struct SessionTerminal: View {
         do {
             let (initial, updates) = try await board.client.watchTerminal(row.id, tab: tab)
             try Task.checkCancellation()
-            display = TerminalBuffer(); display.receive(initial); watching = true
+            resetDisplay(); receive(initial); watching = true
             for await part in updates {
                 guard !Task.isCancelled, tab == board.selectedTab?.id else { return }
-                display.receive(part)
+                receive(part)
             }
         } catch { }
         if !Task.isCancelled, tab == board.selectedTab?.id { watching = false; unavailable = display.end == nil }
+    }
+}
+
+private extension TerminalBuffer {
+    var styled: AttributedString {
+        var result = AttributedString()
+        for span in spans {
+            var part = AttributedString(span.text)
+            let ink = span.ink
+            if ink.foreground != nil || ink.background != nil || ink.reverse {
+                let neutral = ink.background == nil && [0, 7, 8, 15].contains(Int(ink.foreground ?? 0))
+                let front: Color = neutral ? .primary : ink.foreground.map(Self.ansi) ?? .primary
+                let back = ink.background.map(Self.ansi) ?? Color(uiColor: .systemBackground)
+                part.foregroundColor = ink.reverse ? back : front
+                part.backgroundColor = ink.reverse ? front : back
+            }
+            if ink.intense { part.font = .footnote.monospaced().bold() }
+            result.append(part)
+        }
+        return result
+    }
+
+    static func ansi(_ code: UInt8) -> Color {
+        let n = Int(code)
+        if n < 16 {
+            let palette: [Color] = [.black, .red, .green, .yellow, .blue, .purple, .cyan, .white]
+            return palette[n % 8]
+        }
+        if n >= 232 { return Color(white: Double(8 + (n - 232) * 10) / 255) }
+        let x = n - 16
+        func channel(_ v: Int) -> Double { v == 0 ? 0 : Double(55 + v * 40) / 255 }
+        return Color(red: channel(x / 36), green: channel(x / 6 % 6), blue: channel(x % 6))
     }
 }

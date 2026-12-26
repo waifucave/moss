@@ -3,6 +3,21 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testTerminalRedrawsTheScreenAndReturnsToTheShell() {
+        var t = TerminalBuffer()
+        t.resize(cols: 12, rows: 4)
+        t.receive(TerminalText("prompt\u{1b}[?1049h\u{1b}[?1h\u{1b}[3"))
+        t.receive(TerminalText("1mfirst\u{1b}[0m\u{1b}[3;2Habc\u{1b}[2D!\u{1b}[K"))
+        XCTAssertTrue(t.alternate && t.applicationKeys)
+        XCTAssertEqual(t.display, "first\n\n a!")
+        XCTAssertEqual(t.spans.first?.ink.foreground, 1)
+        t.receive(TerminalText("\u{1b}[2J\u{1b}[Hnew\u{1b}]8;;hidden\u{1b}\\"))
+        XCTAssertEqual(t.display, "new")
+        t.receive(TerminalText("\u{1b}[?1l\u{1b}[?1049l"))
+        XCTAssertFalse(t.alternate || t.applicationKeys)
+        XCTAssertEqual(t.display, "prompt")
+    }
+
     func testSplitPatchNeverPairsAcrossContextOrDropsUnmatchedLines() {
         let rows = PatchPair.rows([
             .init(old: 1, kind: "del", text: "one"),
