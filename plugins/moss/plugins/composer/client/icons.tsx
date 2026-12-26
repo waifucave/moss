@@ -12,7 +12,7 @@ export const IconMicOff = iconComponent("microphone-off", 17, "cl-composer-icon"
 export const IconSpeakerOff = iconComponent("mute", 17, "cl-composer-icon");
 export const IconCross = iconComponent("close", 12, "cl-composer-icon");
 /** Takes a session's own level back: the cross in its box. */
-export const IconBack = iconComponent("close", 17, "cl-composer-icon");
+export const IconBack = iconComponent("close", 15, "cl-composer-icon");
 export const IconFile = iconComponent("file", 16, "cl-composer-icon");
 export const IconChevronRight = iconComponent("chevron-right", 14, "cl-composer-icon");
 export const IconGauge = iconComponent("speed", 18, "cl-composer-icon");

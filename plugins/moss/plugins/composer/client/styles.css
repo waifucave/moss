@@ -179,6 +179,17 @@
   background: var(--moss-color-hover);
 }
 
+/* On the raised box in dark the theme's hover is darker than its ground: these stand a step over it, and a stronger one where the pointer is on what
+   it opened. */
+.cl-composer__box :is(.cl-composer__icon-button, .cl-composer__stop):hover,
+.cl-composer__box .cl-composer__icon-button[aria-expanded="true"] {
+  background: light-dark(var(--moss-color-hover), color-mix(in srgb, var(--moss-composer-text) 6%, transparent));
+}
+
+.cl-composer__box .cl-composer__icon-button[aria-expanded="true"]:hover {
+  background: light-dark(color-mix(in srgb, var(--moss-composer-text) 10%, transparent), color-mix(in srgb, var(--moss-composer-text) 13%, transparent));
+}
+
 /* The icons in the box and in the row under it: the text's colour, and a pen as strong as the letters beside them. */
 .cl-composer__row [data-moss-icon] path {
   stroke-width: 1.7;
@@ -715,6 +726,11 @@
   color: var(--moss-color-text);
 }
 
+/* The pointer still on the word whose menu it opened. */
+:is(.cl-composer__pill, .cl-composer__meter)[aria-expanded="true"]:hover {
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 10%, transparent), color-mix(in srgb, var(--moss-color-text) 14.5%, transparent));
+}
+
 /* While a card waits, the pills wait too, and look it. */
 .cl-composer__pill:disabled,
 .cl-composer__pill:disabled .cl-composer__pill-label,
@@ -848,8 +864,8 @@
   background: var(--cl-menu-row);
 }
 
-/* The slash menu, over the whole composer without taking its presses: the first menu stands on the box with its left edge on the box's, the
-   second beside the row that opened it (`standBeside`). A menu's own look is choice-menu.css. */
+/* The slash menu, over the whole composer without taking its presses: the first menu stands 8 over the line that is typed, its rows' words over the
+   typed ones (`standAtWords`), the second beside the row that opened it (`standBeside`). A menu's own look is choice-menu.css. */
 .cl-slash {
   position: absolute;
   z-index: 2;

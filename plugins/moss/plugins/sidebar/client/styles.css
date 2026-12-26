@@ -1028,6 +1028,11 @@
   padding-left: var(--moss-space-s);
 }
 
+/* The pointer still on it, its menu open. */
+.cl-sidebar__account[aria-expanded="true"]:hover {
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 9%, transparent), color-mix(in srgb, var(--moss-color-text) 12.5%, transparent));
+}
+
 .cl-sidebar__avatar {
   display: inline-flex;
   flex: none;

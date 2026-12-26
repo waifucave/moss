@@ -16,6 +16,8 @@ export interface MenuSpot {
 
 /** The least distance to the column's edge. */
 const EDGE = 8;
+/** What stands in the row under the box is 28 high; from a lower one (the level's box, the gauge) the menu keeps the same distance. */
+const ROW = 28;
 /** The room a row's own menu needs beside the first: 320 for one with a sentence or a field over its rows, and the 2 between them. */
 const SECOND = 322;
 
@@ -23,12 +25,13 @@ const SECOND = 322;
 export function menuSpot({ word, composer, column, width, side, gap }: { word: Box; composer: Box; column: Box; width: number; side: "start" | "end"; gap: number }): MenuSpot {
   const least = column.left + EDGE, most = column.right - EDGE;
   const left = Math.max(least, Math.min(side === "start" ? word.left : word.right - width, most - width));
+  const top = Math.min(word.top, (word.top + word.bottom - ROW) / 2);
   const onward = side === "start" || most - (left + width) >= SECOND;
   return {
     left: (onward ? left : least) - composer.left,
     right: composer.right - (onward ? most : Math.min(most, left + width)),
-    bottom: composer.bottom - word.top + gap,
-    room: word.top - gap - column.top - EDGE,
+    bottom: composer.bottom - top + gap,
+    room: top - gap - column.top - EDGE,
     onward,
   };
 }
