@@ -595,7 +595,7 @@ fun ConversationScreen(
                                 changed = item.card.id in cards.changed, wait = cards.waitLeft(item.card), waitKey = cards.armedAt[item.card.id], onOpen = { f -> cards.open(item.card, f) }, onScrolled = { o, e -> cards.scrolled(item.card, o, e) }, refusal = cards.refusals[item.card.id],
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) }, accent = replyAccent,
-                                icons = cards.icons, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.fingers(item.card.id, { if (cards.note(item.card) == null) hold.down(item.card, live.value) }, hold::up).testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
+                                model = cards, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.fingers(item.card.id, { if (cards.note(item.card) == null) hold.down(item.card, live.value) }, hold::up).testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }

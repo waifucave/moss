@@ -1381,6 +1381,22 @@ class CoreEngineClient(
         views.filter { it.pending() }.map(::shownOf)
     }
 
+    override suspend fun unlockAbout(card: String): UnlockAbout? = io {
+        c().unlockAbout(card)?.let { UnlockAbout(it.computer, it.field, it.ask, it.key) }
+    }
+
+    // The same live-link-only call as the iPhone. The core seals to the named environment, even through another one.
+    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String? = io {
+        require(password.length in 1..1024)
+        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
+        try {
+            val to = com.waifucave.moss.phonecore.UnlockAbout(about.computer, about.field, about.ask, about.key)
+            val result = link.unlockEnter(card, to, password, keep)
+            if (result.ok) null else result.say ?: "The password wasn’t taken. Try again."
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { throw NotSaved() }
+    }
+
     override suspend fun answer(card: Card, option: CardOption, children: List<String>): Unit = io {
         val c = c()
         val view = synchronized(this) { issued[card.id] } ?: throw CardAnswerException(CardAnswerError.answeredElsewhere)

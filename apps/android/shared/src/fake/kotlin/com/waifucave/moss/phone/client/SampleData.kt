@@ -436,6 +436,16 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     }
     val accessCards = listOf(accessCard(1, "Notebook", "opensky:com.example.notebook"), accessCard(2, "Shell", "opensky:com.example.shell", "This app can run commands."),
         accessCard(3, "your mouse and keyboard", "opensky:foreground", access = "foreground"))
+    val unlockCard = accessCard(9, "", UNLOCK_ROW, access = "foreground").let { card ->
+        val title = "Unlock Delta?"
+        card.copy(fields = card.fields + ("title" to SealedValue.Text(title)),
+            options = listOf(CardOption("unlock", CardOption.Kind.approve, "Unlock"), CardOption("no", CardOption.Kind.deny, "Not now")),
+            say = CardSay(title, card.say!!.labels, said = setOf("title", "computer"), title = title,
+                line = "Alpha needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when Alpha is done.", acts = listOf("reason")))
+    }
+    val unlockAbout = UnlockAbout("Delta", true, "0".repeat(24), "A".repeat(43))
+    const val wrongPassword = "That isn't Delta's password. Nothing was typed."
+
     /** The person's own browser, as the engine asks about it: the one card for it, and the two when it can't be used (`approvals/browser-choice.ts`). */
     private fun browserCard(n: Int, ask: String, note: String, row: String, vararg options: CardOption): Card {
         val card = accessCard(n, "Google Chrome", row, note)
