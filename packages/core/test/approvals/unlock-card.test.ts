@@ -216,7 +216,7 @@ describe("a locked Mac asks the person", () => {
     mac.meanwhile = () => { void e.lock.ready(APP, { ...bot, session: "s_other" }).then((r) => { through = r; expect(mac.locked).toBe(false); }); expect(through).toBe("waits"); };
     await e.lock.ready(APP, bot);
     await e.answer(e.cards[0]!, "unlock");
-    expect([through, e.blind]).toEqual([undefined, [true, false]]);
+    expect([through, e.blind] as unknown[]).toEqual([undefined, [true, false]]);
   });
 });
 

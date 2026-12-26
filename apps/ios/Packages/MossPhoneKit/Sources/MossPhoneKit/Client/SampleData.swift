@@ -466,6 +466,16 @@ public enum SampleData {
     public static let accessCards = [accessCard(1, app: "Notebook", row: "opensky:com.example.notebook"),
                                      accessCard(2, app: "Shell", row: "opensky:com.example.shell", note: "This app can run commands."),
                                      accessCard(3, app: "your mouse and keyboard", row: "opensky:foreground", access: "foreground")]
+    /// A locked Mac that a bot needs (`approvals/unlock-card.ts`).
+    public static let unlockCard: Card = {
+        var c = accessCard(9, app: "", row: UnlockCards.row, access: "foreground")
+        c.fields["title"] = .text("Unlock Delta?")
+        c.options = [CardOption(id: "unlock", kind: .approve, label: "Unlock"), CardOption(id: "no", kind: .deny, label: "Not now")]
+        c.say = .init(ask: "Unlock Delta?", labels: c.say?.labels ?? [:], always: nil, said: ["title", "computer"], title: "Unlock Delta?",
+                      line: "Alpha needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when Alpha is done.", acts: ["reason"])
+        return c
+    }()
+    public static let unlockAbout = UnlockAbout(computer: "Delta", field: true, ask: String(repeating: "0", count: 24), key: String(repeating: "A", count: 43))
     /// The person's own browser, as the engine asks about it: the one card for it, and the two when it can't be used (`approvals/browser-choice.ts`).
     static func browserCard(_ n: Int, ask: String, note: String, row: String, options: [CardOption]) -> Card {
         var c = accessCard(n, app: "Google Chrome", row: row, note: note)

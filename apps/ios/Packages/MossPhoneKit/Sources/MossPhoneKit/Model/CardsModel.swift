@@ -25,6 +25,8 @@ public final class CardsModel {
     let privateEntries: PrivateEntries
     /// The icons of the apps its cards ask about.
     public let icons: AppIcons
+    /// The cards that ask to unlock an environment's screen.
+    let unlocks: UnlockCards
     public private(set) var cards: [Card] = []
     public private(set) var answering: Set<String> = []
     public private(set) var notes: [String: CardNote] = [:]
@@ -57,6 +59,7 @@ public final class CardsModel {
                 settleWait: Duration = .milliseconds(1200)) {
         privateEntries = PrivateEntries(client: client)
         icons = AppIcons(client: client)
+        unlocks = UnlockCards(client: client)
         self.client = client; self.app = app; self.now = now; self.settleWait = settleWait
     }
     // MARK: What counts as on screen
@@ -278,6 +281,7 @@ public final class CardsModel {
         for gone in old where !new.contains(where: { $0.id == gone.id }) { sighted.remove(Self.key(gone)) }
         for id in Set(old.map(\.id)).subtracting(new.map(\.id)) { opened[id] = nil; settleTasks[id]?.cancel(); settleTasks[id] = nil; settling.remove(id) }
         settle(moved)
+        unlocks.keepOnly(Set(new.map(\.id)))
     }
 
     /// Cards still waiting for an answer (not expired, not answered elsewhere).
@@ -357,11 +361,16 @@ public final class CardsModel {
         return kids.map(\.id).filter { isTicked($0, of: card) }
     }
 
-    public func answer(_ card: Card, with option: CardOption) async {
+    public func answer(_ card: Card, with option: CardOption) async { await answer(card, with: option, password: nil, keep: false) }
+    /// With the password typed on a card that asks to unlock a screen: it goes first, sealed, and the answer only once it was right.
+    func answer(_ card: Card, with option: CardOption, password: String?, keep: Bool) async {
         // Only the card as it is on screen now, whole, every cut field opened, and not inside its wait.
         guard cards.contains(card), mayAnswer(card, with: option) else { return }
         answering.insert(card.id)
         defer { answering.remove(card.id) }
+        if option.kind == .approve, unlocks.about[card.id]?.field == true {
+            guard let password, await unlocks.enter(password, keep: keep, for: card), cards.contains(card) else { return }
+        }
         do {
             answeredHere.insert(card.id)
             try await client.answer(card: card, option: option, children: children(for: card, with: option))

@@ -69,5 +69,5 @@ test("an erase deletes a kept password, and starts nothing where none is kept", 
   expect(starts).toBe(0);
   noted.set(true);
   await forgetUnlockPassword(home, start);
-  expect([starts, noted.kept]).toEqual([1, false]);
+  expect([starts, new UnlockNoted(home).kept]).toEqual([1, false]);
 });

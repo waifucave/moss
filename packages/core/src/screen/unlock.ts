@@ -144,9 +144,11 @@ export class UnlockNoted {
   readonly #path: string;
   readonly #changed: () => void;
   constructor(mossHome: string, changed: () => void = () => {}) { this.#path = join(mossHome, "rules", "unlock-kept"); this.#changed = changed; }
-  get kept(): boolean { return existsSync(this.#path); }
+  #kept: boolean | undefined;
+  get kept(): boolean { return (this.#kept ??= existsSync(this.#path)); }
   set(kept: boolean): void {
     if (kept === this.kept) return;
+    this.#kept = kept;
     if (kept) { mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 }); writeFileSync(this.#path, "", { mode: 0o600 }); } else rmSync(this.#path, { force: true });
     this.#changed();
   }

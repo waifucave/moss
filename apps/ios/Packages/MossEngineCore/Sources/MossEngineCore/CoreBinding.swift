@@ -547,6 +547,15 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         do { return try await c.secretSubmit(request: request, value: value) }
         catch { throw PrivateEntryUnavailable() }
     }
+    func unlockAbout(card: String) async throws -> MossPhoneKit.UnlockAbout? {
+        try await mapped { try await c.unlockAbout(card: card).map { .init(computer: $0.computer, field: $0.field, ask: $0.ask, key: $0.key) } }
+    }
+    func unlockEnter(card: String, about: MossPhoneKit.UnlockAbout, password: String, keep: Bool) async throws -> String? {
+        do {
+            let r = try await c.unlockEnter(card: card, about: .init(computer: about.computer, field: about.field, ask: about.ask, key: about.key), password: password, keep: keep)
+            return r.ok ? nil : r.say ?? "The password wasn’t taken. Try again."
+        } catch { throw PrivateEntryUnavailable() }
+    }
     func settingsList(computer: String?) async throws -> [MossPhoneKit.SettingsComputerList] {
         try await mapped { try await c.settingsList(computer: computer).map(Records.settingsComputer) }
     }

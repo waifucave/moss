@@ -66,6 +66,8 @@ public actor FakeEngineClient: EngineClient {
         /// run commands, the mouse and keyboard).
         case appAccess
         case appAccessAll
+        /// A locked Mac that Alpha needs: with the password's field, and with one kept.
+        case unlockScreen, unlockKept
         /// What a bot proposes to connect: one in its conversation, and all of them.
         case connect
         case connectHistory
@@ -468,6 +470,10 @@ public actor FakeEngineClient: EngineClient {
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
+        case .unlockScreen, .unlockKept:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.unlockCard]
+            unlockable[SampleData.unlockCard.id] = scenario == .unlockScreen ? SampleData.unlockAbout : UnlockAbout(computer: "Delta", field: false, ask: SampleData.unlockAbout.ask, key: SampleData.unlockAbout.key)
         case .browserAsks, .browserRefused, .browserPermissions:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.browserCards[scenario == .browserAsks ? 0 : scenario == .browserRefused ? 1 : 2]]
@@ -1900,6 +1906,18 @@ public actor FakeEngineClient: EngineClient {
         guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192 else { return false }
         setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
         return true
+    }
+
+    /// Tests and pictures: what an unlock card needs, the password it takes, and what was sent for it (never the password).
+    private var unlockable: [String: UnlockAbout] = [:]
+    private var unlockPassword = ""
+    public private(set) var unlockEntries: [(card: String, keep: Bool)] = []
+    public func setUnlock(_ card: String, _ about: UnlockAbout?, password: String = "") { unlockable[card] = about; unlockPassword = password }
+    public func unlockAbout(card: String) async throws -> UnlockAbout? { unlockable[card] }
+    public func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? {
+        guard unlockable[card] == about else { throw PrivateEntryUnavailable() }
+        unlockEntries.append((card, keep))
+        return password == unlockPassword ? nil : "That isn't \(about.computer)'s password. Nothing was typed."
     }
 
     private var knowsOthers = true

@@ -3,7 +3,7 @@ import SwiftUI
 /// What a card that asks whether an app, or the person's mouse and keyboard, may be used says (`Card.access`): the engine's one question
 /// and its short lines, and what stands for the app where the environment has no icon of it.
 public struct AccessAbout: Hashable, Sendable {
-    public enum Mark: Hashable, Sendable { case app, pointer, browser }
+    public enum Mark: Hashable, Sendable { case app, pointer, browser, lock }
     public var question: String
     /// What to know about the app ("This app can run commands."), and how far "Always allow" reaches.
     public var lines: [String]
@@ -17,7 +17,7 @@ public struct AccessAbout: Hashable, Sendable {
 
     static let mouseRow = "opensky:foreground"
     static let ownBrowserRow = "opensky:browser-extension"
-    static func mark(row: String?, kind: String? = nil) -> Mark { kind == "foreground" || row == mouseRow ? .pointer : row == ownBrowserRow ? .browser : .app }
+    static func mark(row: String?, kind: String? = nil) -> Mark { row == UnlockCards.row ? .lock : kind == "foreground" || row == mouseRow ? .pointer : row == ownBrowserRow ? .browser : .app }
     static func letter(of name: String) -> String {
         name.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased(with: Locale(identifier: "en")) } ?? "?"
     }
@@ -86,6 +86,7 @@ struct AppMark: View {
                         case .app: Text(letter).font(.system(size: size * 0.46, weight: .semibold))
                         case .pointer: MossGlyph(.pointer, size: size * 0.56)
                         case .browser: MossGlyph(.window, size: size * 0.56)
+                        case .lock: MossGlyph(.lock, size: size * 0.56)
                         }
                     }
             }
@@ -100,6 +101,13 @@ public extension EnvironmentValues {
     @Entry var moreOptionsOpen = false
     /// The person opened its other answers: the screen brings the card wholly into view.
     @Entry var cardOpened: () -> Void = {}
+}
+
+/// The field on a card that asks to unlock a screen: whose password, what was wrong with the last one, and where Unlock goes with it.
+struct UnlockEntry {
+    let computer: String
+    let said: String?
+    let enter: (CardOption, _ password: String, _ keep: Bool) -> Void
 }
 
 /// The small card: the icon, one question, "Always allow", and the other answers behind "More options".
@@ -117,6 +125,12 @@ struct AccessCard: View {
     var accent: String?
     /// Its question stands on it; false: over it, on the line it was opened from.
     var titled = true
+    /// The password's field, on a card that asks to unlock a screen and has one.
+    var unlock: UnlockEntry?
+    @State private var input = PrivateInput()
+    @State private var keep = true
+    @State private var empty = false
+    @Environment(\.scenePhase) private var phase
     @State private var pressed: Bool?
     /// It just moved as its other answers opened: the second tap of two never lands on an answer.
     @State private var moved = false
@@ -173,6 +187,7 @@ struct AccessCard: View {
                 }
             } else {
                 CardAway(card: card)
+                if let unlock { entry(unlock) }
                 if sayWhy, let waitReason {
                     Label(waitReason, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
@@ -213,10 +228,35 @@ struct AccessCard: View {
         }
     }
 
+    @ViewBuilder private func entry(_ unlock: UnlockEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Password for \(Sealed.visible(unlock.computer))").font(.footnote).foregroundStyle(Theme.subtle)
+            PrivateEntryField(input: input, label: "Password for \(unlock.computer)")
+                .privacySensitive()
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Toggle(isOn: $keep) { Text("Keep it on \(Sealed.visible(unlock.computer)) for next time").font(.subheadline) }
+                .frame(minHeight: 44).accessibilityIdentifier("unlock-keep")
+            if let why = empty ? "Enter \(unlock.computer)'s password first." : unlock.said {
+                Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("unlock-said")
+            }
+        }
+        .disabled(busy)
+        .onChange(of: phase) { _, state in if state == .background { input.clear() } }
+        .onDisappear { input.clear() }
+    }
+
+    private func press(_ option: CardOption) {
+        guard let unlock, option.kind == .approve else { input.clear(); onAnswer(option); return }
+        guard let password = input.take() else { empty = true; return }
+        empty = false
+        unlock.enter(option, password, keep)
+    }
+
     /// Every answer that says yes stands filled in the bot's own colour; the refusal is grey.
     private func answer(_ option: CardOption, wide: Bool = false) -> some View {
         let yes = option.kind == .approve, quiet = option.kind == .deny, rests = busy || moved || card.away != nil || !ready(option)
-        return Button { onAnswer(option) } label: {
+        return Button { press(option) } label: {
             Text(Sealed.visible(option.label)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
                 .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.answer(accent, .ink) : Color.primary)
         }

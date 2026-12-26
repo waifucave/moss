@@ -1372,6 +1372,14 @@ public actor CoreEngineClient: EngineClient {
         catch { throw PrivateEntryUnavailable() }
     }
 
+    public func unlockAbout(card: String) async throws -> UnlockAbout? { try await link().unlockAbout(card: card) }
+    public func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? {
+        // Never dial, replay or hold it for a link that comes back.
+        guard let c = conn, c.state() == .up, !password.isEmpty, password.utf16.count <= 1024 else { throw PrivateEntryUnavailable() }
+        do { return try await c.unlockEnter(card: card, about: about, password: password, keep: keep) }
+        catch { throw PrivateEntryUnavailable() }
+    }
+
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
         let c = try await link()
         if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }

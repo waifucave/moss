@@ -86,6 +86,7 @@ public struct CardView: View {
     /// The app's own icon, on a card about an app, and asking for it (`AppIcons`).
     var icon: Data?
     var wantIcon: () async -> Void = {}
+    var unlock: UnlockEntry?
     /// It stands under a line that says its title (`NotificationsSheet`): no title, and no ground of its own.
     private var under = false
     func underItsTitle() -> Self { var copy = self; copy.under = true; return copy }
@@ -112,7 +113,7 @@ public struct CardView: View {
     }
     /// A convenience for the cards a `CardsModel` holds: its gates, its opened fields, its answer.
     public init(card: Card, in model: CardsModel, accent: String? = nil) {
-        self.init(card: card, busy: model.answering.contains(card.id), note: model.note(for: card), ready: { model.mayAnswer(card, with: $0) },
+        self.init(card: card, busy: model.answering.contains(card.id), note: model.note(for: card), ready: { model.mayAnswer(card, with: $0) && ($0.kind != .approve || !UnlockCards.asks(card) || model.unlocks.read.contains(card.id)) },
                   opened: model.opened[card.id] ?? [], onOpen: { model.open($0, of: card) },
                   // An answered card on its way out says no more what it waits for.
                   waitReason: model.cards.contains { $0.id == card.id } ? model.waitReason(card) : nil, onSighted: { model.sighted(card, on: $0) }, onReadEnd: { model.readEnd($0, of: card, on: $1) },
@@ -123,7 +124,10 @@ public struct CardView: View {
         self.onBoxSeen = { model.boxSeen($0, of: card, on: $1) }
         self.accent = accent
         self.icon = model.icons.icon(card.computer, card.accessRow)
-        self.wantIcon = { await model.icons.want(card.computer, card.accessRow) }
+        self.wantIcon = { await model.icons.want(card.computer, card.accessRow); await model.unlocks.want(card) }
+        if let about = model.unlocks.about[card.id], about.field {
+            unlock = UnlockEntry(computer: about.computer, said: model.unlocks.said[card.id]) { o, password, keep in Task { await model.answer(card, with: o, password: password, keep: keep) } }
+        }
     }
     /// It stands on its own ground, the grey of a row in Settings.
     private var alone: Bool { !(under || boxed) }
@@ -132,7 +136,7 @@ public struct CardView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let about = card.about {
-                AccessCard(card: card, about: about, icon: icon, busy: busy, note: note, ready: ready, waitReason: waitReason, onSighted: onSighted, onAnswer: onAnswer, onSettle: onSettle, accent: accent, titled: !under)
+                AccessCard(card: card, about: about, icon: icon, busy: busy, note: note, ready: ready, waitReason: waitReason, onSighted: onSighted, onAnswer: onAnswer, onSettle: onSettle, accent: accent, titled: !under, unlock: unlock)
                     .task(id: card.id) { await wantIcon() }
             } else { whole }
             if note == nil, let openCardSession, let session = card.agentSession { CardSession(session: session, open: openCardSession).padding(.top, 12) }
