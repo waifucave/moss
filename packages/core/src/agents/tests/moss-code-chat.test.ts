@@ -323,7 +323,7 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect([JSON.stringify(api.asked.at(-1)!.messages.at(-1)).includes("task-notification"), last?.type === "turn_ended" && last.end.text, w.host.get(id)?.status]).toEqual([true, "done", "idle"]);
     // Nothing was added to it: the runtime's own words were the only ones. The person reads one plain line over it.
     expect(JSON.stringify(api.asked)).not.toContain("Background work finished");
-    expect(projectRecords(w.host.history(id), { kind: "coding" } as never).filter((e) => e.type === "note").map((e) => { const n = e as { label?: string; text?: string }; return [n.label, n.text?.replace(/\(\d+s\)/, "(1s)")]; })).toEqual([["", "Background work finished: wait (1s)"]]);
+    expect(projectRecords(w.host.history(id), { kind: "coding" } as never).filter((e) => e.type === "note").map((e) => { const n = e as { label?: string; text?: string }; return [n.label, n.text]; })).toEqual([["", "Background work finished"]]);
     await say(w, id, "And now?");
     expect(JSON.stringify(api.asked.at(-1)!.messages.at(-1))).toContain("And now?");
     await say(w, id, wait("two"));
@@ -422,6 +422,8 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect((await new StepReader(w.host as never).of(id, sent.id)).steps.map((s) => [s.title.split(" ")[0], s.state])).toEqual([["Write", "done"]]);
     const drawn = projectRecords(w.host.history(id), { kind: "coding" } as never) as { type: string; callId?: string; parentCallId?: string }[];
     expect(drawn.filter((e) => e.type === "tool_call").map((e) => e.parentCallId)).toEqual([undefined, sent.id]);
+    // The line over that turn says which one ended, and how long it took.
+    expect(drawn.filter((e) => e.type === "note").map((e) => (e as { text?: string }).text?.replace(/\([^)]*s\)/, "(1s)"))).toEqual(["Background work finished: Write the plan (1s)"]);
   }, 60_000);
 
   /** What the model has been told of ended work, in the conversation as it last got it, and what the person sees of it. */

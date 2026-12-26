@@ -296,7 +296,12 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   // One with a conversation of its own to read: a session this one starts.
   await scene("agent-transcript", 150_000, async () => {
     await send(work, "let somebody press the leaves meanwhile");
-    await until("its row", 90_000, () => doc(".cl-tasks__toggle", PRESSER));
+    await until("its row", 90_000, () => doc(".cl-tasks__toggle", PRESSER)).catch(async (e: unknown) => {
+      const { events } = await rpc.request<{ events: unknown[] }>("session.history", { id: work, limit: 500 });
+      say(`what the start came to: ${events.map((x) => J(x)).filter((x) => /session/i.test(x.replace(/"(sessionId|threadId)":"[^"]*"/g, ""))).slice(-4).join(" ~ ").slice(0, 3_000)}`);
+      say(`its tasks: ${J(await rpc.request("session.tasks", { id: work })).slice(0, 2_500)}`);
+      throw e;
+    });
     await sleep(12_000);
     await press("its row", ".cl-tasks__toggle", PRESSER);
     await sleep(1_000);
@@ -314,6 +319,8 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     await point(".cl-composer__box");
     await sleep(2_500);
     await shoot("side-chats", end); await press("the chat", ".cl-side__row"); await sleep(2_000);
+    say(`the side chat's view: ${await page("(document.querySelector('.cl-side')?.outerHTML ?? 'none').replace(/<svg[\\s\\S]*?<\\/svg>/g, '').slice(0, 3000)")}`);
+    say(`its history: ${J(await rpc.request("session.history", { id, limit: 40 })).slice(0, 2_500)}`);
     await shoot("side-chat", end);
   });
   // Off the +, whose menu comes to a pointer that rests on it.

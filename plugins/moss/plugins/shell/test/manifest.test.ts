@@ -1,6 +1,6 @@
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 
 const root = join(import.meta.dir, "..");
@@ -54,6 +54,14 @@ describe("moss.json (spec §5.9, format 1)", () => {
         expect([name, typeof (decl as { props?: unknown }).props]).toEqual([name, "object"]);
       }
     }
+  });
+
+  test("the window's own entry declares every spot the shell draws in it: a side chat and an agent's transcript stand in its panel, with their conversation and box", () => {
+    const drawn = readdirSync(join(root, "client")).filter((f) => f.endsWith(".tsx")).flatMap((f) => [...readFileSync(join(root, "client", f), "utf8").matchAll(/<Spot\b[^>]*?\bname="([^"]+)"/g)].map((m) => m[1]!));
+    expect(drawn).toContain("conversation");
+    // The corner is a main tab's alone, which is an entry of its own.
+    const own = Object.keys(manifest.contributes.ui.find((ui: { spot: string }) => ui.spot === "app.root").declares);
+    expect([...new Set(drawn)].filter((name) => name !== "session.corner" && !own.includes(name))).toEqual([]);
   });
 
   test("lane B's validator finds nothing it would report, loaded as a bundled part of moss", () => {

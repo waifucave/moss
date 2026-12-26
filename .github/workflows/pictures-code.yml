@@ -212,7 +212,7 @@ jobs:
           FULL_WINDOW_SCENES: ${{ inputs.full_window_scenes }}
         run: |
           mkdir -p "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
-          export PROBE_LOGS="$RUNNER_TEMP/pc-logs" PICTURES_OUT="$RUNNER_TEMP/pc-out" PROBE_REAL_WINDOW=1
+          export PROBE_LOGS="$RUNNER_TEMP/pc-logs" PICTURES_OUT="$RUNNER_TEMP/pc-out" PROBE_REAL_WINDOW=1 PROBE_HOME_IN_USER=1
           defaults write com.apple.universalaccess reduceTransparency -bool false || true
           # As on a laptop with its own trackpad: the Dock out of the way, scroll bars only while something scrolls.
           defaults write com.apple.dock autohide -bool true && killall Dock || true
