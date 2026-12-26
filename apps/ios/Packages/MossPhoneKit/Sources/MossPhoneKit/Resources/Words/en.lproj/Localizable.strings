@@ -91,6 +91,7 @@
 "Add by address or package" = "Add by address or package";
 "Add connector" = "Add connector";
 "Add environment" = "Add environment";
+"Add function" = "Add function";
 "Add index" = "Add index";
 "Add server" = "Add server";
 "Add sessions" = "Add sessions";
@@ -124,6 +125,7 @@
 "All" = "All";
 "All bots" = "All bots";
 "All files" = "All files";
+"All groups" = "All groups";
 "All instructions and notes" = "All instructions and notes";
 "All kinds" = "All kinds";
 "All projects" = "All projects";
@@ -171,7 +173,11 @@
 "Always: %@ may %lld" = "Always: %1$@ may %2$lld";
 "Always: %lld may %@" = "Always: %1$lld may %2$@";
 "Always: %lld may %lld" = "Always: %1$lld may %2$lld";
+"Amount" = "Amount";
 "Angle" = "Angle";
+"Angle · {0}°" = "Angle · {0}°";
+"Angle · %@°" = "Angle · %1$@°";
+"Angle · %lld°" = "Angle · %1$lld°";
 "Angry" = "Angry";
 "Another folder: type or paste a path" = "Another folder: type or paste a path";
 "Another program has this key" = "Another program has this key";
@@ -183,7 +189,11 @@
 "Answer this on %@." = "Answer this on %1$@.";
 "Answer this on %lld." = "Answer this on %1$lld.";
 "Answer to a question" = "Answer to a question";
+"Answer unavailable" = "Answer unavailable";
 "Answer with your own words" = "Answer with your own words";
+"Answer · {0}" = "Answer · {0}";
+"Answer · %@" = "Answer · %1$@";
+"Answer · %lld" = "Answer · %1$lld";
 "Answers" = "Answers";
 "Answers this request" = "Answers this request";
 "App" = "App";
@@ -216,8 +226,10 @@
 "Ask every time" = "Ask every time";
 "Ask first" = "Ask first";
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated.";
+"Ask for update" = "Ask for update";
 "Ask or tell me anything" = "Ask or tell me anything";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.";
+"Ask to run" = "Ask to run";
 "Ask when needed" = "Ask when needed";
 "Ask {0} about it" = "Ask {0} about it";
 "Ask %@ about it" = "Ask %1$@ about it";
@@ -350,6 +362,7 @@
 "Change files?" = "Change files?";
 "Change folder" = "Change folder";
 "Change icon" = "Change icon";
+"Change image" = "Change image";
 "Change working folder" = "Change working folder";
 "Change {0} to {1}?" = "Change {0} to {1}?";
 "Change %@ to %@?" = "Change %1$@ to %2$@?";
@@ -367,7 +380,11 @@
 "Check GitHub before trying again." = "Check GitHub before trying again.";
 "Check Wi-Fi or mobile data." = "Check Wi-Fi or mobile data.";
 "Check again" = "Check again";
+"Check answer" = "Check answer";
+"Check availability" = "Check availability";
+"Check availability and terms at the source." = "Check availability and terms at the source.";
 "Check clone again" = "Check clone again";
+"Check expression" = "Check expression";
 "Check for pictures" = "Check for pictures";
 "Check for updates" = "Check for updates";
 "Check that it is on and awake, and that it has a network connection. This phone and your environment don't need to be on the same network." = "Check that it is on and awake, and that it has a network connection. This phone and your environment don't need to be on the same network.";
@@ -397,7 +414,10 @@
 "Choose another" = "Choose another";
 "Choose another bot" = "Choose another bot";
 "Choose another session" = "Choose another session";
+"Choose date" = "Choose date";
 "Choose icon" = "Choose icon";
+"Choose image" = "Choose image";
+"Choose local video" = "Choose local video";
 "Choose terminal" = "Choose terminal";
 "Choose…" = "Choose…";
 "Chosen" = "Chosen";
@@ -676,6 +696,7 @@
 "Dismiss" = "Dismiss";
 "Dispatch" = "Dispatch";
 "Display" = "Display";
+"Distance" = "Distance";
 "Do not allow" = "Do not allow";
 "Document" = "Document";
 "Document · DOCX" = "Document · DOCX";
@@ -769,6 +790,7 @@
 "Expires in %@ min" = "Expires in %1$@ min";
 "Expires in %lld min" = "Expires in %1$lld min";
 "Export session" = "Export session";
+"Expression" = "Expression";
 "Extra high" = "Extra high";
 "Extra large" = "Extra large";
 "Eyes" = "Eyes";
@@ -791,6 +813,7 @@
 "Fill the window" = "Fill the window";
 "Filter" = "Filter";
 "Filter folders" = "Filter folders";
+"Filter rows" = "Filter rows";
 "Filters" = "Filters";
 "Find" = "Find";
 "Find a command" = "Find a command";
@@ -837,6 +860,7 @@
 "First entries" = "First entries";
 "Fit" = "Fit";
 "Fit all" = "Fit all";
+"Fixed time" = "Fixed time";
 "Fold its sessions" = "Fold its sessions";
 "Folder" = "Folder";
 "Folder and branch" = "Folder and branch";
@@ -892,6 +916,7 @@
 "Good afternoon" = "Good afternoon";
 "Good evening" = "Good evening";
 "Good morning" = "Good morning";
+"Got it" = "Got it";
 "Green" = "Green";
 "Grey" = "Grey";
 "Grid" = "Grid";
@@ -900,11 +925,16 @@
 "Group steps" = "Group steps";
 "Groups" = "Groups";
 "Guests" = "Guests";
+"Guests · {0}" = "Guests · {0}";
+"Guests · %@" = "Guests · %1$@";
+"Guests · %lld" = "Guests · %1$lld";
 "HTTPS index address" = "HTTPS index address";
 "Happy" = "Happy";
 "Header" = "Header";
 "Heading" = "Heading";
 "Heart" = "Heart";
+"Height" = "Height";
+"Height by distance" = "Height by distance";
 "Help" = "Help";
 "Helpers across bot sessions" = "Helpers across bot sessions";
 "Hexagon" = "Hexagon";
@@ -953,11 +983,13 @@
 "In your browser" = "In your browser";
 "Include this environment" = "Include this environment";
 "Included" = "Included";
+"Incomplete" = "Incomplete";
 "Index" = "Index";
 "Index address" = "Index address";
 "Indexes" = "Indexes";
 "Input" = "Input";
 "Input wasn’t confirmed. Check the terminal before sending again." = "Input wasn’t confirmed. Check the terminal before sending again.";
+"Inspect point" = "Inspect point";
 "Install" = "Install";
 "Install MOSS first" = "Install MOSS first";
 "Install either desktop app on your own environment. Then open Devices in Settings." = "Install either desktop app on your own environment. Then open Devices in Settings.";
@@ -974,6 +1006,8 @@
 "Instructions and memory" = "Instructions and memory";
 "Instructions for every project" = "Instructions for every project";
 "Integrations" = "Integrations";
+"Interactive reply" = "Interactive reply";
+"Interface from the bot" = "Interface from the bot";
 "Interrupt" = "Interrupt";
 "Interrupted" = "Interrupted";
 "Invalid" = "Invalid";
@@ -1037,9 +1071,11 @@
 "Language" = "Language";
 "Large" = "Large";
 "Larger" = "Larger";
+"Largest first" = "Largest first";
 "Last connected {0}." = "Last connected {0}.";
 "Last connected %@." = "Last connected %1$@.";
 "Last connected %lld." = "Last connected %1$lld.";
+"Last five" = "Last five";
 "Last seen " = "Last seen ";
 "Last used " = "Last used ";
 "Latest version" = "Latest version";
@@ -1091,6 +1127,7 @@
 "Local" = "Local";
 "Local model" = "Local model";
 "Local model download" = "Local model download";
+"Local voice unavailable" = "Local voice unavailable";
 "Logs" = "Logs";
 "Looking at how large the chat is" = "Looking at how large the chat is";
 "Looking…" = "Looking…";
@@ -1271,6 +1308,7 @@
 "No coding routines" = "No coding routines";
 "No coding routines." = "No coding routines.";
 "No colours" = "No colours";
+"No confirmed times" = "No confirmed times";
 "No conversations" = "No conversations";
 "No conversations found." = "No conversations found.";
 "No earlier conversations" = "No earlier conversations";
@@ -1300,13 +1338,16 @@
 "No picture previews." = "No picture previews.";
 "No plugin gives your bots tools yet." = "No plugin gives your bots tools yet.";
 "No plugins" = "No plugins";
+"No positive breakdown available" = "No positive breakdown available";
 "No private files yet." = "No private files yet.";
 "No project instructions." = "No project instructions.";
 "No project leads available. Check the agents and MOSS version on this environment." = "No project leads available. Check the agents and MOSS version on this environment.";
 "No projects" = "No projects";
 "No provider matches." = "No provider matches.";
+"No readings available" = "No readings available";
 "No recorded changes" = "No recorded changes";
 "No relay" = "No relay";
+"No reservation made" = "No reservation made";
 "No restore points for this folder." = "No restore points for this folder.";
 "No results for “{0}”" = "No results for “{0}”";
 "No results for “%@”" = "No results for “%1$@”";
@@ -1324,9 +1365,11 @@
 "No sessions yet. Start one, then share again." = "No sessions yet. Start one, then share again.";
 "No settings available here." = "No settings available here.";
 "No side chats" = "No side chats";
+"No steps yet" = "No steps yet";
 "No tasks" = "No tasks";
 "No thanks" = "No thanks";
 "No title" = "No title";
+"No updates" = "No updates";
 "No updates available" = "No updates available";
 "No updates offered." = "No updates offered.";
 "No usage in this period" = "No usage in this period";
@@ -1348,6 +1391,7 @@
 "Not paired" = "Not paired";
 "Not ready yet — press again." = "Not ready yet — press again.";
 "Not seen yet" = "Not seen yet";
+"Not selected" = "Not selected";
 "Not set" = "Not set";
 "Not started" = "Not started";
 "Not started · {0}" = "Not started · {0}";
@@ -1370,6 +1414,7 @@
 "Notifier" = "Notifier";
 "Now" = "Now";
 "Number" = "Number";
+"Observation unavailable" = "Observation unavailable";
 "Off" = "Off";
 "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start." = "Off hides a tool and refuses calls to it. On demand lets bots look it up when they need it. Always on gives it to them from the start.";
 "Offer" = "Offer";
@@ -1430,6 +1475,7 @@
 "Open its screen" = "Open its screen";
 "Open its session" = "Open its session";
 "Open link" = "Open link";
+"Open original" = "Open original";
 "Open project" = "Open project";
 "Open session" = "Open session";
 "Open tabs" = "Open tabs";
@@ -1446,6 +1492,7 @@
 "Open the %@ parts cut short above first." = "Open the %1$@ parts cut short above first.";
 "Open the %lld parts cut short above first." = "Open the %1$lld parts cut short above first.";
 "Open this conversation in MOSS Code?" = "Open this conversation in MOSS Code?";
+"Open video" = "Open video";
 "Open with" = "Open with";
 "Open without sending" = "Open without sending";
 "Open {0}" = "Open {0}";
@@ -1496,6 +1543,7 @@
 "Orange" = "Orange";
 "Orchid" = "Orchid";
 "Order" = "Order";
+"Original order" = "Original order";
 "Other" = "Other";
 "Other apps" = "Other apps";
 "Other models" = "Other models";
@@ -1583,6 +1631,7 @@
 "Plain" = "Plain";
 "Plan" = "Plan";
 "Plans" = "Plans";
+"Playback unavailable" = "Playback unavailable";
 "Playing" = "Playing";
 "Plugin" = "Plugin";
 "Plugin updated." = "Plugin updated.";
@@ -1596,6 +1645,7 @@
 "Preview is limited to 32 MB." = "Preview is limited to 32 MB.";
 "Preview supports text, images and PDFs" = "Preview supports text, images and PDFs";
 "Preview supports text, pictures and PDFs" = "Preview supports text, pictures and PDFs";
+"Preview unavailable" = "Preview unavailable";
 "Preview: {0}" = "Preview: {0}";
 "Preview: %@" = "Preview: %1$@";
 "Preview: %lld" = "Preview: %1$lld";
@@ -1638,6 +1688,17 @@
 "Queue" = "Queue";
 "Queued" = "Queued";
 "Range" = "Range";
+"Range unavailable" = "Range unavailable";
+"Range {0} m · Peak {1} m · Flight {2} s" = "Range {0} m · Peak {1} m · Flight {2} s";
+"Range %@ m · Peak %@ m · Flight %@ s" = "Range %1$@ m · Peak %2$@ m · Flight %3$@ s";
+"Range %@ m · Peak %@ m · Flight %lld s" = "Range %1$@ m · Peak %2$@ m · Flight %3$lld s";
+"Range %@ m · Peak %lld m · Flight %@ s" = "Range %1$@ m · Peak %2$lld m · Flight %3$@ s";
+"Range %@ m · Peak %lld m · Flight %lld s" = "Range %1$@ m · Peak %2$lld m · Flight %3$lld s";
+"Range %lld m · Peak %@ m · Flight %@ s" = "Range %1$lld m · Peak %2$@ m · Flight %3$@ s";
+"Range %lld m · Peak %@ m · Flight %lld s" = "Range %1$lld m · Peak %2$@ m · Flight %3$lld s";
+"Range %lld m · Peak %lld m · Flight %@ s" = "Range %1$lld m · Peak %2$lld m · Flight %3$@ s";
+"Range %lld m · Peak %lld m · Flight %lld s" = "Range %1$lld m · Peak %2$lld m · Flight %3$lld s";
+"Rate unavailable" = "Rate unavailable";
 "Reaching {0}" = "Reaching {0}";
 "Reaching %@" = "Reaching %1$@";
 "Reaching %lld" = "Reaching %1$lld";
@@ -1772,7 +1833,10 @@
 "Retry search" = "Retry search";
 "Review" = "Review";
 "Review " = "Review ";
+"Review again" = "Review again";
+"Review complete" = "Review complete";
 "Review in MOSS" = "Review in MOSS";
+"Review on site" = "Review on site";
 "Review the request in Needs you." = "Review the request in Needs you.";
 "Review web page" = "Review web page";
 "Risk" = "Risk";
@@ -1862,7 +1926,11 @@
 "Seen" = "Seen";
 "Sees only what you send it" = "Sees only what you send it";
 "Select" = "Select";
+"Select manually" = "Select manually";
 "Selected" = "Selected";
+"Selected · {0}" = "Selected · {0}";
+"Selected · %@" = "Selected · %1$@";
+"Selected · %lld" = "Selected · %1$lld";
 "Selection" = "Selection";
 "Send" = "Send";
 "Send all" = "Send all";
@@ -1925,6 +1993,7 @@
 "Show actions" = "Show actions";
 "Show all" = "Show all";
 "Show all of it" = "Show all of it";
+"Show answer" = "Show answer";
 "Show background tasks" = "Show background tasks";
 "Show earlier messages" = "Show earlier messages";
 "Show entries" = "Show entries";
@@ -1990,7 +2059,11 @@
 "Slow" = "Slow";
 "Small" = "Small";
 "Small window while an agent uses your screen" = "Small window while an agent uses your screen";
+"Snapshot · {0}" = "Snapshot · {0}";
+"Snapshot · %@" = "Snapshot · %1$@";
+"Snapshot · %lld" = "Snapshot · %1$lld";
 "Solid" = "Solid";
+"Some coordinates are unavailable" = "Some coordinates are unavailable";
 "Some earlier conversations weren’t searched." = "Some earlier conversations weren’t searched.";
 "Some files were too large to search or couldn’t be read." = "Some files were too large to search or couldn’t be read.";
 "Some messages couldn’t be searched." = "Some messages couldn’t be searched.";
@@ -2008,6 +2081,9 @@
 "Speak" = "Speak";
 "Speaking" = "Speaking";
 "Speed" = "Speed";
+"Speed · {0} m/s" = "Speed · {0} m/s";
+"Speed · %@ m/s" = "Speed · %1$@ m/s";
+"Speed · %lld m/s" = "Speed · %1$lld m/s";
 "Split" = "Split";
 "Spreadsheet · XLSX" = "Spreadsheet · XLSX";
 "Square" = "Square";
@@ -2254,6 +2330,7 @@
 "Thread" = "Thread";
 "Tile" = "Tile";
 "Time" = "Time";
+"Time unavailable" = "Time unavailable";
 "Title" = "Title";
 "Title from commits" = "Title from commits";
 "Title from commits if blank" = "Title from commits if blank";
@@ -2576,6 +2653,11 @@
 "use %@%lld, whatever it is given" = "use %1$@%2$lld, whatever it is given";
 "use %lld%@, whatever it is given" = "use %1$lld%2$@, whatever it is given";
 "use %lld%lld, whatever it is given" = "use %1$lld%2$lld, whatever it is given";
+"y · {0} to {1}" = "y · {0} to {1}";
+"y · %@ to %@" = "y · %1$@ to %2$@";
+"y · %@ to %lld" = "y · %1$@ to %2$lld";
+"y · %lld to %@" = "y · %1$lld to %2$@";
+"y · %lld to %lld" = "y · %1$lld to %2$lld";
 "your environment" = "your environment";
 "{0} (Offline)" = "{0} (Offline)";
 "%@ (Offline)" = "%1$@ (Offline)";
@@ -2741,6 +2823,9 @@
 "{0} minutes ago" = "{0} minutes ago";
 "%@ minutes ago" = "%1$@ minutes ago";
 "%lld minutes ago" = "%1$lld minutes ago";
+"{0} missing" = "{0} missing";
+"%@ missing" = "%1$@ missing";
+"%lld missing" = "%1$lld missing";
 "{0} more" = "{0} more";
 "%@ more" = "%1$@ more";
 "%lld more" = "%1$lld more";
@@ -2776,6 +2861,11 @@
 "%lld of %@ checks finished · %lld failed" = "%1$lld of %2$@ checks finished · %3$lld failed";
 "%lld of %lld checks finished · %@ failed" = "%1$lld of %2$lld checks finished · %3$@ failed";
 "%lld of %lld checks finished · %lld failed" = "%1$lld of %2$lld checks finished · %3$lld failed";
+"{0} of {1} correct" = "{0} of {1} correct";
+"%@ of %@ correct" = "%1$@ of %2$@ correct";
+"%@ of %lld correct" = "%1$@ of %2$lld correct";
+"%lld of %@ correct" = "%1$lld of %2$@ correct";
+"%lld of %lld correct" = "%1$lld of %2$lld correct";
 "{0} of {1} tokens" = "{0} of {1} tokens";
 "%@ of %@ tokens" = "%1$@ of %2$@ tokens";
 "%@ of %lld tokens" = "%1$@ of %2$lld tokens";
@@ -2786,6 +2876,9 @@
 "%@ on %lld" = "%1$@ on %2$lld";
 "%lld on %@" = "%1$lld on %2$@";
 "%lld on %lld" = "%1$lld on %2$lld";
+"{0} remaining" = "{0} remaining";
+"%@ remaining" = "%1$@ remaining";
+"%lld remaining" = "%1$lld remaining";
 "{0} running · {1} finished" = "{0} running · {1} finished";
 "%@ running · %@ finished" = "%1$@ running · %2$@ finished";
 "%@ running · %lld finished" = "%1$@ running · %2$lld finished";

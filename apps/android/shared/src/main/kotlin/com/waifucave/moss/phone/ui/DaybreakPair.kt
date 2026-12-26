@@ -56,7 +56,7 @@ internal fun FirstPair(model: PairingModel, appName: String, welcome: Boolean, s
             else -> {
                 Button(onClick = { camera = true }, modifier = Modifier.fillMaxWidth()) { Text(phoneText("Scan a code")) }
                 OutlinedButton(onClick = { manual = true }) { Text(phoneText("Enter a code")) }
-                TextButton(onClick = { links.openUri("https://github.com/waifucave/moss/releases") }) { Text("Get the desktop app") }
+                TextButton(onClick = { links.openUri("https://github.com/waifucave/moss/releases") }) { Text(phoneText("Get the desktop app")) }
             }
         }
         if (cancel != null) TextButton(onClick = cancel) { Text(phoneText("Cancel")) }
