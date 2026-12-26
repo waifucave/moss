@@ -37,7 +37,7 @@ import {
   IconShield,
   IconSidebar,
 } from "./icons";
-import { AccountMenu, PlanRing } from "./AccountMenu";
+import { AccountMenu, PlanRing, planName } from "./AccountMenu";
 import { Recents, SideSwitch } from "./Recents";
 import { OutsideList } from "./OutsideList";
 import { SessionMenu } from "./SessionMenu";
@@ -410,6 +410,7 @@ export function Sidebar(props: SidebarProps) {
   const folded = new Set(foldedKept);
   const accountButton = useRef<HTMLButtonElement>(null);
   const [accountMenu, setAccountMenu] = useState(false);
+  const plan = planName(props.plan);
   const closeAccountMenu = useCallback(() => setAccountMenu(false), []);
   const fold = (id: string) => setFoldedKept((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const rowsFold = { isFolded: (id: string) => folded.has(under(id)), onFoldRow: (id: string) => fold(under(id)) };
@@ -582,7 +583,8 @@ export function Sidebar(props: SidebarProps) {
           </span>
           <span className="cl-sidebar__account-names">
             <Fade className="cl-sidebar__title">{props.account.name}</Fade>
-            {props.account.detail && <Fade className="cl-sidebar__account-detail">· {props.account.detail}</Fade>}
+            {plan !== undefined ? <span className="cl-sidebar__account-detail cl-sidebar__account-plan">· {plan}</span>
+              : props.account.detail && <Fade className="cl-sidebar__account-detail">· {props.account.detail}</Fade>}
             <IconChevronDown />
           </span>
         </button>

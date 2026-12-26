@@ -1051,6 +1051,12 @@
   white-space: nowrap;
 }
 
+/* The plan's word stays whole: in a narrow sidebar the person's name fades before it. */
+.cl-sidebar__account-plan {
+  flex: none;
+  max-width: 100%;
+}
+
 /* What is used of the plan: a ring of 14 that fills, in the attention colour near its end. */
 .cl-sidebar__plan circle {
   fill: none;
