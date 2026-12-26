@@ -46,7 +46,10 @@ data class PullRequest(val number: Long, val title: String, val url: String, val
 data class ChangeOverview(val repo: String?, val base: String?, val branch: String, val added: Long, val removed: Long,
     val uncommitted: Long, val canCreate: Boolean, val prs: List<PullRequest>)
 
-data class PhoneControls(val features: Set<String> = emptySet(), val privateChats: Set<String> = emptySet())
+data class PhoneControls(val features: Set<String> = emptySet(), val privateChats: Set<String> = emptySet()) {
+    /** The first paired build called this feature voice. Both names still require talk.phoneReady. */
+    val offersTalk get() = "talk" in features || "voice" in features
+}
 
 internal fun repositoriesForSession(info: TurnInfo?, changes: ChangeOverview?): List<String> =
     (listOfNotNull(info?.repository, changes?.repo) + changes?.prs.orEmpty().mapNotNull { it.repo })

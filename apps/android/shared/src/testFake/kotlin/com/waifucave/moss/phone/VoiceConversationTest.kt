@@ -51,6 +51,13 @@ class VoiceConversationTest {
         override suspend fun end(id: String) { assertEquals("one", id); ends++ }
     }
 
+    @Test fun onlyEnginesAdvertisingTheTalkFeatureOfferReadiness() {
+        assertTrue(PhoneControls(setOf("talk")).offersTalk)
+        assertTrue(PhoneControls(setOf("voice")).offersTalk)
+        assertFalse(PhoneControls(setOf("terminals", "private")).offersTalk)
+        assertFalse(PhoneControls().offersTalk)
+    }
+
     @Test fun muteReleasesInputAndPlaybackCutsBeforeTheNextFrame() = runTest {
         val link = Link()
         val sound = Sound()

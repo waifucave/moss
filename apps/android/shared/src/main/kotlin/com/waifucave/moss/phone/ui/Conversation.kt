@@ -992,7 +992,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
             }
             model.requestedPanel = request
         }
-        if (sessions != null && !side && !model.reconnecting && "voice" in model.engine.code.controls.collectAsState().value.features)
+        if (sessions != null && !side && !model.reconnecting && model.engine.code.controls.collectAsState().value.offersTalk)
             key(session.id) { TalkButton(model.engine, session.id) }
         if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, "Browser", onClick = onBrowser)
         Box {

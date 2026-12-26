@@ -61,13 +61,15 @@ class CodePanelPicturesTest(private val dark: Boolean) {
         org.robolectric.Shadows.shadowOf(compose.activity.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         val launch = FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c1").still()
         val fake = launch.client()
+        var checked = false
         var starts = 0
         var ends = 0
         val current = fake.code.controls.value
-        fake.code.controls.value = current.copy(features = current.features + "voice")
+        fake.code.controls.value = current.copy(features = current.features + if (device == "phone") "talk" else "voice")
         fake.voice = object : PhoneTalk {
-            override suspend fun ready() = TalkReady(true, true)
+            override suspend fun ready(): TalkReady { checked = true; return TalkReady(true, true) }
             override suspend fun open(session: String): OpenTalk {
+                org.junit.Assert.assertTrue(checked)
                 org.junit.Assert.assertEquals("c1", session)
                 starts++
                 return OpenTalk("one", PhoneTalk.RATE, System.currentTimeMillis() + 600000)

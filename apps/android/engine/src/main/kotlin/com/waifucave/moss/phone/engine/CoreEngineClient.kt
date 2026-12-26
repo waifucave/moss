@@ -201,7 +201,7 @@ class CoreEngineClient(
     override val code: CodeTools get() = calls
     @Volatile private var voiceConnection = Any()
     override suspend fun phoneTalk(): PhoneTalk? {
-        if (app != PhoneApp.code || "voice" !in calls.controls.value.features) return null
+        if (app != PhoneApp.code || !calls.controls.value.offersTalk) return null
         val epoch = voiceConnection
         val link = connection() ?: return null
         return TalkCalls { method, params -> io {
