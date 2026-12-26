@@ -1144,6 +1144,25 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     expect(seen).toEqual([{ upToSeconds: 3600 }, undefined, undefined]);
   }, 60_000);
 
+  test("a run that is a copy of its bot's chat names the chat's runtime session as the one whose cache it shares; the chat names none", async () => {
+    const home = tempHome();
+    const seen: { own: unknown; shares: unknown }[] = [];
+    const query: typeof sdkQuery = (args) => { seen.push({ own: args.options?.resume ?? args.options?.sessionId, shares: args.options?.promptCacheSharedWith }); return sdkQuery(args); };
+    const d = deps(home, spawn, { query, chats: new Map() });
+    const chat = new BotSessionDriver(context(home, "winter-test/echo", { sessionId: "b_chat" }), d);
+    const copy = new BotSessionDriver(context(home, "winter-test/echo", { sessionId: "t_copy", kind: "side-thread", copyOf: "b_chat" }), d);
+    try {
+      for (const driver of [chat, copy]) expect((await driver.turn(user("hi"), control())).reason).toBe("end_turn");
+    } finally {
+      await copy.stop();
+      await chat.stop();
+    }
+    expect(seen).toHaveLength(2);
+    expect(seen[0]!.own).toBeString();
+    expect(seen.map((s) => s.shares)).toEqual([undefined, seen[0]!.own]);
+    expect(seen[1]!.own).not.toBe(seen[0]!.own);
+  }, 60_000);
+
   // A Monitor's command half reports to the model when its command ends (its lines go to the output file); a Monitor
   // EVENT comes from the WebSocket half, which the runtime won't open to loopback, so the SDK's own engine test
   // (notification-delivery.engine.test.ts, 0.0.71) covers a folded event.

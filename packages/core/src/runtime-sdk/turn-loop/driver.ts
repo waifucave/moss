@@ -2709,6 +2709,8 @@ export class BotSessionDriver implements SessionDriver {
     // A bot's own chat pauses: on Claude its cache is asked to live for an hour (`sessions/cache-life.ts`). What runs as that chat asks for the same.
     const cacheLife = asBot ? botChatCacheLife(options.model) : undefined;
     if (cacheLife !== undefined) options.promptCacheLife = cacheLife;
+    // A copy reads its conversation's cache: on GPT, a cache is looked up by the session's id.
+    if (copied !== undefined) options.promptCacheSharedWith = copied.from;
     // Through the guarded fill (`fillProvider`): the provider sets the model's own keys and nothing else.
     if (testProvider === undefined && this.#d.provider !== undefined) await during("bot runtime: provider fill", () => fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, options));
     // `stop()` may have run during the wait above (it finds no runtime yet): no runtime starts after it. The namespace is still held (it is let
