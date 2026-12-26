@@ -8,7 +8,7 @@ import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, s
 import { dragOf } from "../drags";
 import { Face } from "../faces/Face";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
 import { PanelOptions } from "../../../../../plugins/moss/plugins/shell/client/PanelOptions";

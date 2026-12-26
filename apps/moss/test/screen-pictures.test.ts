@@ -80,7 +80,7 @@ describe("a bot panel with a very long model name (its scene)", () => {
     const scene = SCENES.find((s) => s.name === "settings-tab-bot-panel-long-model")!;
     expect(scene.models).toBe("long");
     expect(scene.go).toMatchObject({ bot: "juniper", botPanel: "juniper", botTab: "model" });
-    for (const what of ["[data-model-picker]", "[data-speed-picker]", "[data-effort-picker]", ".ma2-row__label", "1024", "800", "\"model\""]) expect([what, scene.run!.includes(what)]).toEqual([what, true]);
+    for (const what of ["[data-model-picker]", "[data-speed-picker]", "[data-effort-picker]", ".ma2-row__label", "cl-settings__back", "\"model\""]) expect([what, scene.run!.includes(what)]).toEqual([what, true]);
     expect(scenesFor("").some((s) => s.name === scene.name)).toBe(true);
     expect(scenesFor("settings-tab-").some((s) => s.name === scene.name)).toBe(true);
     expect(sceneFile(scene.name, "dark", "usual")).toBe("moss-settings-tab-bot-panel-long-model-dark-usual.png");

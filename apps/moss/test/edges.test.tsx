@@ -71,7 +71,9 @@ describe("one dividing line, faded names", () => {
     // A control's own outline (a button, a field: all four sides) is not a dividing line.
     const sided = [...all.matchAll(/border-(?:top|right|bottom|left):\s*1px solid ([^;}]+)/g)].map((m) => m[1]!.trim());
     expect(lines.length).toBeGreaterThan(0);
-    expect([...new Set(sided)]).toEqual(["var(--line)"]);
+    // (Between the rows of a card with a rim the line is the rim's, which it runs into: DESIGN.md, 2026-12-25.)
+    expect([...new Set(sided)].sort()).toEqual(["var(--card-rim)", "var(--line)"]);
+    expect([...all.matchAll(/([^{}]+)\{[^{}]*border-(?:top|right|bottom|left):\s*1px solid var\(--card-rim\)/g)].map((m) => m[1]!.trim())).toEqual([".agents li + li::before"]);
   });
 
   test("no text in the window ends in an ellipsis: cut text fades", () => {
