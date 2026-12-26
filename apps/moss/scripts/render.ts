@@ -51,7 +51,7 @@ const home = mkdtempSync(join(tmpdir(), "mr-"));
 let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
 const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
-const connectorPage = process.env.MOSS_RENDER_SCENES === "connector-page";
+const connectorPage = process.env.MOSS_RENDER_SCENES === "bot-page";
 const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
 const tables = process.env.MOSS_RENDER_SCENES === "bot-tables";
 const screens = tables || process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
@@ -384,5 +384,7 @@ clearInterval(cardSetWatch);
 await engine.close();
 rmSync(home, { recursive: true, force: true });
 const run = JSON.parse(readFileSync(join(dir, "render-run.json"), "utf8")) as { ok: boolean; written: string[] };
-console.log(`render: ${run.ok ? "ok" : "failed"}, ${run.written.length} pictures in ${dir} (exit ${code})`);
-process.exit(run.ok && code === 0 ? 0 : 1);
+// Scenes asked for by name that draw nothing are a wrong name, not a good run.
+const none = run.written.length === 0 && process.env.MOSS_RENDER_SCENES && process.env.MOSS_RENDER_MEASURE !== "1";
+console.log(`render: ${run.ok && !none ? "ok" : "failed"}, ${run.written.length} pictures in ${dir} (exit ${code})${none ? `: no scene is named ${process.env.MOSS_RENDER_SCENES}` : ""}`);
+process.exit(run.ok && !none && code === 0 ? 0 : 1);
