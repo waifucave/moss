@@ -19,7 +19,7 @@ public struct MessagePage: Hashable, Sendable {
 ///
 /// A client never gives a screen raw JSON: it hands back the models in `Models.swift`. It signs card answers and
 /// user messages with the device's own key itself (no Face ID, Touch ID or passcode is asked for).
-public protocol EngineClient: AnyObject, Sendable {
+public protocol EngineClient: AnyObject, SessionWorkClient {
     /// The computer this phone is paired with; `nil` before the first pairing.
     var pairedComputer: PairedComputer? { get async }
     func joinSharedEnvironments() async

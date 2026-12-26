@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// One conversation: a bot's single one, or a coding session's. A turn shows as ONE plain status line, never its tool calls.
+/// One conversation: a bot's single one, or a coding session's, with its steps.
 @MainActor @Observable
 public final class ConversationModel {
     public enum Source: Hashable, Sendable {
@@ -13,7 +13,8 @@ public final class ConversationModel {
     /// What the conversation shows: a message that waits stands over the box, not in it.
     public var messages: [ChatMessage] {
         let above = Set((box?.waiting ?? []).map { "\(sessionID)#\($0.seq)" })
-        return above.isEmpty ? held : held.filter { !above.contains($0.id) }
+        let rows = above.isEmpty ? held : held.filter { !above.contains($0.id) }
+        return kind == .bot ? rows : workRows(rows)
     }
     private var held: [ChatMessage] = []
     /// Counts the person's own messages as they are sent, one that waits over the box too: the conversation goes to its end for each, wherever

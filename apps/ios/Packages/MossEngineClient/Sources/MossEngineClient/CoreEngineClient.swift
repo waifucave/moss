@@ -511,13 +511,15 @@ public actor CoreEngineClient: EngineClient {
         if attached[session] != nil, !EarlierShown.isShown(seq) { attached[session] = max(attached[session] ?? 0, seq) }
         let bot = botOfSession[session]
         switch item {
-        case .toolActivity(let callId, let icon):
+        case .toolActivity(let callId, let icon, let row):
             emit(.toolActivity(subject: session, callId: callId, icon: icon))
+            if app == .code, bot == nil, let row { emit(.message(subject: session, row)) }
         case .message(let m) where m.role == .thinking:
             // A bot's conversation has no reasoning rows; a coding session's live ones are told only when they change.
             guard bot == nil, let t = m.thinking, thinkingChanged(m.id, t) else { return }
             emit(.message(subject: session, m))
         case .message(let m):
+            if m.proposal != nil && (bot != nil || app != .code) { return }
             var out = role(m, botSession: bot != nil)
             if let q = out.question { noteQuestionTexts(q) }
             out = answered(out)
@@ -615,11 +617,12 @@ public actor CoreEngineClient: EngineClient {
         return p.items.compactMap { item -> ChatMessage? in
             let note: ChatMessage
             switch item.item {
+            case .toolActivity(_, _, let row?) where !botSession && app == .code: note = row
             case .message(let m), .turnAborted(let m): note = m
             default: return nil
             }
             // A bot's conversation has no reasoning rows.
-            if note.role == .thinking && botSession { return nil }
+            if note.role == .thinking && botSession || (note.proposal != nil && (botSession || app != .code)) { return nil }
             var out = role(note, botSession: botSession)
             // Taken back: its place alone (what the page says of it, or a change read before).
             if out.takenBack { return botSession ? out : nil }
@@ -1516,6 +1519,45 @@ public actor CoreEngineClient: EngineClient {
     }
 
     // MARK: The message box
+
+    public func work(_ id: String) async throws -> SessionWork {
+        try JSONDecoder().decode(SessionWork.self, from: try await boxCall("session.tasks", ["id": id], link()))
+    }
+    public func taskPrint(_ id: String, task: String) async throws -> TaskPrint {
+        try JSONDecoder().decode(TaskPrint.self, from: try await boxCall("session.taskOutput", ["id": id, "task": task], link()))
+    }
+    public func taskSteps(_ id: String, task: String) async throws -> TaskSteps {
+        try JSONDecoder().decode(TaskSteps.self, from: try await boxCall("session.taskSteps", ["id": id, "task": task, "limit": 200], link()))
+    }
+    public func labels(_ id: String, of: [String], make: Bool) async throws -> WorkLabels {
+        var params: [String: Any] = ["id": id, "of": of]
+        if make { params["make"] = true }
+        let c = try await link()
+        return try JSONDecoder().decode(WorkLabels.self, from: try await boxCall("session.labels", params, c))
+    }
+    public func stopTask(_ id: String, task: String?) async throws -> Int {
+        struct Answer: Decodable { let stopped: Int }
+        let c = try await link()
+        var params = ["id": id]
+        if let task { params["task"] = task }
+        return try JSONDecoder().decode(Answer.self, from: try await boxCall("session.stopTask", params, c)).stopped
+    }
+    public func clearTasks(_ id: String) async throws {
+        _ = try await boxCall("session.clearTasks", ["id": id], link())
+    }
+    public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? {
+        struct Answer: Decodable { let session: String? }
+        return try JSONDecoder().decode(Answer.self, from: try await boxCall("session.answerProposal", ["id": id, "proposal": proposal, "start": start], link())).session
+    }
+    public func outputs(_ id: String) async throws -> SessionOutputs {
+        try JSONDecoder().decode(SessionOutputs.self, from: try await boxCall("session.outputs", ["id": id, "limit": 100], link()))
+    }
+    public func pins(_ id: String) async throws -> AnswerPins {
+        try JSONDecoder().decode(AnswerPins.self, from: try await boxCall("session.pins", ["id": id], link()))
+    }
+    public func pin(_ id: String, seq: Int64, on: Bool) async throws {
+        _ = try await boxCall("session.pin", ["id": id, "seq": seq, "on": on], link())
+    }
 
     private func boxCall(_ method: String, _ params: [String: Any], _ c: ConnectionLink) async throws -> Data {
         let body = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)

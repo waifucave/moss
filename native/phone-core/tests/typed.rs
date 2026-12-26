@@ -458,6 +458,35 @@ fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
 }
 
 #[test]
+fn proposed_session_keeps_the_task_and_decision() {
+    let mut event = json!({"sessionId":"s1", "seq":1, "type":"session_proposal", "proposal":"p", "state":"open", "title":"Tests", "task":"Run tests", "worktree":true});
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { task: Some(t), worktree: true, .. } if t == "Run tests"));
+    event["state"] = json!("started");
+    event["session"] = json!("s2");
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { session: Some(s), .. } if s == "s2"));
+}
+
+#[test]
+fn session_starts_and_long_commands_carry_display_marks() {
+    use engine::WorkMark;
+    let mark = |v: Value| engine::session_item(&v).unwrap().action.unwrap().work;
+    let mut call = json!({"sessionId":"s1", "seq":1, "type":"tool_call", "callId":"c", "name":"mcp__Sessions", "argsJson":r#"{"do":"list"}"#});
+    assert_eq!(mark(call.clone()), None);
+    call["argsJson"] = json!(r#"{"invocation":{"arguments":{"do":"start"}}}"#);
+    assert_eq!(mark(call.clone()), Some(WorkMark::Starting));
+    call["name"] = json!("Bash");
+    call["argsJson"] = json!(r#"{"command":"echo hello\necho again"}"#);
+    assert_eq!(mark(call.clone()), Some(WorkMark::LongLabel));
+    call["argsJson"] = json!(r#"{"command":"echo hello\necho again","description":"Say hello"}"#);
+    assert_eq!(mark(call), None);
+    let result = |error, words| mark(json!({"sessionId":"s1", "seq":2, "type":"tool_result", "callId":"c", "isError":error, "output":words}));
+    assert_eq!(result(true, "Declined."), None);
+    assert_eq!(result(false, "No confirmation."), None);
+    assert_eq!(result(true, "Session s2 is there, but your task didn't reach it: busy."), Some(WorkMark::Unsent));
+    assert_eq!(result(false, "Session s2 works on it now."), Some(WorkMark::Started { session:"s2".into() }));
+}
+
+#[test]
 fn a_routine_notification_has_no_visible_words_but_a_result_stays_a_reply() {
     let mut event = json!({"sessionId":"s_alpha", "seq":21, "type":"routine_notification",
         "name":"Brief", "text":"private report", "failed":false, "ts":1});

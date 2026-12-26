@@ -203,6 +203,55 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         check(call(method, JsonObject(mapOf("id" to JsonPrimitive(id)) + fields))["ok"].bool() == true)
     }
 
+    suspend fun work(id: String): SessionWork {
+        val result = call("session.tasks", p("id" to id))
+        val rows = (result["tasks"] as? JsonArray ?: error("No task list")).mapNotNull { t ->
+            WorkRow(t["id"].str() ?: return@mapNotNull null, t["kind"].str() ?: return@mapNotNull null,
+                clean(t["title"].str() ?: return@mapNotNull null), t["state"].str() ?: return@mapNotNull null,
+                t["startedAt"].long() ?: return@mapNotNull null, t["endedAt"].long(), t["failed"].long()?.toInt() ?: 0,
+                t["canStop"].bool() == true, t["session"].str(), t["step"].str(), t["note"].str()?.let(clean), t["of"].str(),
+                t["steps"].bool() == true, t["output"].bool() == true, t["connector"].bool() == true,
+                t["many"]?.let { WorkRow.Group(it["running"].long()?.toInt() ?: 0, it["finished"].long()?.toInt() ?: 0) },
+                t["server"]?.let { WorkRow.Server(clean(it["url"].str() ?: return@let null),
+                    clean(it["computer"].str() ?: return@let null), it["inside"].bool() == true) })
+        }
+        return SessionWork(rows, requireNotNull(result["running"].long()).toInt(), requireNotNull(result["finished"].long()).toInt())
+    }
+
+    suspend fun taskPrint(id: String, task: String): TaskPrint {
+        val o = call("session.taskOutput", p("id" to id, "task" to task))
+        return TaskPrint(o["command"].str()?.let(clean), clean(requireNotNull(o["text"].str())), o["cut"].bool() == true)
+    }
+    suspend fun taskSteps(id: String, task: String): TaskSteps {
+        val o = call("session.taskSteps", p("id" to id, "task" to task, "limit" to 200))
+        return TaskSteps(o["steps"].arr().mapNotNull { t ->
+            TaskSteps.Step(clean(t["title"].str() ?: return@mapNotNull null), clean(t["state"].str() ?: return@mapNotNull null))
+        }, o["more"].long()?.toInt() ?: 0)
+    }
+    suspend fun labels(id: String, of: List<String>, make: Boolean): WorkLabels {
+        val params = p("id" to id, "make" to true.takeIf { make }) + ("of" to JsonArray(of.map { JsonPrimitive(it) }))
+        val o = call("session.labels", JsonObject(params))
+        return WorkLabels(o["labels"].arr().mapNotNull { l ->
+            (l["of"].str() ?: return@mapNotNull null) to clean(l["label"].str() ?: return@mapNotNull null)
+        }.toMap(), o["making"].arr().mapNotNull { it.str() })
+    }
+    suspend fun stopTask(id: String, task: String?): Int =
+        requireNotNull(call("session.stopTask", p("id" to id, "task" to task))["stopped"].long()).toInt()
+    suspend fun clearTasks(id: String) { call("session.clearTasks", p("id" to id)) }
+    suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? =
+        call("session.answerProposal", p("id" to id, "proposal" to proposal, "start" to start))["session"].str()
+    suspend fun pins(id: String): List<AnswerPin> = (call("session.pins", p("id" to id))["pins"] as JsonArray).mapNotNull {
+        AnswerPin(it["seq"].long() ?: return@mapNotNull null, clean(it["text"].str() ?: return@mapNotNull null))
+    }
+    suspend fun pin(id: String, seq: Long, on: Boolean) { call("session.pin", p("id" to id, "seq" to seq, "on" to on)) }
+    suspend fun outputs(id: String): SessionOutputs {
+        val o = call("session.outputs", p("id" to id, "limit" to 100))
+        return SessionOutputs((o["items"] as JsonArray).mapNotNull {
+            SessionOutputs.Item(it["id"].str() ?: return@mapNotNull null, clean(it["name"].str() ?: return@mapNotNull null),
+                it["kind"].str() ?: return@mapNotNull null)
+        }, o["more"].long()?.toInt() ?: 0, o["away"].str()?.let(clean))
+    }
+
     suspend fun sessionChanges(id: String): SessionChanges {
         val result = call("session.diff", p("id" to id))
         require(result["files"] is JsonArray)

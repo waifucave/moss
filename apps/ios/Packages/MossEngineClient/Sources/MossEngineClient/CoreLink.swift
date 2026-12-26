@@ -65,8 +65,8 @@ public struct LinkCardOutcome: Sendable, Equatable {
 /// or end (the one status line), a question, or something the phone doesn't draw.
 public enum LinkItem: Sendable, Equatable {
     case message(ChatMessage)
-    /// The active tool's drawing only. A matching result retires the drawing.
-    case toolActivity(callId: String, icon: MossIcon?)
+    /// The active tool's drawing and the step it updates. A matching result retires the drawing.
+    case toolActivity(callId: String, icon: MossIcon?, row: ChatMessage? = nil)
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
     case turnStarted(messages: [UInt64])
     case turnEnded

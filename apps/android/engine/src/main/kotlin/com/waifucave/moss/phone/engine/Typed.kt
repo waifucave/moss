@@ -2,6 +2,7 @@ package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phonecore.ItemKind
+import com.waifucave.moss.phonecore.WorkMark
 import com.waifucave.moss.phonecore.QuestionEnd
 import com.waifucave.moss.phonecore.SessionItem
 import com.waifucave.moss.phonecore.DeliveryState as CDeliveryState
@@ -122,10 +123,14 @@ object Typed {
     private fun said(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
         if (!bot) i.action?.let { action ->
             return ChatMessage(i.id, MessageRole.note, "", i.at,
-                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed))
+                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed,
+                    longLabel = action.work is WorkMark.LongLabel, starts = action.work is WorkMark.Starting,
+                    started = (action.work as? WorkMark.Started)?.session, unsent = action.work is WorkMark.Unsent, stopped = action.work is WorkMark.Stopped))
         }
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
+            is ItemKind.SessionProposal -> if (bot) null else ChatMessage(i.id, MessageRole.note, "", i.at,
+                proposal = WorkProposal(k.proposal, k.state, k.title, k.task, k.root, k.worktree, k.session))
             // A message that arrived `queued` waits for the next turn; later events change that (`DeliveryTracker`).
             is ItemKind.User -> ChatMessage(
                 i.id, MessageRole.user, k.text, i.at,

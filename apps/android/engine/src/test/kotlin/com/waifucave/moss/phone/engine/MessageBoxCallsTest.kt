@@ -12,6 +12,35 @@ import org.junit.Test
 
 /** What a coding session's message box asks the engine, and reads of its answers. */
 class MessageBoxCallsTest {
+    @Test fun onlyTheOpenedTaskReadsOutput() = runBlocking {
+        val asked = mutableListOf<String>()
+        val calls = EngineCalls({ method, params ->
+            asked += "$method $params"
+            Decode.parse(when (method) {
+                "session.tasks" -> """{"tasks":[{"id":"job","kind":"command","title":"Build","startedAt":1,"state":"running","failed":0,"canStop":true,"step":"one","output":true}],"running":1,"finished":0}"""
+                "session.taskOutput" -> """{"command":"make test","text":"ok","cut":true}"""
+                "session.labels" -> """{"labels":[{"of":"call:one","label":"Build"}],"making":[]}"""
+                "session.stopTask" -> """{"stopped":1}"""
+                else -> """{"ok":true}"""
+            })
+        }) { "shown $it" }
+        val list = calls.work("s")
+        assertEquals("shown Build", list.live("one")?.title)
+        assertEquals(1, asked.size)
+        val output = calls.taskPrint("s", "job")
+        assertEquals("shown make test", output.command)
+        assertEquals("shown ok", output.text)
+        assertEquals(true, output.cut)
+        assertEquals("shown Build", calls.labels("s", listOf("call:one"), false).labels["call:one"])
+        calls.labels("s", listOf("call:one"), true)
+        calls.stopTask("s", "job")
+        calls.stopTask("s", null)
+        calls.clearTasks("s")
+        assertEquals(listOf("""session.tasks {"id":"s"}""", """session.taskOutput {"id":"s","task":"job"}""",
+            """session.labels {"id":"s","of":["call:one"]}""", """session.labels {"id":"s","make":true,"of":["call:one"]}""",
+            """session.stopTask {"id":"s","task":"job"}""", """session.stopTask {"id":"s"}""", """session.clearTasks {"id":"s"}"""), asked)
+    }
+
     @Test fun itIsReadAndPressed() = runBlocking {
         val asked = mutableListOf<String>()
         val answers = mutableMapOf(

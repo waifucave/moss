@@ -1,0 +1,151 @@
+import Foundation
+
+/// Only display metadata survives the phone core's transcript projection.
+public struct WorkStep: Hashable, Sendable {
+    public enum Mark: Hashable, Sendable { case longLabel, starting, started(String), stopped, unsent }
+    public let call: String
+    public let name: String?
+    public var failed: Bool?
+    public var mark: Mark?
+    public init(call: String, name: String?, failed: Bool? = nil, mark: Mark? = nil) {
+        self.call = call; self.name = name; self.failed = failed; self.mark = mark
+    }
+    var starts: Bool { mark == .starting }
+    var command: Bool { ["bash", "powershell"].contains(name?.components(separatedBy: "__").last?.lowercased() ?? "") }
+    var started: String? { if case .started(let id) = mark { return id }; return nil }
+    var words: String {
+        switch mark {
+        case .starting: return failed == nil ? "Starting a session" : failed == true ? "Couldn't start a session" : "Tried to start a session"
+        case .started: return "Started a session"
+        case .unsent: return "Couldn't send the task to the new session"
+        case .stopped: return "Tried to start a session (1 stopped)"
+        default: return command ? (failed == true ? "Command failed" : "Command") : "Agent"
+        }
+    }
+}
+
+public struct WorkProposal: Hashable, Sendable {
+    public let id, state, title: String
+    public let task, root, session: String?
+    public let worktree: Bool
+    public init(id: String, state: String, title: String, task: String?, root: String?, session: String?, worktree: Bool) {
+        self.id = id; self.state = state; self.title = title; self.task = task; self.root = root; self.session = session; self.worktree = worktree
+    }
+}
+
+/// Keep both records in the log so a result whose call is on an earlier page can still resolve it.
+func workRows(_ messages: [ChatMessage]) -> [ChatMessage] {
+    guard messages.contains(where: { $0.step != nil || $0.proposal != nil }) else { return messages }
+    var calls: [String: Int] = [:], offers: [String: Int] = [:], rows: [ChatMessage] = []
+    for m in messages {
+        if let step = m.step {
+            if step.name == nil {
+                if let index = calls.removeValue(forKey: step.call) {
+                    if rows[index].step?.starts == true { rows[index].step?.mark = step.mark ?? .starting }
+                    rows[index].step?.failed = step.failed
+                }
+                continue
+            }
+            guard step.starts || step.command || step.mark == .longLabel else { continue }
+            calls[step.call] = rows.count
+        } else if let proposal = m.proposal {
+            if let index = offers[proposal.id] { rows[index].proposal = proposal; continue }
+            offers[proposal.id] = rows.count
+        } else if m.role == .note && m.text == DeliveryWords.interrupted {
+            for i in calls.values where rows[i].step?.starts == true { rows[i].step?.mark = .stopped }
+            calls.removeAll()
+        }
+        rows.append(m)
+    }
+    return rows
+}
+
+public struct SessionWork: Decodable, Equatable, Sendable {
+    public struct Row: Identifiable, Decodable, Equatable, Sendable {
+        public struct Group: Decodable, Equatable, Sendable { let running, finished: Int }
+        public struct Server: Decodable, Equatable, Sendable { let url, computer: String; let inside: Bool? }
+        public let id, kind, title: String
+        public var state: String
+        public let startedAt: Int64
+        public var endedAt: Int64?
+        public var failed = 0
+        public var canStop: Bool
+        public var session, step, note, of: String?
+        public var steps, output, connector: Bool?
+        public var many: Group?
+        public var server: Server?
+        var running: Bool { state == "running" && endedAt == nil }
+        var labelKey: String? { session == nil && (title.utf16.count > 40 || title.contains("\n")) ? "task:" + id : nil }
+        var status: String {
+            switch state { case "done": "Done"; case "failed": "Failed"; case "running": "Running"; default: "Unknown" }
+        }
+        var detail: String {
+            var words = [status]
+            if let many { words.append("\(many.finished) of \(many.running + many.finished) agents finished") }
+            if failed > 0 { words.append("\(failed) failed") }
+            if let note { words.append(Sealed.visible(note)) }
+            return words.joined(separator: " · ")
+        }
+    }
+    public var tasks: [Row]
+    public var running, finished: Int
+    var top: [Row] {
+        let groups = Set(tasks.filter { $0.many != nil }.map(\.id))
+        return tasks.filter { !groups.contains($0.of ?? "") }
+    }
+    func live(_ call: String) -> Row? {
+        tasks.first { $0.step == call && $0.running && $0.output == true && $0.kind == "command" }
+    }
+}
+
+public struct TaskPrint: Decodable, Equatable, Sendable {
+    public let command: String?
+    public let text: String
+    public let cut: Bool
+}
+public struct TaskSteps: Decodable, Sendable {
+    public struct Step: Identifiable, Decodable, Sendable { let title, state: String; public let id: String }
+    public let steps: [Step]
+    public let more: Int
+}
+public struct WorkLabels: Decodable, Sendable {
+    public struct Entry: Decodable, Sendable { let of, label: String }
+    public let labels: [Entry]
+    public let making: [String]
+}
+public struct SessionOutputs: Decodable, Sendable {
+    public struct Item: Identifiable, Decodable, Sendable { public let id: String; let name, kind: String }
+    let items: [Item]
+    let more: Int
+    var away: String?
+}
+public struct AnswerPins: Decodable, Sendable {
+    public struct Pin: Decodable, Sendable { let seq: Int64; let text: String }
+    let pins: [Pin]
+}
+
+public protocol SessionWorkClient: Sendable {
+    func work(_ id: String) async throws -> SessionWork
+    func taskPrint(_ id: String, task: String) async throws -> TaskPrint
+    func taskSteps(_ id: String, task: String) async throws -> TaskSteps
+    func labels(_ id: String, of: [String], make: Bool) async throws -> WorkLabels
+    func stopTask(_ id: String, task: String?) async throws -> Int
+    func clearTasks(_ id: String) async throws
+    func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String?
+    func outputs(_ id: String) async throws -> SessionOutputs
+    func pins(_ id: String) async throws -> AnswerPins
+    func pin(_ id: String, seq: Int64, on: Bool) async throws
+}
+
+public extension SessionWorkClient {
+    func work(_ id: String) async throws -> SessionWork { throw SessionPanelUnavailable() }
+    func taskPrint(_ id: String, task: String) async throws -> TaskPrint { throw SessionPanelUnavailable() }
+    func taskSteps(_ id: String, task: String) async throws -> TaskSteps { throw SessionPanelUnavailable() }
+    func labels(_ id: String, of: [String], make: Bool) async throws -> WorkLabels { throw SessionPanelUnavailable() }
+    func stopTask(_ id: String, task: String?) async throws -> Int { throw SessionPanelUnavailable() }
+    func clearTasks(_ id: String) async throws { throw SessionPanelUnavailable() }
+    func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { throw SessionPanelUnavailable() }
+    func outputs(_ id: String) async throws -> SessionOutputs { throw SessionPanelUnavailable() }
+    func pins(_ id: String) async throws -> AnswerPins { throw SessionPanelUnavailable() }
+    func pin(_ id: String, seq: Int64, on: Bool) async throws { throw SessionPanelUnavailable() }
+}

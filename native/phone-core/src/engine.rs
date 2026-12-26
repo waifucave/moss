@@ -520,6 +520,8 @@ fn agent_end(reason: Option<&str>) -> AgentEnd {
 /// status records) are `Other` with their type, never dropped silently.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ItemKind {
+    /// A session offered to the person in the conversation, and the decision that replaces it.
+    SessionProposal { proposal: String, state: String, title: String, task: Option<String>, root: Option<String>, worktree: bool, session: Option<String> },
     /// The person's message (`user_message`); `device` names the device it came from, when the engine says.
     /// `answers_question` is the `callId` of a bot's open question this message answers or skips (`answersQuestion`):
     /// the conversation draws it as that question's answer, from the question's own record, never from these words.
@@ -1118,6 +1120,47 @@ pub struct ToolAction {
     pub parent_call_id: Option<String>,
     pub name: Option<String>,
     pub failed: Option<bool>,
+    /// What this call is, or what its result confirms. No command, prompt or result text travels with it.
+    #[uniffi(default = None)]
+    pub work: Option<WorkMark>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum WorkMark {
+    LongLabel,
+    Starting,
+    Started { session: String },
+    Unsent,
+    Stopped,
+}
+
+fn work_mark(v: &Value, name: Option<&str>, failed: Option<bool>) -> Option<WorkMark> {
+    if let Some(name) = name {
+        let tool = name.rsplit("__").next()?.to_ascii_lowercase();
+        let sessions = name.strip_suffix("Sessions").is_some_and(|p| p.is_empty() || p.ends_with("__") || p.ends_with(['/', '.', ':', ' ']));
+        if !sessions && !matches!(tool.as_str(), "bash" | "powershell" | "agent" | "task") { return None; }
+        let args: Value = serde_json::from_str(raw_str(v, "argsJson")?).ok()?;
+        if sessions {
+            return [&args, &args["arguments"], &args["invocation"]["arguments"]].iter()
+                .any(|a| raw_str(a, "do") == Some("start")).then_some(WorkMark::Starting);
+        }
+        // Same rows as rawOf in sessions/work-labels.ts.
+        let description = raw_str(&args, "description").map(str::trim).filter(|s| !s.is_empty());
+        let words = match tool.as_str() {
+            "agent" | "task" => description.or_else(|| raw_str(&args, "prompt")),
+            _ if description.is_none() => raw_str(&args, "command"),
+            _ => None,
+        }?.trim();
+        return (words.contains('\n') || words.encode_utf16().count() > 40).then_some(WorkMark::LongLabel);
+    }
+    if boolean(v, "interrupted") == Some(true) { return Some(WorkMark::Stopped); }
+    let (id, rest) = raw_str(v, "output")?.strip_prefix("Session ")?.split_once(' ')?;
+    if !is_session_id(id) { return None; }
+    if failed? {
+        return rest.starts_with("is there, but your task didn't reach it:").then_some(WorkMark::Unsent);
+    }
+    let after = rest.strip_prefix("works on it now")?;
+    (!after.starts_with(|c: char| c.is_alphanumeric() || c == '_')).then(|| WorkMark::Started { session: id.to_string() })
 }
 
 fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
@@ -1132,7 +1175,8 @@ fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
     let parent = call_id(v, "parentCallId", 256)
         .or_else(|| call_id(v, "threadId", 256).filter(|thread| thread != "main"))
         .filter(|p| p != &id);
-    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed })
+    let work = work_mark(v, name.as_deref(), failed);
+    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed, work })
 }
 
 /// One event of a session's log.
@@ -1226,6 +1270,16 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
     let seq = get(v, "seq").and_then(Value::as_u64)?;
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
+        "session_proposal" => {
+            let (Some(proposal), Some(state @ ("open" | "dismissed" | "started")), Some(title)) =
+                (value(v, "proposal", 64), raw_str(v, "state"), text(v, "title", 120)) else {
+                return other_item(v, kind_name, session, seq);
+            };
+            ItemKind::SessionProposal {
+                proposal, state: state.into(), title, task: text(v, "task", 20_000), root: text(v, "root", 4096),
+                worktree: boolean(v, "worktree") == Some(true), session: raw_str(v, "session").filter(|s| is_session_id(s)).map(str::to_string),
+            }
+        }
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v), files: attached(v) },
         "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v) },
         "reply_files" => {
@@ -2887,6 +2941,8 @@ impl AskQuestion {
 impl SessionItem {
     pub fn size(&self) -> usize {
         let kind = match &self.kind {
+            ItemKind::SessionProposal { proposal, state, title, task, root, session, .. } =>
+                proposal.len() + state.len() + title.len() + opt(task) + opt(root) + opt(session) + 1,
             ItemKind::User { text, device, answers_question, disposition, files } =>
                 text.len() + files.iter().map(|f| f.name.len()).sum::<usize>() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
             ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
@@ -2915,7 +2971,8 @@ impl SessionItem {
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind
-            + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 2)
+            + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 3
+                + match &a.work { Some(WorkMark::Started { session }) => session.len(), _ => 0 })
             + self.note.as_ref().map_or(0, |n| n.message.len() + reply_size(&n.reply_to) + n.person.iter().map(|r| r.piece.len() + r.emoji.len() + 2 * FIELD).sum::<usize>() + opt(&n.bot) + 9)
     }
 }

@@ -1303,6 +1303,16 @@ class CoreEngineClient(
     override suspend fun sessionOptions(id: String) = io { calls.sessionOptions(id) }
     override suspend fun setSessionOption(id: String, change: SessionOption) = io { calls.setSessionOption(id, change) }
     override suspend fun sessionChanges(id: String) = io { calls.sessionChanges(id) }
+    override suspend fun work(id: String) = io { calls.work(id) }
+    override suspend fun taskPrint(id: String, task: String) = io { calls.taskPrint(id, task) }
+    override suspend fun taskSteps(id: String, task: String) = io { calls.taskSteps(id, task) }
+    override suspend fun labels(id: String, of: List<String>, make: Boolean) = io { calls.labels(id, of, make) }
+    override suspend fun stopTask(id: String, task: String?) = io { calls.stopTask(id, task) }
+    override suspend fun clearTasks(id: String) = io { calls.clearTasks(id) }
+    override suspend fun answerProposal(id: String, proposal: String, start: Boolean) = io { calls.answerProposal(id, proposal, start) }
+    override suspend fun outputs(id: String) = io { calls.outputs(id) }
+    override suspend fun pins(id: String) = io { calls.pins(id) }
+    override suspend fun pin(id: String, seq: Long, on: Boolean) = io { calls.pin(id, seq, on) }
     override suspend fun sessionFiles(id: String, path: String, offset: Long) = io { calls.sessionFiles(id, path, offset) }
     override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }
     private suspend fun <T> moving(call: suspend () -> T): T = try { call() } catch (e: EngineRpcError) {

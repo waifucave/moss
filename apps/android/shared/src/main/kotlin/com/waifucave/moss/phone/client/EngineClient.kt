@@ -93,6 +93,16 @@ interface EngineClient {
     suspend fun sessionOptions(id: String): SessionOptions = throw UnsupportedOperationException()
     suspend fun setSessionOption(id: String, change: SessionOption) { throw UnsupportedOperationException() }
     suspend fun sessionChanges(id: String): SessionChanges = throw UnsupportedOperationException()
+    suspend fun work(id: String): SessionWork = throw UnsupportedOperationException()
+    suspend fun taskPrint(id: String, task: String): TaskPrint = throw UnsupportedOperationException()
+    suspend fun taskSteps(id: String, task: String): TaskSteps = throw UnsupportedOperationException()
+    suspend fun labels(id: String, of: List<String>, make: Boolean): WorkLabels = throw UnsupportedOperationException()
+    suspend fun stopTask(id: String, task: String?): Int = throw UnsupportedOperationException()
+    suspend fun clearTasks(id: String): Unit = throw UnsupportedOperationException()
+    suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? = throw UnsupportedOperationException()
+    suspend fun outputs(id: String): SessionOutputs = throw UnsupportedOperationException()
+    suspend fun pins(id: String): List<AnswerPin> = throw UnsupportedOperationException()
+    suspend fun pin(id: String, seq: Long, on: Boolean): Unit = throw UnsupportedOperationException()
     suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage = throw UnsupportedOperationException()
     suspend fun codeDirectory(): CodeDirectory
     /** How a session's move stands; `null` when none was begun. */

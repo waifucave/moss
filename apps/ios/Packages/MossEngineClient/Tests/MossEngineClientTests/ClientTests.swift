@@ -604,6 +604,33 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(thread.messages.map { [$0.id, $0.role == .bot ? "bot" : "?"] }, [["s1#5", "bot"]])
     }
 
+    func testWorkNamesOneTaskBeforeAskingForOutput() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.tasks"] = #"{"tasks":[{"id":"job","kind":"command","title":"Test","state":"running","startedAt":1,"failed":0,"canStop":true,"output":true,"step":"call"}],"running":1,"finished":0}"#
+        conn.answers["session.taskOutput"] = #"{"command":"make test","text":"ok","cut":false}"#
+        conn.answers["session.labels"] = #"{"labels":[],"making":["call:one"]}"#
+        conn.answers["session.stopTask"] = #"{"stopped":1}"#
+        let (c, _) = client(conn)
+        let list = try await c.work("s")
+        XCTAssertEqual(list.tasks.first?.step, "call")
+        XCTAssertEqual(conn.calls.map(\.0), ["session.tasks"])
+        let output = try await c.taskPrint("s", task: "job")
+        XCTAssertEqual(output.command, "make test")
+        XCTAssertEqual(output.text, "ok")
+        _ = try await c.labels("s", of: ["call:one"], make: false)
+        _ = try await c.labels("s", of: ["call:one"], make: true)
+        _ = try await c.stopTask("s", task: "job")
+        _ = try await c.stopTask("s", task: nil)
+        try await c.clearTasks("s")
+        let parameters = try conn.calls.map { try JSONSerialization.jsonObject(with: Data($0.1.utf8)) as? [String: Any] }
+        XCTAssertEqual(parameters[1]?["task"] as? String, "job")
+        XCTAssertNil(parameters[2]?["make"])
+        XCTAssertEqual(parameters[3]?["make"] as? Bool, true)
+        XCTAssertEqual(parameters[4]?["task"] as? String, "job")
+        XCTAssertNil(parameters[5]?["task"])
+        XCTAssertEqual(conn.calls.last?.0, "session.clearTasks")
+    }
+
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
     func testTheMessageBoxIsReadAndPressed() async throws {
         let conn = FakeConnection()

@@ -8,18 +8,45 @@ data class ToolAction(
     val failed: Boolean?,
     val depth: Int = 0,
     val childCount: Int = 0,
-)
+    val longLabel: Boolean = false,
+    val starts: Boolean = false,
+    val started: String? = null,
+    val unsent: Boolean = false,
+    val stopped: Boolean = false,
+) {
+    val words: String get() = when {
+        !starts -> name.orEmpty()
+        stopped -> "Tried to start a session (1 stopped)"
+        unsent -> "Couldn't send the task to the new session"
+        failed == true -> "Couldn't start a session"
+        started != null -> "Started a session"
+        failed == false -> "Tried to start a session"
+        else -> "Starting a session"
+    }
+}
+
+data class WorkProposal(val id: String, val state: String, val title: String, val task: String?, val root: String?, val worktree: Boolean, val session: String?)
 
 internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>): List<ChatMessage> {
-    if (messages.none { it.action != null }) return messages
+    if (messages.none { it.action != null || it.proposal != null }) return messages
     val calls = mutableMapOf<String, ChatMessage>()
     val children = mutableMapOf<String, MutableList<ChatMessage>>()
     val roots = mutableListOf<ChatMessage>()
-    val results = mutableMapOf<String, Boolean>()
+    val results = mutableMapOf<String, ToolAction>()
+    val proposals = mutableMapOf<String, Int>()
     for (message in messages) {
         val action = message.action
+        val offer = message.proposal
+        if (offer != null) {
+            val index = proposals.getOrPut(offer.id) { roots.size }
+            if (index == roots.size) roots.add(message) else roots[index] = roots[index].copy(proposal = offer)
+            continue
+        }
+        if (message.role == MessageRole.note && message.text == DeliveryWords.interrupted) {
+            for (call in calls.values) if (call.action?.starts == true && call.id !in results) results[call.id] = call.action.copy(stopped = true)
+        }
         if (action == null) { roots.add(message); continue }
-        if (action.failed != null) { calls[action.callId]?.let { results[it.id] = action.failed }; continue }
+        if (action.failed != null) { calls[action.callId]?.let { results[it.id] = action }; continue }
         // Only a preceding call can be a parent. An older page can supply one later.
         val parent = action.parentCallId?.let(calls::get)
         if (parent == null) roots.add(message)
@@ -35,7 +62,9 @@ internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>):
                 val action = message.action
                 if (action == null) { add(message); continue }
                 val nested = children[message.id].orEmpty()
-                add(message.copy(action = action.copy(depth = depth, childCount = nested.size, failed = results[message.id])))
+                val result = results[message.id]
+                add(message.copy(action = action.copy(depth = depth, childCount = nested.size, failed = result?.failed,
+                    started = result?.started?.takeIf { action.starts }, unsent = result?.unsent == true, stopped = result?.stopped == true)))
                 if (message.id in expanded) nested.asReversed().forEach { stack.addLast(it to depth + 1) }
             }
         }

@@ -234,6 +234,7 @@ data class ChatMessage(
     /** A reasoning block (`role == thinking`): its row's title, state and text. */
     val thinking: ThinkingBlock? = null,
     val action: ToolAction? = null,
+    val proposal: WorkProposal? = null,
     /** For a `user` message that answers (or skips) an open question: that question's `callId`. */
     val answersQuestion: String? = null,
     /** The answered question's text when the question itself was asked before this page. */

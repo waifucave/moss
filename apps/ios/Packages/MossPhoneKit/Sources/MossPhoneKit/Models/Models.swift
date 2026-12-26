@@ -217,6 +217,8 @@ public struct ReplyLink: Hashable, Sendable {
 }
 
 public struct ChatMessage: Identifiable, Hashable, Sendable {
+    public var step: WorkStep?
+    public var proposal: WorkProposal?
     public var id: String
     public var role: MessageRole
     public var text: String
