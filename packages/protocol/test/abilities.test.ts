@@ -33,6 +33,14 @@ test("a phone can't change a bot's memory: of the calls about it, it has the two
   expect(phone).toEqual(["memory.list", "memory.read"]);
 });
 
+test("phone folder search and blank library files have separate paired, user-only calls", () => {
+  for (const name of ["session.findFiles", "library.create"]) {
+    const method = MOSS_METHODS.get(name)!;
+    expect([method.roles, method.userOnly]).toEqual([["remote"], true]);
+    expect(LIVES.get(name)?.paired).toBeDefined();
+  }
+});
+
 test("a phone looks at a file of the library small as it opens one, and only reads", () => {
   const calls = ["library.preview", "library.read"].map((name) => MOSS_METHODS.get(name)!);
   for (const m of calls) expect([m.roles, m.userOnly, m.capability]).toEqual([["app", "remote"], true, "conversation.*"]);

@@ -2031,6 +2031,14 @@ impl Connection {
         typed!(self, |i| crate::engine::tool_previews(&*i, &session, &call, after))
     }
 
+    pub async fn find_files(&self, session: String, query: String, mode: String, cursor: Option<String>) -> Result<crate::engine::PhoneFileMatches, CoreError> {
+        typed!(self, |i| crate::engine::find_files(&*i, &session, &query, &mode, cursor))
+    }
+
+    pub async fn create_library_file(&self, name: String, extension: String) -> Result<crate::engine::NewLibraryFile, CoreError> {
+        typed!(self, |i| crate::engine::create_library_file(&*i, &name, &extension))
+    }
+
     pub async fn start_project(&self, request: crate::engine::StartRequest, name: String) -> Result<crate::engine::StartedSession, CoreError> {
         typed!(self, |i| crate::engine::start_project(&*i, request, &name))
     }

@@ -15,6 +15,7 @@ import { extname, join } from "node:path";
 import { PICTURE_PREVIEW_MAX_BYTES, SESSIONS_METHODS, type SessionCompactPlace, type SessionView } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { sessionFolder, type PanelAccess } from "./session-folder";
+import { folderSearch } from "./find-files";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { outdirPath } from "./outdir";
 import { openWith, programsHere, type OpenWithDeps } from "./open-with";
@@ -88,6 +89,7 @@ const kindOf = (name: string): "page" | "file" | "image" => {
 
 export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWorkService, "handlers"> = sessionWork(deps)): Record<string, MethodHandler> {
   const M = SESSIONS_METHODS;
+  const search = folderSearch();
   const viewOf = (id: string): SessionView => {
     const v = deps.view(id);
     if (v === undefined) throw new ContractError("not_found", `no session ${id}`);
@@ -112,6 +114,11 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
         if (items.length === 8) break;
       }
       return { items };
+    }),
+    [M.sessionFindFiles.name]: handler(M.sessionFindFiles, (p, ctx) => {
+      const caller = requireUser(ctx, "search a session folder");
+      if (!deps.access) throw new ContractError("refused", "This environment has no folder tree");
+      return search(deps.access, viewOf(p.id), caller, ctx.stream?.follows ?? ctx, p);
     }),
     [M.sessionFiles.name]: handler(M.sessionFiles, async ({ id, path, offset }, ctx) => {
       const caller = requireUser(ctx, "browse a session folder");

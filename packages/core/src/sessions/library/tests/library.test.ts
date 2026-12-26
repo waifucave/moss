@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
@@ -7,7 +7,9 @@ import { sessionLogPath } from "../../ids";
 import { outdirPath } from "../../outdir";
 import { Library, namedBy, type LibraryDeps } from "../index";
 import { libraryKind } from "../kinds";
-import { freeName, makeOwnFolder, ownFiles, ownFolder } from "../own";
+import { freeName, makeBlank, makeOwnFolder, ownFiles, ownFolder } from "../own";
+import { libraryMethods } from "../rpc";
+import { entryData, listEntries } from "../../../browser/headless/unzip";
 
 const homes: string[] = [];
 const open: Library[] = [];
@@ -25,6 +27,44 @@ function set(sessions: string[]) {
   return { home, views, library, log, shows };
 }
 const settled = async (l: Library, q = {}) => { /* one that runs may have looked before the change */ await l.refresh(); await l.refresh(); return (await l.list(q)).items; };
+
+test("a paired phone can make a blank Library file but cannot choose bytes, replace a file or choose its location", async () => {
+  const t = set([]);
+  const own = { ...ownFolder({ mossHome: join(t.home, ".moss"), userHome: t.home }), self: () => "Studio", pathOf: (name: string) => "home/Studio/MOSS/Library/" + name };
+  const library = t.library({ own });
+  const methods = libraryMethods({ library, files: () => { throw new Error("not needed"); }, own });
+  const create = methods["library.create"]!;
+  const phone = { caller: { kind: "user", client: "ios", device: "phone00000000000000" } } as const;
+  for (const [extension, part] of [["docx", "word/document.xml"], ["xlsx", "xl/worksheets/sheet1.xml"], ["pptx", "ppt/slides/slide1.xml"]] as const) {
+    const name = "New." + extension;
+    expect(await create({ name: "New", extension }, phone)).toEqual({ id: "p.Studio/" + name, name });
+    const raw = readFileSync(join(own.dir, name)), parts = listEntries(raw);
+    expect(parts.map((p) => p.name)).toContain(part);
+    for (const p of parts) expect(new TextDecoder().decode(entryData(raw, p, (bytes) => Bun.hash.crc32(bytes)))).toStartWith("<?xml");
+  }
+  const blank = { name: "Board", extension: "whiteboard" };
+  await create(blank, phone);
+  expect(JSON.parse(readFileSync(join(own.dir, "Board.whiteboard"), "utf8"))).toEqual({ version: 1, items: [], arrows: [] });
+  writeFileSync(join(own.dir, "Board.whiteboard"), "kept");
+  expect(await create(blank, phone)).toMatchObject({ name: "Board 2.whiteboard" });
+  expect(readFileSync(join(own.dir, "Board.whiteboard"), "utf8")).toBe("kept");
+  expect(await makeBlank(own, "../rows", "datapage")).toBe("rows.datapage");
+  expect(await makeBlank(own, "Drawing", "svg")).toBe("Drawing.svg");
+  await expect(create({ ...blank, data: "bytes" }, phone)).rejects.toThrow();
+  await expect(create({ ...blank, path: "other" }, phone)).rejects.toThrow();
+  await expect(create(blank, { caller: { kind: "session", sessionId: "s1", sessionKind: "coding" } })).rejects.toThrow("only the user");
+  const listed = await settled(library, { from: "own" });
+  expect(listed.map((r) => r.id)).toContain("p.Studio/New.docx");
+});
+
+test("a library folder that is a link cannot be used to create a blank file elsewhere", async () => {
+  const t = set([]), dir = join(t.home, "there");
+  mkdirSync(dir);
+  symlinkSync(dir, join(t.home, "MOSS"), process.platform === "win32" ? "junction" : "dir");
+  const own = ownFolder({ mossHome: join(t.home, ".moss"), userHome: t.home });
+  await expect(makeBlank(own, "New", "xlsx")).rejects.toThrow("unavailable");
+  expect(existsSync(join(dir, "Library"))).toBe(false);
+});
 
 test("a file's kind is its name's", () => {
   expect(["a.html", "a.MD", "a.xlsx", "a.pptx", "a.png", "a.mov", "a.mp3", "a.zip", "README", ".env"].map(libraryKind)).toEqual(["page", "document", "sheet", "slides", "picture", "video", "sound", "file", "file", "file"]);

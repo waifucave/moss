@@ -134,6 +134,8 @@ const LINES: Lines = [
   [{ of: "here" }, "session.folderOpen session.connectorSignIn"],
   [{ of: "session", all: true }, "session.search"],
   [{ of: "session", key: "id", by: "tree" }, "session.files"],
+  [{ of: "session", key: "id", by: "tree", paired: "search a session folder" }, "session.findFiles"],
+  [{ of: "here", paired: "create a file in the library" }, "library.create"],
   // ---- starting one ----
   [{ of: "environment", key: "computer", older: "start" }, "agent.backends agent.options agent.folders agent.repositories agent.cloneStatus agent.cloneStop"],
   [{ of: "environment", key: "computer", older: "start", writes: true, paired: "clone a repository" }, "agent.clone"],

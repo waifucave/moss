@@ -1012,6 +1012,18 @@ export const SESSIONS_METHODS = {
     result: z.object({ items: z.array(z.object({ n: z.number().int().positive(), name: utf16(255, 1), preview: utf16(PICTURE_PREVIEW_B64_MAX_LENGTH, 1) })).max(8) }),
     doc: "Small checked previews of pictures read by one tool call, just after its step. No original, path or reasoning.",
   }),
+  sessionFindFiles: defineMethod({
+    name: "session.findFiles", owner: "D", roles: ["remote"], userOnly: true, chat: "reads",
+    params: z.strictObject({
+      id: SessionId, query: utf16(200, 1), mode: z.enum(["name", "content", "both"]),
+      cursor: utf16(64, 1).optional(), limit: z.number().int().min(1).max(30).optional(),
+    }),
+    result: z.object({
+      hits: z.array(z.object({ path: utf16(4096, 1), folder: z.boolean(), line: z.number().int().positive().optional(), text: utf16(320).optional() })).max(30),
+      cut: z.boolean(), next: utf16(64, 1).optional(),
+    }),
+    doc: "Look for literal words in names or text under a session's folder, with the same access as session.files. Paths are relative and lines count from one. Continue on this connection with next as cursor. A partial search says cut.",
+  }),
   sessionFiles: defineMethod({
     name: "session.files", owner: "D", roles: ["remote"], userOnly: true,
     chat: "reads",

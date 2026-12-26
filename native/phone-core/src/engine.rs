@@ -355,6 +355,8 @@ pub struct SessionRow {
     #[uniffi(default = None)]
     pub terminals: Option<Vec<SessionTerminal>>,
     #[uniffi(default = None)]
+    pub repository: Option<String>,
+    #[uniffi(default = None)]
     pub shows: Option<SessionPanelRequest>,
 }
 
@@ -496,6 +498,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         effort: value(v, "effort", 32),
         root: value(v, "root", 4096),
         branch: text(v, "branch", 256),
+        repository: text(v, "repository", 200),
         changes: int(v, "changes"),
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
         waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0), app: text(w, "app", 200) }),
@@ -2270,6 +2273,56 @@ pub async fn close_private(c: &impl Caller, session: &str) -> Result<(), CoreErr
     need_session(session)?;
     let r = c.call_json("session.closePrivate", json!({ "id": session })).await?;
     if boolean(&r, "ok") == Some(true) { Ok(()) } else { Err(CoreError::protocol("private chat close not confirmed")) }
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhoneFileHit {
+    pub path: String,
+    pub folder: bool,
+    pub line: Option<i64>,
+    pub text: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhoneFileMatches {
+    pub hits: Vec<PhoneFileHit>,
+    pub next: Option<String>,
+    pub cut: bool,
+}
+
+pub async fn find_files(c: &impl Caller, session: &str, query: &str, mode: &str, cursor: Option<String>) -> Result<PhoneFileMatches, CoreError> {
+    need_session(session)?;
+    if query.is_empty() || query.encode_utf16().count() > 200 || !matches!(mode, "name" | "content" | "both") {
+        return Err(CoreError::invalid("invalid file search"));
+    }
+    let mut p = json!({"id":session,"query":query,"mode":mode,"limit":30});
+    if let Some(cursor) = cursor { p["cursor"] = json!(cursor); }
+    let r = c.call_json("session.findFiles", p).await?;
+    let mut hits = Vec::new();
+    let mut cut = boolean(&r, "cut").ok_or_else(|| CoreError::protocol("invalid search reply"))?;
+    for row in arr(&r, "hits").iter().take(30) {
+        let Some(path) = value(row, "path", 4096).filter(|p| p.split('/').all(|s| !matches!(s, "" | "." | "..") && !s.contains('\\'))) else { cut = true; continue; };
+        let Some(folder) = boolean(row, "folder") else { cut = true; continue; };
+        hits.push(PhoneFileHit { path, folder, line: int(row, "line").filter(|n| *n > 0), text: text(row, "text", 320) });
+    }
+    Ok(PhoneFileMatches { hits, next: value(&r, "next", 64), cut })
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NewLibraryFile {
+    pub id: String,
+    pub name: String,
+}
+
+pub async fn create_library_file(c: &impl Caller, name: &str, extension: &str) -> Result<NewLibraryFile, CoreError> {
+    if name.encode_utf16().count() > 255 || !matches!(extension, "docx" | "xlsx" | "pptx" | "whiteboard" | "datapage" | "svg") {
+        return Err(CoreError::invalid("invalid new file"));
+    }
+    let r = c.call_json("library.create", json!({"name":name,"extension":extension})).await?;
+    let id = value(&r, "id", 700).filter(|s| s.starts_with("p.")).ok_or_else(|| CoreError::protocol("missing library file id"))?;
+    let name = value(&r, "name", 255).filter(|s| !s.contains('/') && !s.contains('\\') && id.ends_with(&format!("/{s}")))
+        .ok_or_else(|| CoreError::protocol("invalid library file name"))?;
+    Ok(NewLibraryFile { id, name })
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

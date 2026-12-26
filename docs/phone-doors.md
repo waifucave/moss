@@ -212,6 +212,11 @@ gets no new controls. This describes the engine, independently of which phone bu
   A paste keeps the normal paste handling. `terminal.runLine` checks the line at its place in the saved reply.
 - `session.toolPreview` returns up to eight already recorded JPEG previews for a call after its step. The ordinary stream still omits pictures.
   Read session outputs through `library.read` using `o.<session>.<name>`, `whole: true` and bounded pieces. Messages use `session.replyFile`.
+- With `fileSearch`, `session.findFiles` takes the session ID, literal query and mode `name`, `content` or `both`. It searches the
+  session folder through the same protected reads as browsing. Lines are one-based. Pass `next` back as `cursor` on the same connection.
+  The search skips binary content and marks a partial search when text exceeds 8 MiB or a folder could not be read.
+- With `libraryCreate`, `library.create` takes a name and a format (`docx`, `xlsx`, `pptx`, `whiteboard`, `datapage` or `svg`).
+  Only the environment supplies the bytes. A new name in its Library prevents replacement. Open the returned ID with `library.read`.
 - `archive.list` and `archive.history` page over older conversations. The phone receives only message words and pagination, never raw model
   reasoning. Restore current archived sessions through `session.organize`. `agent.listOutside` and `agent.adoptOutside` use the linked
   environment's agent and its opaque choice.

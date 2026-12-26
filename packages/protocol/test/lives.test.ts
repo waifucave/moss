@@ -29,7 +29,9 @@ describe("where a call's thing lives", () => {
     for (const l of LIVES.values()) { const way = l.by ?? l.older; if (way !== undefined) { const at = way in ON_EVERY_ONE || way in BY_ITS_PLACE ? every : n; at[way] = (at[way] ?? 0) + 1; } }
     // (What every environment has itself, and what is found by its place, is no way beside the door, and stays.)
     expect(LIVES.get("session.toolPreview")).toEqual({ of: "session", key: "id", by: "copy" });
-    expect(every).toEqual({ copy: 19, told: 63, tree: 20, files: 3, page: 10 });
+    expect(LIVES.get("session.findFiles")).toEqual({ of: "session", key: "id", by: "tree", paired: "search a session folder" });
+    expect(LIVES.get("library.create")).toEqual({ of: "here", paired: "create a file in the library" });
+    expect(every).toEqual({ copy: 19, told: 63, tree: 21, files: 3, page: 10 });
     expect(Object.keys(n).sort()).toEqual(Object.keys(OTHER_WAYS).sort());
     expect(n).toMatchInlineSnapshot(`
       {

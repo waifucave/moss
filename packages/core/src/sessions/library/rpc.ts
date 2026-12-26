@@ -6,7 +6,7 @@ import { handler, requireUser, type MethodHandler } from "../../rpc/handler";
 import type { KeptFiles } from "../kept-files";
 import { findFile, openNamed, pieceOf, previewOf, type NamedFilesDeps } from "../named-files";
 import { namedBy, ownId, type Library } from "./index";
-import { freeName, makeOwnFolder } from "./own";
+import { freeName, makeBlank, makeOwnFolder } from "./own";
 import { extOf, isText, libraryKind, SHOWN_AS } from "./kinds";
 
 const TEXT_MAX = 1024 * 1024;
@@ -77,6 +77,13 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
       if (deps.kept === undefined) throw new ContractError("refused", "This environment keeps no files.");
       await deps.kept.remove(files);
       return { ok: true as const };
+    }),
+    [M.libraryCreate.name]: handler(M.libraryCreate, async ({ name, extension }, ctx) => {
+      requireUser(ctx, "create a file in the library");
+      const folder = deps.own;
+      if (!folder || folder.pathOf("") === undefined) throw new ContractError("refused", "Your home on this environment can't hold the library's files.");
+      const free = await makeBlank(folder, name, extension);
+      return { id: ownId(folder.self(), free), name: free };
     }),
     [M.libraryPlace.name]: handler(M.libraryPlace, async ({ name, extension }, ctx) => {
       requireUser(ctx, "save a file in the library");
