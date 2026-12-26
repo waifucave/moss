@@ -34,6 +34,7 @@ const luna = () => ({
       tint: { type: "color", title: "Tint", scope: "device" },
       nick: { type: "string", title: "Nickname", scope: "bot" },
       token: { type: "secret", title: "Token" },
+      order: { type: "string", title: "Order", scope: "account", hidden: true, default: "" },
     },
   } as Partial<Manifest>),
 });
@@ -338,6 +339,19 @@ describe("plugin settings", () => {
     expect(a.sync.stream.ids().filter((i) => i.startsWith("p:")).length).toBe(2);
     expect(b.backend.read("luna").device).toEqual({});
     expect(b.backend.read("luna").account["token"]).toBeUndefined();
+  });
+
+  test("what a plugin's page keeps for itself in a hidden account field goes along, its page there is told, and putting it back goes along too", async () => {
+    const { a, b } = await pair2();
+    const told: string[] = [];
+    b.host.watch((c) => { if (c.pluginId === "luna") told.push(c.key); });
+    a.host.layerSet("luna", "order", "tasks,changes");
+    await waitFor(() => b.host.get("luna", "order") === "tasks,changes");
+    expect(await b.host.layerView("luna", "order")).toBe("tasks,changes");
+    expect(told).toEqual(["order"]);
+    a.host.layerSet("luna", "order", null);
+    await waitFor(() => b.host.get("luna", "order") === "");
+    expect(b.backend.read("luna").account).toEqual({});
   });
 
   test("a reset on A resets on B", async () => {

@@ -8,11 +8,13 @@
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
 import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { SessionView } from "./SessionView";
+import { useWorkLabels } from "@waifucave/moss-plugin-sdk/work-labels";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keptOf, orderOf } from "./order";
+import { FEW_TASKS, SessionView } from "./SessionView";
 import { S } from "./strings";
 import { TasksPanel } from "./TasksPanel";
-import { GATHER, isOver, readInside, rowsOf, useTasks } from "./tasks";
+import { GATHER, isOver, rawOnes, readInside, rowsOf, useTasks, withLabels } from "./tasks";
 import type { SessionKind, SessionTaskRow, SessionViewProps, TasksPanelProps } from "./types";
 
 /** `session.changes`, as the core answers it. */
@@ -117,6 +119,48 @@ function usePins(core: CoreClient | undefined, s: Session | undefined): { seq: n
   return pins !== undefined && pins.of === id ? pins.pins : [];
 }
 
+/** The plugin's own account setting that keeps the sections' order: account settings go to the person's other environments. */
+const ORDER_KEY = "sections";
+
+/** Moves that follow each other this closely (an arrow key held down) are written once, with where they end: a page's writes are counted. */
+export const KEEP_AFTER = { ms: 300 };
+
+/** The sections' order, the same in every session, and what keeps a new one. Until the engine has it nothing older is read over it. */
+function useOrder(api: PluginApi): [string[], (order: string[]) => void] {
+  const [kept, setKept] = useState<unknown>(undefined);
+  const turn = useRef(0), writing = useRef(0);
+  const waits = useRef<{ timer: ReturnType<typeof setTimeout>; write: () => void } | undefined>(undefined);
+  const read = useCallback(() => {
+    const mine = ++turn.current;
+    void Promise.resolve().then(() => api.settings.get(ORDER_KEY)).then((v) => { if (mine === turn.current && writing.current === 0 && waits.current === undefined) setKept(v); }, () => undefined);
+  }, [api]);
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    try { stop = api.settings.watch(ORDER_KEY, read); } catch { /* no watch: the start's read is enough */ }
+    read();
+    return () => {
+      turn.current++;
+      stop?.();
+      // The overview was closed right after a move: it is kept all the same.
+      const w = waits.current;
+      if (w !== undefined) { clearTimeout(w.timer); w.write(); }
+    };
+  }, [api, read]);
+  const keep = useCallback((order: string[]) => {
+    const value = keptOf(order);
+    setKept(value);
+    clearTimeout(waits.current?.timer);
+    const write = () => {
+      waits.current = undefined;
+      writing.current++;
+      // Kept or refused: what the engine has then is what shows.
+      void Promise.resolve().then(() => api.settings.set(ORDER_KEY, value ?? null)).catch(() => undefined).then(() => { if (--writing.current === 0) read(); });
+    };
+    waits.current = { write, timer: setTimeout(write, KEEP_AFTER.ms) };
+  }, [api, read]);
+  return [useMemo(() => orderOf(kept), [kept]), keep];
+}
+
 /** A coding session's or an agent's column: `panel` keyed `session`. */
 export function SessionColumn({ props }: { props: ColumnProps }) {
   const api = usePluginApi();
@@ -125,6 +169,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const kind = props.sessionKind ?? "coding";
   const [data, again, moreOutputs, reconnect] = useColumn(api, core, props.session, kind === "coding");
   const beside = useTasks(api, core, props.session, kind === "coding" || kind === "bot", kind === "bot");
+  const [order, setOrder] = useOrder(api);
   const pins = usePins(core, kind === "coding" ? data.session : undefined);
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
@@ -134,6 +179,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const waiting = data.connectors?.items?.filter((c) => c.canSignIn).map((c) => c.plugin).join(" ");
   useEffect(() => setSigningIn(undefined), [props.session, waiting]);
   useEffect(() => { setCreating(false); setProblem(undefined); setUnopened(undefined); }, [props.session, data.changes?.label]);
+  const plain = rowsOf(beside, nameOf);
+  const rows = withLabels(plain, useWorkLabels(core, props.session, kind === "coding" ? rawOnes(plain.filter((t) => !isOver(t)).slice(0, FEW_TASKS)) : []));
   const s = data.session;
   if (!s) return null;
   const computer = data.computers.find((c) => c.name === s.computer);
@@ -167,12 +214,12 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
     core!.call("session.createPr", { id: s.id, ...(draft ? { draft } : {}) }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))).finally(() => setCreating(false));
   };
   // A coding session's tasks have a panel of their own: the overview shows the first few that run, and the way there.
-  const rows = rowsOf(beside, nameOf);
   const panel = kind === "coding" && props.onOpenPanel !== undefined;
   const changes = data.changes;
   return (
     <SessionView
       kind={kind}
+      order={order} onOrder={setOrder}
       agents={panel ? rows.filter((t) => !isOver(t)) : rows}
       {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
       {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
@@ -216,8 +263,9 @@ export function SessionTasks({ props }: { props: { session?: string; tools?: HTM
   const nameOf = useBackendNames();
   const id = props.session;
   const beside = useTasks(api, core, id, true);
+  const plain = rowsOf(beside, nameOf);
+  const rows = withLabels(plain, useWorkLabels(core, id, rawOnes(plain)));
   if (id === undefined || core === undefined || beside.turn === 0) return null;
-  const rows = rowsOf(beside, nameOf);
   const act = (call: Promise<unknown>) => void call.catch(() => undefined).then(beside.again);
   return (
     <TasksPanel

@@ -4,6 +4,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { LABEL_AFTER } from "@waifucave/moss-plugin-sdk/work-labels";
 import { lasted } from "../client/Elapsed";
 import { SessionColumn, SessionTasks } from "../client/entry";
 import { CONNECTOR_WAIT, GATHER, SERVER_WAIT } from "../client/tasks";
@@ -333,6 +334,25 @@ describe("the session column", () => {
     { id: "cmd", kind: "command", title: "Dev server", state: "running", startedAt: now - 9_000, failed: 0, canStop: true, output: true },
     { id: "old", kind: "command", title: "Build", state: "failed", startedAt: now - 9_000_000, endedAt: now - 9_000_000 + 8_100_000, failed: 0, canStop: false, output: true },
   ];
+
+  test("a raw command and an agent's long task get a short label once it is made, the whole of it in the tooltip; short names ask for none", async () => {
+    const was = LABEL_AFTER.ms;
+    LABEL_AFTER.ms = 10;
+    try {
+      const raw = "cd packages/shop && bun install --frozen-lockfile && bun run dev --port 5173";
+      const task = (id: string, title: string) => ({ id, kind: "command", title, state: "running", startedAt: Date.now(), failed: 0, canStop: true });
+      const { of } = mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onOpenPanel: () => undefined }} />, [SESSIONS[0]!], {
+        "session.tasks": () => ({ tasks: [task("cmd", raw), task("two", "Watch the build")], running: 2, finished: 0 }),
+        "session.labels": ({ make }: { make?: true }) => ({ labels: make ? [{ of: "task:cmd", label: "Start the shop's server" }] : [], making: [] }),
+      });
+      await act(() => settle());
+      expect(screen.getByRole("button", { name: `Stop ${raw}` })).toBeTruthy();
+      await act(async () => { await Bun.sleep(40); });
+      expect(screen.getByRole("button", { name: /^Start the shop's server/ }).getAttribute("title")).toBe(raw);
+      expect(screen.getByRole("button", { name: "Stop Start the shop's server" })).toBeTruthy();
+      expect(of("session.labels")).toEqual([{ id: "code-1", of: ["task:cmd"] }, { id: "code-1", of: ["task:cmd"], make: true }]);
+    } finally { LABEL_AFTER.ms = was; }
+  });
 
   test("the overview shows the few that run, with how long and a stop, and the way to the panel that has them all", async () => {
     const panels: string[] = [];

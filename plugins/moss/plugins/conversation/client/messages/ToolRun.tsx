@@ -1,5 +1,5 @@
 import { ToolIcon, hasToolMotion, toolIcon, type ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useDropWhole } from "../drop-whole";
 import type { MessageContext, MessageSpotProps } from "../context";
 import { hostOf } from "../format";
@@ -15,6 +15,7 @@ import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
 import { callWords, computerUse, connectorName, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
+import { isRaw, labelled } from "../work-labels";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
 export const MAX_OUTPUT_LINES = 16;
@@ -255,7 +256,12 @@ function CallRow({ call, start, first = false, opens, where, body, under, aside,
 
 export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = false }: ToolRunProps) {
   // What the run is counted, named and opened by; a load under way still shows as work going on.
-  const calls = runSteps(item.calls);
+  const steps = runSteps(item.calls);
+  // Where a raw command would stand: a run's only step, and each step of an opened one. A folded run of several counts them.
+  const raw = line ? "" : (expanded ? steps : steps.length === 1 && !sendsAgent(steps[0]!) ? steps : []).filter(isRaw).map((c) => c.callId).join("\n");
+  const want = ctx.stepLabels?.want;
+  useEffect(() => (raw === "" ? undefined : want?.(raw.split("\n"))), [raw, want]);
+  const calls = steps.map((c) => labelled(c, ctx.stepLabels?.labels));
   const loading = item.calls.some((c) => c.loads === true && (c.status === "running" || c.status === "waiting"));
   const bodyId = useId();
   const status = runStatus(loading ? item.calls : calls);

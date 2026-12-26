@@ -91,7 +91,7 @@ function Row({ row, props }: { row: SessionTaskRow; props: TasksPanelProps }) {
   return (
     <li className="cl-tasks__card" data-open={open || undefined} data-status={row.status}>
       <div className="cl-tasks__row">
-        <button type="button" className="cl-tasks__toggle" {...(more ? { "aria-expanded": open, "aria-controls": open ? id : undefined } : { disabled: true })} title={[row.title, row.backend].filter(Boolean).join(" · ")} onClick={() => setOpen(!open)}>
+        <button type="button" className="cl-tasks__toggle" {...(more ? { "aria-expanded": open, "aria-controls": open ? id : undefined } : { disabled: true })} title={[row.full ?? row.title, row.backend].filter(Boolean).join(" · ")} onClick={() => setOpen(!open)}>
           <span className="cl-tasks__name">{row.title}</span>
           {more && <Chevron open={open} />}
           <span className="cl-tasks__push" />

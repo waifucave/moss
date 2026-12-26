@@ -9,6 +9,8 @@ export type SessionAgentStatus = "running" | "needs-you" | "completed" | "failed
 export interface SessionTaskRow {
   id: string;
   title: string;
+  /** The whole command or task, where the title is a short label for it. */
+  full?: string;
   backend: string;
   status: SessionAgentStatus;
   /** A command, not an agent. */
@@ -84,6 +86,9 @@ export interface SessionViewProps {
   /** The session's kind; a coding session's when absent. A bot's tab (and a side thread) draws only the agents
    *  and outputs. */
   kind?: SessionKind;
+  /** The order of its sections, by their names (`order.ts`), and where a new one is kept; without that none can be moved. */
+  order?: readonly string[];
+  onOrder?: (order: string[]) => void;
   /** Its agents and tasks: the coding agents (ACP) it runs, and its background tasks. */
   agents?: SessionTaskRow[];
   /** How many ran and are over, and the way to the panel that lists them all (a coding session's). */

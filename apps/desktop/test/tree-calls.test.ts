@@ -480,6 +480,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.outputs": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.context": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.nextMessages": { needs: ["sessions.work"], gesture: false },
+  "session.labels": { needs: ["sessions.work"], gesture: false },
   "plugin.shown": { needs: ["sessions.work"], gesture: false },
   "session.pins": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.connectors": { needs: ["sessions.read", "conversation.read"], gesture: false },
@@ -648,6 +649,7 @@ const WORST: Record<string, Worst> = {
   "session.context": "read", // a session's last measured prompt size against its model's window
   "session.pins": "read", // a session's pinned answers, each with its first line
   "session.nextMessages": "read", // up to three short lines the light model wrote after an answer; nothing is sent or changed
+  "session.labels": "read", // a few words the light model wrote for a command or an agent's task; nothing is sent or changed
   "plugin.shown": "read", // which plugins' panels the window shows: the order of those still coming up, nothing started
   "session.connectors": "read", // counts of the plugin MCP servers a session gets and of those waiting for a sign-in
   "session.offers": "read", // the names of an agent's commands, and the person's own messages still waiting in that conversation
@@ -875,6 +877,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { session: "s_code" };
     case "agent.start":
       return { backend: "moss-code", root: tokens.issue(part, join(homedir(), "projects", "new"), "agent.start") };
+    case "session.labels": return { id: "s_code", of: ["call:c1"] };
     case "plugin.shown":
       return { open: ["office"], listed: ["office", "media"], opened: "office" };
     case "session.export":

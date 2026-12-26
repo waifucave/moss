@@ -281,6 +281,7 @@ export const BRINGS = [
   [/cl-panel-tabs__new$/, () => "[data-new-tab-menu]"],
   [/-resizer$/, (target) => `${target} .cl-divider__knob`],
   [/__actions(:has\([^)]*\))?$/, (target) => `${target}:hover`],
+  [/cl-session__heading$/, (target) => `${target} .cl-session__grip svg`],
   [/cl-turns__tick(:nth-child\(\d+\))?$/, () => ".cl-turns__card"],
 ];
 

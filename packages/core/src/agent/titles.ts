@@ -1,7 +1,7 @@
 import { isLocalModel, localModel } from "../local-model/address";
 import type { Provider, TurnInputItem } from "../providers/types";
 import { isInternalRefusal, requireInternalWiring, type InternalCall, type InternalCallSource, type InternalRouter } from "../providers/internal-router";
-import type { ModelTag } from "../runtime-sdk/model-tag";
+import { splitTag, type ModelTag } from "../runtime-sdk/model-tag";
 import type { Settings } from "../settings";
 import { classifyProviderFailure, type RoleHealthRegistry, type SubscriptionQuotaSource } from "../providers/role-health";
 import type { SessionStore } from "../sessions/store";
@@ -283,6 +283,20 @@ export function mossLightWriter(router: Pick<InternalRouter, "resolve">, setting
     if (on !== undefined && isLocalModel(on)) return undefined;
     const call = router.resolve("titles.model", s, model === undefined ? undefined : { lightOf: model as ModelTag });
     return isInternalRefusal(call) ? undefined : { write: (instructions, content, max) => writeOnce("next messages", call, instructions, content, timeoutMs, max) };
+  };
+}
+
+/** The same light model for the labels of a session's work (`sessions/work-labels.ts`), but only on the session's own provider: where the
+ *  titles job would answer with another one (a pin elsewhere, a model the catalog doesn't know), there is none. None while titles are off. */
+export function mossLabelWriter(router: Pick<InternalRouter, "resolve">, settings: () => Settings | null | undefined, timeoutMs = 20_000): LightWriter {
+  return (model) => {
+    const s = settings();
+    const on = model ?? s?.provider?.model;
+    if (s?.titles?.enabled === false || on === undefined || isLocalModel(on)) return undefined;
+    let own: string;
+    try { own = splitTag(on).providerId; } catch { return undefined; }
+    const call = router.resolve("titles.model", s, { lightOf: on as ModelTag });
+    return isInternalRefusal(call) || call.providerId !== own ? undefined : { write: (instructions, content, max) => writeOnce("label", call, instructions, content, timeoutMs, max) };
   };
 }
 
