@@ -145,15 +145,26 @@ export function leave(self: string, last?: Element | null): void {
 export function follow(focus: (el: HTMLElement) => void): { /** False while the person puts letters together in the old document. */ ready(): boolean; /** This is the window now. */ arrived(keyboard: boolean): void } {
   document.addEventListener("compositionstart", (e) => { putting = e.target; }, true);
   document.addEventListener("compositionend", () => { putting = null; }, true);
-  let from = leavingDoc()?.__mossLeaving;
+  let from: string | undefined;
   let over = false;
   /** The root was told to move the focus here. */
   let coming = false;
-  if (noteOf(from) === undefined) dropNote();
-  /** Puts what the old document's field holds now into the same field here. */
-  const take = (): HTMLTextAreaElement | undefined => {
+  // The root's inert iframe alone doesn't prevent a focus() inside this document. A box that takes focus as it
+  // mounts can finish the hand-over between beforeinput and input in the old box, consuming the note one edit early.
+  // Hold focus here, before the first render, until the root gives us the keyboard or says it stays elsewhere.
+  let held: HTMLElement | undefined;
+  const pending = () => {
     from ??= leavingDoc()?.__mossLeaving;
-    const n = over ? undefined : noteOf(from);
+    const n = noteOf(from);
+    if (n !== undefined && !document.body.inert) {
+      held = document.body;
+      held.inert = true;
+    }
+    return n;
+  };
+  if (pending() === undefined) dropNote();
+  /** Puts what the old document's field holds now into the same field here. */
+  const take = (n: Typing | undefined): HTMLTextAreaElement | undefined => {
     const el = n === undefined ? undefined : named(n.name);
     if (n === undefined || el === undefined) return undefined;
     if (el.value !== n.value) {
@@ -169,11 +180,13 @@ export function follow(focus: (el: HTMLElement) => void): { /** False while the 
   const say = (word: string) => window.parent.postMessage(word, "*");
   const arrived = (keyboard: boolean): void => {
     if (over) return;
+    over = true;
+    if (held !== undefined) held.inert = false;
+    from ??= leavingDoc()?.__mossLeaving;
     const n = noteOf(from);
     // The focus first: what comes while the last letter is drawn goes to a field that has it.
     if (keyboard && n !== undefined) named(n.name)?.focus({ preventScroll: true });
-    const el = take();
-    over = true;
+    const el = take(noteOf(from));
     if (noteOf(from) !== undefined) dropNote();
     if (keyboard) el?.focus({ preventScroll: true });
     if (coming) say(TAKEN);
@@ -181,8 +194,7 @@ export function follow(focus: (el: HTMLElement) => void): { /** False while the 
   /** Asked to take the keyboard: again and again until the moment is right (the root gives up when it hears nothing for a second). */
   const takeOver = (since = Date.now(), told = 0): void => {
     if (over || coming) return;
-    from ??= leavingDoc()?.__mossLeaving;
-    const n = noteOf(from), there = n === undefined ? undefined : named(n.name);
+    const n = pending(), there = n === undefined ? undefined : named(n.name);
     if (n === undefined || there === undefined) { arrived(false); return say(TAKEN); }
     const now = Date.now(), paused = now - n.at > PAUSE_MS;
     if (n.composing !== true) {
@@ -190,7 +202,7 @@ export function follow(focus: (el: HTMLElement) => void): { /** False while the 
       // before the change, so that letter is heard of at once.
       const between = now - since > NO_PAUSE_MS && now - n.at < JUST_MS;
       if ((paused && there.value === n.value) || between) { coming = true; return say(NOW); }
-      if (paused || now - since <= NO_PAUSE_MS) take();
+      if (paused || now - since <= NO_PAUSE_MS) take(n);
     }
     if (Date.now() - told > 200) { told = Date.now(); say(WAIT); }
     setTimeout(() => takeOver(since, told), 4);
@@ -202,5 +214,12 @@ export function follow(focus: (el: HTMLElement) => void): { /** False while the 
     if (e.data === YOURS) arrived(true);
   });
   // While letters are being put together over there, nothing is moved here.
-  return { ready: () => { from ??= leavingDoc()?.__mossLeaving; if (over || noteOf(from)?.composing === true) return over; take(); return true; }, arrived };
+  const ready = () => {
+    if (over) return true;
+    const n = pending();
+    if (n?.composing === true) return false;
+    take(n);
+    return true;
+  };
+  return { ready, arrived };
 }
