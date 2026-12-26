@@ -28,6 +28,9 @@
 " · Resets %@" = " ・%1$@にリセット";
 " · Resets %lld" = " ・%1$lldにリセット";
 " · Seen" = " ・既読";
+" · {0} commands" = " ・コマンド{0}件";
+" · %@ commands" = " ・コマンド%1$@件";
+" · %lld commands" = " ・コマンド%1$lld件";
 " · {0} items" = " ・{0}件";
 " · %@ items" = " ・%1$@件";
 " · %lld items" = " ・%1$lld件";
@@ -132,6 +135,7 @@
 "Additional folders" = "追加のフォルダ";
 "Address" = "アドレス";
 "Advanced" = "詳細設定";
+"After " = "変更後 ";
 "After a reply from MOSS’s coding agent, a light model on the same provider picks a label for grouping. Up to 60 requests an hour. Your own label comes first." = "MOSSの開発エージェントが返信すると、同じプロバイダーの軽量モデルが分類用のラベルを選びます。1時間に最大60回です。自分で付けたラベルが優先されます。";
 "Agent" = "エージェント";
 "Agent finishes on your phone" = "エージェントの完了通知";
@@ -143,20 +147,25 @@
 "Agents at once" = "同時に作業するエージェント数";
 "All" = "すべて";
 "All bots" = "すべてのボット";
+"All environments" = "すべての環境";
 "All files" = "すべてのファイル";
 "All groups" = "すべてのグループ";
 "All instructions and notes" = "すべての指示とメモ";
 "All kinds" = "すべての種類";
+"All matching conversations" = "一致するすべての会話";
+"All matching files" = "一致するすべてのファイル";
 "All projects" = "すべてのプロジェクト";
 "All restore points" = "すべての復元ポイント";
 "All routines" = "すべてのルーチン";
 "All sessions" = "すべてのセッション";
 "All side chats" = "すべてのサイドチャット";
+"All sources" = "すべてのソース";
 "All tasks ({0})" = "すべてのタスク（{0}）";
 "All tasks (%@)" = "すべてのタスク（%1$@）";
 "All tasks (%lld)" = "すべてのタスク（%1$lld）";
 "All terminals" = "すべてのターミナル";
 "All tools" = "すべてのツール";
+"All types" = "すべての種類";
 "All {0} tools" = "{0}の全ツール";
 "All %@ tools" = "%1$@の全ツール";
 "All %lld tools" = "%1$lldの全ツール";
@@ -323,6 +332,7 @@
 "Bars" = "棒グラフ";
 "Base" = "比較元";
 "Base branch" = "ベースブランチ";
+"Before " = "変更前 ";
 "Before it works" = "作業前";
 "Before message" = "メッセージの前";
 "Before this message" = "このメッセージの前";
@@ -468,6 +478,7 @@
 "Chosen" = "選択済み";
 "Circle" = "円";
 "Clear" = "消去";
+"Clear filters" = "絞り込みを解除";
 "Clear finished" = "完了した項目を消去";
 "Clear search" = "検索をクリア";
 "Clipboard" = "クリップボード";
@@ -521,6 +532,7 @@
 "Compacting…" = "圧縮中…";
 "Companion" = "連携アプリ";
 "Compare" = "比較";
+"Compare lines" = "行を比較";
 "Compare these words and approve in your environment." = "単語を照合し、環境側で承認してください。";
 "Compare with" = "比較先";
 "Comparison" = "比較";
@@ -619,6 +631,9 @@
 "Couldn’t load the options" = "選択肢を読み込めませんでした";
 "Couldn’t load the recorded changes." = "記録された変更を読み込めませんでした。";
 "Couldn’t load the request. Try again." = "リクエストを読み込めませんでした。もう一度お試しください。";
+"Couldn’t load the simulators on {0}." = "{0}のシミュレータを読み込めませんでした。";
+"Couldn’t load the simulators on %@." = "%1$@のシミュレータを読み込めませんでした。";
+"Couldn’t load the simulators on %lld." = "%1$lldのシミュレータを読み込めませんでした。";
 "Couldn’t load this list. Check the linked environment." = "一覧を読み込めませんでした。連携中の環境を確認してください。";
 "Couldn’t load this routine." = "このルーチンを読み込めませんでした。";
 "Couldn’t load usage." = "使用量を読み込めませんでした。";
@@ -636,6 +651,7 @@
 "Couldn’t open the project." = "プロジェクトを開けませんでした。";
 "Couldn’t open the pull request." = "プルリクエストを開けませんでした。";
 "Couldn’t open the saved session. Check its environment." = "保存済みセッションを開けませんでした。環境を確認してください。";
+"Couldn’t open this file" = "このファイルを開けませんでした";
 "Couldn’t open this file." = "このファイルを開けませんでした。";
 "Couldn’t open this folder" = "このフォルダを開けませんでした";
 "Couldn’t open this item" = "この項目を開けませんでした";
@@ -821,8 +837,10 @@
 "Egg" = "卵";
 "Ellipse" = "楕円";
 "Ember" = "赤橙";
+"Empty data page" = "空のデータページ";
 "Empty file" = "空のファイル";
 "Empty folder" = "空のフォルダ";
+"Empty whiteboard" = "空のホワイトボード";
 "Enabled" = "有効";
 "End" = "終了";
 "End voice conversation" = "通話を終了";
@@ -904,6 +922,7 @@
 "File actions" = "ファイルの操作";
 "File name" = "ファイル名";
 "File name or text" = "ファイル名またはテキスト";
+"File type" = "ファイルの種類";
 "File: " = "ファイル：";
 "File: {0}, {1}" = "ファイル：{0}、{1}";
 "File: %@, %@" = "ファイル：%1$@、%2$@";
@@ -971,6 +990,7 @@
 "Folder path" = "フォルダのパス";
 "Folder, " = "フォルダ、";
 "Folders" = "フォルダ";
+"Folders and panels" = "フォルダとパネル";
 "Folders of your existing sessions come first. A path is the folder's place on your environment." = "既存のセッションのフォルダが先に表示されます。パスは環境内のフォルダの場所です。";
 "Font of code" = "コードのフォント";
 "Footer" = "フッター";
@@ -1058,10 +1078,13 @@
 "Helpers across bot sessions" = "ボット全体のヘルパー上限";
 "Hexagon" = "六角形";
 "Hidden" = "非表示";
+"Hidden input" = "非表示の入力";
 "Hide" = "隠す";
 "Hide entries" = "項目を隠す";
+"Hide input" = "入力を隠す";
 "Hide keyboard" = "キーボードを隠す";
 "Hide password" = "パスワードを隠す";
+"Hide sessions in " = "セッションを隠す：";
 "Hide sessions in {0}" = "{0}のセッションを隠す";
 "Hide sessions in %@" = "%1$@のセッションを隠す";
 "Hide sessions in %lld" = "%1$lldのセッションを隠す";
@@ -1292,6 +1315,7 @@
 "Look for the card to confirm." = "カードを開いて確認してください。";
 "Looking at how large the chat is" = "チャットのサイズを確認中";
 "Looking for simulators" = "シミュレータを検索中";
+"Looking for suggestions" = "提案を探しています";
 "Looking now" = "確認中";
 "Looking…" = "検索中…";
 "Looks around and writes a plan; nothing changes until you start it" = "調査して計画を立てます。開始するまで変更はしません";
@@ -1345,6 +1369,7 @@
 "Microphone off" = "マイクオフ";
 "Microphone on" = "マイクオン";
 "Microphone permission is required" = "マイクの使用許可が必要です";
+"Mine first" = "自分のものを先に表示";
 "Minimal" = "最小限";
 "Minimal reasoning for quick, direct answers." = "短い思考で素早く端的に回答します。";
 "Mint" = "ミント";
@@ -1404,6 +1429,7 @@
 "Move %lld up" = "%1$lldを上に移動";
 "Mute" = "ミュート";
 "My environments" = "自分の環境";
+"My files" = "自分のファイル";
 "Name" = "名前";
 "Names" = "名前";
 "Names and contents" = "名前と内容";
@@ -1496,6 +1522,7 @@
 "No environment can be reached right now." = "現在どの環境にも接続できません。";
 "No file by that name" = "その名前のファイルはありません";
 "No file picker is available." = "ファイル選択画面を開けません。";
+"No files for this session" = "このセッションにはファイルがありません";
 "No files yet." = "ファイルはまだありません。";
 "No folder" = "フォルダなし";
 "No folders" = "フォルダはありません";
@@ -1507,6 +1534,9 @@
 "No longer listed" = "一覧から削除済み";
 "No matches" = "一致するものはありません";
 "No matches." = "該当する項目がありません。";
+"No matching actions" = "一致する操作がありません";
+"No matching conversations" = "一致する会話がありません";
+"No matching files" = "一致するファイルがありません";
 "No matching models" = "一致するモデルがありません";
 "No matching models." = "該当するモデルがありません。";
 "No matching plugins" = "該当するプラグインがありません";
@@ -1671,6 +1701,7 @@
 "Open MOSS on %@ and check that it’s online." = "%1$@でMOSSを開き、オンラインか確認してください。";
 "Open MOSS on %lld and check that it’s online." = "%1$lldでMOSSを開き、オンラインか確認してください。";
 "Open Settings" = "設定を開く";
+"Open a panel" = "パネルを開く";
 "Open agent conversation" = "エージェントとの会話を開く";
 "Open browser" = "ブラウザを開く";
 "Open conversation" = "会話を開く";
@@ -1691,9 +1722,11 @@
 "Open its session" = "セッションを開く";
 "Open link" = "リンクを開く";
 "Open original" = "元のファイルを開く";
+"Open panels" = "パネルを開く";
 "Open project" = "プロジェクトを開く";
 "Open session" = "セッションを開く";
 "Open tabs" = "開いているタブ";
+"Open the conversation this message came from" = "このメッセージの元の会話を開く";
 "Open the copy" = "コピーを開く";
 "Open the page" = "ページを開く";
 "Open the part cut short above first." = "先に上の省略された箇所を開いてください。";
@@ -1764,6 +1797,7 @@
 "Original order" = "元の順序";
 "Other" = "その他";
 "Other apps" = "他のアプリ";
+"Other files" = "その他のファイル";
 "Other models" = "他のモデル";
 "Output" = "出力";
 "Output style" = "回答スタイル";
@@ -1826,6 +1860,7 @@
 "Permissions" = "権限";
 "Personal instructions" = "個人用の指示";
 "Phone" = "スマートフォン";
+"Phone apps" = "スマートフォンアプリ";
 "Phone notifications" = "スマートフォンへの通知";
 "Photo" = "写真";
 "Photo unavailable" = "写真を表示できません";
@@ -1853,6 +1888,8 @@
 "Plain" = "シンプル";
 "Plan" = "計画";
 "Plan approved" = "計画を承認しました";
+"Plan usage" = "プランの使用状況";
+"Plan usage, " = "プランの使用状況、";
 "Plans" = "プラン";
 "Playback unavailable" = "再生できません";
 "Playing" = "再生中";
@@ -1897,6 +1934,7 @@
 "Project name" = "プロジェクト名";
 "Projects" = "プロジェクト";
 "Provider" = "プロバイダー";
+"Provides" = "提供する機能";
 "Pull requests" = "プルリクエスト";
 "Purple" = "紫";
 "Push and create draft" = "プッシュして下書きを作成";
@@ -1911,6 +1949,7 @@
 "Question %@ of %lld" = "質問%1$@/%2$lld";
 "Question %lld of %@" = "質問%1$lld/%2$@";
 "Question %lld of %lld" = "質問%1$lld/%2$lld";
+"Questions and approvals" = "質問と承認";
 "Questions and approvals on your phone" = "質問と承認の通知";
 "Queue" = "送信待ち";
 "Queued" = "待機中";
@@ -2060,6 +2099,7 @@
 "Resume schedule" = "スケジュールを再開";
 "Retry" = "再試行";
 "Retry search" = "検索を再試行";
+"Return after sending" = "送信後に改行";
 "Review" = "レビュー";
 "Review " = "レビュー：";
 "Review again" = "もう一度復習";
@@ -2136,6 +2176,7 @@
 "Scroll up to the top of this card first: answer only what you have seen." = "まずこのカードの先頭までスクロールし、内容を確認してから回答してください。";
 "Seam colour" = "境界線の色";
 "Search" = "検索";
+"Search MOSS Code" = "MOSS Codeを検索";
 "Search a folder?" = "フォルダを検索しますか？";
 "Search all" = "すべて検索";
 "Search all files" = "すべてのファイルを検索";
@@ -2193,6 +2234,7 @@
 "Session ID" = "セッションID";
 "Session actions" = "セッションの操作";
 "Session controls" = "セッションの設定";
+"Session files" = "セッションのファイル";
 "Session icon" = "セッションのアイコン";
 "Session is {0}" = "セッションの状態：{0}";
 "Session is %@" = "セッションの状態：%1$@";
@@ -2236,6 +2278,12 @@
 "Show actions" = "操作を表示";
 "Show all" = "すべて表示";
 "Show all of it" = "すべて表示";
+"Show all session files ({0} more outputs)" = "セッションの全ファイルを表示（出力は残り{0}件）";
+"Show all session files (%@ more outputs)" = "セッションの全ファイルを表示（出力は残り%1$@件）";
+"Show all session files (%lld more outputs)" = "セッションの全ファイルを表示（出力は残り%1$lld件）";
+"Show all {0}" = "{0}件すべて表示";
+"Show all %@" = "%1$@件すべて表示";
+"Show all %lld" = "%1$lld件すべて表示";
 "Show answer" = "答えを表示";
 "Show background tasks" = "バックグラウンドタスクを表示";
 "Show earlier messages" = "以前のメッセージを表示";
@@ -2243,11 +2291,15 @@
 "Show everything" = "すべて表示";
 "Show everything this approves" = "承認する内容をすべて表示";
 "Show everything to read the full command." = "コマンド全文を読むにはすべて表示してください。";
+"Show fewer" = "表示を減らす";
 "Show its pairing code and pair it again." = "ペアリングコードを表示してもう一度ペアリングしてください。";
 "Show its sessions" = "セッションを表示";
 "Show less" = "表示を減らす";
 "Show more" = "もっと見る";
+"Show more files" = "さらにファイルを表示";
+"Show more results" = "結果をさらに表示";
 "Show password" = "パスワードを表示";
+"Show sessions in " = "セッションを表示：";
 "Show sessions in {0}" = "{0}のセッションを表示";
 "Show sessions in %@" = "%1$@のセッションを表示";
 "Show sessions in %lld" = "%1$lldのセッションを表示";
@@ -2374,6 +2426,7 @@
 "Stop clone" = "クローンを停止";
 "Stop dictation" = "音声入力を停止";
 "Stop download" = "ダウンロードを停止";
+"Stop getting" = "取得を停止";
 "Stop getting " = "取得を停止：";
 "Stop getting {0}" = "{0}の取得を停止";
 "Stop getting %@" = "%1$@の取得を停止";
@@ -2399,6 +2452,7 @@
 "Subject" = "件名";
 "Suggested" = "候補";
 "Suggestions" = "候補";
+"Suggestions for this project" = "このプロジェクトへの提案";
 "Summarise now" = "今すぐ要約";
 "Summarising" = "要約中";
 "Summary at {0} tokens" = "{0}トークンで要約";
@@ -2449,6 +2503,7 @@
 "Terminal" = "ターミナル";
 "Terminal ended" = "ターミナルが終了しました";
 "Terminal input" = "ターミナル入力";
+"Terminal input options" = "ターミナルの入力設定";
 "Terminal {0}" = "ターミナル{0}";
 "Terminal %@" = "ターミナル%1$@";
 "Terminal %lld" = "ターミナル%1$lld";
@@ -2508,12 +2563,14 @@
 "The command you allowed was stopped when the bots were paused." = "ボットの一時停止とともに、許可したコマンドを停止しました。";
 "The connection is slow" = "接続が遅くなっています";
 "The connection to your environment was lost." = "環境との接続が切れました。";
+"The environment couldn’t retry this turn. Check the conversation before sending again." = "環境でこのターンを再試行できませんでした。もう一度送信する前に会話を確認してください。";
 "The environment declined or cancelled pairing. This phone wasn’t added." = "環境でペアリングが拒否またはキャンセルされ、この端末は追加されませんでした。";
 "The environment declined or ended pairing. Show a new code to try again." = "環境でペアリングが拒否または終了されました。新しいコードを表示してやり直してください。";
 "The environment didn’t confirm closing this chat." = "環境側でチャットが閉じたことを確認できませんでした。";
 "The environment didn’t confirm the change." = "環境側で変更を確認できませんでした。";
 "The environment didn’t confirm the new file. Check the Library before trying again." = "環境から保存の確認が届きませんでした。もう一度試す前にライブラリを確認してください。";
 "The environment didn’t confirm the request. Check the project before trying again." = "環境側でリクエストを確認できませんでした。再試行の前にプロジェクトを確認してください。";
+"The environment didn’t confirm the retry. Check the conversation before sending again." = "環境から再試行の確認が届きませんでした。もう一度送信する前に会話を確認してください。";
 "The environment didn’t confirm the start. Check Projects before trying again." = "環境から開始の確認が届きませんでした。再度試す前にプロジェクトを確認してください。";
 "The environment doesn’t go to sleep until you archive this session or turn this off." = "セッションをアーカイブするかこの設定をオフにするまで、環境はスリープしません。";
 "The environment that runs your bots when it's on. Choose another in Devices: it asks on a card first." = "起動中にボットを実行する環境です。「デバイス」で変更できます。先にカードで確認します。";
@@ -2533,6 +2590,7 @@
 "The four words: %lld" = "照合する4単語：%1$lld";
 "The icon wasn't changed." = "アイコンを変更できませんでした。";
 "The key wasn't taken." = "キーが受け付けられませんでした。";
+"The last turn failed." = "前のターンに失敗しました。";
 "The library can't be read now" = "現在ライブラリを読み込めません";
 "The lines of this change weren’t kept." = "この変更の内容は保存されていません。";
 "The main agent stops. Every session stays and goes on by itself." = "メインエージェントは停止します。各セッションはそのまま個別に続きます。";
@@ -2823,6 +2881,7 @@
 "View {0}" = "{0}を表示";
 "View %@" = "%1$@を表示";
 "View %lld" = "%1$lldを表示";
+"View, sort and filter files" = "ファイルの表示・並べ替え・絞り込み";
 "Visual answers" = "ビジュアル回答";
 "Voice" = "音声";
 "Voice conversation" = "音声通話";
@@ -2924,6 +2983,7 @@
 "Work on %lld" = "作業場所：%1$lld";
 "Working" = "作業中";
 "Working folder" = "作業フォルダ";
+"Working folders" = "作業フォルダ";
 "Works without asking, as you would yourself." = "本人と同じように確認なしで作業します。";
 "Works without asking. Your secrets stay closed." = "確認なしで作業します。シークレットは開示されません。";
 "Workspace" = "ワークスペース";
