@@ -63,6 +63,12 @@ export function madeText(names: readonly string[]): string {
   return `${names.length} ${names.every((n) => /\.(jpe?g|png|webp|tiff?)$/i.test(n)) ? "photos" : "files"} are ready.`;
 }
 
+/** What the panel says when MOSS ended while files waited for a place and nobody could be asked (a logout on Linux, a crash). */
+export function lostText(names: readonly string[]): string {
+  if (names.length === 1) return `${names[0]} wasn't saved last time. Export it again if you want it.`;
+  return `${madeText(names).replace(" are ready.", "")} you exported weren't saved last time. Export them again if you want them.`;
+}
+
 /** What an image file's first bytes say it is ("" when none of the types known here). */
 export function magicOf(b: Uint8Array): "jpg" | "png" | "webp" | "tif" | "zip" | "" {
   const at = (i: number, str: string): boolean => str.split("").every((c, k) => b[i + k] === c.charCodeAt(0));
@@ -88,6 +94,8 @@ export const looksLikeExport = (ext: string, b: Uint8Array): boolean => b.length
 export const BACKUP_FILE = "library-backup.zip";
 export const BACKUP_META = "library-backup.json";
 export const NOTICE_FILE = "library-notice.json";
+/** The names of the exported files that wait for a place, by the panel they wait in. */
+export const WAITING_FILE = "library-waiting.json";
 /** Present while a restore at open has failed: no backup is written over the kept one until the library is brought back. */
 export const HELD_FILE = "library-held.json";
 /** The pieces a backup travels in between the panel and the host half (a channel message holds more; a piece keeps one small). */
