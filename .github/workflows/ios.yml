@@ -394,6 +394,9 @@ jobs:
               return 1
             fi
           }
+          python3 -I Scripts/mac-busy.py sample "$RUNNER_TEMP/busy.jsonl" &
+          BUSY=$!
+          trap 'kill "$BUSY" 2>/dev/null || true' EXIT
           rc=0
           if [ "${#moss_args[@]}" -gt 0 ]; then
             run_scheme MOSS "$RUNNER_TEMP/ui-quick-moss.log" "$RUNNER_TEMP/quick-moss.xcresult" "${moss_args[@]}" || rc=1
@@ -402,6 +405,12 @@ jobs:
             run_scheme MOSSCode "$RUNNER_TEMP/ui-quick-code.log" "$RUNNER_TEMP/quick-code.xcresult" "${code_args[@]}" || rc=1
           fi
           exit "$rc"
+      - name: What kept the Mac busy
+        if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
+        run: |
+          for app in moss code; do
+            [ -f "$RUNNER_TEMP/ui-quick-$app.log" ] && python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui-quick-$app.log" || true
+          done
       - name: Selected UI tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
         run: |
