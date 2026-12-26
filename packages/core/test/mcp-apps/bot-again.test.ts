@@ -42,6 +42,13 @@ describe("a bot's page after MOSS started again", () => {
     expect(await drawn(service(), "toolu_1")).toMatchObject(result);
   });
 
+  test("is said to be its connector's by the name the person knows, or by its server's where there is none", async () => {
+    const named = new McpAppsService({ version: "0", deliver: async () => {}, name: (id) => (id === "acme" ? "Acme\nCharts" : undefined) });
+    named.bind(BOT, "toolu_1", site({ input: {}, result: { content: [] } }));
+    named.bind(BOT, "toolu_2", { ...site({ input: {}, result: { content: [] } }), pluginId: "other" });
+    expect([await named.sent(BOT, "toolu_1"), await named.sent(BOT, "toolu_2"), (await named.open(BOT, "toolu_1")).from]).toEqual(["Acme Charts", "acme-charts", "Acme Charts"]);
+  });
+
   test("with nothing kept it is drawn from the log, by the call's input and its result's text", async () => {
     const work = Array.from({ length: 1_200 }, (_, i) => event(i + 2, { type: "thinking_block", id: `t${i}` }));
     const log = [event(0, { type: "tool_call", callId: "toolu_2", name: "mcp__acme-charts__plot", argsJson: "{\"week\":3}" }), event(1, { type: "tool_result", callId: "toolu_2", output: "9 points", isError: false, app: { resourceUri: URI } }), ...work];

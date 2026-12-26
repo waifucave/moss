@@ -47,6 +47,8 @@ export interface AppSite {
 
 export interface McpAppsDeps {
   version: string;
+  /** A connector's name as the person knows it (its plugin's); undefined: the server's own is said. */
+  name?(pluginId: string): string | undefined;
   /** `ui/message`: the page's words, delivered to the session as its plugin's message (`from: "plugin"`, with the call that
    *  drew the page), which is never the user's. */
   deliver(sessionId: string, message: { pluginId: string; callId: string; text: string }): Promise<void>;
@@ -117,7 +119,13 @@ export class McpAppsService {
   async sent(sessionId: string, callId: string): Promise<string | undefined> {
     const b = await this.#binding(sessionId, callId).catch(() => undefined);
     if (b !== undefined) await this.#keep(sessionId, callId, b);
-    return b?.site.server;
+    return b === undefined ? undefined : this.#from(b.site);
+  }
+
+  /** Whose page it is, in words: plain, on one line, no longer than its field. */
+  #from(site: AppSite): string {
+    const name = (this.deps.name?.(site.pluginId) ?? "").replace(/[\p{C}\p{Z}\s]+/gu, " ").trim();
+    return (name === "" ? site.server : name).slice(0, 255);
   }
 
   /** What can't be kept of it (a private chat, a secret in it, too much) is said to the page and to nobody else. */
@@ -206,7 +214,7 @@ export class McpAppsService {
     const kept = await this.#keep(sessionId, callId, b);
     b.bridge ??= new AppBridge(this.#hostFor(sessionId, callId, b, tool, kept));
     b.opens++;
-    return { from: site.server.slice(0, 255), csp: uiCspHeader(page.csp), html: page.html, ...(page.prefersBorder !== undefined ? { prefersBorder: page.prefersBorder } : {}), ...(page.modes === undefined ? {} : { modes: page.modes }), maxHeight: MCP_APP_HEIGHT_MAX };
+    return { from: this.#from(site), csp: uiCspHeader(page.csp), html: page.html, ...(page.prefersBorder !== undefined ? { prefersBorder: page.prefersBorder } : {}), ...(page.modes === undefined ? {} : { modes: page.modes }), maxHeight: MCP_APP_HEIGHT_MAX };
   }
 
   /** `mcpApp.request`: one message from the page's frame. */

@@ -29,6 +29,9 @@ export async function mossPageRow(s: PageUnit, o: { turn(text: string, reply: st
       const f = document.querySelector(".mcp-page__frame"), row = f && f.closest("[data-message]");
       return f ? { from: document.querySelector(".mcp-page__from").textContent, under: row.textContent.includes("Here is the page."), height: f.clientHeight } : null;
     })()`, 30_000);
+    // Its connector's name as the Plugins page has it, never the key its server goes by.
+    const known = (await c.request<{ plugin?: { name?: string | { en: string } } }>("plugin.get", { id: installed.id })).plugin?.name, name = typeof known === "string" ? known : known?.en;
+    if (name === undefined || drawn.from !== name) x.fail(`the page is said to be from "${drawn.from}", and its connector is called "${name}"`);
     if (!drawn.under) x.fail("the page isn't in the message it was sent with");
     const doc = await x.until("the page's own document", 30_000, async () => (await w.cdp.documents()).find((d) => d.url.startsWith("moss-page://")), 300);
     const says = () => w.cdp.evaluate(doc.session, "document.getElementById('t').textContent") as Promise<string>;

@@ -35,15 +35,26 @@ class ConnectorPageTest {
     @Test fun codeLight() = use(code = true, dark = false)
     @Test fun codeDark() = use(code = true, dark = true)
 
-    /** Where the screen says [text], the page's own words included. */
-    private fun at(text: String): Rect? {
-        fun find(n: AccessibilityNodeInfo?): Rect? {
+    /** What on the screen says [text], the page's own words included. */
+    private fun node(text: String): AccessibilityNodeInfo? {
+        fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (n == null) return null
-            if ((n.text?.toString() == text || n.contentDescription?.toString() == text) && n.isVisibleToUser) return Rect().also(n::getBoundsInScreen)
+            if ((n.text?.toString() == text || n.contentDescription?.toString() == text) && n.isVisibleToUser) return n
             for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }
             return null
         }
         return find(ui.rootInActiveWindow)
+    }
+    private fun at(text: String): Rect? = node(text)?.let { n -> Rect().also(n::getBoundsInScreen) }
+    /** A keyboard's way to it: Tab until it has the focus. (After a touch the first Tab begins at the screen's start, as Android has it.) */
+    private fun tabTo(text: String) {
+        repeat(40) {
+            key(KeyEvent.KEYCODE_TAB)
+            compose.waitForIdle()
+            SystemClock.sleep(150)
+            if (node(text)?.isFocused == true) return
+        }
+        throw AssertionError("40 presses of Tab never came to $text")
     }
     private fun says(text: String): Rect {
         var found: Rect? = null
@@ -93,7 +104,7 @@ class ConnectorPageTest {
         touch(says("Next week"))
         says("Walks, week 2")
         // By touch in the light, by keys in the dark: what the page tells the bot goes only after the person did it.
-        if (dark) { key(KeyEvent.KEYCODE_TAB); key(KeyEvent.KEYCODE_ENTER) } else touch(says("Tell the bot"))
+        if (dark) { tabTo("Tell the bot"); key(KeyEvent.KEYCODE_ENTER) } else touch(says("Tell the bot"))
         says("Told")
         shot("$name-used")
     }

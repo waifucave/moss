@@ -2963,8 +2963,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // MCP Apps (spec §5.5, `mcp-apps/`): the pages of tool results and the bridge their frames talk through. A page's
   // `ui/message` reaches its session as outside content, through the same door another session's message does.
   const botPagesAgain = new Map<string, (callId: string, call: PageCall) => Promise<AppSite | undefined>>();
+  let connectorName = (_pluginId: string): string | undefined => undefined;
   const mcpApps = new McpAppsService({
-    version: CORE_VERSION,
+    version: CORE_VERSION, name: (id) => connectorName(id),
     deliver: async (sid, m) => {
       const host = daemonParts?.bots?.host;
       if (host === undefined) throw new Error("the sessions aren't running yet");
@@ -5613,6 +5614,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       log: (line) => console.error(`[plugins] ${line}`),
     });
     wrapperOpen = (id) => wrapperOpensNetwork(opened.registry, id);
+    connectorName = (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : n?.en; };
     workshopFolders = () => [
       ...opened.registry.list().filter((r) => r.provenance.by === "bot" && r.provenance.bot !== undefined).map((r) => r.folder),
       // The folders bots dropped that the registry hasn't recorded yet.
