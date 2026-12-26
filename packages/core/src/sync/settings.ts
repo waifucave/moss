@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import type { PluginSettings, PluginSettingsBackend } from "../plugin-host/api/settings";
 import type { SyncedStores } from "../plugin-host/api/storage";
-import { loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../settings";
+import { loadSettings, storedSettings, writeStoredSettings, type Settings, SYNCED_SETTINGS_KEYS } from "../settings";
 import type { NoticeInput } from "../engine-notices/store";
 import { computerNameIn, ConflictNotifier } from "./conflict-notices";
 import { RecordStream, type RecordFrom, type RecordSource, type RecordStreamOptions } from "./record-stream";
@@ -77,18 +77,23 @@ export type SettingsSource = PartSource<unknown>;
 
 /** One record per synced key: the id is the dotted path, the value what sits there. */
 export function settingsSource(d: SettingsSourceDeps): SettingsSource {
-  const load = d.load ?? ((p: string) => loadSettings(p));
-  const save = d.save ?? saveSettings;
+  // Keep the exact document behind the validated view. Reading the view alone would
+  // strip a newer field and make our next scan sign that loss as a local edit.
+  const load = d.load ?? ((p: string) => {
+    let document: Record<string, unknown> | undefined;
+    const view = loadSettings(p, { document: (raw) => { document = raw; } });
+    return document ?? view;
+  });
   const log = d.log ?? (() => {});
-  let lastGood: Settings | undefined;
+  let lastGood: Record<string, unknown> | undefined;
   // A torn or unreadable file keeps answering with its last good read, so a bad moment never reads as "everything deleted".
-  const current = (): Settings => {
+  const current = (writing = false): Record<string, unknown> => {
     try {
       lastGood = load(d.settingsPath);
     } catch (err) {
       // Never read yet: the stream must not take "nothing" for "everything removed", so this throws (list/read throw while
       // the items can't be read). Once read, a torn file keeps answering with the last good read.
-      if (lastGood === undefined) throw err;
+      if (writing || lastGood === undefined) throw err;
     }
     return lastGood;
   };
@@ -102,17 +107,19 @@ export function settingsSource(d: SettingsSourceDeps): SettingsSource {
         log(`settings sync: ${from} sent ${JSON.stringify(id.slice(0, 64))}, which doesn't sync; ignored`);
         return;
       }
-      const cur = current();
-      const next = structuredClone(cur) as unknown as Record<string, unknown>;
+      const cur = current(true);
+      const next = structuredClone(cur);
       setPath(next, id, value === undefined ? undefined : structuredClone(value));
-      const parsed = Settings.safeParse(next);
+      const parsed = storedSettings({ ...next, schemaVersion: 3 });
       if (!parsed.success) {
         log(`settings sync: ${id} from ${from} isn't a valid setting here; not applied`);
         return;
       }
-      if (canonicalJson(getPath(cur, id)) === canonicalJson(value)) return;
-      save(d.settingsPath, next as unknown as Settings);
-      lastGood = next as unknown as Settings;
+      const was = getPath(cur, id);
+      if ((was === undefined) === (value === undefined) && canonicalJson(was) === canonicalJson(value)) return;
+      if (d.save) d.save(d.settingsPath, parsed.data);
+      else writeStoredSettings(d.settingsPath, next);
+      lastGood = next;
     },
   };
 }

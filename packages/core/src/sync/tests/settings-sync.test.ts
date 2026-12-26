@@ -2,7 +2,7 @@
 // network: computers with their own settings.json, plugin settings and plugin stores. Throwaway folders, dummy values only.
 import { SYNCED_STORE_LIMIT_BYTES, type Manifest } from "@waifucave/moss-plugin-sdk";
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync as makeTemp, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync as makeTemp, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
@@ -208,6 +208,23 @@ describe("settings.json", () => {
     a.edit((s) => ({ ...s, titles: { enabled: false } }));
     await waitFor(() => loadSettings(b.path).titles?.enabled === false);
     for (const c of [a, b]) expect(c.sync.stream.meta("s:titles.enabled")).toMatchObject({ by: a.d.id, deleted: false });
+  });
+
+  test("a signed setting keeps its new fields and choices across an older environment's edit and scan", async () => {
+    const { a, b } = await pair2();
+    const provider = { model: "openai/gpt-x", reasoningEffort: "later", extra: { style: "new" } };
+    const read = (p: string) => JSON.parse(readFileSync(p, "utf8"));
+    writeFileSync(a.path, JSON.stringify({ schemaVersion: 3, provider, worktree: { baseRef: "later" }, next: true }));
+    a.fire();
+    await waitFor(() => read(b.path).worktree?.baseRef === "later" && read(b.path).provider?.extra?.style === "new");
+    expect(loadSettings(b.path).provider).toEqual({ model: provider.model });
+    expect(read(b.path)).not.toHaveProperty("next");
+    b.edit((s) => ({ ...s, provider: { ...s.provider!, model: "openai/gpt-y" } }) as Settings);
+    await waitFor(() => read(a.path).provider?.model === "openai/gpt-y");
+    await b.sync.stream.scan();
+    expect(read(a.path).provider).toEqual({ ...provider, model: "openai/gpt-y" });
+    expect(b.sync.stream.meta("s:worktree.baseRef")?.by).toBe(a.d.id);
+    expect(read(a.path).next).toBe(true);
   });
 
   test("a removed key goes away on the other environment; a value that isn't valid here is refused", async () => {
