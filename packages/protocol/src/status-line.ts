@@ -40,7 +40,7 @@ export const STATUS_WORDS = {
 
 /** MOSS's own tools (and the agent SDK's built-in ones) in plain words, by the last name segment. */
 const OWN: Readonly<Record<string, string>> = {
-  listagents: "Checking the agents", listsessions: "Checking the agents", sendmessage: "Sending a message", taskstop: "Stopping an agent",
+  listagents: "Checking the agents", listsessions: "Checking the agents", sendmessage: "Sending a message", taskstop: "Stopping an agent", fork: "Handing on a task",
   listenvironments: "Checking the environments", attachenvironment: "Connecting to an environment", detachenvironment: "Leaving an environment",
   transferfiles: "Copying files between environments", runtool: "Working on another environment",
   glob: "Looking for files", ls: "Looking for files", listdir: "Looking for files", grep: "Searching files",

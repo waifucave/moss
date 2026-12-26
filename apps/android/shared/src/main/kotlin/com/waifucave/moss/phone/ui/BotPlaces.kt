@@ -238,11 +238,11 @@ internal val LIVE = Color(0xFF34C759)
 internal class AgentsOf(val bot: Bot, val agents: List<SessionRow>)
 /** What runs or waits for the person stands first, then the newest; and the bot whose agent moved last. */
 internal fun agentsByBot(bots: List<Bot>, sessions: List<SessionRow>): List<AgentsOf> {
-    val by = sessions.filter { it.bot != null && it.kind == "coding" && it.archived != true }.sortedWith(compareByDescending<SessionRow> { it.stillGoing }.thenByDescending { it.updatedAt }).groupBy { it.bot }
+    val by = sessions.filter { it.isBotsWork && it.archived != true }.sortedWith(compareByDescending<SessionRow> { it.stillGoing }.thenByDescending { it.updatedAt }).groupBy { it.bot }
     return bots.mapNotNull { bot -> by[bot.id]?.let { AgentsOf(bot, it) } }.sortedByDescending { g -> g.agents.maxOf { it.updatedAt } }
 }
 /** It runs, waits on something, or waits for the person. */
-internal val SessionRow.stillGoing: Boolean get() = badge == SessionBadge.running || badge == SessionBadge.waiting || badge == SessionBadge.needsYou
+internal val SessionRow.stillGoing: Boolean get() = badge == SessionBadge.running || badge == SessionBadge.waiting || badge == SessionBadge.needsYou || isTask
 /** So many of a bot's agents stand there at once, and all that still do something. */
 internal const val AGENTS_FIRST = 3
 internal fun shownAgents(all: List<SessionRow>, whole: Boolean): List<SessionRow> =
@@ -307,12 +307,12 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
 private fun AgentLine(row: SessionRow, places: Boolean, open: () -> Unit) {
     val c = MossTheme.colors
     val look = AgentLook.of(row.backend)
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag("agent-" + row.id), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { AgentMark(row.backend, 24.dp) }
+    Row(Modifier.fillMaxWidth().clickable(enabled = !row.isTask, role = Role.Button, onClick = open).heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag("agent-" + row.id), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { if (row.isTask) Icon(MossIcon.Agent.vector, null, Modifier.size(20.dp), tint = c.quiet) else AgentMark(row.backend, 24.dp) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             FadingText(row.title ?: look.name, MossType.chat, c.text, maxLines = 2)
-            FadingText(listOfNotNull(look.name, row.computer.takeIf { places }).joinToString(" · "), MossType.footnote, c.quiet)
+            FadingText(listOfNotNull(if (row.isTask) "A copy of it" else look.name, row.computer.takeIf { places }).joinToString(" · "), MossType.footnote, c.quiet)
         }
         row.word?.let { word ->
             Spacer(Modifier.width(10.dp))

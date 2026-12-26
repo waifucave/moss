@@ -34,7 +34,8 @@ internal val LocalLinkedSessions = staticCompositionLocalOf<SessionsListModel?> 
 
 /** What a coding session is doing, in the lists' own words, and "Done" when it has finished; nothing where there is nothing to say. */
 internal val SessionRow.word: String?
-    get() = badge.text.ifEmpty { if (badge == SessionBadge.none && status == SessionStatus.idle) "Done" else "" }.ifEmpty { null }
+    // Between two of its turns a task waits for something it started.
+    get() = if (isTask && status == SessionStatus.stopped) "Ended" else if (isTask && status == SessionStatus.idle && badge == SessionBadge.none) "Waiting" else badge.text.ifEmpty { if (badge == SessionBadge.none && status == SessionStatus.idle) "Done" else "" }.ifEmpty { null }
 
 /** The quiet words of a block that stands on the bubble's ground. */
 internal const val SESSION_LINE = .68f
@@ -84,7 +85,8 @@ private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    val row = known?.sessions?.firstOrNull { it.id == item.session && it.kind == "coding" }
+    val row = known?.sessions?.firstOrNull { it.id == item.session && (it.kind == "coding" || it.isBots || it.isTask) }
+    val task = row?.isTask == true
     val missing = known != null && known.loaded && row == null
     val line = when {
         missing -> if (known?.loadFailed == true) "Can’t be reached." else "Can’t be found."
@@ -98,14 +100,15 @@ private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
     val name = if (large) MossType.body else MossType.chat
     val word = row?.word.takeIf { !failed }
     Row(Modifier.fillMaxWidth().testTag("session-block").clip(BUBBLE_SHAPE).background(c.cardGround).bubbleRim()
-        .clickable(enabled = !opening, role = Role.Button) {
+        .clickable(enabled = !opening && !task, role = Role.Button) {
             opening = true
             scope.launch {
                 try { failed = !open(item.session.orEmpty()); if (failed) known?.load() } finally { opening = false }
             }
         }
         .heightIn(min = 60.dp).padding(horizontal = BubbleSize.horizontal, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (row != null) AgentMark(row.backend, 26.dp)
+        if (task) Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { Icon(MossIcon.Agent.vector, null, Modifier.size(22.dp), tint = quiet) }
+        else if (row != null) AgentMark(row.backend, 26.dp)
         else Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { if (missing) Icon(MossIcon.Terminal.vector, null, Modifier.size(22.dp), tint = quiet) }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             FadingText(row?.title ?: item.title, name.copy(fontWeight = FontWeight.Medium), if (missing) quiet else c.text,
@@ -117,6 +120,6 @@ private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
                 if (word != null) Text((if (row!!.computer.isEmpty()) "" else " · ") + word, style = MossType.footnote, color = quiet, maxLines = 1, softWrap = false)
             }
         }
-        if (!missing) Icon(MossIcon.Open.vector, null, Modifier.size(18.dp), tint = quiet)
+        if (!missing && !task) Icon(MossIcon.Open.vector, null, Modifier.size(18.dp), tint = quiet)
     }
 }

@@ -18,7 +18,7 @@ import {
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
-import { sessionMotion, type AtWork, type ScreenUse } from "@waifucave/moss-protocol";
+import { isForkedTask, sessionMotion, type AtWork, type ScreenUse } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { cardQuestion, sealedEscape } from "./sealed-pages";
 import { talkCommandOf, type TalkCommand } from "./voice";
@@ -2110,14 +2110,16 @@ export class MossEngine {
   private agentLooks: { client: EngineClient; looks: Promise<Map<string, CodingSessionNow["agent"]>> } | undefined;
   /** Those of these coding sessions the engine lists, as they are now (`session.list`); undefined when it doesn't answer. */
   codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => ids.includes(s.id)); }
-  /** The coding agents a bot started (every bot, without one) that are still kept, the one that moved last first; undefined when the engine doesn't answer. */
-  botAgents(bot?: string): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => (bot === undefined ? s.bot !== undefined : s.bot === bot)); }
+  /** The coding agents a bot started (every bot, without one) that are still kept, and the tasks a copy of it is at now, the one that moved last first; undefined when
+   *  the engine doesn't answer. */
+  botAgents(bot?: string): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => (bot === undefined ? s.bot !== undefined : s.bot === bot) && (!isForkedTask(s) || (s.status !== "stopped" && s.status !== "failed"))); }
   private async sessionsNow(wanted: (s: SessionView) => boolean): Promise<CodingSessionNow[] | undefined> {
     const client = this.client;
     if (client === undefined) return undefined;
     try {
-      const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding"] }, 10_000);
-      const found = sessions.filter(wanted).sort((a, b) => b.updatedAt - a.updatedAt);
+      const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["agent", "coding", "side-thread"] }, 10_000);
+      // (A bot's own agents, the person's sessions, and what a bot gave to a copy of itself; its routines' runs have a place of their own.)
+      const found = sessions.filter((s) => (s.kind !== "side-thread" || isForkedTask(s)) && wanted(s)).sort((a, b) => b.updatedAt - a.updatedAt);
       if (found.length > 0 && this.agentLooks?.client !== client) {
         const looks = client.request<{ backends: AgentBackendView[] }>("agent.backends", {}, 15_000).then(({ backends }) => new Map(backends.map((b) => [b.id, {
           id: b.id, name: textOf(b.name), ...(b.icon !== undefined ? { icon: b.icon } : {}), ...(b.iconDark !== undefined ? { iconDark: b.iconDark } : {}),
@@ -2128,6 +2130,11 @@ export class MossEngine {
       }
       const looks = await this.agentLooks?.looks.catch(() => undefined);
       return found.map((s) => {
+        if (isForkedTask(s)) {
+          // (Between two of its turns it waits for something it started.)
+          const state = s.status === "stopped" ? "Ended" : s.status === "idle" ? "Waiting" : sessionWord(s);
+          return { id: s.id, computer: s.computer, task: true as const, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}) };
+        }
         const state = sessionWord(s), agent = s.backend === undefined ? undefined : looks?.get(s.backend) ?? { id: s.backend, name: s.backend };
         return { id: s.id, computer: s.computer, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
       });

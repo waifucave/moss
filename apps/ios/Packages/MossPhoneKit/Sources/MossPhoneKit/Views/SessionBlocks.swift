@@ -24,7 +24,12 @@ struct KeepsSessions: ViewModifier {
 
 extension SessionRow {
     /// What the session is doing, in the lists' own words, and "Done" when it has finished; nothing where there is nothing to say.
-    var word: String? { badge == .none ? (status == .idle ? "Done" : nil) : badge.rawValue }
+    var word: String? {
+        // Between two of its turns a task waits for something it started.
+        if isTask, status == .stopped { return "Ended" }
+        if isTask, status == .idle, badge == .none { return "Waiting" }
+        return badge == .none ? (status == .idle ? "Done" : nil) : badge.rawValue
+    }
 }
 
 /// The coding sessions a bot points to: each a block of its own, one under the other as bubbles are, all of one width and one height.
@@ -102,7 +107,7 @@ struct SessionBlock: View {
     }
 
     var body: some View {
-        let row = known?.sessions.first { $0.id == session.id && $0.kind == "coding" }
+        let row = known?.sessions.first { $0.id == session.id && ($0.kind == "coding" || $0.isBots || $0.isTask) }
         let missing = known?.loaded == true && row == nil
         let line = Self.line(row, known: known, failed: failed), name = row?.title ?? session.title
         Button {
@@ -117,7 +122,7 @@ struct SessionBlock: View {
                 if size.isAccessibilitySize {
                     // The marks grow with the words: they stand above them, so a name has the whole width.
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack { mark(row, missing); Spacer(); if !missing { opens } }.frame(height: marksHigh)
+                        HStack { mark(row, missing); Spacer(); if !missing, row?.isTask != true { opens } }.frame(height: marksHigh)
                         Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(missing ? Theme.subtle : Color.primary).lineLimit(2, reservesSpace: true)
                         Text(verbatim: line ?? " ").font(.footnote).foregroundStyle(Theme.subtle).lineLimit(2, reservesSpace: true)
                     }
@@ -137,7 +142,7 @@ struct SessionBlock: View {
                             .font(.footnote).foregroundStyle(Theme.subtle)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        if !missing { opens }
+                        if !missing, row?.isTask != true { opens }
                     }
                 }
             }
@@ -146,16 +151,17 @@ struct SessionBlock: View {
             .frame(minHeight: 60)
         }
         .buttonStyle(SessionBlockStyle())
-        .disabled(opening || open == nil)
+        .disabled(opening || open == nil || row?.isTask == true)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([name, row.map { AgentLook.of($0.backend).name }, line].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([name, row.flatMap { $0.isTask ? nil : AgentLook.of($0.backend).name }, line].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(missing ? "" : "Opens the session")
+        .accessibilityHint(missing || row?.isTask == true ? "" : "Opens the session")
         .accessibilityIdentifier("session-block")
     }
 
     @ViewBuilder private func mark(_ row: SessionRow?, _ missing: Bool) -> some View {
-        if let row { AgentMarkView(backend: row.backend, size: 26) }
+        if row?.isTask == true { MossGlyph(.agent, size: 22).foregroundStyle(Theme.subtle).frame(minWidth: 26) }
+        else if let row { AgentMarkView(backend: row.backend, size: 26) }
         else { MossGlyph(.terminal, size: 22).foregroundStyle(Theme.subtle).opacity(missing ? 1 : 0).frame(minWidth: 26) }
     }
     private var opens: some View { MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle) }

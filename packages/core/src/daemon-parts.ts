@@ -28,7 +28,7 @@ import { PutAway } from "./deletion/put-away";
 import { refusedSessionRecords, tombstoneProblem } from "./deletion/tombstones";
 import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
 import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import { LEVELS, SESSIONS_METHODS, type AgentDefView, type Caller, type Level, type SessionTask, type TabInputEvent, type TabView, PHONE_FILES_FEATURE } from "@waifucave/moss-protocol";
+import { isForkedTask, LEVELS, SESSIONS_METHODS, type AgentDefView, type Caller, type Level, type SessionTask, type TabInputEvent, type TabView, PHONE_FILES_FEATURE } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
@@ -854,7 +854,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           const held = personHeldFolders(os, realOrSelf(input.userHome));
           return heldFolderOfAny(paths, { os, pathFolders: held.pathFolders.map((f) => realOrSelf(f)), toolHomes: held.toolHomes.map((f) => realOrSelf(f)) });
         },
-        routineRun: (session) => codingRoutineRun(side?.host.get(session)),
+        // A card of a bot's task waits as one of its agents' does: the bot goes on meanwhile.
+        routineRun: (session) => { const v = side?.host.get(session); return codingRoutineRun(v) || (v !== undefined && isForkedTask(v)); },
+        taskOf: (session) => { const v = side?.host.get(session); return v !== undefined && isForkedTask(v) ? v.title : undefined; },
         reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`), () => personReads().held.map((r) => r.rule), (req) => (req.session === undefined ? undefined : askedOf(req.session))),
         log: (line) => log(`[approvals] ${line}`),
       });

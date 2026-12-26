@@ -80,6 +80,8 @@ export interface HarnessPromptInput {
   folders?: FolderRequests;
   /** What the bot writes is its own, and it messages the person with a tool (`bots/messages/`). */
   ownThread?: true;
+  /** It has `Fork`. */
+  forks?: true;
   /** It starts things by itself: the bot's own switch, on unless the person turned it off. */
   ahead?: true;
 }
@@ -251,7 +253,10 @@ export const OPEN_LINE = "- You work here as the user does: your shell commands 
 /** Said where the bot talks by its tools and "Starts things by itself" is on for it: it looks after things by itself (the owner, 2026-12-26). When, how many and how they are kept is `Routine`'s own to say. */
 export const AHEAD_LINE = "- Look ahead by yourself. When something recurs or is worth another look later (a price, a delivery, a date, something the user said they would do), make a routine for it with Routine without being asked, and say so in half a sentence. Remove it once nobody needs it.";
 
-const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahead = false): string => [
+/** Said where the bot can give a task to a copy of itself (`bots/fork-tool.ts`): when it is right, and when not (the owner, 2026-12-26). */
+export const FORK_LINE = "- A large one-time piece of work whose steps this conversation doesn't need (research, going through many files or pages, a long comparison) goes to a copy of yourself with Fork: it knows what was said here, and only its report comes back. Do a quick look yourself, and what needs the user's answer on the way; coding work goes to an agent.";
+
+const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahead = false, forks = false): string => [
   "<harness>",
   "How you work:",
   "- Your tools are listed with their descriptions. Some tools, skills and agent definitions aren't loaded yet: find them with Glossary (query) and load them with Glossary (load) before you use them.",
@@ -260,6 +265,7 @@ const howYouWork = (folders: FolderRequests, proposes = false, open = false, ahe
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
   "- When a choice is the user's to make, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with what doesn't depend on the answer, or end your turn; the answer arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
   "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session, and TaskStop stops a background agent.",
+  ...(forks ? [FORK_LINE] : []),
   ...(open ? [OPEN_LINE] : [
   "- Your shell commands run in a sandbox that limits the folders they write to and reaches no network; try each command normally first. " + FOLDER_REQUESTS[folders] + " To read the web, use WebFetch or WebSearch instead of the shell.",
   "- Only when a command truly needs the network or a place the sandbox blocks (a `git push`, a package install, a commit in a project folder), run it again with the outside-the-sandbox option (`dangerouslyDisableSandbox: true`): the user is asked on a card each time, and it never runs without one.",
@@ -283,7 +289,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
   const instructions = defuseTags(i.bot.instructions.trim());
   return [
     whoBlock(i),
-    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true, i.ahead === true),
+    howYouWork(i.folders ?? "tool", i.proposes === true, i.open === true, i.ahead === true, i.forks === true),
     SAFETY,
     ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock(false, i.open === true)] : []),
     "<bot-instructions>",

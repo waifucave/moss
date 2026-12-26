@@ -564,6 +564,8 @@ export interface CodingSessionNow {
   state?: string;
   /** The bot that started it. */
   bot?: string;
+  /** No coding agent's: a task its bot gave to a copy of itself. There is nothing to open. */
+  task?: true;
   /** The coding agent it runs on, as its mark is drawn. */
   agent?: AgentMarkProps["backend"];
 }
