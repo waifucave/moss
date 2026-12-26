@@ -21,7 +21,7 @@ struct SideChatsSheet: View {
                     Button { chat = nil } label: { MossGlyph(.chevronLeft, size: 22).frame(width: 44, height: 44).contentShape(.rect) }
                         .buttonStyle(.plain).accessibilityLabel("All side chats").accessibilityIdentifier("side-chats-back")
                 }
-                Text(shown?.sideTitle ?? (chats.isEmpty && ask != nil ? phoneText("Side chat") : SideAsk.menu)).font(.headline).fadesWhenLong(wrapLines: 1)
+                Text(shown?.sideTitle ?? (chats.isEmpty && ask != nil ? phoneText("Side chat") : phoneText(SideAsk.menu))).font(.headline).fadesWhenLong(wrapLines: 1)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("side-chats-title")
                 Spacer(minLength: 8)
                 Button("Done") { dismiss() }.frame(minHeight: 44)
@@ -138,7 +138,7 @@ struct SideChatWaits: View {
             }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-            .accessibilityLabel(chat.sideTitle + ", side chat").accessibilityValue("Needs you")
+            .accessibilityLabel(chat.sideTitle + phoneText(", side chat")).accessibilityValue("Needs you")
             .accessibilityIdentifier("side-chat-waits")
         }
     }

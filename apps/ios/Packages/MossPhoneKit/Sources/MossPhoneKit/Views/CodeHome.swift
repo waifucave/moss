@@ -32,7 +32,7 @@ struct CodeHome: View {
     var body: some View {
         Group {
             if !browsing && (model.loading || model.loadFailed) {
-                DaybreakConnecting(loading: "Opening Home", failed: model.loadFailed, retry: { await model.load() })
+                DaybreakConnecting(loading: phoneText("Opening Home"), failed: model.loadFailed, retry: { await model.load() })
             } else if browsing {
                 composer
             } else {
@@ -40,7 +40,7 @@ struct CodeHome: View {
                     ScrollView {
                         VStack(spacing: 10) {
                             SessionShard(working: focused && !model.firstMessage.isEmpty, size: BotTopBar.faceSize)
-                            Text(model.chat ? Self.greeting(hour ?? Calendar.current.component(.hour, from: .now)) : "What shall we work on?").font(.headline).foregroundStyle(Theme.subtle)
+                            Text(model.chat ? Self.greeting(hour ?? Calendar.current.component(.hour, from: .now)) : phoneText("What shall we work on?")).font(.headline).foregroundStyle(Theme.subtle)
                         }
                         .frame(maxWidth: .infinity)
                         .containerRelativeFrame(.vertical)
@@ -115,7 +115,7 @@ struct CodeHome: View {
                         MossGlyph(.plus, size: 23).frame(width: 44, height: 44).contentShape(.rect)
                     }.accessibilityLabel("Choose a folder")
                 }
-                let hint = DictationButton.hint(dictation, else: model.chat ? "Ask or tell me anything" : compact ? "Work on " + (model.environment ?? host.name) : "Message")
+                let hint = DictationButton.hint(dictation, else: model.chat ? phoneText("Ask or tell me anything") : compact ? phoneText("Work on {0}", model.environment ?? host.name) : phoneText("Message"))
                 TextField(hint, text: $model.firstMessage, prompt: Text(hint).foregroundStyle(Theme.subtle), axis: .vertical)
                     .focused($focused)
                     .lineLimit(1...(roomy ? 5 : 1))
@@ -178,8 +178,8 @@ struct CodeHome: View {
 
     /// A chat's greeting, by the hour (the desktop's words).
     static func greeting(_ hour: Int) -> String {
-        if hour < 5 || hour >= 23 { return "Still awake?" }
-        return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+        if hour < 5 || hour >= 23 { return phoneText("Still awake?") }
+        return hour < 12 ? phoneText("Good morning") : hour < 18 ? phoneText("Good afternoon") : phoneText("Good evening")
     }
 
     private var environmentMenu: some View {
@@ -191,7 +191,7 @@ struct CodeHome: View {
     private var choices: some View {
         HStack(spacing: 6) {
             if model.chat {
-                Button { focused = false; folderPicker = true } label: { chip("Chat", .chat) }
+                Button { focused = false; folderPicker = true } label: { chip(phoneText("Chat"), .chat) }
                     .accessibilityLabel("Chat").accessibilityHint("Choose a folder instead").accessibilityIdentifier("start-in")
                 if !model.modelChoices.isEmpty {
                     Menu {
@@ -206,11 +206,11 @@ struct CodeHome: View {
                 Spacer(minLength: 0)
             } else {
                 Button { focused = false; folderPicker = true } label: {
-                    chip(model.folder.split(separator: "/").last.map(String.init) ?? "Folder", .folder)
+                    chip(model.folder.split(separator: "/").last.map(String.init) ?? phoneText("Folder"), .folder)
                 }.accessibilityLabel("Folder, " + model.folder)
                 Menu {
                     ForEach(model.backends) { item in Button(item.name) { model.backend = item.id } }
-                } label: { chip(model.backends.first { $0.id == model.backend }?.name ?? "Agent", .chip) }
+                } label: { chip(model.backends.first { $0.id == model.backend }?.name ?? phoneText("Agent"), .chip) }
                 environmentMenu
             }
                 Menu {
@@ -224,7 +224,7 @@ struct CodeHome: View {
                     MossGlyph(model.permission?.symbol ?? .shieldPlain)
                         .frame(width: 40, height: 36).background(Color.primary.opacity(0.08), in: Capsule())
                 }
-                .accessibilityLabel(model.permission?.title(chat: model.chat) ?? "Permission mode")
+                .accessibilityLabel(model.permission?.title(chat: model.chat) ?? phoneText("Permission mode"))
             }
         .padding(.horizontal, ComposerMetrics.side)
         .buttonStyle(.plain)
@@ -265,7 +265,7 @@ struct CodeHome: View {
                 }.padding(22)
             }
             .onChange(of: model.typedFolder) { _, path in if !path.isEmpty { model.begin(chat: false) } }
-            .navigationTitle(model.canChat ? "Chat or folder" : "Folder").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(model.canChat ? phoneText("Chat or folder") : phoneText("Folder")).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { folderPicker = false } }
         }
         .presentationDetents([.medium, .large])

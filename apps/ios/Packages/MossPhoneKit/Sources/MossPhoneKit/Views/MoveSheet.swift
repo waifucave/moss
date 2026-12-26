@@ -121,7 +121,7 @@ struct MoveSheet: View {
         if !list.isEmpty { Text("Goes along with the folder").font(.headline).accessibilityAddTraits(.isHeader) }
         ForEach(main) { thing($0) }
         if !rest.isEmpty {
-            fold(rest.count == 1 ? "1 more it only read or named" : phoneText("{0} more it only read or named", rest.count), $all)
+            fold(rest.count == 1 ? phoneText("1 more it only read or named") : phoneText("{0} more it only read or named", rest.count), $all)
             if all { ForEach(rest) { thing($0) } }
         }
     }

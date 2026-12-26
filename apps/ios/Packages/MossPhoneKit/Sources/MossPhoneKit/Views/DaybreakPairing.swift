@@ -48,7 +48,7 @@ struct DaybreakPairing: View {
                              detail: phoneText("Install either desktop app on your own environment. Then open Devices in Settings.")) {
                     Link("Desktop releases", destination: URL(string: "https://github.com/waifucave/moss/releases")!)
                         .buttonStyle(.bordered)
-                    DaybreakAction(title: "I have the code") { instructions = false }
+                    DaybreakAction(title: phoneText("I have the code")) { instructions = false }
                 }
             }
         }

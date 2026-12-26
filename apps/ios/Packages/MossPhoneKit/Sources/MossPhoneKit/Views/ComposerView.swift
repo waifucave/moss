@@ -168,7 +168,7 @@ struct ComposerView: View {
                     .accessibilityIdentifier("reply-preview")
             }
             if model.anew != nil {
-                QuoteStrip(text: "Edit message", edits: true) { model.leaveAnew() }
+                QuoteStrip(text: phoneText("Edit message"), edits: true) { model.leaveAnew() }
                     .padding(.horizontal, 16)
                     .accessibilityIdentifier("edit-preview")
             }
@@ -282,7 +282,7 @@ struct ComposerView: View {
         .background {
             if twoRow {
                 AboveKeyboard(isPresented: sliderOpen && offers.efforts.count > 1) {
-                    EffortOverlay(modelName: modelName ?? "Model", levels: offers.efforts, effort: offers.effort, note: model.changeNote, colour: ShardLibrary.shared.accent(for: design),
+                    EffortOverlay(modelName: modelName ?? phoneText("Model"), levels: offers.efforts, effort: offers.effort, note: model.changeNote, colour: ShardLibrary.shared.accent(for: design),
                                   composer: cardFrame, label: labelFrame,
                                   onCommit: { level in
                                       guard level != offers.effort else { return }
@@ -567,10 +567,10 @@ struct ComposerView: View {
         VStack(spacing: 0) {
             switch page {
             case .rows:
-                if offers.pictures, cameraAvailable { action("Camera", .camera) { close(); showCamera = true } }
-                if offers.pictures { action("Photos", .image) { close(); showPhotos = true } }
-                if offers.files { action("Files", .paperclip, value: offers.fileKeptDays.map { "Kept \($0) days" }) { close(); showFiles = true } }
-                if !offers.commands.isEmpty { action("Plugins", .plugin, chevron: true) { go(.plugins) } }
+                if offers.pictures, cameraAvailable { action(phoneText("Camera"), .camera) { close(); showCamera = true } }
+                if offers.pictures { action(phoneText("Photos"), .image) { close(); showPhotos = true } }
+                if offers.files { action(phoneText("Files"), .paperclip, value: offers.fileKeptDays.map { phoneText("Kept {0} days", $0) }) { close(); showFiles = true } }
+                if !offers.commands.isEmpty { action(phoneText("Plugins"), .plugin, chevron: true) { go(.plugins) } }
                 ForEach(offers.modes, id: \.self) { mode in
                     action(mode.name, .controls, selected: mode.selected) {
                         close()
@@ -578,7 +578,7 @@ struct ComposerView: View {
                     }
                 }
             case .plugins:
-                back("Plugins")
+                back(phoneText("Plugins"))
                 ForEach(offers.commands) { command in
                     action(command.title, .plugin) { Task { await model.run(command) }; close() }
                 }
@@ -598,7 +598,7 @@ struct ComposerView: View {
             }
             .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
         }
-        .accessibilityLabel("Back from \(title)")
+        .accessibilityLabel(phoneText("Back from {0}", title))
     }
 
     private func action(_ title: String, _ symbol: MossIcon, value: String? = nil, selected: Bool = false, chevron: Bool = false, _ run: @escaping () -> Void) -> some View {
@@ -615,7 +615,7 @@ struct ComposerView: View {
             .frame(maxWidth: .infinity, minHeight: offers.modes.isEmpty ? 68 : 52, alignment: .leading)
             .contentShape(.rect)
         }
-        .accessibilityValue(selected ? "Selected" : "")
+        .accessibilityValue(selected ? phoneText("Selected") : "")
     }
 
     // MARK: Trailing controls
@@ -688,8 +688,8 @@ struct ComposerView: View {
         let joins = model.box?.joins == true
         Group {
             if joins {
-                Menu { Button("Queue", moss: .clock) { send(queue: true) } } label: { sendGlyph } primaryAction: { send() }
-                    .accessibilityAction(named: "Queue") { send(queue: true) }
+                Menu { Button(phoneText("Queue"), moss: .clock) { send(queue: true) } } label: { sendGlyph } primaryAction: { send() }
+                    .accessibilityAction(named: phoneText("Queue")) { send(queue: true) }
             } else {
                 Button(action: { send() }) { sendGlyph }
             }
@@ -697,7 +697,7 @@ struct ComposerView: View {
         .buttonStyle(.plain)
         .hoverEffect(.lift)
         .disabled(!canSend).opacity(canSend ? 1 : 0.5)
-        .accessibilityLabel(joins ? "Send" : "Queue")
+        .accessibilityLabel(joins ? phoneText("Send") : phoneText("Queue"))
         .accessibilityIdentifier("send-while-working")
     }
 
@@ -790,10 +790,10 @@ struct ComposerView: View {
                 .frame(width: 56, height: 56).background(Theme.cardGround).clipShape(Self.attachmentShape).cardRim(Self.attachmentRadius)
                 .contentShape(Self.attachmentShape)
         }
-            .buttonStyle(.plain).accessibilityLabel("Show \(name)")
+            .buttonStyle(.plain).accessibilityLabel(phoneText("Show {0}", name))
             .overlay(alignment: .topTrailing) {
                 Button { withAnimation(attachmentMotion) { remove() } } label: { Self.squareCross }
-                    .buttonStyle(.plain).accessibilityLabel("Remove \(name)")
+                    .buttonStyle(.plain).accessibilityLabel(phoneText("Remove {0}", name))
             }
     }
 
@@ -826,10 +826,10 @@ struct ComposerView: View {
     /// A file from another app on its way into a bot's box: the square it will stand in, with the cross that stops it.
     private func comingSquare(_ file: IncomingFile) -> some View {
         ProgressView().frame(width: 56, height: 56).background(Theme.fileGround).clipShape(Self.attachmentShape).cardRim(Self.attachmentRadius)
-            .accessibilityElement(children: .ignore).accessibilityLabel("\(file.name), on its way")
+            .accessibilityElement(children: .ignore).accessibilityLabel(phoneText("{0}, on its way", file.name))
             .overlay(alignment: .topTrailing) {
                 Button { withAnimation(attachmentMotion) { model.stopComing(file) } } label: { Self.squareCross }
-                    .buttonStyle(.plain).accessibilityLabel("Stop \(file.name)")
+                    .buttonStyle(.plain).accessibilityLabel(phoneText("Stop {0}", file.name))
             }
     }
     private static var squareCross: some View {
@@ -842,12 +842,12 @@ struct ComposerView: View {
         HStack(spacing: 8) {
             ProgressView().accessibilityHidden(true)
             Text(file.name).font(.subheadline.weight(.semibold)).fadesWhenLong(wrapLines: 1)
-                .accessibilityLabel("\(file.name), on its way")
+                .accessibilityLabel(phoneText("{0}, on its way", file.name))
             Button { model.stopComing(file) } label: {
                 MossGlyph(.close, size: 14).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
                     .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
             }
-            .buttonStyle(.plain).accessibilityLabel("Stop \(file.name)")
+            .buttonStyle(.plain).accessibilityLabel(phoneText("Stop {0}", file.name))
         }
         .padding(.leading, 12).padding(.vertical, 2)
         .glassEffect(.regular, in: .rect(cornerRadius: 18, style: .continuous))
@@ -865,7 +865,7 @@ struct ComposerView: View {
                 MossGlyph(.close, size: 14).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
                     .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
             }
-            .buttonStyle(.plain).accessibilityLabel("Remove \(file.name)")
+            .buttonStyle(.plain).accessibilityLabel(phoneText("Remove {0}", file.name))
         }
         .padding(.leading, 12).padding(.vertical, 2)
         .glassEffect(.regular, in: .rect(cornerRadius: 18, style: .continuous))

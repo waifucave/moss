@@ -285,7 +285,7 @@ public struct CardView: View {
                         whole(open ? Sealed.visible(i) : Sealed.cut(i, limit: Card.Cut.line).shown).font(.callout)
                     }
                     if !open && Card.isCut(value) {
-                        showAll(name, items.count > Card.Cut.items ? phoneText("Cut short: {0} more. Show all {1}", items.count - Card.Cut.items, items.count) : "Cut short. Show all")
+                        showAll(name, items.count > Card.Cut.items ? phoneText("Cut short: {0} more. Show all {1}", items.count - Card.Cut.items, items.count) : phoneText("Cut short. Show all"))
                     }
                     endMarker(name)
                 }
@@ -293,7 +293,7 @@ public struct CardView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array((open ? rows : Array(rows.prefix(Card.Cut.items))).enumerated()), id: \.offset) { _, r in row(r, open: open) }
                     if !open && Card.isCut(value) {
-                        showAll(name, rows.count > Card.Cut.items ? phoneText("Cut short: {0} more. Show all {1}", rows.count - Card.Cut.items, rows.count) : "Cut short. Show all")
+                        showAll(name, rows.count > Card.Cut.items ? phoneText("Cut short: {0} more. Show all {1}", rows.count - Card.Cut.items, rows.count) : phoneText("Cut short. Show all"))
                     }
                     endMarker(name)
                 }
@@ -370,7 +370,7 @@ public struct CardView: View {
                     .modifier(BoxSeen(active: opened.contains(name) && kids.count > Card.Cut.items, long: line.count > Card.Cut.checkboxLabel, key: card.hash) { onBoxSeen(kid.id, $0) })
                     .disabled(busy || note != nil)
                     .accessibilityLabel(line)
-                    .accessibilityValue(on ? "ticked" : "not ticked")
+                    .accessibilityValue(on ? "ticked" : phoneText("not ticked"))
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .accessibilityIdentifier("child-\(kid.id)")
                 }

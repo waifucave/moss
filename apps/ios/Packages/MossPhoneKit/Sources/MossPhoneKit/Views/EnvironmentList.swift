@@ -72,7 +72,7 @@ struct EnvironmentList: View {
                         if let first = group.sessions.first {
                             FolderHeading(name: first.project.isEmpty ? phoneText("No folder") : first.project,
                                           detail: alike[first.project] == nil ? nil : [first.computer, first.root].compactMap { $0 }.joined(separator: " • "), first: group.id == folders.first?.id,
-                                          label: phoneText("New session in ") + first.project + " on " + first.computer,
+                                          label: phoneText("New session in {0} on {1}", first.project, first.computer),
                                           action: first.root == nil ? nil : { compose(first) })
                             ForEach(group.sessions) { row($0, grouped: true) }
                         }

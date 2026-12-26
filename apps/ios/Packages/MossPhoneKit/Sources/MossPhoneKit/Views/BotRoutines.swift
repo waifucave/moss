@@ -135,7 +135,7 @@ struct BotRoutines: View {
         case "active": return phoneText("On")
         case "waiting-for-ok": return phoneText("Waiting for approval")
         case "bot-removed": return phoneText("Bot removed")
-        case "duplicate": return "A copy of another routine"
+        case "duplicate": return phoneText("A copy of another routine")
         default: return Sealed.visible(value.capitalized)
         }
     }
@@ -154,7 +154,7 @@ struct RoutineEditor: View {
                     if let why = model.why { note(why); Button("Try again") { Task { await model.load() } } }
                     else { DaybreakConnecting(loading: phoneText("Opening the routine"), compact: true, retry: { await model.load() }) }
                 } else {
-                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader("Name") }
+                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader(phoneText("Name")) }
                     if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader(phoneText("When")) } }
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions")

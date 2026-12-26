@@ -3,10 +3,10 @@ import SwiftUI
 /// What a message says in a line, for the reply that stands under it.
 extension ChatMessage {
     var inALine: String {
-        if takenBack { return "A message that was taken back" }
+        if takenBack { return phoneText("A message that was taken back") }
         if let question { return question.parts.first?.text ?? question.text }
         let said = Markdown.plainText(Markdown.cachedBlocks(text)).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        return said.isEmpty ? file?.name ?? files.first?.name ?? "A message" : said
+        return said.isEmpty ? file?.name ?? files.first?.name ?? phoneText("A message") : said
     }
 }
 extension HeldBubble {
