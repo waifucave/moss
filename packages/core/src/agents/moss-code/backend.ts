@@ -59,7 +59,7 @@ import { agentPolicyOf, deniesAround, fileToolDenials, holdsMemory, realPathOf, 
 import { fileToolRefusal } from "../file-tool-fence";
 import { chatDeleteTool, chatEnv, chatFileRefusal, chatHasCommands, chatRoots, chatSandbox, type ChatPlaces } from "../chat";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
-import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
+import { inProcessSandboxReady, notAvailableHere, sandboxMissing } from "../sandbox/in-process";
 import { NOT_FOR_A_HELPER, SESSIONS, beginsSession } from "../bridge/sessions";
 import { GLOSSARY } from "../bridge/tools";
 import { failureWords } from "../../projector/failure-words";
@@ -208,8 +208,8 @@ export interface MossCodeDeps {
   /** Whether the embedded runtime's sandbox can run here (`inProcessSandboxReady`); on Windows, whether MOSS's fence is
    *  set up (the daemon's); a test seam. */
   sandboxReady?: () => boolean;
-  /** Whether this environment's level has no sandbox (`fence/open-level.ts`): a session here then needs none set up. One held to a lower level of its own still
-   *  runs no command without it: the fence, or the runtime, refuses each one and says why. */
+  /** Whether this environment's level has no sandbox (`fence/open-level.ts`): then this agent is available here with none set up. A session whose own level needs
+   *  one still doesn't start without it (`sandboxMissing`). */
   openHere?: () => boolean;
   /** Lane WS8, Windows: MOSS's fenced Bash and PowerShell for a session (`agentShellTools`), served under their plain
    *  names in place of the runtime's own, which has no Windows sandbox. Given, the runtime's `Bash` and `PowerShell` are
@@ -379,10 +379,12 @@ export class MossCodeBackend implements AgentBackend {
     this.#selections = deps.selections ?? new UserSelections();
   }
 
+  #sandboxReady(): boolean { return (this.#deps.sandboxReady ?? inProcessSandboxReady)(); }
+
   async detect(): Promise<AgentDetection> {
     // Part of the daemon, at the SDK's version; its sandbox is the embedded runtime's, which every in-process session
     // runs in, and which only macOS has for now.
-    if (this.#deps.openHere?.() !== true && !(this.#deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(MOSS_CODE_ID, SDK_VERSION);
+    if (this.#deps.openHere?.() !== true && !this.#sandboxReady()) return notAvailableHere(MOSS_CODE_ID, SDK_VERSION);
     return { installed: true, version: SDK_VERSION, identityOk: true, versionOk: true, sandboxed: true };
   }
 
@@ -398,6 +400,8 @@ export class MossCodeBackend implements AgentBackend {
     // The signature before the start: rules that change between the two make one restart too many, never one too few.
     // The instruction files' text too: one the person or the agent changed counts from the next message.
     let level = spec.level;
+    /** Whether the runtime that is on was started with no sandbox. */
+    let openThen = spec.chat === undefined && opensAt(level);
     /** The spec with the level as it is now: whether there is a sandbox goes by it (`fence/open-level.ts`). */
     const nowSpec = (): AcpStartSpec => ({ ...spec, ...(level === undefined ? {} : { level }), levelNow: () => level } as AcpStartSpec);
     const currentSignature = async () => JSON.stringify([opensAt(level), readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true, moved()?.model, await this.#instructionFiles(spec)]);
@@ -436,6 +440,7 @@ export class MossCodeBackend implements AgentBackend {
         : ownId !== undefined ? await this.#startOnce({ ...nowSpec(), ...(model === undefined ? {} : { model }), reattach: { agentSessionId: ownId } })
           : await this.#startOnce({ ...nowSpec(), ...(model === undefined ? {} : { model }) });
       current = next;
+      openThen = spec.chat === undefined && opensAt(level);
       on = to;
       full = false;
       if (to === "own") {
@@ -458,6 +463,9 @@ export class MossCodeBackend implements AgentBackend {
       const state = current.state();
       // Only between turns: a turn that is running is the session's own to refuse (a conflict), and goes on.
       const idle = state !== "prompting" && state !== "cancelling" && state !== "stopped";
+      // Lowered since to a level that needs the sandbox, with none here: said, and nothing is started again, so the session goes on once either is put right.
+      const missing = idle && openThen ? sandboxMissing(MOSS_CODE_ID, { open: opensAt(level), ready: this.#sandboxReady() }) : undefined;
+      if (missing !== undefined) return { stopReason: "error", text: missing, said: missing };
       let away = false;
       if (idle && own !== undefined && !isLocal() && own.now() !== undefined) {
         const without = await own.withoutInternet(model ?? this.#deps.defaultModel(), { session: spec.sessionId, asks: input.byUser === true });
@@ -589,6 +597,8 @@ export class MossCodeBackend implements AgentBackend {
     const to = this.#moved(asked.model, asked.effort);
     const { effort: _was, ...others } = asked;
     const spec: AcpStartSpec = to === undefined ? asked : { ...others, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) };
+    const missing = sandboxMissing(MOSS_CODE_ID, { open: spec.chat === undefined && opensAt(spec.level), ready: this.#sandboxReady(), always: spec.chat !== undefined });
+    if (missing !== undefined) throw new ContractError("not_installed", missing);
     const bridge = spec.inProcessBridge;
     if (!bridge) throw new ContractError("refused", "MOSS's coding agent needs its in-process bridge");
     // The session's own pause (the manager's, with another computer's forwarded switch for an agent run for it). With

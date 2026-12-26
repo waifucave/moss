@@ -44,7 +44,7 @@ import type { HookSession, HookSource } from "./hooks";
 import { botSandbox, isUnknownTask } from "./driver";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, runLaterFileRefusal, windowsFileToolInput } from "../../approvals/bot-check";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
-import { inProcessSandboxReady, notAvailableHere } from "../../agents/sandbox/in-process";
+import { inProcessSandboxReady, notAvailableHere, sandboxMissing } from "../../agents/sandbox/in-process";
 import { TASK_NOTIFICATION_FRAME } from "./input";
 import { coreToolsServer, type CoreToolDef } from "./servers";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
@@ -99,8 +99,8 @@ export interface InProcessBackendDeps extends EmbeddedSessionDeps {
   /** Whether the embedded runtime's sandbox can run here (lane K's `inProcessSandboxReady`: macOS with Seatbelt); a
    *  test seam. Where it can't, the backend says it isn't available, with the reason (`detect`). */
   sandboxReady?: () => boolean;
-  /** Whether this environment's level has no sandbox (`fence/open-level.ts`): a session here then needs none set up. One held to a lower level of its own still
-   *  runs no command without it: the fence, or the runtime, refuses each one and says why. */
+  /** Whether this environment's level has no sandbox (`fence/open-level.ts`): then this agent is available here with none set up. A session whose own level needs
+   *  one still doesn't start without it (`sandboxMissing`). */
   openHere?: () => boolean;
   /** Lane W8, Windows: MOSS's fenced Bash and PowerShell for a session (the daemon's `agentShellTools`, the one MOSS's coding
    *  agent has), served under their plain names in place of the runtime's own, which has no Windows sandbox. Given, the
@@ -529,9 +529,15 @@ class InProcessSession implements AgentSession {
     await this.#launch(resume ? spec.reattach!.agentSessionId : undefined);
   }
 
+  #missingSandbox(): string | undefined {
+    return sandboxMissing(IN_PROCESS_BACKEND_ID, { open: opensAt(this.#level), ready: (this.deps.sandboxReady ?? inProcessSandboxReady)(), ...(this.deps.windowsShell === undefined ? {} : { os: "win32" }) });
+  }
+
   /** Starts the runtime: fresh, or resuming `resumeId`. A reopen (the person's read rules changed) is this again, resuming. */
   async #launch(resumeId: string | undefined): Promise<void> {
     const { spec, deps } = this;
+    const missing = this.#missingSandbox();
+    if (missing !== undefined) throw new ContractError("not_installed", missing);
     const resume = resumeId !== undefined;
     const model = spec.model ?? deps.defaultModel();
     // No model asked for and no default model (a fresh home before a provider is added): refused with the plain sentence.
@@ -722,6 +728,8 @@ class InProcessSession implements AgentSession {
   prompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
     if (this.#queue === undefined || this.#queue.closed || this.#state === "stopped" || this.#state === "failed") return Promise.resolve({ stopReason: "error", text: "the agent has stopped" });
     if (this.#turn !== undefined) return Promise.resolve({ stopReason: "error", text: "a turn is running" });
+    const missing = this.#builtOpen ? this.#missingSandbox() : undefined;
+    if (missing !== undefined) return Promise.resolve({ stopReason: "error", text: missing });
     // The person's read rules changed since this runtime started: it holds the rules it started with, so it is started
     // again (resuming this session) before this turn, which is the next one after the change.
     const now = this.deps.readRules?.()?.signature;

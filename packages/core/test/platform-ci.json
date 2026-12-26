@@ -11,6 +11,7 @@
     }
   },
   "linuxSkips": {
+    "test/runtime-sdk/harmless-at-once.test.ts": "the row of a Windows whose sandbox was never set up runs in windows-fence.yml's unit job, on such a machine",
     "test/approvals/harmless-powershell.test.ts": "the rows about this computer's own places and Windows PowerShell's own short names run on Windows, in windows-fence.yml's unit jobs",
     "src/agents/tests/bridge-proof.e2e.test.ts": "runs only with MOSS_BRIDGE_PROOF=1, in the bridge-proof job",
     "test/cli-path/handler.test.ts": "the Windows row (moss.cmd and the user's Path, written with Windows paths) runs in ci.yml | core · Use moss in the terminal on Windows; the zsh row on macOS runs in the macOS job (the darwin-only helper); zsh and fish rows on Linux run only where the runner has them",
