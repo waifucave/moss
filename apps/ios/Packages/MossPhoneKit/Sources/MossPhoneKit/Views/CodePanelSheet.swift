@@ -178,10 +178,10 @@ private struct SessionFolder: View {
                         if item.folder {
                             NavigationLink {
                                 SessionFolder(session: session, path: child).navigationTitle(item.name)
-                            } label: { Label(item.name, moss: .folder).fadesWhenLong(wrapLines: 1) }
+                            } label: { FadingLabel(item.name, moss: .folder, wrapLines: 1) }
                         } else {
                             Button { selection = item.name } label: {
-                                Label(item.name, moss: AttachmentSymbol.forName(item.name)).fadesWhenLong(wrapLines: 1)
+                                FadingLabel(item.name, moss: AttachmentSymbol.forName(item.name), wrapLines: 1)
                             }
                         }
                     }

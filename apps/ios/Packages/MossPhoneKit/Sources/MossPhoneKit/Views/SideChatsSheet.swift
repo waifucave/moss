@@ -55,7 +55,7 @@ struct SideChatsSheet: View {
             List { Section { ForEach(chats) { row in
                 Button { chat = row.id } label: {
                     HStack(spacing: 10) {
-                        Label(row.sideTitle, moss: .chat).fadesWhenLong(wrapLines: 2)
+                        FadingLabel(row.sideTitle, moss: .chat, wrapLines: 2)
                         Spacer(minLength: 0)
                         if row.badge == .needsYou { NeedsYouTag() } else if row.badge != .none { Text(row.badge.rawValue).font(.caption).foregroundStyle(Theme.subtle) }
                     }
@@ -66,6 +66,7 @@ struct SideChatsSheet: View {
                 .accessibilityLabel(row.sideTitle).accessibilityValue(row.badge.rawValue)
                 .accessibilityIdentifier("side-chat-" + row.id)
             } } header: { if ask != nil { Text(SideAsk.earlier) } } }
+            .listStyle(.plain)
         }
     }
 }
@@ -96,7 +97,7 @@ struct AskBeside: View {
                     .padding(.leading, 16).padding(.trailing, 4)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
-                    TextField(SideAsk.placeholder, text: $ask.draft, axis: .vertical).lineLimit(1...6).focused($focused)
+                    TextField(SideAsk.placeholder, text: $ask.draft, prompt: Text(SideAsk.placeholder).foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(1...6).focused($focused)
                         .padding(.vertical, 11).accessibilityIdentifier("side-ask-field")
                     Button { Task { if let made = await ask.send() { await begun(made) } } } label: {
                         Group { if ask.going { ProgressView() } else { MossGlyph(.arrowUp, size: 20).foregroundStyle(Color(uiColor: .systemBackground)) } }
