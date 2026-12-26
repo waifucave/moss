@@ -38,6 +38,7 @@ public struct AppLaunch {
             case "codeNested": l.scenario = .codeNested
             case "botSteps": l.scenario = .botSteps
             case "botStepsLong": l.scenario = .botStepsLong
+            case "longTurn": l.scenario = .longTurn
             case "botStepStands": l.scenario = .botStepStands
             case "unpaired": l.scenario = .unpaired
             case "sharedPhone": l.scenario = .unpaired; l.sharedPhone = true

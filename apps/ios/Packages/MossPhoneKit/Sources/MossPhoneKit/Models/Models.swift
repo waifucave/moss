@@ -256,7 +256,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// The person sent it from this phone, just now.
     var sent = false
     /// Something only the bot is told (an agent's end or message, another session's or bot's words): its chat doesn't show it.
-    var forBot = false
+    public internal(set) var forBot = false
     /// The coding session this message says the bot started (`agent_opened`): its block stands here, and not again where the bot names it.
     var opened: String?
 
