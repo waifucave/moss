@@ -2868,6 +2868,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await toCodingSession(cdp, codeId, press);
       const option = (id: string) => `[data-panel-option=${JSON.stringify(id)}]`;
       if (!(await has("[data-panel-options]"))) await press("the panel button", "button[data-panel-button]");
+      if (await has("[data-more-panels]")) await press("More", "[data-more-panels]");
       await until("the options page with Sheets and Slides", 30_000, async () => ((await has(option(sheets))) && (await has(option(slides))) ? true : undefined), () => dumpFrames(cdp));
       if (await has(ownButton(slides))) fail("a plugin's panel has a button of its own in the bar");
       await press("Slides on the options page", option(slides));

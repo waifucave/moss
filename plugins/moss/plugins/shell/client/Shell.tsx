@@ -219,6 +219,9 @@ function useDeviceWidth(api: ReturnType<typeof usePluginApi>, key: string, valid
   return [width, keep];
 }
 
+/** A plugin's panel whose entry's `order` is less than this stands with the app's own on the panel's start page; the others are under "More". */
+const BESIDE_THE_APPS = 100;
+
 export function Shell({ props }: EntryProps<ShellProps>) {
   const api = usePluginApi();
   const [design, setDesign] = useState(DEFAULT_SHARD);
@@ -834,7 +837,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const ownById = new Map<string, (typeof ownEntries)[number]>(kind ? ownEntries.flatMap((e) => (e.key !== undefined && fieldText(e.fields?.title) !== undefined ? [[`${e.pluginId}#${e.key}`, e] as const] : [])) : []);
   const own: OwnPanel[] = [...ownById].map(([id, e]) => {
     const icon = panelIconUrl(e.pluginId, e.fields?.icon);
-    return { id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(icon !== undefined ? { icon } : {}) };
+    return { id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...((e.order ?? 500) < BESIDE_THE_APPS ? {} : { later: true }), ...(icon !== undefined ? { icon } : {}) };
   });
   const holdsChats = session?.kind === "coding" && (besideAgent?.sideChats === true || sideChats.length > 0);
   const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...(holdsChats ? ["side-chat"] : []), ...(madeHere ? ["outputs"] : []), ...PANEL_KEYS.filter((id, i) => filledList[i + 1] && (session?.project !== undefined || !PROJECT_PANELS.includes(id))), ...ownById.keys()]);
@@ -1147,7 +1150,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   // What the options page lists: every panel this session can open, the stock ones and each plugin's, with their pictures.
   const stockOptions: PanelOption[] = kind ? VIEWS_BY_KIND[kind].filter((id) => id !== "session" && filled.has(id)).map((id) => { const Icon = VIEW_ICONS[id]; return { id, title: S.views[id] ?? id, icon: <Icon />, ...noteOf(id), ...(writtenKey(id) !== undefined ? { keys: writtenKey(id)! } : {}) }; }) : [];
-  const options: PanelOption[] = [...stockOptions, ...own.map((o) => ({ id: o.id, title: o.title, icon: <OwnGlyph icon={o.icon} /> }))];
+  const options: PanelOption[] = [...stockOptions, ...own.map((o) => ({ id: o.id, title: o.title, icon: <OwnGlyph icon={o.icon} />, ...(o.later === true ? { later: true } : {}) }))];
   const lookOf = (tab: T.PanelTab) => {
     const o = options.find((x) => x.id === tab.kind) ?? (tab.kind === "agent" ? { title: S.views.agent!, icon: null } : undefined);
     const info = tab.page !== undefined ? pages.info[tab.page] : undefined;

@@ -294,6 +294,11 @@ describe("the row, the options page and the host", () => {
     expect(onClosePicker).toHaveBeenCalledTimes(1);
     expect(T.closeOptions(T.showOptions(model)).front).toBe(model.front);
     expect(T.closeOptions(T.showOptions(T.EMPTY_TABS)).shown).toBe(false);
+    // With nothing open the row has the + and no tab.
+    cleanup();
+    render(<PanelTabRow model={T.showOptions(T.EMPTY_TABS)} look={look} onFront={none} onClose={none} onNew={none} onClosePicker={onClosePicker} />);
+    expect(screen.queryAllByRole("tab")).toEqual([]);
+    expect(screen.getByRole("button", { name: "New tab" })).toBeTruthy();
   });
 
   test("a panel tab and a session tab are one component: the same pill, its name, its close mark", () => {
@@ -335,6 +340,22 @@ describe("the row, the options page and the host", () => {
     expect(onOpen).toHaveBeenCalledWith("p#x");
     fireEvent.click(document.querySelector('[data-panel-option="session"]')!);
     expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  test("a long list shows the app's own panels and a row More, which opens the rest in its place; a short one shows them all", () => {
+    const own = ["diff", "browser", "files", "terminal", "tasks"].map((id) => ({ id, title: id, icon: <i /> }));
+    const added = Array.from({ length: 7 }, (_, i) => ({ id: `p#${i}`, title: `Panel ${i}`, icon: <i />, ...(i === 3 ? {} : { later: true }) }));
+    const shown = () => [...document.querySelectorAll("[data-panel-option]")].map((e) => e.getAttribute("data-panel-option"));
+    render(<PanelOptions options={[...own, ...added]} onOpen={none} column={{ open: false, onToggle: none }} />);
+    expect(shown()).toEqual(["diff", "browser", "files", "terminal", "tasks", "p#3"]);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(shown()).toEqual(["diff", "browser", "files", "terminal", "tasks", "p#3", "p#0", "p#1", "p#2", "p#4", "p#5", "p#6", "session"]);
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+    expect(document.activeElement!.getAttribute("data-panel-option")).toBe("p#0");
+    cleanup();
+    render(<PanelOptions options={[...own, ...added.slice(0, 3)]} onOpen={none} />);
+    expect(shown().length).toBe(8);
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
   });
 
   test("a panel no installed plugin fills shows the host's placeholder, which says so", () => {

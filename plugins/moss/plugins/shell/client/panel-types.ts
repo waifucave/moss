@@ -19,6 +19,8 @@ export interface OwnPanel {
   pluginName: string;
   /** The plugin's icon, when the shell can draw it; else the stock glyph. */
   icon?: string;
+  /** Under "More" in a long list of panels (its entry's `order` doesn't put it beside the app's own). */
+  later?: boolean;
 }
 
 export interface PanelTogglesProps {
