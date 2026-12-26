@@ -1,0 +1,62 @@
+{
+  "locale": 1,
+  "lang": "en",
+  "strings": {
+    "moss.panel-diff.compare": "Comparing {base} with {target}",
+    "moss.panel-diff.workingTree": "working tree",
+    "moss.panel-diff.layout": "Layout",
+    "moss.panel-diff.menu": "More",
+    "moss.panel-diff.unified": "Unified",
+    "moss.panel-diff.split": "Split",
+    "moss.panel-diff.files": "Changed files",
+    "moss.panel-diff.open": "Open {path}",
+    "moss.panel-diff.fileMenu": "More for {path}",
+    "moss.panel-diff.openFile": "Open file",
+    "moss.panel-diff.asSeen": "Mark as seen",
+    "moss.panel-diff.notSeen": "Mark as not seen",
+    "moss.panel-diff.copyPath": "Copy path",
+    "moss.panel-diff.fold": "Fold {path}",
+    "moss.panel-diff.unfold": "Unfold {path}",
+    "moss.panel-diff.tooLarge": "Too big to draw here",
+    "moss.panel-diff.hiddenWarning": "Has hidden characters",
+    "moss.panel-diff.hiddenMark": "Hidden character {code}, {name}",
+    "moss.panel-diff.binary": "Binary file",
+    "moss.panel-diff.renamed": "from {from}",
+    "moss.panel-diff.status.added": "Added",
+    "moss.panel-diff.status.modified": "Changed",
+    "moss.panel-diff.status.deleted": "Deleted",
+    "moss.panel-diff.status.renamed": "Renamed",
+    "moss.panel-diff.base": "Base",
+    "moss.panel-diff.seen": "Seen",
+    "moss.panel-diff.markSeenYes": "Mark {path} as not seen",
+    "moss.panel-diff.markSeenNo": "Mark {path} as seen",
+    "moss.panel-diff.more": {
+      "one": "{count} unchanged line",
+      "other": "{count} unchanged lines"
+    },
+    "moss.panel-diff.rest": "Show the rest of the file",
+    "moss.panel-diff.target": "Compare with",
+    "moss.panel-diff.none": "No changes",
+    "moss.panel-diff.reading": "Reading the changes",
+    "moss.panel-diff.tooLong": "it took too long",
+    "moss.panel-diff.whatLong": "Everything this session changed so far, not one turn alone",
+    "moss.panel-diff.turnLong": "What these steps changed, whatever the files are now",
+    "moss.panel-diff.shows": "What it shows",
+    "moss.panel-diff.showTurn": "This turn",
+    "moss.panel-diff.showSession": "Session",
+    "moss.panel-diff.notKept": "Lines not kept",
+    "moss.panel-diff.partKept": "Some lines not kept",
+    "moss.panel-diff.dropped": "The oldest changes of this session are no longer kept.",
+    "moss.panel-diff.withoutYes": "{value1} isn't among this session's changes",
+    "moss.panel-diff.withoutNo": "{value1} of these files aren't among this session's changes",
+    "moss.panel-diff.refused": "The changes couldn't be read: {why}",
+    "moss.panel-diff.added": {
+      "one": "{count} line added",
+      "other": "{count} lines added"
+    },
+    "moss.panel-diff.removed": {
+      "one": "{count} removed",
+      "other": "{count} removed"
+    }
+  }
+}

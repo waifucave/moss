@@ -1,0 +1,59 @@
+{
+  "locale": 1,
+  "lang": "ja",
+  "strings": {
+    "moss.panel-diff.compare": "{base}と{target}を比較",
+    "moss.panel-diff.workingTree": "作業ツリー",
+    "moss.panel-diff.layout": "レイアウト",
+    "moss.panel-diff.menu": "その他",
+    "moss.panel-diff.unified": "統合",
+    "moss.panel-diff.split": "左右に分割",
+    "moss.panel-diff.files": "変更されたファイル",
+    "moss.panel-diff.open": "{path}を開く",
+    "moss.panel-diff.fileMenu": "{path}のその他の操作",
+    "moss.panel-diff.openFile": "ファイルを開く",
+    "moss.panel-diff.asSeen": "確認済みにする",
+    "moss.panel-diff.notSeen": "未確認に戻す",
+    "moss.panel-diff.copyPath": "パスをコピー",
+    "moss.panel-diff.fold": "{path}を折りたたむ",
+    "moss.panel-diff.unfold": "{path}を展開",
+    "moss.panel-diff.tooLarge": "大きすぎて表示できません",
+    "moss.panel-diff.hiddenWarning": "不可視文字あり",
+    "moss.panel-diff.hiddenMark": "不可視文字 {code}、{name}",
+    "moss.panel-diff.binary": "バイナリファイル",
+    "moss.panel-diff.renamed": "変更前：{from}",
+    "moss.panel-diff.status.added": "追加",
+    "moss.panel-diff.status.modified": "変更",
+    "moss.panel-diff.status.deleted": "削除済み",
+    "moss.panel-diff.status.renamed": "名前変更済み",
+    "moss.panel-diff.base": "比較元",
+    "moss.panel-diff.seen": "確認済み",
+    "moss.panel-diff.markSeenYes": "{path}を未確認に戻す",
+    "moss.panel-diff.markSeenNo": "{path}を確認済みにする",
+    "moss.panel-diff.more": {
+      "other": "変更のない{count}行"
+    },
+    "moss.panel-diff.rest": "ファイルの続きを表示",
+    "moss.panel-diff.target": "比較先",
+    "moss.panel-diff.none": "変更なし",
+    "moss.panel-diff.reading": "変更内容を読み込み中",
+    "moss.panel-diff.tooLong": "時間がかかりすぎました",
+    "moss.panel-diff.whatLong": "このセッションの全ターンの変更内容",
+    "moss.panel-diff.turnLong": "現在の状態にかかわらず、この手順で変更した内容",
+    "moss.panel-diff.shows": "表示内容",
+    "moss.panel-diff.showTurn": "このターン",
+    "moss.panel-diff.showSession": "セッション",
+    "moss.panel-diff.notKept": "未保存の行",
+    "moss.panel-diff.partKept": "一部の行は未保存",
+    "moss.panel-diff.dropped": "このセッションの古い変更はもう保存されていません。",
+    "moss.panel-diff.withoutYes": "{value1}はこのセッションで変更されていません",
+    "moss.panel-diff.withoutNo": "{value1}件のファイルはこのセッションで変更されていません",
+    "moss.panel-diff.refused": "変更内容を読み込めませんでした：{why}",
+    "moss.panel-diff.added": {
+      "other": "{count}行追加"
+    },
+    "moss.panel-diff.removed": {
+      "other": "{count}行削除"
+    }
+  }
+}
