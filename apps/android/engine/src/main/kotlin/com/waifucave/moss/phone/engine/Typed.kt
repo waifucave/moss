@@ -366,6 +366,3 @@ object Typed {
         entries = l.entries.map(::settingsEntry),
     )
 }
-
-/** Bindings predating the proposal choice have no such field. On newer bindings Kotlin uses the record member. */
-private val ItemKind.SessionProposal.conversation: Boolean get() = false

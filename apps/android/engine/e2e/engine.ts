@@ -37,6 +37,7 @@ import { join, resolve } from "node:path";
 const repo = resolve(import.meta.dir, "../../../..");
 const core = join(repo, "packages/core");
 const { startDaemon } = await import(join(core, "src/daemon"));
+const { SessionProposals } = await import(join(core, "src/sessions/proposals"));
 const { buildDevBundledPlugins } = await import(join(core, "src/registry/bundled-stage"));
 const { FileSecretStore } = await import(join(core, "src/auth/secret-store"));
 const { MossSecretStore, KeychainValues, memoryVault } = await import(join(core, "src/secrets/moss-secret-store"));
@@ -285,6 +286,26 @@ async function agentCoding(): Promise<string> {
   return testAgentCoding;
 }
 
+// Seed the open event on the runner. Only the paired client decides, through the daemon's session.answerProposal.
+async function propose(id: string, choice: string | null): Promise<{ proposal: string }> {
+  const host = daemon.mossParts.bots()!.host;
+  const source = host.get(id);
+  if (!source || source.kind !== "coding") throw new Error("Missing session for proposal");
+  const task = "Check how the folder picker handles keyboard focus.";
+  const title = "Review navigation";
+  if (choice === "false") {
+    // Writers today omit false. Exercise an explicit false in stored history too, without changing the protocol.
+    const proposal = crypto.randomUUID();
+    host.recordCore(id, { type: "session_proposal", threadId: id, proposal, state: "open", task, title, conversation: false });
+    return { proposal };
+  }
+  const offered = new SessionProposals({ host: () => host, start: async () => { throw new Error("The phone must answer"); } });
+  const result = offered.propose(id, { backend: source.backend, computer: source.computer, root: source.root, title,
+    ...(choice === "true" ? { copyOf: id } : {}) }, task);
+  if (result !== undefined) throw new Error(result.refused);
+  return { proposal: offered.of(id).at(-1)!.proposal };
+}
+
 async function raiseCard(target: { bot?: string; session?: string }, invented = false): Promise<string> {
   let shown: (id: string) => void = () => {};
   const id = new Promise<string>((r) => { shown = r; });
@@ -361,6 +382,7 @@ Bun.serve({
         }
         case "/bot": return json(await bot());
         case "/coding": return json({ id: await coding() });
+        case "/propose": return json(await propose(u.searchParams.get("session")!, u.searchParams.get("conversation")));
         case "/agentcoding": return json({ id: await agentCoding() });
         case "/setlevel": return json(await ok("session.setLevel", { id: u.searchParams.get("session"), level: u.searchParams.get("level"), ...(u.searchParams.get("confirmed") === "1" ? { confirmed: true } : {}) }));
         case "/card": {

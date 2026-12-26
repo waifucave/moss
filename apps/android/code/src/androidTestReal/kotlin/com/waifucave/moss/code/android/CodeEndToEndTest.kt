@@ -129,6 +129,38 @@ class CodeEndToEndTest {
         Log.i(TAG, "a side chat was refused for an agent that can't hold one")
     }
 
+    private suspend fun proposedSessions(client: EngineClient, like: SessionRow) {
+        val id = client.startSession(StartRequest("moss-code", like.computer, requireNotNull(like.root)))
+        client.send(id, "Review the keyboard controls.", java.util.UUID.randomUUID().toString())
+        suspend fun history() = client.history(id, null, 60).messages
+        eventually("the source conversation is ready") {
+            history().any { it.role == MessageRole.agent } && client.sessions().any { it.id == id && it.status == SessionStatus.idle }
+        }
+        suspend fun offer(choice: Boolean?): WorkProposal {
+            val suffix = choice?.let { "&conversation=$it" }.orEmpty()
+            val key = Runner.json("/propose?session=$id$suffix").getString("proposal")
+            eventually("proposal in the linked session") { history().any { it.proposal?.id == key } }
+            return history().mapNotNull { it.proposal }.single { it.id == key && it.state == "open" }
+        }
+        val alone = offer(null)
+        assertFalse(alone.conversation)
+        assertEquals("Knows only its task", alone.knowledge)
+        assertNull(client.answerProposal(id, alone.id, false))
+        eventually("the dismissed receipt") { history().any { it.proposal?.id == alone.id && it.proposal?.state == "dismissed" } }
+
+        val shared = offer(true)
+        assertTrue(shared.conversation)
+        assertEquals("Knows this conversation", shared.knowledge)
+        val child = requireNotNull(client.answerProposal(id, shared.id, true))
+        eventually("the child starts with the original conversation") { client.sessions().any { it.id == child && it.branchOf == id } }
+        eventually("the started receipt") { history().any { it.proposal?.session == child } }
+        val receipt = history().mapNotNull { it.proposal }.single { it.id == shared.id && it.state == "started" }
+        assertFalse(receipt.conversation)
+        assertTrue(receipt.after(shared).conversation)
+        assertFalse(offer(false).conversation)
+        Log.i(TAG, "proposal choice, branch and decision receipt verified")
+    }
+
     @Test
     fun pairsListsSessionsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
         withTimeout(900_000) {
@@ -256,6 +288,7 @@ class CodeEndToEndTest {
             scenario.close()
             Log.i(TAG, "the app's screen shows the session, and no extra reached the engine")
             asksBeside(ctx, client, coding, cannot = levelSession)
+            proposedSessions(client, coding)
 
             Runner.text("/restart")
             eventually("the sessions again after the restart", 180_000) {
