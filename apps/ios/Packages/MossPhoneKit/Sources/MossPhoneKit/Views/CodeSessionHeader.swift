@@ -13,6 +13,7 @@ struct CodeSessionHeader: View {
     private struct Side: Identifiable { let id = UUID(); let chat: String?; var about: String? }
     @State private var side: Side?
     @State private var moving = false
+    @State private var choosingProject = false
     @State private var foldering = false
     @State private var nesting = false
     @State private var opened = false
@@ -45,6 +46,9 @@ struct CodeSessionHeader: View {
             },
         ]
         if session.client != nil, MoveModel.can(row) { own.append(Entry(title: "Move", icon: .monitor) { moving = true }) }
+        if board?.features.isEmpty == false, row.kind == "coding", !row.isProjectLead, !row.chat, row.sideOf == nil, row.parent == nil {
+            own.append(Entry(title: "Move to project", icon: .folder) { choosingProject = true })
+        }
         if let branchOff, row.archived != true { own.append(Entry(title: Branches.menu, icon: .branch, act: branchOff)) }
         if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: "Move to top level", icon: .outdent) { change(.under(nil)) }) }
         if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: "Nest under", icon: .indent) { nesting = true }) }
@@ -54,7 +58,13 @@ struct CodeSessionHeader: View {
         var panels: [Entry] = []
         if let board, board.list != nil {
             panels.append(Entry(title: "Overview", icon: .panel) { board.showing = .overview })
+            panels.append(Entry(title: "Export session", icon: .share) { board.showing = .export })
             panels.append(Entry(title: "Background tasks", icon: .terminal) { board.showing = .tasks })
+            if board.features.contains("terminals") { panels.append(Entry(title: "Terminal", icon: .terminal) { board.showing = .terminal }) }
+            if !board.features.isEmpty { panels.append(Entry(title: "Browser", icon: .globe) { board.showing = .browser }) }
+            if !board.features.isEmpty || board.conversation?.box?.work != nil || board.conversation?.box?.used != nil {
+                panels.append(Entry(title: "Session controls", icon: .list) { board.showing = .controls })
+            }
         }
         // A chat has files of its own, and no changes to a project.
         if !row.chat { panels.append(Entry(title: "Changes", icon: .fileDiff) { panel = .changes }) }
@@ -127,8 +137,18 @@ struct CodeSessionHeader: View {
             }
         }
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
+        if let many = row.many {
+            Button { board?.showing = .tasks } label: {
+                let count = "\(many.running) running · \(many.finished) finished"
+                Text(many.tokens.map { count + " · \($0) tokens" } ?? count)
+                    .font(.subheadline.monospacedDigit()).frame(minHeight: 44)
+            }.buttonStyle(.plain).accessibilityHint("Show background tasks")
+        }
         }
         .sheet(isPresented: $foldering) { if let client = session.client { FoldersSheet(row: row, client: client) } }
+        .sheet(isPresented: $choosingProject) {
+            if let client = session.client { MoveIntoProject(row: row, client: client, sessions: sessions) }
+        }
         .sheet(isPresented: $nesting) {
             NestSheet(places: SessionNest.places(for: row, in: sessions.rows), under: SessionNest.upper(of: row, in: sessions.rows)?.id) { change(.under($0)) }
         }

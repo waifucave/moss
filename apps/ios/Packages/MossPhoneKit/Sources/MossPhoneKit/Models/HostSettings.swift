@@ -265,7 +265,7 @@ public struct KeyNeedsUpdate: Error, Equatable, Sendable { public init() {} }
 // MARK: The calls
 
 /// A `Text` of the engine's: a string, or one per language with English required.
-private struct Words: Decodable {
+struct Words: Decodable, Sendable {
     let text: String
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
@@ -336,7 +336,7 @@ public extension HostRequest where Answer == Void {
 }
 
 public extension HostRequest where Answer == HostOutcome {
-    private static func change(_ method: String, _ params: [String: Any]) -> Self {
+    internal static func change(_ method: String, _ params: [String: Any]) -> Self {
         make(method, params) { data, _ in
             let r = try JSONDecoder().decode(Changed.self, from: data)
             if r.applied == false { return .card(r.card) }

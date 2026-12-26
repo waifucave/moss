@@ -3,6 +3,8 @@ import Foundation
 /// Panel responses live only for the lifetime of the sheet.
 public struct SessionChanges: Decodable, Sendable {
     public struct File: Decodable, Identifiable, Sendable {
+        var mark: String?
+        var seen: Bool?
         public var id: String { path }
         public let path: String
         public let status: String
@@ -18,11 +20,14 @@ public struct SessionChanges: Decodable, Sendable {
         public let lines: [Line]
     }
     public struct Line: Decodable, Sendable {
+        var old, new: Int?
         public let kind: String
         public let text: String
     }
     public let files: [File]
     public let notice: String?
+    var base, target: String?
+    var bases, targets: [String]?
 }
 
 public struct SessionFilePage: Decodable, Sendable {

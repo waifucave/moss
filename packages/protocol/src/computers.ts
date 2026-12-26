@@ -288,6 +288,12 @@ export const COMPUTERS_METHODS = {
     params: z.object({ path: z.string().min(1).max(4096) }), result: z.object({ cleared: z.boolean() }),
     doc: "From the person's terminal: a folder they have looked at leaves the unchecked list (other computers' commands may write it again).",
   }),
+  computerPeerFoldersReview: defineMethod({
+    name: "computer.peerFolders.review", owner: "J", roles: ["app"], userOnly: true, windowOnly: true, change: "sensitive",
+    chat: NOT_A_SETTING.noControl,
+    params: z.object({ id: utf16(64, 1) }).strict(), result: z.object({ cleared: z.boolean() }),
+    doc: "From a notice in this environment's own window, ask on a local card whether other environments may write to the folder again.",
+  }),
   computersAtWork: defineMethod({
     name: "computers.atWork", owner: "J", roles: ["app"], userOnly: true,
     chat: "reads",
@@ -556,7 +562,9 @@ export const COMPUTERS_METHODS = {
   // terminal panel (a key press's bytes; a paste through the paste door, which brackets it and asks before one of more
   // than one line) for the bundled panel; the daemon can't check that, which is why the card's line says it plainly.
   terminalOpen: defineMethod({
-    name: "terminal.open", owner: "J", roles: ["app", "layer", "peer"], capability: "terminal",
+    name: "terminal.open", owner: "J", roles: ["app", "layer", "peer", "remote"], capability: "terminal",
+    // The session supplies the folder. The phone cannot choose a path, level or peer answer.
+    roleParams: { remote: z.strictObject({ computer: ComputerName, session: SessionId, cols: z.number().int().min(2).max(1000), rows: z.number().int().min(1).max(1000) }) },
     params: z.union([
       z.object({
         computer: ComputerName,
@@ -581,13 +589,14 @@ export const COMPUTERS_METHODS = {
     doc: "Opens a terminal on a computer, in the user's shell; its output streams as `terminal_output`. A computer at read-only never opens one for a plugin (`refused`).",
   }),
   terminalJoin: defineMethod({
-    name: "terminal.join", owner: "J", roles: ["app", "layer"], capability: "terminal",
-    params: z.object({ session: SessionId, terminalId: TerminalId }),
+    name: "terminal.join", owner: "J", roles: ["app", "layer", "remote"], capability: "terminal",
+    // A phone leaving the screen stops receiving bytes without ending a shell on the environment.
+    params: z.object({ session: SessionId, terminalId: TerminalId, watch: z.boolean().optional() }),
     result: z.object({ data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional() }),
     doc: "Shows a terminal tab the session's agent opened (`SessionView.terminals`): what it said so far, and from then on its output as `terminal_output`; the person types into it, stops it and closes it by the calls their own terminals take.",
   }),
   terminalRunLine: defineMethod({
-    name: "terminal.runLine", owner: "J", roles: ["app"], userOnly: true,
+    name: "terminal.runLine", owner: "J", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.talk,
     params: z.object({
       session: SessionId,
@@ -600,7 +609,8 @@ export const COMPUTERS_METHODS = {
     doc: "Runs a shell command an agent wrote in a block of its own, at the person's press: in a terminal tab beside the session (`SessionView.terminals`, `line`), in the person's shell and the session's folder. Pressed again once it has ended, it runs in the same tab.",
   }),
   terminalWrite: defineMethod({
-    name: "terminal.write", owner: "J", roles: ["app", "layer", "peer"], capability: "terminal",
+    name: "terminal.write", owner: "J", roles: ["app", "layer", "peer", "remote"], capability: "terminal",
+    roleParams: { remote: z.strictObject({ terminalId: TerminalId, session: SessionId, data: utf16(64 * 1024), paste: z.boolean().optional() }) },
     params: z.object({
       terminalId: TerminalId,
       data: utf16(TERMINAL_WRITE_MAX),
@@ -614,13 +624,15 @@ export const COMPUTERS_METHODS = {
     doc: "What lane E's runtime derived from the user's key presses or a paste in the terminal panel.",
   }),
   terminalResize: defineMethod({
-    name: "terminal.resize", owner: "J", roles: ["app", "layer", "peer"], capability: "terminal",
+    name: "terminal.resize", owner: "J", roles: ["app", "layer", "peer", "remote"], capability: "terminal",
+    roleParams: { remote: z.strictObject({ terminalId: TerminalId, session: SessionId, cols: z.number().int().min(2).max(1000), rows: z.number().int().min(1).max(1000) }) },
     params: z.object({ terminalId: TerminalId, cols: z.number().int().min(2).max(1000), rows: z.number().int().min(1).max(1000), session: SessionId.optional() }),
     result: Ok,
     doc: "The terminal's new size in cells.",
   }),
   terminalClose: defineMethod({
-    name: "terminal.close", owner: "J", roles: ["app", "layer", "peer"], capability: "terminal",
+    name: "terminal.close", owner: "J", roles: ["app", "layer", "peer", "remote"], capability: "terminal",
+    roleParams: { remote: z.strictObject({ terminalId: TerminalId, session: SessionId }) },
     params: z.object({ terminalId: TerminalId, session: SessionId.optional() }), result: Ok,
     doc: "Ends the terminal's shell and closes it.",
   }),
@@ -727,7 +739,7 @@ export const COMPUTERS_EVENTS = {
     doc: "A computer introduces itself to a peer when a link opens and when it changes: its name, level, agents and where its part of the tree lives.",
   }),
   terminalOutput: defineEvent({
-    type: "terminal_output", owner: "J", roles: ["app", "layer", "peer"], capability: "terminal", schema: TerminalOutputEvent, transient: true,
+    type: "terminal_output", owner: "J", roles: ["app", "layer", "peer", "remote"], capability: "terminal", schema: TerminalOutputEvent, transient: true,
     fixture: { type: "terminal_output", ts: 1781270000000, terminalId: "term_1", data: "$ " },
     doc: "A terminal's output; `exited` once its shell ends; `pipes` once when its shell runs on pipes instead of a console (Windows without its pseudo-console helper), for the panel to say so.",
   }),

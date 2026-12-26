@@ -33,6 +33,8 @@ struct SessionsSidebar: View {
     @State private var query = ""
     @State private var searching = false
     @State private var showLibrary = false
+    @State private var available = Set<String>()
+    @State private var place: DirectoryPlace?
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var waiting: Set<String> { Set(cards.cards.filter { cards.note(for: $0) == nil }.compactMap(\.session)) }
     private struct Project: Identifiable {
@@ -101,7 +103,9 @@ struct SessionsSidebar: View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return groups }
         return groups.compactMap { g in
-            let hit = g.sessions.filter { ($0.title ?? "").lowercased().contains(q) || g.project.lowercased().contains(q) || ($0.codingProject?.name.lowercased().contains(q) ?? false) || ($0.branch ?? "").lowercased().contains(q) }
+            let hit = g.sessions.filter { row in
+                [row.title, row.label, g.project, row.codingProject?.name, row.branch].compactMap { $0 }.contains { $0.lowercased().contains(q) }
+            }
             return hit.isEmpty ? nil : SessionGroup(project: g.project, sessions: hit)
         }
     }
@@ -146,6 +150,23 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
+                                if !available.isEmpty {
+                                    Button("Projects", menu: .folder) { place = .projects }
+                                    Button("Routines", menu: .list) { place = .routines }
+                                    Button("Instructions and memory", menu: .list) { place = .instructions }
+                                }
+                                if available.contains("archive") {
+                                    Button(DirectoryPlace.archive.rawValue, menu: .archive) { place = .archive }
+                                }
+                                if available.contains("plugins") {
+                                    Button("Plugins", menu: .plugin) { place = .plugins }
+                                }
+                                if available.contains("outside") {
+                                    Button(DirectoryPlace.outside.rawValue, menu: .folderOpen) { place = .outside }
+                                }
+                                if !available.isEmpty {
+                                    Button("Usage", menu: .chart) { place = .usage }
+                                }
                                 Button(archived ? "Sessions" : "Archived", menu: .archive) {
                                     archived.toggle()
                                     selected = nil
@@ -164,6 +185,10 @@ struct SessionsSidebar: View {
                 .task { if searchOpens { searching = true } }
                 .task(id: model.connection == .connected) {
                     environments = (try? await client.environmentStates()) ?? []
+                    if model.connection == .connected { available = Set((try? await client.phoneControls())?.features ?? []) }
+                }
+                .sheet(item: $place) { sheet in
+                    DirectorySheet(place: sheet, client: client, sessions: model, pick: onPick)
                 }
         }
     }
@@ -197,6 +222,9 @@ struct SessionsSidebar: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 filters.padding(.vertical, CodeListRhythm.chips)
+                if !query.isEmpty, !archived {
+                    MessageMatches(client: client, query: query, sessions: model, pick: onPick)
+                }
                 if let notices, !notices.notices.isEmpty, query.isEmpty {
                     NoticesRow(model: notices, onOpen: onNotices)
                 }
@@ -205,7 +233,7 @@ struct SessionsSidebar: View {
                 }
                 if !model.loaded { DaybreakConnecting(loading: "Opening sessions", compact: true, retry: { await model.load() }) }
                 else if rows.isEmpty {
-                    if !query.isEmpty { ContentUnavailableView.search(text: query) }
+                    if !query.isEmpty { Text("No matching titles or folders").font(.footnote).foregroundStyle(Theme.subtle) }
                     else { ContentUnavailableView { Label("No sessions", moss: .terminal, size: 48) } }
                 } else if order != .project {
                     ForEach(nested(archived ? rows : rows.filter { $0.codingProject != nil || nest.depth($0) == 0 }, nest)) { n in

@@ -17,7 +17,7 @@ const AT_ONCE = process.platform === "win32" ? 4 : 16;
 let reading = 0;
 const waiting: (() => void)[] = [];
 /** Told of each program `readGit` starts, with its folder: for a row to count its own. */
-export const gitReads: { told?: (dir: string) => void } = {};
+export const gitReads: { told?: (dir: string, command: string) => void } = {};
 const SAID_MAX = 16_000;
 
 const LINE_ENDS_MS = 30_000;
@@ -76,7 +76,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
   let beat = performance.now(), late = 0;
   const clock = setInterval(() => { const t = performance.now(); late = Math.max(late, t - beat - BEAT_MS); beat = t; }, BEAT_MS);
   const own = await lineEnds(dir).catch(() => []);
-  gitReads.told?.(dir);
+  gitReads.told?.(dir, args[0]!);
   const begun = performance.now();
   let ended: number | undefined;
   let proc: ReturnType<typeof Bun.spawn>;

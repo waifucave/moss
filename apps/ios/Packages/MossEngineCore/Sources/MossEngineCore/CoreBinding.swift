@@ -151,7 +151,7 @@ enum Records {
         case .stopped: status = .stopped
         case .failed: status = .failed
         }
-        return MossPhoneKit.SessionRow(id: r.id, kind: kind, bot: r.bot, parent: r.parent, computer: r.computer, title: r.title, status: status,
+        var row = MossPhoneKit.SessionRow(id: r.id, kind: kind, bot: r.bot, parent: r.parent, computer: r.computer, title: r.title, status: status,
                                        startedAt: r.startedAt, updatedAt: r.updatedAt, backend: r.backend, model: r.model, root: r.root, branch: r.branch,
                                        changes: r.changes.map { Int($0) }, needsYou: r.needsYou.map { MossPhoneKit.NeedsYou(cards: Int($0.cards), questions: Int($0.questions)) },
                                        waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children), app: $0.app) }, archived: r.archived, pinned: r.pinned,
@@ -161,6 +161,11 @@ enum Records {
                                        version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) },
                                        branchOf: r.branchOf, startedBy: r.startedBy,
                                        inputQuestion: r.inputQuestion.map { MossPhoneKit.InputQuestion(seq: $0.seq, start: $0.start, end: $0.end) })
+        row.label = r.label; row.transcript = r.transcript; row.unread = r.unread ? true : nil
+        row.turnTokens = r.turnTokens; row.pinsAt = r.pinsAt
+        row.many = r.manyAgents.map { AgentGroup(running: $0.running, finished: $0.finished, tokens: $0.tokens) }
+        row.terminals = r.terminals?.map { SessionTab(id: $0.id, title: $0.title, running: $0.running, away: $0.away) }
+        return row
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
@@ -196,9 +201,9 @@ enum Records {
             text.isEmpty ? .other : .message(ChatMessage(id: i.id, role: role, text: text, at: i.at))
         }
         switch i.kind {
-        case .sessionProposal(let proposal, let state, let title, let task, let root, let worktree, let session):
+        case .sessionProposal(let proposal, let state, let title, let task, let root, let worktree, let session, let conversation):
             var row = ChatMessage(id: i.id, role: .note, text: "", at: i.at)
-            row.proposal = WorkProposal(id: proposal, state: state, title: title, task: task, root: root, session: session, worktree: worktree)
+            row.proposal = WorkProposal(id: proposal, state: state, title: title, task: task, root: root, session: session, worktree: worktree, conversation: conversation)
             return .message(row)
         case .user(let text, _, let answers, let disposition, let files):
             guard !text.isEmpty || !files.isEmpty else { return .other }
@@ -598,6 +603,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool {
         do { return try await c.providerKey(plugin: plugin, index: UInt32(index), key: key) } catch { throw NotSaved() }
     }
+    func providerBrowser(plugin: String, index: Int) async throws -> String? {
+        guard let n = UInt32(exactly: index), n < 32 else { throw NotSaved() }
+        do { return try await c.providerBrowser(plugin: plugin, index: n) } catch { throw NotSaved() }
+    }
     func createBot(name: String, model: String?, instructions: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model, instructions: instructions)) } }
     private struct Links: Decodable { let pairs: [SessionConnection] }
     private struct Computers: Decodable { let computers: [CodeEnvironment] }
@@ -629,13 +638,25 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func options(session: String) async throws -> SessionOptions {
         struct Shown: Decodable { struct View: Decodable { let awake: Bool? }; let session: View }
-        struct Connectors: Decodable { struct Item: Decodable { let plugin: String; let name: String; let off: Bool? }; let items: [Item]? }
+        struct Name: Decodable {
+            let text: String
+            init(from decoder: Decoder) throws {
+                let c = try decoder.singleValueContainer()
+                if let name = try? c.decode(String.self) { text = name }
+                else { text = try c.decode([String: String].self)["en"] ?? "" }
+            }
+        }
+        struct Connectors: Decodable {
+            struct Item: Decodable { let plugin: String; let name: Name; let off, needSignIn, canSignIn: Bool? }
+            let items: [Item]?
+        }
         let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
         let shown = try await mapped { try await c.call(method: "session.get", paramsJson: params) }
         let connectors = try await mapped { try await c.call(method: "session.connectors", paramsJson: params) }
         let items = try JSONDecoder().decode(Connectors.self, from: Data(connectors.utf8)).items ?? []
         return SessionOptions(awake: try JSONDecoder().decode(Shown.self, from: Data(shown.utf8)).session.awake == true,
-                              connectors: items.map { .init(id: $0.plugin, name: $0.name, on: $0.off != true) })
+                              connectors: items.map { .init(id: $0.plugin, name: MossPhoneKit.Sealed.visible($0.name.text), on: $0.off != true,
+                                                           needsSignIn: $0.needSignIn == true, canSignIn: $0.canSignIn == true) })
     }
     func setOption(session: String, _ change: SessionOption) async throws {
         struct Awake: Encodable { let id: String; let on: Bool }
@@ -694,7 +715,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func startSession(_ r: MossPhoneKit.StartRequest) async throws -> String {
         let made = try await mapped {
-            let start = MossPhoneCore.StartRequest(backend: r.backend, computer: r.computer, root: r.root, model: r.model, effort: r.effort, prompt: nil, chat: r.chat)
+            let start = MossPhoneCore.StartRequest(backend: r.backend, computer: r.computer, root: r.root, model: r.model, effort: r.effort, prompt: nil, chat: r.chat, worktree: r.worktree, base: r.base)
             if let name = r.projectName { return try await c.startProject(request: start, name: name) }
             return try await c.startSession(request: start)
         }

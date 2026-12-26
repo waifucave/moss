@@ -30,7 +30,7 @@ const CORE = join(import.meta.dir, "..", "packages", "core", "src");
 /** A process's wakeup counts since it started (`proc_pid_rusage`, `RUSAGE_INFO_V0`). */
 interface Wakeups { interrupt: number; packageIdle: number }
 
-function wakeupCounter(): (pid: number) => Wakeups {
+export function wakeupCounter(): (pid: number) => Wakeups {
   if (process.platform !== "darwin") throw new Error("check:idle-wakeups measures on macOS only");
   const lib = dlopen("/usr/lib/libproc.dylib", { proc_pid_rusage: { args: [FFIType.i32, FFIType.i32, FFIType.ptr], returns: FFIType.i32 } });
   return (pid) => {
@@ -117,4 +117,4 @@ function report(samples: Wakeups[]): void {
   console.log("PASS");
 }
 
-await main();
+if (import.meta.main) await main();

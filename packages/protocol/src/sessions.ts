@@ -1000,6 +1000,18 @@ export const SESSIONS_METHODS = {
     params: SessionParams, result: Ok,
     doc: "Takes a session's finished tasks out of `session.tasks`. Nothing is deleted: a session it started stays in the lists.",
   }),
+  sessionPhoneFeatures: defineMethod({
+    name: "session.phoneFeatures", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({}),
+    result: z.object({ features: z.array(utf16(64, 1)).max(64), privateChats: z.array(SessionId) }),
+    doc: "Which session controls this engine offers to the paired phone and the private chats that phone still holds, to resume after a reconnect.",
+  }),
+  sessionToolPreview: defineMethod({
+    name: "session.toolPreview", owner: "D", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId, call: utf16(256, 1), after: z.number().int().nonnegative() }),
+    result: z.object({ items: z.array(z.object({ n: z.number().int().positive(), name: utf16(255, 1), preview: utf16(PICTURE_PREVIEW_B64_MAX_LENGTH, 1) })).max(8) }),
+    doc: "Small checked previews of pictures read by one tool call, just after its step. No original, path or reasoning.",
+  }),
   sessionFiles: defineMethod({
     name: "session.files", owner: "D", roles: ["remote"], userOnly: true,
     chat: "reads",
@@ -1188,7 +1200,7 @@ export const SESSIONS_METHODS = {
   sessionConnectorSignIn: defineMethod({
     /** The person's press on "Sign in" in the session's connectors: the engine starts it and has the app open its page, on this
      *  environment, where the sign-in ends too (so never from a phone). No address comes back. */
-    name: "session.connectorSignIn", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.connectorSignIn", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.opens,
     params: z.object({ id: SessionId, plugin: AnyPluginId }),
     result: Ok,
@@ -1696,7 +1708,7 @@ export const SESSIONS_METHODS = {
     doc: "A webhook routine's URL and key, for the user to paste into the service that calls it (§7). The key is shown once; after that only a new one (`rotate`), which replaces it, is shown. Never to a bot, a plugin or a remote client.",
   }),
   archiveList: defineMethod({
-    name: "archive.list", owner: "D", roles: ["app", "cli"],
+    name: "archive.list", owner: "D", roles: ["app", "cli", "remote"],
     params: z.object({
       query: utf16(1000).optional(),
       /** The last page's `cursor`, for the next page (opaque: it names the last session shown, by its `updatedAt` and
@@ -1708,7 +1720,7 @@ export const SESSIONS_METHODS = {
     doc: "The previous app's sessions, newest first, for the archive view (§14.1).",
   }),
   archiveHistory: defineMethod({
-    name: "archive.history", owner: "D", roles: ["app", "cli"],
+    name: "archive.history", owner: "D", roles: ["app", "cli", "remote"],
     params: z.object({ id: utf16(128, 1), cursor: Cursor.optional(), limit: z.number().int().min(1).max(500).optional() }),
     result: z.object({
       /** The previous app's `SessionEvent`s as it stored them, oldest first: read with the inherited schema,
@@ -1719,7 +1731,8 @@ export const SESSIONS_METHODS = {
     doc: "A previous-app session's transcript, read-only; it never becomes a bot's history.",
   }),
   sessionClosePrivate: defineMethod({
-    name: "session.closePrivate", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "session.closePrivate", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    roleParams: { remote: z.strictObject({ id: SessionId }) },
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId.optional() }).strict(), result: Ok,
     doc: "Closes a private chat (`SessionView.private`), which deletes it for good: the conversation, its folder and the files sent into it. Never any other session. Without `id`: every one, as MOSS Code starts or quits.",
@@ -1837,6 +1850,8 @@ export const SessionProposalEvent = sessionEvent(SESSION_PROPOSAL_EVENT, {
   effort: utf16(32, 1).optional(),
   /** In a git worktree of its own, made at the start. */
   worktree: z.literal(true).optional(),
+  /** It would begin with the whole conversation of this session, as it is at the start; without it, with the task alone. */
+  conversation: z.literal(true).optional(),
   session: SessionId.optional(),
 });
 
@@ -2095,7 +2110,7 @@ export const SESSIONS_EVENTS = {
   }),
   sessionProposal: defineEvent({
     type: SESSION_PROPOSAL_EVENT, owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: SessionProposalEvent,
-    fixture: { type: "session_proposal", seq: 23, sessionId: "s_code_1", ts: 1781270011000, threadId: "s_code_1", proposal: "p1", state: "open", title: "Tests for the checkout", task: "Write the tests for the checkout.", backend: "moss-code", root: "home/Studio/shop", worktree: true },
+    fixture: { type: "session_proposal", seq: 23, sessionId: "s_code_1", ts: 1781270011000, threadId: "s_code_1", proposal: "p1", state: "open", title: "Tests for the checkout", task: "Write the tests for the checkout.", backend: "moss-code", root: "home/Studio/shop", worktree: true, conversation: true },
     doc: "A session an agent proposed to the person, at its place in the conversation, and what became of it.",
   }),
   picturePreview: defineEvent({

@@ -11,6 +11,9 @@ public struct WorkStep: Hashable, Sendable {
         self.call = call; self.name = name; self.failed = failed; self.mark = mark
     }
     var starts: Bool { mark == .starting }
+    var looksAtPicture: Bool {
+        ["read", "view_image", "viewimage", "open_image", "image"].contains(name?.components(separatedBy: "__").last?.lowercased() ?? "")
+    }
     var command: Bool { ["bash", "powershell"].contains(name?.components(separatedBy: "__").last?.lowercased() ?? "") }
     var started: String? { if case .started(let id) = mark { return id }; return nil }
     var words: String {
@@ -19,7 +22,7 @@ public struct WorkStep: Hashable, Sendable {
         case .started: return "Started a session"
         case .unsent: return "Couldn't send the task to the new session"
         case .stopped: return "Tried to start a session (1 stopped)"
-        default: return command ? (failed == true ? "Command failed" : "Command") : "Agent"
+        default: return command ? (failed == true ? "Command failed" : "Command") : name ?? "Agent"
         }
     }
 }
@@ -28,14 +31,29 @@ public struct WorkProposal: Hashable, Sendable {
     public let id, state, title: String
     public let task, root, session: String?
     public let worktree: Bool
-    public init(id: String, state: String, title: String, task: String?, root: String?, session: String?, worktree: Bool) {
+    public private(set) var conversation: Bool
+    public init(id: String, state: String, title: String, task: String?, root: String?, session: String?, worktree: Bool, conversation: Bool = false) {
         self.id = id; self.state = state; self.title = title; self.task = task; self.root = root; self.session = session; self.worktree = worktree
+        self.conversation = conversation
+    }
+    var knowledge: String { conversation ? "Knows this conversation" : "Knows only its task" }
+    var whereItWorks: String? {
+        guard let root else { return nil }
+        let parts = root.split(separator: "/")
+        let place = parts.count >= 3 && parts.first == "home" ? "\(parts.last!) on \(parts[1])" : root
+        return Sealed.visible(place + (worktree ? " · New worktree" : ""))
+    }
+    func after(_ previous: WorkProposal?) -> WorkProposal {
+        // The receipt records the new session's id but does not repeat the original choice.
+        var result = self
+        if state == "started", previous?.id == id, previous?.conversation == true { result.conversation = true }
+        return result
     }
 }
 
 /// Keep both records in the log so a result whose call is on an earlier page can still resolve it.
-func workRows(_ messages: [ChatMessage]) -> [ChatMessage] {
-    guard messages.contains(where: { $0.step != nil || $0.proposal != nil }) else { return messages }
+func workRows(_ messages: [ChatMessage], style: String = "standard") -> [ChatMessage] {
+    guard style == "short" || messages.contains(where: { $0.step != nil || $0.proposal != nil }) else { return messages }
     var calls: [String: Int] = [:], offers: [String: Int] = [:], rows: [ChatMessage] = []
     for m in messages {
         if let step = m.step {
@@ -46,16 +64,20 @@ func workRows(_ messages: [ChatMessage]) -> [ChatMessage] {
                 }
                 continue
             }
-            guard step.starts || step.command || step.mark == .longLabel else { continue }
+            guard style == "all" || step.starts || step.command || step.mark == .longLabel else { continue }
             calls[step.call] = rows.count
         } else if let proposal = m.proposal {
-            if let index = offers[proposal.id] { rows[index].proposal = proposal; continue }
+            if let index = offers[proposal.id] {
+                let updated = proposal.after(rows[index].proposal)
+                rows[index].proposal = updated
+                continue
+            }
             offers[proposal.id] = rows.count
         } else if m.role == .note && m.text == DeliveryWords.interrupted {
             for i in calls.values where rows[i].step?.starts == true { rows[i].step?.mark = .stopped }
             calls.removeAll()
         }
-        rows.append(m)
+        if style != "short" || m.thinking == nil { rows.append(m) }
     }
     return rows
 }
@@ -125,6 +147,18 @@ public struct AnswerPins: Decodable, Sendable {
 }
 
 public protocol SessionWorkClient: Sendable {
+    func nextMessages(_ id: String) async throws -> [String]
+    func exportMessages(_ id: String) async throws -> [ChatMessage]
+    func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures
+    func servers(_ id: String) async throws -> ServedPages
+    func openPage(_ id: String, url: String) async throws -> ViewableTab
+    func phoneControls() async throws -> PhoneControls
+    func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String
+    func endPrivate(_ id: String) async throws
+    func context(_ id: String) async throws -> CodeContext
+    func changeWork(_ id: String, _ change: WorkChange) async throws
+    func overviewOrder() async throws -> String
+    func saveOverviewOrder(_ order: String) async throws
     func work(_ id: String) async throws -> SessionWork
     func taskPrint(_ id: String, task: String) async throws -> TaskPrint
     func taskSteps(_ id: String, task: String) async throws -> TaskSteps
@@ -138,6 +172,18 @@ public protocol SessionWorkClient: Sendable {
 }
 
 public extension SessionWorkClient {
+    func nextMessages(_ id: String) async throws -> [String] { throw SessionPanelUnavailable() }
+    func exportMessages(_ id: String) async throws -> [ChatMessage] { throw SessionPanelUnavailable() }
+    func toolPictures(_ id: String, call: String, after: Int64) async throws -> ToolPictures { throw SessionPanelUnavailable() }
+    func servers(_ id: String) async throws -> ServedPages { throw SessionPanelUnavailable() }
+    func openPage(_ id: String, url: String) async throws -> ViewableTab { throw SessionPanelUnavailable() }
+    func phoneControls() async throws -> PhoneControls { throw SessionPanelUnavailable() }
+    func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String { throw SessionPanelUnavailable() }
+    func endPrivate(_ id: String) async throws { throw SessionPanelUnavailable() }
+    func context(_ id: String) async throws -> CodeContext { throw SessionPanelUnavailable() }
+    func changeWork(_ id: String, _ change: WorkChange) async throws { throw SessionPanelUnavailable() }
+    func overviewOrder() async throws -> String { throw SessionPanelUnavailable() }
+    func saveOverviewOrder(_ order: String) async throws { throw SessionPanelUnavailable() }
     func work(_ id: String) async throws -> SessionWork { throw SessionPanelUnavailable() }
     func taskPrint(_ id: String, task: String) async throws -> TaskPrint { throw SessionPanelUnavailable() }
     func taskSteps(_ id: String, task: String) async throws -> TaskSteps { throw SessionPanelUnavailable() }

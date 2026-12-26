@@ -5632,6 +5632,127 @@
         "additionalProperties": false
       }
     },
+    "session.phoneFeatures": {
+      "doc": "Which session controls this engine offers to the paired phone and the private chats that phone still holds, to resume after a reconnect.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "features": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "privateChats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        },
+        "required": [
+          "features",
+          "privateChats"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.toolPreview": {
+      "doc": "Small checked previews of pictures read by one tool call, just after its step. No original, path or reasoning.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "call": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "after": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "call",
+          "after"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "items": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "preview": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 43692
+                }
+              },
+              "required": [
+                "n",
+                "name",
+                "preview"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.files": {
       "doc": "Lists one folder or reads one bounded part of a file under a coding session root for a paired phone. Paths are relative to the session. No links are followed.",
       "owner": "D",
@@ -7323,7 +7444,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -12488,7 +12610,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -12593,7 +12716,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -12645,7 +12769,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "windowOnly": true,
@@ -12661,6 +12786,24 @@
           }
         },
         "additionalProperties": false
+      },
+      "roleParams": {
+        "remote": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -15495,6 +15638,10 @@
             "maxLength": 32
           },
           "worktree": {
+            "type": "boolean",
+            "const": true
+          },
+          "conversation": {
             "type": "boolean",
             "const": true
           },

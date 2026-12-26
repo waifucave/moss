@@ -34,41 +34,55 @@ struct SessionChangesList: View {
     @Environment(SessionsListModel.self) private var model
     @State private var response: SessionChanges?
     @State private var failed = false
+    @State private var base: String?
+    @State private var target: String?
+    @State private var revision = 0
 
     var body: some View {
-        Group {
+        List {
             if let response {
-                if response.files.isEmpty {
-                    ContentUnavailableView { Label(response.notice ?? "No changes", moss: .copy, size: 48) }
-                } else {
-                    List {
-                        if let notice = response.notice { Text(notice).foregroundStyle(Theme.subtle) }
-                        ForEach(response.files) { file in
-                            NavigationLink {
-                                SessionPatch(file: file)
-                            } label: {
-                                Label {
-                                    VStack(alignment: .leading) {
-                                        Text(file.path).fadesWhenLong(wrapLines: 2)
-                                        Text("\(file.status.capitalized)   +\(file.added)  −\(file.removed)")
-                                            .font(.caption.monospacedDigit()).foregroundStyle(Theme.subtle)
-                                    }
-                                } icon: { MossGlyph(AttachmentSymbol.forName(file.path)) }
-                            }
-                            .accessibilityLabel(file.path)
-                            .accessibilityValue("\(file.status), \(file.added) added, \(file.removed) removed")
-                            .accessibilityIdentifier("changed-file")
-                        }
+                if let bases = response.bases, !bases.isEmpty {
+                    Picker("Base", selection: Binding(get: { base ?? response.base ?? bases[0] }, set: { base = $0; revision += 1 })) {
+                        ForEach(bases, id: \.self) { Text(Sealed.visible($0)).tag($0) }
                     }
                 }
+                if let targets = response.targets, !targets.isEmpty {
+                    Picker("Compare with", selection: Binding(get: { target ?? response.target ?? targets[0] }, set: { target = $0; revision += 1 })) {
+                        ForEach(targets, id: \.self) { Text(Sealed.visible($0).capitalized).tag($0) }
+                    }
+                }
+                RepositorySection(session: session, revision: $revision)
+                if let notice = response.notice { Text(Sealed.visible(notice)).foregroundStyle(Theme.subtle) }
+                if response.files.isEmpty && response.notice == nil { Text("No changes").foregroundStyle(Theme.subtle) }
+                ForEach(response.files) { file in
+                    NavigationLink {
+                        SessionPatch(file: file, session: session, base: base, target: target) { revision += 1 }
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading) {
+                                Text(Sealed.visible(file.path)).fadesWhenLong(wrapLines: 2)
+                                Text("\(file.status.capitalized)   +\(file.added)  −\(file.removed)" + (file.seen == true ? " · Seen" : ""))
+                                    .font(.caption.monospacedDigit()).foregroundStyle(Theme.subtle)
+                            }
+                        } icon: { MossGlyph(AttachmentSymbol.forName(file.path)) }
+                    }
+                    .accessibilityLabel(Sealed.visible(file.path))
+                    .accessibilityValue("\(file.status), \(file.added) added, \(file.removed) removed" + (file.seen == true ? ", seen" : ""))
+                    .accessibilityIdentifier("changed-file")
+                }
             } else if failed {
-                ContentUnavailableView { Label("Couldn’t load changes", moss: .warning, size: 48) }
+                Button("Couldn’t load changes. Try again.") { revision += 1 }
             } else { ProgressView("Loading changes") }
         }
-        .task {
-            guard response == nil else { return }
-            do { response = try await model.changes(session: session) }
-            catch { failed = !Task.isCancelled }
+        .refreshable { revision += 1 }
+        .task(id: revision) {
+            failed = false
+            do {
+                let read: SessionChanges
+                if base == nil && target == nil { read = try await model.changes(session: session) }
+                else { read = try await model.repository.compare(session, base: base, target: target) }
+                if !Task.isCancelled { response = read }
+            } catch { if !Task.isCancelled { response = nil; base = nil; target = nil; failed = true } }
         }
     }
 }
@@ -123,6 +137,13 @@ struct SessionOptionsList: View {
 
 private struct SessionPatch: View {
     let file: SessionChanges.File
+    let session: String
+    let base, target: String?
+    let changed: () -> Void
+    @Environment(SessionsListModel.self) private var model
+    @State private var seen: Bool?
+    @State private var updating = false
+    @State private var failed = false
 
     var body: some View {
         ScrollView {
@@ -131,11 +152,17 @@ private struct SessionPatch: View {
                 if let hunks = file.hunks, !hunks.isEmpty {
                     ForEach(hunks.indices, id: \.self) { i in
                         let hunk = hunks[i]
+                        if let first = hunk.lines.compactMap(\.new).first, first > 1 {
+                            let last = i > 0 ? hunks[i - 1].lines.compactMap(\.new).last ?? 0 : 0
+                            if first > last + 1 {
+                                PatchGap(session: session, path: file.path, base: base, target: target, start: last + 1, end: first - 1)
+                            }
+                        }
                         Text(hunk.header).foregroundStyle(Theme.subtle).padding(.vertical, 8)
                         ForEach(hunk.lines.indices, id: \.self) { n in
                             let line = hunk.lines[n]
                             let mark = line.kind == "add" ? "+" : line.kind == "del" ? "−" : " "
-                            Text(verbatim: mark + " " + line.text)
+                            Text(verbatim: mark + " " + Sealed.visible(line.text))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(line.kind == "add" ? Color.green.opacity(0.13) : line.kind == "del" ? Color.red.opacity(0.13) : .clear)
                         }
@@ -146,6 +173,28 @@ private struct SessionPatch: View {
             }.font(.callout.monospaced()).textSelection(.enabled).padding()
         }
         .navigationTitle((file.path as NSString).lastPathComponent)
+        .toolbar {
+            if let mark = file.mark {
+                let was = seen ?? file.seen ?? false
+                Button(was ? "Mark unseen" : "Mark seen") {
+                    updating = true
+                    Task {
+                        defer { updating = false }
+                        do {
+                            try await model.repository.repositoryAction(session, .seen(path: file.path, mark: mark, seen: !was))
+                            seen = !was; changed()
+                        } catch { failed = true }
+                    }
+                }.disabled(updating)
+            }
+            if file.status != "deleted" {
+                NavigationLink {
+                    let parts = file.path.split(separator: "/")
+                    SessionFolder(session: session, path: parts.dropLast().joined(separator: "/"), openOnLoad: parts.last.map(String.init))
+                } label: { Label("Open file", moss: .file) }
+            }
+        }
+        .alert("Couldn’t mark these changes", isPresented: $failed) { Button("OK") {} }
     }
 }
 
@@ -159,6 +208,7 @@ private final class PreviewDirectory {
 private struct SessionFolder: View {
     let session: String
     let path: String
+    var openOnLoad: String?
     @Environment(SessionsListModel.self) private var model
     @State private var entries: [SessionFilePage.Entry]?
     @State private var next: Int?
@@ -196,7 +246,7 @@ private struct SessionFolder: View {
                 ContentUnavailableView { Label("Couldn’t open folder", moss: .folderHelp, size: 48) }
             } else { ProgressView("Loading files") }
         }
-        .task { if entries == nil { await load(0) } }
+        .task { if entries == nil { await load(0); if !failed { selection = openOnLoad } } }
         .task(id: selection) {
             guard let selection else { return }
             await open(selection)
@@ -257,11 +307,12 @@ private struct SessionFolder: View {
             directory = PreviewDirectory(dir)
             let type = UTType(filenameExtension: (name as NSString).pathExtension)
             let media = type?.conforms(to: .image) == true || type?.conforms(to: .pdf) == true
+                || ["doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "rtf"].contains((name as NSString).pathExtension.lowercased())
             let supported = await Task.detached(priority: .userInitiated) { [data] in
                 media || (!data.contains(0) && String(data: data, encoding: .utf8) != nil)
             }.value
             guard supported else {
-                failureMessage = "Preview supports text, images and PDFs"
+                failureMessage = "This file can’t be previewed here."
                 throw SessionPanelUnavailable()
             }
             let displayName = media || name.lowercased().hasSuffix(".txt") ? name : String(name.prefix(56)) + ".txt"

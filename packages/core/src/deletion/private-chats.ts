@@ -9,8 +9,8 @@
 import { SESSIONS_METHODS } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
-import { requireUser } from "../rpc/handler";
-import { handler, type MethodHandler } from "../devices/rpc";
+import { handler, requireUser, type MethodContext, type MethodHandler } from "../rpc/handler";
+import { isPhoneCaller } from "../rpc/phone-door";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { agentSessionsOf } from "./agent-sessions";
 import { journalSessionDeletion, removeSessionFiles, type SessionFileDeps } from "./session-files";
@@ -32,18 +32,58 @@ export interface PrivateChatsDeps {
 
 export class PrivateChats {
   #timer: ReturnType<Clock["setTimeout"]> | undefined;
+  // Only the engine knows which link holds a private chat. A second phone or a desktop quit
+  // must not close it. Nothing here survives the engine's existing startup cleanup.
+  readonly #owner = new Map<string, string>();
+  readonly #phones = new Map<string, { links: number; timer?: ReturnType<Clock["setTimeout"]> }>();
   constructor(private readonly o: PrivateChatsDeps) {}
 
+  /** One lease per connection. The phone asks for its features again on reconnect. */
+  hold(device: string, stream: NonNullable<MethodContext["stream"]>): void {
+    const key = "private-chats";
+    if (stream.follows.has(key)) return;
+    const phone = this.#phones.get(device) ?? { links: 0 };
+    if (phone.timer !== undefined) this.o.clock.clearTimeout(phone.timer);
+    delete phone.timer;
+    phone.links++;
+    this.#phones.set(device, phone);
+    stream.follows.set(key, () => {
+      if (--phone.links === 0) this.#away(device);
+    });
+  }
+
+  started(device: string, id: string): void {
+    this.#owner.set(id, device);
+    // The link may already have gone while the agent was starting.
+    if (!this.#phones.get(device)?.links) this.#away(device);
+  }
+
+  #away(device: string): void {
+    const phone = this.#phones.get(device) ?? { links: 0 };
+    if (phone.timer !== undefined) return;
+    this.#phones.set(device, phone);
+    phone.timer = this.o.clock.setTimeout(() => {
+      this.#phones.delete(device);
+      for (const [id, owner] of this.#owner) if (owner === device) {
+        void this.close(id, device).catch(() => this.o.log?.("A private chat could not be closed."));
+      }
+    }, PRIVATE_KEPT_MS);
+  }
+
   /** One, or every one: gone for good. One that is gone already is fine. */
-  async close(id?: string): Promise<void> {
+  async close(id?: string, device?: string): Promise<void> {
     const v = id === undefined ? undefined : this.o.host.get(id);
     if (v !== undefined && v.private !== true) throw new ContractError("refused", "Only a private chat is deleted as it is closed.");
-    const going = id === undefined ? this.o.host.list({ private: true }).filter((s) => s.private === true).map((s) => s.id) : v === undefined ? [] : [id];
+    if (v !== undefined && this.#owner.get(v.id) !== device) throw new ContractError("refused", "Close this chat on the device that opened it.");
+    const going = id === undefined ? this.o.host.list({ private: true }).filter((s) => s.private === true && this.#owner.get(s.id) === device).map((s) => s.id) : [id];
     let failed: unknown;
     for (const s of going) {
       // (Gone with another one already.)
-      if (this.o.host.get(s) === undefined) continue;
-      try { await deleteSession({ ...this.o, now: () => this.o.clock.now(), openCard: () => { throw new Error("no card"); } }, s); } catch (err) { failed ??= err; }
+      if (this.o.host.get(s) === undefined) { this.#owner.delete(s); continue; }
+      try {
+        await deleteSession({ ...this.o, now: () => this.o.clock.now(), openCard: () => { throw new Error("no card"); } }, s);
+        this.#owner.delete(s);
+      } catch (err) { failed ??= err; }
     }
     if (failed !== undefined) throw failed;
   }
@@ -74,12 +114,31 @@ export class PrivateChats {
   }
 
   stop(): void {
+    for (const phone of this.#phones.values()) if (phone.timer !== undefined) this.o.clock.clearTimeout(phone.timer);
+    this.#phones.clear();
     if (this.#timer !== undefined) this.o.clock.clearTimeout(this.#timer);
     this.#timer = undefined;
   }
 
   methods(): Record<string, MethodHandler> {
     const M = SESSIONS_METHODS.sessionClosePrivate;
-    return { [M.name]: handler(M, async ({ id }, ctx) => { requireUser(ctx, "close a private chat"); await this.close(id); return { ok: true as const }; }) };
+    const features = SESSIONS_METHODS.sessionPhoneFeatures;
+    return {
+      [features.name]: handler(features, async (_, ctx) => {
+        const user = requireUser(ctx, "resume a private chat");
+        if (!isPhoneCaller(user) || !user.device || !ctx.stream) throw new ContractError("refused", "A phone connection is needed.");
+        this.hold(user.device, ctx.stream);
+        return {
+          features: ["private", "terminals", "archive", "outside", "plugins", "toolPreview", "worktree"],
+          privateChats: [...this.#owner].filter(([id, owner]) => owner === user.device && this.o.host.get(id)?.private === true).map(([id]) => id),
+        };
+      }),
+      [M.name]: handler(M, async ({ id }, ctx) => {
+        const user = requireUser(ctx, "close a private chat");
+        if (isPhoneCaller(user) && (!user.device || !id)) throw new ContractError("refused", "Name a private chat on this phone.");
+        await this.close(id, isPhoneCaller(user) ? user.device : undefined);
+        return { ok: true as const };
+      }),
+    };
   }
 }

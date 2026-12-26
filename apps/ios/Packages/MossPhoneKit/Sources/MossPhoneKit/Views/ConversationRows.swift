@@ -310,7 +310,7 @@ struct ConversationRows: View, Equatable {
                 if !chat, model.fresh?.shown.line == m.rowID { NewLine().id(NewLine.id) }
                 VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
                     if let step = m.step, let board {
-                        WorkLine(board: board, step: step)
+                        WorkLine(board: board, step: step, seq: EarlierShown.seq(ofMessage: m.id))
                     } else if let proposal = m.proposal, let board {
                         ProposalLine(board: board, proposal: proposal)
                     } else if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
@@ -339,6 +339,9 @@ struct ConversationRows: View, Equatable {
                     #endif
                     .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
                 if let place = versions[m.id] { VersionsLine(place: place) { model.opens = .version($0, at: place.at, unsent: nil) } }
+                if m.role == .bot || m.role == .agent, !m.takenBack, let board, board.features.contains("terminals"), m.text.contains("~~~") || m.text.contains("\u{60}\u{60}\u{60}") {
+                    CommandChoices(message: m, board: board)
+                }
                 if m.id == lastAnswer, !m.text.isEmpty { CodeAnswerActions(message: m, model: model) }
             }
         }

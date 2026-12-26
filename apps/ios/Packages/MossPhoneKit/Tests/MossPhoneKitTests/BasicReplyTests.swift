@@ -23,6 +23,17 @@ final class BasicReplyTests: XCTestCase {
         XCTAssertNil(missing)
     }
 
+    /// What a bot has at work beside its chat: its agents, and the tasks its copies are at until they end. A routine's run is none of them.
+    func testABotsTasksStandBesideItsAgents() {
+        func row(_ kind: String, _ status: SessionStatus, backend: String? = nil) -> SessionRow {
+            SessionRow(id: "x", kind: kind, bot: "alpha", computer: "Studio", title: "Compare", status: status, startedAt: 0, updatedAt: 0, backend: backend)
+        }
+        let task = row("side-thread", .prompting, backend: "fork"), waits = row("side-thread", .idle, backend: "fork"), over = row("side-thread", .stopped, backend: "fork")
+        XCTAssertEqual([task, waits, over, row("agent", .idle, backend: "codex"), row("side-thread", .prompting)].map(\.isBotsWork), [true, true, false, true, false])
+        XCTAssertEqual([task, waits, over].map(\.word), ["Running", "Waiting", "Ended"])
+        XCTAssertEqual([task, row("agent", .idle, backend: "codex")].map(\.isTask), [true, false])
+    }
+
     /// The pieces as they stand: a bubble's words, or a component's kind in brackets.
     private func pieces(_ text: String) -> [String] {
         Markdown.pieces(Markdown.blocks(text)).map {

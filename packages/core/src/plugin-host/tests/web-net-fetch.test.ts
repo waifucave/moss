@@ -90,8 +90,8 @@ test("WebSearch and WebFetch over a real plugin-host link reach the fake search 
   expect(page.isError ?? false).toBe(false);
   const pageText = page.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
   expect(pageText).toContain("saved as a document file");
-  // No reader provider is wired on this harness's router: the prompt says so in one line.
-  expect(pageText).toContain("The reader model was not available for this document");
+  // No reader provider is wired here. The answer still points to the saved document.
+  expect(pageText).toContain("No reader answer. Read the saved file.");
   const pageDoc = page.content.find((c) => c.type === "resource_link") as { uri: string };
   expect(readFileSync(fileURLToPath(pageDoc.uri), "utf8")).toContain(FAKE_PAGE_TEXT);
 

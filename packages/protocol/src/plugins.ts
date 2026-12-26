@@ -476,7 +476,7 @@ export const PLUGINS_METHODS = {
     doc: "Every plugin and child plugin on this computer, with its state and reason, and whether the user confirmed they are 18 or older.",
   }),
   pluginGet: defineMethod({
-    name: "plugin.get", owner: "B", roles: ["app", "cli"],
+    name: "plugin.get", owner: "B", roles: ["app", "cli", "remote"],
     params: IdParams, result: z.object({ plugin: PluginDetail }),
     doc: "One plugin: its manifest, provenance, capabilities, hosts, findings and last log lines.",
   }),
@@ -503,13 +503,13 @@ export const PLUGINS_METHODS = {
     doc: "Switches a plugin or child on or off, or with `part: \"app\"` only its parts beside its bot; switching a parent off switches its children off (§5.1); a found plugin's switch is its OK card.",
   }),
   pluginSetScope: defineMethod({
-    name: "plugin.setScope", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    name: "plugin.setScope", owner: "B", roles: ["app", "cli", "layer", "remote"], userOnly: true, change: "core",
     chat: NOT_A_SETTING.noControl,
     params: z.object({ id: AnyPluginId, scope: Scope.nullable() }), result: ChangeResult,
     doc: "The user's override of a plugin's scope; null goes back to the manifest's (§5.1).",
   }),
   pluginSetComputers: defineMethod({
-    name: "plugin.setComputers", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    name: "plugin.setComputers", owner: "B", roles: ["app", "cli", "layer", "remote"], userOnly: true, change: "core",
     chat: NOT_A_SETTING.noControl,
     params: z.object({
       id: AnyPluginId,
@@ -521,7 +521,7 @@ export const PLUGINS_METHODS = {
     doc: "Ticks the computers a local server or a `chosen` host half runs on; Mirror ticks every computer (§9.1).",
   }),
   pluginSetOptedOut: defineMethod({
-    name: "plugin.setOptedOut", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    name: "plugin.setOptedOut", owner: "B", roles: ["app", "cli", "layer", "remote"], userOnly: true, change: "core",
     chat: NOT_A_SETTING.noControl,
     params: z.object({ id: AnyPluginId, computer: ComputerName, out: z.boolean() }),
     result: ChangeResult,
@@ -540,7 +540,8 @@ export const PLUGINS_METHODS = {
     doc: "A plugin's log (`logs/plugins/<id>.log`), newest last.",
   }),
   pluginSettingsGet: defineMethod({
-    name: "plugin.settings.get", owner: "B", roles: ["app", "cli"],
+    name: "plugin.settings.get", owner: "B", roles: ["app", "cli", "remote"],
+    roleParams: { remote: z.strictObject({ id: AnyPluginId }) },
     params: z.object({ id: AnyPluginId, bot: BotId.optional() }),
     result: z.object({ settings: z.array(PluginSettingView).max(256) }),
     doc: "A plugin's settings with their values (a bot's, for `bot` settings); secret fields say only whether they are set.",
@@ -673,13 +674,17 @@ export const PLUGINS_METHODS = {
       /** An `api-key` entry's key, which goes into the credential store and never comes back. */
       key: utf16(8192, 1).optional(),
     }),
-    /** From a paired phone: a key alone. A browser sign-in ends on the environment itself, so it starts there. */
-    roleParams: { remote: z.strictObject({ id: AnyPluginId, index: z.number().int().min(0).max(31), key: utf16(8192, 1) }) },
+    /** A key or an explicit browser sign-in. The environment still owns the callback. */
+    roleParams: { remote: z.union([
+      z.strictObject({ id: AnyPluginId, index: z.number().int().min(0).max(31), key: utf16(8192, 1) }),
+      z.strictObject({ id: AnyPluginId, index: z.number().int().min(0).max(31), browser: z.literal(true) }),
+    ]) },
     result: z.object({ state: PluginAuthView.shape.state, authorizeUrl: z.string().url().optional() }),
     doc: "Signs in with one `auth` entry: a key is stored; `oauth-pkce` returns the URL to open and the core finishes on the redirect; `custom` runs its handler on the refresher (§8.5).",
   }),
   pluginAuthSignOut: defineMethod({
-    name: "plugin.auth.signOut", owner: "A", roles: ["app", "cli"], userOnly: true,
+    name: "plugin.auth.signOut", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
+    roleParams: { remote: z.strictObject({ id: AnyPluginId, index: z.number().int().min(0).max(31), card: z.literal(true) }) },
     chat: { action: "plugin.auth.signOut" },
     params: z.object({
       id: AnyPluginId, index: z.number().int().min(0).max(31),
@@ -699,7 +704,7 @@ export const PLUGINS_METHODS = {
     doc: "Renews one synced sign-in on this computer, which renews it from then on, when the computer that renewed it is off. `sign-in`: its token is dead; sign in again. `failed`: nothing changed.",
   }),
   pluginConnectorList: defineMethod({
-    name: "plugin.connector.list", owner: "B", roles: ["app", "cli"],
+    name: "plugin.connector.list", owner: "B", roles: ["app", "cli", "remote"],
     params: Empty, result: z.object({ connectors: z.array(KnownConnector).max(200), parts: z.array(KnownPart).max(32).optional() }),
     doc: "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`. `parts`: MOSS's own parts that are off until connected: the person's own apps on this Mac, with `{ from: \"part\", id: plugin }`, and what is set up on its own page (`setUp`).",
   }),
@@ -708,7 +713,7 @@ export const PLUGINS_METHODS = {
      *  and the core raises its sealed OK card at once (`card`, §5.1; F-M2's review, S1): what runs, the capabilities,
      *  the hosts, the Windows and Linux warning and a checkbox per child. Its code runs only after the user's yes on
      *  that card; no install is its OK. */
-    name: "plugin.install", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, capability: "plugins.install",
+    name: "plugin.install", owner: "B", roles: ["app", "cli", "layer", "remote"], userOnly: true, capability: "plugins.install",
     chat: { action: "plugin.install" },
     params: z.object({
       source: InstallSource,
@@ -716,7 +721,13 @@ export const PLUGINS_METHODS = {
       connect: z.literal(true).optional(),
     }),
     /** A layer installs from an index or npm only, never a folder on disk or a wrapped item (#179's review, check 2). */
-    roleParams: { layer: z.object({ source: z.discriminatedUnion("from", [IndexSource, NpmSource]) }) },
+    roleParams: {
+      layer: z.object({ source: z.discriminatedUnion("from", [IndexSource, NpmSource]) }),
+      remote: z.strictObject({ source: z.discriminatedUnion("from", [
+        IndexSource, NpmSource, z.strictObject({ from: z.literal("part"), id: AnyPluginId }),
+        z.strictObject({ from: z.literal("wrap"), kind: z.literal("mcp-url"), value: utf16(8192, 1) }),
+      ]) }),
+    },
     /** `more`: the other plugins one wrapped MCP config made (one per server), each with its own OK card. */
     result: z.object({
       id: AnyPluginId, state: PluginState, treeHash: TreeHash.optional(), card: CardId.optional(),
@@ -763,7 +774,11 @@ export const PLUGINS_METHODS = {
     doc: "Reviews the plugin a waiting OK card or update card is about (the owner's ruling, 2026-11-13): an internal job (the `reviewer.model` role) reads its tree and writes a short report for the user's side of the card. Advice only: it never answers, pre-selects or delays the card. One review per card and tree; asking again gives its state or report.",
   }),
   pluginUpdate: defineMethod({
-    name: "plugin.update", owner: "B", roles: ["app", "cli"], userOnly: true,
+    name: "plugin.update", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
+    roleParams: { remote: z.union([
+      z.strictObject({ list: z.literal(true), id: TopPluginId.optional() }),
+      z.strictObject({ id: TopPluginId, card: z.literal(true) }),
+    ]) },
     chat: { action: "plugin.update" },
     params: z.object({
       id: TopPluginId.optional(),
@@ -784,7 +799,7 @@ export const PLUGINS_METHODS = {
     doc: "Checks the indexes now and lists the newer versions of plugins that aren't pinned, forward only, applying none (§5.1; the owner's ruling, 2026-11-13: nothing updates on its own). With an id, the user's click on that plugin's update applies it; one that adds to its OK card asks for the OK again.",
   }),
   pluginPin: defineMethod({
-    name: "plugin.pin", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    name: "plugin.pin", owner: "B", roles: ["app", "cli", "layer", "remote"], userOnly: true, change: "core",
     chat: { action: "plugin.pin" },
     params: z.object({ id: TopPluginId, pinned: z.boolean() }), result: ChangeResult,
     doc: "Pins an index or npm plugin to its version on this computer (never synced): it isn't offered updates. Unpinned, it is offered them again.",
@@ -835,18 +850,19 @@ export const PLUGINS_METHODS = {
     doc: "Keeps a development folder on for another 24 hours (§5.6). With `card`, only after the user's yes on a sealed card.",
   }),
   pluginIndexList: defineMethod({
-    name: "plugin.index.list", owner: "B", roles: ["app", "cli"],
+    name: "plugin.index.list", owner: "B", roles: ["app", "cli", "remote"],
     params: Empty, result: z.object({ indexes: z.array(IndexView) }),
     doc: "The indexes the user added, in the order added.",
   }),
   pluginIndexAdd: defineMethod({
-    name: "plugin.index.add", owner: "B", roles: ["app", "cli"], userOnly: true, change: "core",
+    name: "plugin.index.add", owner: "B", roles: ["app", "cli", "remote"], userOnly: true, change: "core",
     chat: { action: "plugin.index.add" },
     params: z.object({ url: z.string().url() }), result: ChangeResult,
     doc: "Adds an index by its https URL (§5.1). It runs nothing, so it asks nothing: each plugin installed from it asks for its OK.",
   }),
   pluginIndexRemove: defineMethod({
-    name: "plugin.index.remove", owner: "B", roles: ["app", "cli"], userOnly: true,
+    name: "plugin.index.remove", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
+    roleParams: { remote: z.strictObject({ url: z.string().url(), card: z.literal(true) }) },
     chat: { action: "plugin.index.remove" },
     params: z.object({
       url: z.string().url(),
@@ -857,7 +873,7 @@ export const PLUGINS_METHODS = {
     doc: "Removes an index the user added. Plugins installed from it stay, and get no more updates from it.",
   }),
   pluginIndexSearch: defineMethod({
-    name: "plugin.index.search", owner: "B", roles: ["app", "cli"],
+    name: "plugin.index.search", owner: "B", roles: ["app", "cli", "remote"],
     params: z.object({ query: utf16(256).optional(), limit: z.number().int().min(1).max(200).optional() }),
     result: z.object({ entries: z.array(IndexEntryView) }),
     doc: "Searches the indexes, for the plugin index browser.",

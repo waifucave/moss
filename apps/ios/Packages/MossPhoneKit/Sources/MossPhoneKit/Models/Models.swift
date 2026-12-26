@@ -371,6 +371,13 @@ public struct InputQuestion: Codable, Hashable, Sendable {
 
 /// A session as `session.list` serves it (`SessionView`, the fields the phone draws).
 public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
+    public var label: String?
+    public var transcript: String?
+    public var unread: Bool?
+    public var turnTokens: Int64?
+    public var pinsAt: Int64?
+    public var many: AgentGroup?
+    public var terminals: [SessionTab]?
     public var id: String
     public var kind: String
     public var bot: String?
@@ -435,6 +442,10 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     var isListed: Bool { bot == nil && (parent == nil || placed == true) }
     /// A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`).
     var isBots: Bool { bot != nil && kind == "agent" }
+    /// A task a bot gave to a copy of itself: it runs beside the chat as an agent does, and there is nothing to open.
+    var isTask: Bool { kind == "side-thread" && backend == "fork" }
+    /// What a bot has at work beside its chat: its coding agents, and the tasks that go on.
+    var isBotsWork: Bool { bot != nil && (kind == "agent" || kind == "coding" || (isTask && status != .stopped && status != .failed)) }
     /// What it is called while it has no title.
     var untitled: String { chat ? "New chat" : "Untitled" }
     /// What stands beside its environment: its folder, or that it is a chat.
@@ -719,6 +730,8 @@ public struct RecentStart: Hashable, Sendable {
 
 /// What `agent.start` takes (`backend`, `computer`, `root`, `model`, `effort`).
 public struct StartRequest: Hashable, Sendable {
+    public var worktree = false
+    public var base: String?
     public var backend: String
     public var computer: String
     public var root: String

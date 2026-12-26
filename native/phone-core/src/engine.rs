@@ -338,6 +338,52 @@ pub struct SessionRow {
     /// A sentence of a reply, independent of the counts of cards that really wait.
     #[uniffi(default = None)]
     pub input_question: Option<InputQuestion>,
+    #[uniffi(default = None)]
+    pub label: Option<String>,
+    #[uniffi(default = None)]
+    pub transcript: Option<String>,
+    #[uniffi(default = false)]
+    pub unread: bool,
+    #[uniffi(default = false)]
+    pub private_chat: bool,
+    #[uniffi(default = None)]
+    pub turn_tokens: Option<i64>,
+    #[uniffi(default = None)]
+    pub pins_at: Option<i64>,
+    #[uniffi(default = None)]
+    pub many_agents: Option<ManyAgents>,
+    #[uniffi(default = None)]
+    pub terminals: Option<Vec<SessionTerminal>>,
+    #[uniffi(default = None)]
+    pub shows: Option<SessionPanelRequest>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ManyAgents {
+    pub call: String,
+    pub running: i64,
+    pub finished: i64,
+    pub tokens: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SessionTerminal {
+    pub id: String,
+    pub title: String,
+    pub running: bool,
+    pub away: bool,
+    pub code: Option<i64>,
+    pub seq: Option<i64>,
+    pub at: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SessionPanelRequest {
+    pub n: i64,
+    pub what: String,
+    pub path: Option<String>,
+    pub url: Option<String>,
+    pub tab: Option<String>,
 }
 
 /// Half-open UTF-16 range in the message numbered seq.
@@ -399,6 +445,24 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         .and_then(|b| raw_str(b, "session")).filter(|s| is_session_id(s) && *s != id).map(str::to_string);
     Some(SessionRow {
         started_by,
+        label: text(v, "label", 40),
+        transcript: value(v, "transcript", 16).filter(|s| matches!(s.as_str(), "short" | "standard" | "all")),
+        unread: boolean(v, "unread") == Some(true),
+        private_chat: boolean(v, "private") == Some(true),
+        turn_tokens: int(v, "turnTokens").filter(|n| *n > 0),
+        pins_at: int(v, "pins"),
+        many_agents: get(v, "manyAgents").and_then(|a| Some(ManyAgents {
+            call: value(a, "call", 128)?, running: int(a, "running")?.max(0), finished: int(a, "finished")?.max(0),
+            tokens: int(a, "tokens").filter(|n| *n >= 0),
+        })),
+        terminals: get(v, "terminals").and_then(Value::as_array).map(|tabs| tabs.iter().take(32).filter_map(|t| Some(SessionTerminal {
+            id: value(t, "id", 128)?, title: text(t, "title", 120)?, running: boolean(t, "running")?,
+            away: boolean(t, "away") == Some(true), code: int(t, "code"),
+            seq: get(t, "line").and_then(|l| int(l, "seq")), at: get(t, "line").and_then(|l| int(l, "at")),
+        })).collect()),
+        shows: get(v, "shows").and_then(|s| Some(SessionPanelRequest {
+            n: int(s, "n")?, what: value(s, "what", 32)?, path: value(s, "path", 4096), url: value(s, "url", 4096), tab: value(s, "tab", 128),
+        })),
         project_id,
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
@@ -521,7 +585,7 @@ fn agent_end(reason: Option<&str>) -> AgentEnd {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum ItemKind {
     /// A session offered to the person in the conversation, and the decision that replaces it.
-    SessionProposal { proposal: String, state: String, title: String, task: Option<String>, root: Option<String>, worktree: bool, session: Option<String> },
+    SessionProposal { proposal: String, state: String, title: String, task: Option<String>, root: Option<String>, worktree: bool, session: Option<String>, conversation: bool },
     /// The person's message (`user_message`); `device` names the device it came from, when the engine says.
     /// `answers_question` is the `callId` of a bot's open question this message answers or skips (`answersQuestion`):
     /// the conversation draws it as that question's answer, from the question's own record, never from these words.
@@ -1278,6 +1342,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             ItemKind::SessionProposal {
                 proposal, state: state.into(), title, task: text(v, "task", 20_000), root: text(v, "root", 4096),
                 worktree: boolean(v, "worktree") == Some(true), session: raw_str(v, "session").filter(|s| is_session_id(s)).map(str::to_string),
+                conversation: boolean(v, "conversation") == Some(true),
             }
         }
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v), files: attached(v) },
@@ -1577,6 +1642,11 @@ pub struct StartRequest {
     /// A chat, in a folder of its own: `root` is left out of the call.
     #[uniffi(default = false)]
     pub chat: bool,
+    /// A separate checkout of the chosen folder. No base starts at the current commit.
+    #[uniffi(default = false)]
+    pub worktree: bool,
+    #[uniffi(default = None)]
+    pub base: Option<String>,
 }
 
 /// A model of `models.list`.
@@ -2170,6 +2240,54 @@ pub async fn finish_project(c: &impl Caller, session: &str) -> Result<(), CoreEr
     Ok(())
 }
 
+/// Read again on every connect. Absence of the method means no new controls.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PhoneFeatures {
+    pub features: Vec<String>,
+    pub private_chats: Vec<String>,
+}
+
+pub async fn phone_features(c: &impl Caller) -> Result<PhoneFeatures, CoreError> {
+    let r = c.call_json("session.phoneFeatures", json!({})).await?;
+    answer_of(&r, "session.phoneFeatures")?;
+    Ok(PhoneFeatures {
+        features: arr(&r, "features").iter().take(64).filter_map(Value::as_str)
+            .filter(|s| s.len() <= 64 && s.is_ascii()).map(str::to_string).collect(),
+        private_chats: arr(&r, "privateChats").iter().filter_map(Value::as_str).filter(|s| is_session_id(s)).map(str::to_string).collect(),
+    })
+}
+
+pub async fn start_private(c: &impl Caller, computer: &str, model: Option<String>, effort: Option<String>) -> Result<String, CoreError> {
+    need_computer(computer)?;
+    let mut p = json!({ "computer": computer });
+    if let Some(model) = model { p["model"] = json!(model); }
+    if let Some(effort) = effort { p["effort"] = json!(effort); }
+    let r = c.call_json("agent.startPrivate", p).await?;
+    raw_str(&r, "session").filter(|s| is_session_id(s)).map(str::to_string).ok_or_else(|| CoreError::protocol("private chat not confirmed"))
+}
+
+pub async fn close_private(c: &impl Caller, session: &str) -> Result<(), CoreError> {
+    need_session(session)?;
+    let r = c.call_json("session.closePrivate", json!({ "id": session })).await?;
+    if boolean(&r, "ok") == Some(true) { Ok(()) } else { Err(CoreError::protocol("private chat close not confirmed")) }
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ToolPreview {
+    pub n: i64,
+    pub name: String,
+    pub preview: String,
+}
+
+pub async fn tool_previews(c: &impl Caller, session: &str, call: &str, after: i64) -> Result<Vec<ToolPreview>, CoreError> {
+    need_session(session)?;
+    let r = c.call_json("session.toolPreview", json!({ "id": session, "call": call, "after": after })).await?;
+    answer_of(&r, "session.toolPreview")?;
+    Ok(arr(&r, "items").iter().take(8).filter_map(|item| Some(ToolPreview {
+        n: int(item, "n")?, name: text(item, "name", 255)?, preview: small_picture(item, "preview")?,
+    })).collect())
+}
+
 /// What a start made. `note`: it is on an environment that can't be reached now, so it can't be opened yet; a whole sentence for the person.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StartedSession {
@@ -2179,6 +2297,14 @@ pub struct StartedSession {
 
 async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<StartedSession, CoreError> {
     let mut p = json!({ "backend": s.backend, "computer": s.computer });
+    if s.worktree {
+        if s.chat || name.is_some() { return Err(CoreError::invalid("a worktree needs a coding folder")); }
+        p["worktree"] = match s.base {
+            None => json!({}),
+            Some(base) if !base.is_empty() && base.encode_utf16().count() <= 256 && !base.chars().any(unshown) => json!({ "base": base }),
+            _ => return Err(CoreError::invalid("invalid worktree base")),
+        };
+    } else if s.base.is_some() { return Err(CoreError::invalid("a base needs a worktree")); }
     if s.chat { p["chat"] = json!(true); } else { p["root"] = json!(s.root); }
     if let Some(name) = name {
         p["projectName"] = json!(name);
@@ -2920,7 +3046,11 @@ impl SessionRow {
             + opt(&self.branch_of)
             + opt(&self.under)
             + opt(&self.started_by)
-            + 64
+            + opt(&self.label) + opt(&self.transcript)
+            + self.many_agents.as_ref().map_or(0, |a| a.call.len() + 32)
+            + self.terminals.as_ref().map_or(0, |rows| rows.iter().map(|t| t.id.len() + t.title.len() + 32).sum::<usize>())
+            + self.shows.as_ref().map_or(0, |s| s.what.len() + opt(&s.path) + opt(&s.url) + opt(&s.tab) + 8)
+            + 96
     }
 }
 
@@ -3065,6 +3195,16 @@ pub async fn secret_save(c: &impl Caller, name: &str, purpose: &str, value: Stri
     params["value"] = Value::String(value);
     let r = c.call_json("secret.save", params).await.map_err(|_| CoreError::refused("saved secret not confirmed"))?;
     r.get("secrets").and_then(Value::as_array).map(|_| ()).ok_or_else(|| CoreError::protocol("invalid secret.save response"))
+}
+
+/// Browser sign-in is a separate typed action. No key is accepted here or sent back.
+pub async fn provider_browser(c: &impl Caller, plugin: &str, index: u32) -> Result<Option<String>, CoreError> {
+    if plugin.is_empty() || plugin.len() > 256 || plugin.chars().any(unshown) || index > 31 {
+        return Err(CoreError::invalid("invalid provider"));
+    }
+    let r = c.call_json("plugin.auth.signIn", json!({ "id": plugin, "index": index, "browser": true })).await
+        .map_err(|_| CoreError::refused("sign-in not available on this phone"))?;
+    Ok(value(&r, "authorizeUrl", 8192).filter(|s| s.starts_with("https://")))
 }
 
 pub async fn provider_key(c: &impl Caller, plugin: &str, index: u32, key: String) -> Result<bool, CoreError> {

@@ -20,6 +20,9 @@ import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { inProcessAgentBackend } from "../../src/runtime-sdk/turn-loop/subagent-backend";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
+import { chatTools } from "../../src/agents/moss-code/backend";
+import { keychainSandboxState } from "../../src/workflows/sandbox-guard";
+import { scriptToolFrom, Settings } from "../../src/settings";
 
 const onWindows = process.platform === "win32" && process.env.MOSS_WIN_RUNTIME_E2E === "1";
 const temps: string[] = [];
@@ -33,6 +36,16 @@ const user = (text: string): TurnInput => ({ from: "user", text, device: "d_1", 
 const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { name: string | null; isError: boolean; content: string }[];
 
 (onWindows ? describeWithEmbeddedRuntime : (name: string, fn: (spawn: never) => void) => describe.skip(name, () => fn(undefined as never)))("the Windows shell tools through the bot driver (windows-latest)", (spawn) => {
+  test("Windows keeps normal tools without a script worker sandbox, and chats offer only file tools for local work", async () => {
+    const { execCellAvailable } = await import("@waifucave/clover-agent-runtime");
+    const settings = Settings.parse({ schemaVersion: 3, toolTypes: { coding: "script", bots: { luna: "script" } } });
+    expect(execCellAvailable()).toBe(false);
+    expect(keychainSandboxState().ok).toBe(false);
+    expect([scriptToolFrom(settings), scriptToolFrom(settings, "luna")]).toEqual([false, false]);
+    expect(chatTools("windows")).toContain("Write");
+    expect(chatTools("windows").filter((tool) => ["Bash", "PowerShell", "Monitor", "TaskOutput", "TaskStop"].includes(tool))).toEqual([]);
+  });
+
   test("the session is offered the core's Bash and PowerShell; a call runs fenced; an escape reaches the permission check first", async () => {
     const home = mkdtempSync(join(tmpdir(), "moss-ws-drv-"));
     temps.push(home);

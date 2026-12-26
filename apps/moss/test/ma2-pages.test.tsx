@@ -105,6 +105,7 @@ async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; 
     botRecord: (id) => engine.botRecord(id), editBot: (id, patch) => engine.editBot(id, patch), models: () => engine.models(),
     setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.askScreenGrants(), cliPath: () => engine.cliPath(), setCliPath: (on) => engine.setCliPath(on), version: () => engine.version(),
     archiveBot: (id) => engine.archiveBot(id), deleteBot: (id) => engine.deleteBot(id), deleteConversation: (b) => engine.deleteConversation(b), deleteAccount: () => engine.deleteAccount(), eraseEverything: () => engine.eraseEverything(), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id), retry: (b) => engine.retry(b), answer: (b, c, a, n) => engine.answerQuestion(b, c, a, n), skipQuestion: (b, c) => engine.answerQuestion(b, c, {}, undefined, true), stop: (b) => engine.stop(b), openLink: async () => false, pictureInput: () => {}, noticesSeen: (id) => engine.noticesSeen(id), noticesDismiss: (id) => engine.noticesDismiss(id),
+    reviewFolder: (id) => engine.reviewFolder(id),
   };
   const used: string[] = [];
   const bridge = new Proxy(real, { get: (t, k: string) => { const f = t[k as keyof MossBridge] as unknown; return typeof f === "function" ? (...a: unknown[]) => { used.push(k); return (f as (...x: unknown[]) => unknown)(...a); } : f; } });
@@ -210,6 +211,23 @@ describe("the side panel", () => {
 });
 
 describe("the Plugins page", () => {
+  test("the bundled Whiteboard and data page tools are offered to bots on demand", async () => {
+    const { default: manifest } = await import("../../../plugins/whiteboard/moss.json");
+    const { TOOLS } = await import("../../../plugins/whiteboard/host/tools");
+    const server = manifest.contributes.mcpServers.whiteboard;
+    expect(server.tools["*"]).toBe("on-demand");
+    await setup({ connector: { plugins: [{ pluginId: manifest.id, name: manifest.name, server: "whiteboard-whiteboard",
+      tools: TOOLS.map(t => ({ name: t.name, readOnly: server.readOnly.includes(t.name), declared: "on-demand", permission: "ask", cardRules: [] })),
+    }] } });
+    const r = render(h(PluginsPage, {}));
+    await until(() => !!r.container.querySelector("[data-plugin=whiteboard]"));
+    const plugin = r.container.querySelector("[data-plugin=whiteboard]")!;
+    expect(plugin.querySelector("h2")?.textContent).toBe("Whiteboard and data page");
+    for (const t of ["WhiteboardRead", "WhiteboardEdit", "WhiteboardExport", "DataPageRead", "DataPageEdit"]) {
+      expect(plugin.querySelector(`[data-tool="${t}"] [data-setting=availability] [aria-checked=true]`)?.getAttribute("data-value")).toBe("on-demand");
+    }
+  });
+
   test("a connector's tools stand in two groups, a whole group is set with one press, and one that isn't connected says when they show", async () => {
     const { e } = await setup({ connector: connectorAnswer({ set: true }) });
     const r = render(h(PluginsPage, {}));

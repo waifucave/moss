@@ -4,32 +4,85 @@ import XCTest
 
 @MainActor
 final class SessionWorkUITests: XCTestCase {
+    func testChooseWorktree() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "home", "-scenario", "work", "-stillMotion"]
+        app.launch()
+        let place = app.buttons["start-in"]
+        XCTAssertTrue(place.waitForExistence(timeout: 40))
+        place.tap()
+        let browse = app.buttons["browse-start-folders"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 20))
+        XCTAssertEqual(browse.label, "Browse folders")
+        browse.tap()
+        let shop = app.buttons["shop"].firstMatch
+        XCTAssertTrue(shop.waitForExistence(timeout: 10))
+        shop.tap()
+        let checkout = app.switches["start-worktree"].firstMatch
+        XCTAssertTrue(checkout.waitForExistence(timeout: 20))
+        checkout.tap()
+        let use = app.buttons["start-use-folder"]
+        XCTAssertTrue(use.waitForExistence(timeout: 10))
+        XCTAssertEqual(use.label, "Use new worktree")
+        use.tap()
+        XCTAssertTrue(place.waitForExistence(timeout: 10))
+        XCTAssertTrue(place.label.contains("shop"))
+    }
     func testLiveCommand() throws { try workPictures() }
+    func testProposedSessions() throws { try proposalPictures() }
 }
 
 @MainActor
 extension XCTestCase {
+    private func workShot(_ part: String, look: String) throws {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        let shot = XCUIScreen.main.screenshot()
+        if pad {
+            let file = "code-ipad-work-\(part)-\(look).png"
+            try shot.pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent(file), options: .atomic)
+        } else {
+            let file = "code-phone-work-\(part)-\(look).png"
+            let data = shot.pngRepresentation
+            let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            print("IW @@BEGIN test \(file) \(data.count) \(sha)")
+            var rest = Substring(data.base64EncodedString())
+            while !rest.isEmpty { print("IW @@D \(rest.prefix(280))"); rest = rest.dropFirst(280) }
+            print("IW @@END \(file)")
+        }
+    }
+
+    func proposalPictures() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        for look in ["light", "dark"] {
+            for knows in [true, false] {
+                app.launchArguments = ["-screen", "session", "-open", knows ? "c1" : "c2", "-scenario", "work", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+                app.launch()
+                let info = app.staticTexts["proposal-knowledge"].firstMatch
+                XCTAssertTrue(info.waitForExistence(timeout: 40))
+                XCTAssertEqual(info.label, knows ? "Knows this conversation" : "Knows only its task")
+                XCTAssertTrue(app.staticTexts["Test the list offline"].firstMatch.exists)
+                XCTAssertTrue(app.staticTexts[knows ? "shop on Studio · New worktree" : "shop on Studio"].firstMatch.exists)
+                let start = app.buttons["proposal-start"].firstMatch
+                let dismiss = app.buttons["proposal-dismiss"].firstMatch
+                XCTAssertTrue(start.exists && dismiss.exists)
+                try workShot(knows ? "proposal-shared" : "proposal-task", look: look)
+                if knows { start.tap() } else { dismiss.tap() }
+                XCTAssertTrue(start.waitForNonExistence(timeout: 10))
+                XCTAssertTrue(app.staticTexts[knows ? "Started a session that knows this conversation" : "Not started · Test the list offline"].firstMatch.waitForExistence(timeout: 10))
+            }
+        }
+    }
+
     /// One path through the native sheet on either device. Capture only after the actual content is on screen.
     func workPictures() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        let pad = UIDevice.current.userInterfaceIdiom == .pad
         for look in ["light", "dark"] {
             func shot(_ part: String, _ element: XCUIElement) throws {
                 XCTAssertTrue(element.waitForExistence(timeout: 40))
-                let shot = XCUIScreen.main.screenshot()
-                if pad {
-                    let file = "code-ipad-work-\(part)-\(look).png"
-                    try shot.pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent(file), options: .atomic)
-                } else {
-                    let file = "code-phone-work-\(part)-\(look).png"
-                    let data = shot.pngRepresentation
-                    let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-                    print("IW @@BEGIN test \(file) \(data.count) \(sha)")
-                    var rest = Substring(data.base64EncodedString())
-                    while !rest.isEmpty { print("IW @@D \(rest.prefix(280))"); rest = rest.dropFirst(280) }
-                    print("IW @@END \(file)")
-                }
+                try workShot(part, look: look)
             }
             app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
             app.launch()

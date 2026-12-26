@@ -9,7 +9,8 @@ const { act, render } = await import("@testing-library/react");
 const { createElement: h, Fragment } = await import("react");
 const { parseBasicReply } = await import("../src/shared/basic-reply");
 const { SessionBlock } = await import("../src/window/conversation/SessionBlock");
-const { sessionWord } = await import("../src/main/engine");
+const { MossEngine, sessionWord } = await import("../src/main/engine");
+const { SealedFrames } = await import("../src/main/sealed");
 
 const read = (part: unknown) => { const r = parseBasicReply(JSON.stringify(part)); return r?.type === "session" ? r.items.map((s) => `${s.id}:${s.title}`) : undefined; };
 
@@ -73,10 +74,32 @@ describe("the blocks", () => {
     off.r.unmount();
   });
 
+  test("a task the bot gave to a copy of itself stands there by its title, with nothing to open", async () => {
+    const { r, opened, words, press } = await draw([{ id: "c1", title: "Compare the insurers", computer: "Studio", state: "Running", task: true }, { id: "agent_9", computer: "Beta" }]);
+    expect(words()[0]).toEqual(["Compare the insurers", "Studio · Running"]);
+    const [task, agent] = [...r.container.querySelectorAll<HTMLButtonElement>(".basic-session")];
+    expect([task!.disabled, task!.querySelector("[data-moss-icon=open]"), agent!.disabled, agent!.querySelector("[data-moss-icon=open]") !== null]).toEqual([true, null, false, true]);
+    await press(0);
+    expect(opened).toEqual([]);
+    r.unmount();
+  });
+
   test("a press that opens nothing is told in the row", async () => {
     const { r, words, press } = await draw([{ id: "c1", computer: "Studio" }], false);
     await press(0);
     expect(words()[0]).toEqual(["Settings", "Couldn’t open it."]);
     r.unmount();
   });
+});
+
+test("what a bot has at work: its agents, and the tasks its copies are at until they end; a routine's run is none of them", async () => {
+  const at = (id: string, kind: string, status: string, more = {}) => ({ id, kind, bot: "alpha", computer: "Studio", status, updatedAt: Number(id.slice(1)), title: `Title ${id}`, ...more });
+  const sessions = [at("a1", "agent", "prompting", { backend: "codex" }), at("t2", "side-thread", "prompting", { backend: "fork" }), at("t3", "side-thread", "idle", { backend: "fork" }),
+    at("t4", "side-thread", "stopped", { backend: "fork" }), at("r5", "side-thread", "prompting", { routine: "r_1" }), at("a6", "agent", "idle", { backend: "codex", bot: "nova" })];
+  const engine = new MossEngine(new SealedFrames("moss"));
+  (engine as unknown as { client: unknown }).client = { request: async (method: string, params?: { kinds?: string[] }) => (method === "session.list" ? { sessions: sessions.filter((s) => params!.kinds!.includes(s.kind)) } : { backends: [] }) };
+  expect((await engine.botAgents("alpha"))!.map((a) => [a.id, a.title, a.state, a.task])).toEqual([["t3", "Title t3", "Waiting", true], ["t2", "Title t2", "Running", true], ["a1", "Title a1", "Running", undefined]]);
+  expect((await engine.botAgents())!.map((a) => a.id)).toEqual(["a6", "t3", "t2", "a1"]);
+  // Its block stays in the conversation, and says that it is over.
+  expect((await engine.codingSessions(["t4", "r5"]))!.map((a) => [a.id, a.state])).toEqual([["t4", "Ended"]]);
 });

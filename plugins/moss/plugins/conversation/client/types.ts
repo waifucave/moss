@@ -110,6 +110,8 @@ export interface ProposalItem extends ItemBase {
   /** The folder it works in, in the tree. */
   root?: string;
   worktree?: boolean;
+  /** It would begin with this whole conversation. */
+  knows?: boolean;
   /** The one it became. */
   session?: string;
 }
@@ -194,7 +196,7 @@ export interface ToolCall {
   /** The files it changed (a coding agent's call). */
   edits?: FileEdit[];
   /** The session it started: what that one is for, and its id once it is there. */
-  started?: { title: string; session?: string };
+  started?: { title: string; session?: string; /** With this whole conversation. */ knows?: true };
   /** The terminal it opened beside the conversation: its name, and which tab it is. */
   opened?: { title: string; tab: string };
   /** Sites a web tool's result named, with the icon the tool reported. */

@@ -491,6 +491,11 @@ export const APP_METHODS = {
     params: z.object({ id: utf16(128, 1).optional() }), result: Ok,
     doc: "Closes one desktop notification, or every one the notifier showed.",
   }),
+  appAtDesk: defineMethod({
+    name: "app.atDesk", owner: "G", roles: ["app"], direction: "from-daemon",
+    params: Empty, result: z.object({ active: z.boolean() }),
+    doc: "Whether somebody uses this computer now, by the system's own idle time and lock: a notification its desktop shows then isn't pushed to the person's phones as well.",
+  }),
   noticesList: defineMethod({
     name: "notices.list", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: "reads",

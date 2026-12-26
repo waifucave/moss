@@ -19,7 +19,7 @@ public struct MessagePage: Hashable, Sendable {
 ///
 /// A client never gives a screen raw JSON: it hands back the models in `Models.swift`. It signs card answers and
 /// user messages with the device's own key itself (no Face ID, Touch ID or passcode is asked for).
-public protocol EngineClient: AnyObject, SessionWorkClient {
+public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient, RepositoryClient, CodeDirectoryClient, SessionTerminalClient, CodeProjectClient, CodeScheduleClient {
     /// The computer this phone is paired with; `nil` before the first pairing.
     var pairedComputer: PairedComputer? { get async }
     func joinSharedEnvironments() async
@@ -193,6 +193,7 @@ public protocol EngineClient: AnyObject, SessionWorkClient {
     func saveSecret(name: String, purpose: String, value: String) async throws
     /// `plugin.auth.signIn` with a provider's key, once over the live link: whether the key was taken.
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool
+    func providerBrowser(plugin: String, index: Int) async throws -> URL?
 
     /// The state of the link now (`events()` tells the changes), and forgetting this computer.
     func connectionState() async -> ConnectionState
@@ -239,7 +240,7 @@ public struct LevelChange: Equatable, Sendable {
 public struct SessionEditUnavailable: Error, Sendable { public init() {} }
 
 public enum SessionEdit: Sendable, Encodable {
-    case title(String), pinned(Bool), archived(Bool)
+    case title(String), pinned(Bool), archived(Bool), label(String?), unread, transcript(String)
     /// Under another session in the list, or at the top level.
     case under(String?)
 
@@ -247,6 +248,9 @@ public enum SessionEdit: Sendable, Encodable {
         var value = encoder.singleValueContainer()
         switch self {
         case .title(let title): try value.encode(["title": title])
+        case .label(let name): try value.encode(["label": name])
+        case .unread: try value.encode(["unread": true])
+        case .transcript(let style): try value.encode(["transcript": style])
         case .pinned(let pinned): try value.encode(["pinned": pinned])
         case .archived(let archived): try value.encode(["archived": archived])
         case .under(let session): try value.encode(["under": session])
@@ -260,7 +264,11 @@ public struct SessionOptions: Equatable, Sendable {
         public let id: String
         public let name: String
         public var on: Bool
-        public init(id: String, name: String, on: Bool) { self.id = id; self.name = name; self.on = on }
+        public var needsSignIn: Bool
+        public var canSignIn: Bool
+        public init(id: String, name: String, on: Bool, needsSignIn: Bool = false, canSignIn: Bool = false) {
+            self.id = id; self.name = name; self.on = on; self.needsSignIn = needsSignIn; self.canSignIn = canSignIn
+        }
     }
     public var awake: Bool
     public var connectors: [Connector]
@@ -364,6 +372,7 @@ public extension EngineClient {
     func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A { throw HostSettingsNotOffered() }
     func saveSecret(name: String, purpose: String, value: String) async throws { throw NotSaved() }
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
+    func providerBrowser(plugin: String, index: Int) async throws -> URL? { throw HostSettingsNotOffered() }
     func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }

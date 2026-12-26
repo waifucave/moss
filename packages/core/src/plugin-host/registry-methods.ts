@@ -22,6 +22,7 @@ import type { PluginRecord } from "../contracts/plugin-registry";
 import type { SecretStore } from "../contracts/secret-store";
 import type { OpenedRegistry } from "../registry/open";
 import { toMethodError, handler, requireUser, type MethodHandler } from "../rpc/handler";
+import { isPhoneCaller } from "../rpc/phone-door";
 import { pluginPath } from "./paths";
 import { onCardYes } from "./card-yes";
 import { manifestIconOf } from "./ui";
@@ -89,18 +90,18 @@ export function summaryOf(r: PluginRecord, kept?: string): PluginSummary {
   return PluginSummary.parse({ ...r, ...setUpOf(r), ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
 }
 
-function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string): PluginDetail {
+function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string, phone = false): PluginDetail {
   const manifest = (r.manifest ?? {}) as Record<string, unknown>;
   const helper = (manifest.helper ?? {}) as { permissions?: string[] };
   return PluginDetail.parse({
     ...summaryOf(r, kept),
-    manifest,
-    provenance: r.provenance,
+    manifest: phone ? {} : manifest,
+    provenance: phone ? { by: r.provenance.by, at: r.provenance.at } : r.provenance,
     capabilities: [...r.granted],
     networkHosts: r.granted.filter((c) => c.startsWith("network:")).map((c) => c.slice("network:".length)).filter((h) => h !== ""),
     helperPermissions: [...(helper.permissions ?? [])],
-    issues: [...r.issues],
-    logTail: pluginLogTail(home, r.id, 200),
+    issues: phone ? [] : [...r.issues],
+    logTail: phone ? [] : pluginLogTail(home, r.id, 200),
     ...(computers !== undefined ? { computers } : {}),
     ...(okFrom !== undefined ? { okFrom } : {}),
     pinned,
@@ -465,9 +466,9 @@ export function pluginRegistryMethods(o: {
       return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed, ...(computer !== undefined && o.self !== undefined ? { computer: o.self() } : {}) };
     }),
     [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = [...partList(registry.list()).map(({ finds: _, ...p }) => { const picture = o.partPicture?.(p.plugin); return picture === undefined ? p : { ...p, picture }; }), ...setUpList(registry.list())]; return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
-    [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
+    [M.pluginGet.name]: handler(M.pluginGet, ({ id }, ctx) => {
       const r = asItIs(must(id));
-      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id));
+      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id), isPhoneCaller(ctx.caller));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
     [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part, computer }, ctx) => {

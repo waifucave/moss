@@ -24,6 +24,18 @@ A session's tab in MOSS Code can have panels beside its conversation, each a tab
 
 **Your agent opens panels too.** It can show you a file or a page, or a terminal with a command in it. A sign on the panel's button says that something new is there.
 
+## Whiteboard and Data page
+
+On the desktop, choose **Whiteboard** or **Data page** under **Make something new** in the Library. To work alongside your agent, open the editor from **+** in a session's panel. Look under **More** if the list is folded.
+
+**Whiteboard** keeps notes, drawings, text and pictures on one surface. Choose **Arrow** and click two shapes to connect them. Move a shape and the arrow follows. Ask your agent to draw a flow, then double-click a step to change its label. **Undo** takes back your edit, then the agent's. Click the zoom percentage to fit the board again. **Save** keeps an editable `.whiteboard` file. Open the menu by its name to export a PNG or SVG.
+
+**Data page** opens a CSV, a JSON table or a standalone SQLite database. You can also paste a table. Ask “How many copies per title?” and pick the columns to group and total. Switch between bars and a line, click a heading to sort, or use **Search** and **Filter**. The figures and chart follow the rows that match.
+
+**Save** keeps the rows and your choices in a separate `.datapage` file. The source stays unchanged. Reopen the page offline to see the saved rows. **Refresh source** reads the file again. If you used the system file picker, choose that file again after reopening. For a live SQLite database, use an exported snapshot.
+
+Your bots in MOSS can also make and change these files without a window. Their tools are under **Whiteboard and data page** in **Plugins**. The editor panels open in MOSS Code.
+
 ## Device preview on Mac
 
 On an Apple silicon Mac, the MOSS Code installer includes the simulator helper. You also need Xcode and an iOS Simulator. If the device list is empty, install an iOS runtime in Xcode’s **Settings** → **Components** and add a simulator in **Devices and Simulators**.

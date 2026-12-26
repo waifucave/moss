@@ -118,6 +118,14 @@ struct FakeHostSettings {
         let p = (try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any]) ?? [:]
         let id = p["id"] as? String ?? ""
         switch method {
+        case "plugin.connector.list":
+            return .json(json(["connectors": [["id": "notes", "name": "Notes", "about": "Read notes", "address": "https://example.com/notes", "access": "sign-in"]]]))
+        case "plugin.get":
+            guard let plugin = plugins.first(where: { $0.id == id }) else { throw Refused(words: "Unknown plugin") }
+            return .json(json(["plugin": ["id": id, "name": plugin.name, "version": "1.0", "source": plugin.source, "scope": "both", "enabled": plugin.enabled, "pinned": false]]))
+        case "plugin.index.list": return .json(json(["indexes": [["url": "https://example.com/index"]]]))
+        case "plugin.index.search": return .json(json(["entries": [["id": "notes", "name": "Notes", "index": "https://example.com/index", "versions": [["version": "1.0.0"]]]]]))
+        case "plugin.update": return .json(json(["updated": [], "offered": []]))
         case "plugin.list":
             let rows = plugins.map { x -> [String: Any] in
                 var o: [String: Any] = ["id": x.id, "name": ["en": x.name], "state": x.state, "enabled": x.enabled, "source": x.source, "labels": x.labels]

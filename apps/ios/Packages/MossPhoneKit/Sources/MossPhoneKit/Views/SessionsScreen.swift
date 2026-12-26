@@ -16,6 +16,8 @@ struct SessionListRow: View {
         let title = session.isProjectLead && grouped ? "Main agent" : (session.title ?? session.untitled)
         HStack(spacing: 8) {
             Text(title).font(.body).fadesWhenLong(alwaysFade: true)
+            if let label = session.label { Text(label).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong() }
+            if session.unread == true { Circle().frame(width: 8, height: 8) }
             if let folds {
                 Button(action: onFold) {
                     MossGlyph(.chevronRight, size: 15).rotationEffect(.degrees(folds ? 90 : 0)).foregroundStyle(Theme.subtle)
@@ -44,7 +46,7 @@ struct SessionListRow: View {
         // 180 px to the title, 156 px between baselines at 3×.
         .padding(.leading, (grouped ? 36 : 0) + CGFloat(min(depth, 4)) * 24).frame(minHeight: 52).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, state.rawValue, session.computer,
+        .accessibilityLabel([title, session.label ?? "", session.unread == true ? "Unread" : "", state.rawValue, session.computer,
                              AgentLook.of(session.backend).name, session.model ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", "))
         .modifier(Folding(folds: folds, onFold: onFold))

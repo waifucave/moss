@@ -1,19 +1,26 @@
 import SwiftUI
+import QuickLook
 
 /// The panel's section names and default positions (moss/panel, client/order.ts).
 enum OverviewOrder {
     static let names = ["environment", "agents", "connectors", "outputs", "changes", "pins", "tasks"]
-    static func sections(_ kept: String) -> [String] {
+    static func sections(_ kept: String) -> [String] { full(kept).filter(names.contains) }
+    static func full(_ kept: String) -> [String] {
         var order = [String]()
         for part in kept.split(separator: ",") {
             let name = part.trimmingCharacters(in: .whitespacesAndNewlines)
-            if names.contains(name), !order.contains(name) { order.append(name) }
+            if name.range(of: #"^[a-z][a-z-]{0,31}$"#, options: .regularExpression) != nil, !order.contains(name) { order.append(name) }
+            if order.count == 32 { break }
         }
         for (index, key) in names.enumerated() where !order.contains(key) {
             let after = index == 0 ? nil : order.firstIndex(of: names[index - 1])
             order.insert(key, at: after.map { $0 + 1 } ?? 0)
         }
         return order
+    }
+    static func keepingUnknown(_ kept: String, in order: [String]) -> String {
+        var known = order.makeIterator()
+        return full(kept).map { names.contains($0) ? (known.next() ?? $0) : $0 }.joined(separator: ",")
     }
     static func title(_ key: String) -> String {
         switch key { case "tasks": "Background tasks"; case "pins": "Pinned answers"; default: key.capitalized }
@@ -25,6 +32,10 @@ struct WorkOverview: View {
     let controls: SessionControls
     @Environment(SessionsListModel.self) private var sessions
     @AppStorage("code.overview.sections") private var kept = ""
+    @State private var account: String?
+    @State private var draft: [String] = []
+    @State private var saving = false
+    @State private var ready = false
     @State private var outputs: SessionOutputs?
     @State private var options: SessionOptions?
     @State private var arranging = false
@@ -34,7 +45,7 @@ struct WorkOverview: View {
         sessions.rows.filter { ($0.parent == board.id || $0.startedBy == board.id) && $0.archived != true && $0.sideOf == nil }
     }
     private var shown: [String] {
-        OverviewOrder.sections(kept).filter { key in
+        OverviewOrder.sections(account ?? kept).filter { key in
             switch key {
             case "agents": !agents.isEmpty
             case "outputs": outputs?.items.isEmpty == false
@@ -61,30 +72,50 @@ struct WorkOverview: View {
         .navigationTitle("Overview").navigationBarTitleDisplayMode(.inline)
         .modifier(WatchesWork(board: board))
         .task {
+            account = try? await board.client.overviewOrder()
+            ready = true
+        }
+        .task {
             async let files = try? board.client.outputs(board.id)
             async let settings = try? board.client.options(session: board.id)
             (outputs, options) = await (files, settings)
             await board.readPins()
         }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { Button("Reorder") { arranging = true } }
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Reorder") {
+                    draft = OverviewOrder.sections(account ?? kept)
+                    arranging = true
+                }.disabled(!ready || saving)
+            }
         }
-        .sheet(isPresented: $arranging) {
+        .sheet(isPresented: $arranging, onDismiss: persist) {
             NavigationStack {
-                let order = OverviewOrder.sections(kept)
                 List {
-                    ForEach(order, id: \.self) { key in Text(OverviewOrder.title(key)).frame(minHeight: 44) }
+                    ForEach(draft, id: \.self) { key in Text(OverviewOrder.title(key)).frame(minHeight: 44) }
                         .onMove { from, to in
-                            var changed = order
-                            changed.move(fromOffsets: from, toOffset: to)
-                            kept = changed.joined(separator: ",")
+                            draft.move(fromOffsets: from, toOffset: to)
                         }
-                    Button("Reset order") { kept = "" }
+                    Button("Reset order") { draft = OverviewOrder.names }
                 }
                 .environment(\.editMode, .constant(.active))
                 .navigationTitle("Section order").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { arranging = false } } }
             }.tint(.primary)
+        }
+    }
+
+    private func persist() {
+        guard draft != OverviewOrder.sections(account ?? kept) else { return }
+        guard let account else { kept = draft.joined(separator: ","); return }
+        let order = OverviewOrder.keepingUnknown(account, in: draft)
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await board.client.saveOverviewOrder(order)
+                self.account = order
+            } catch { board.failed = true }
         }
     }
 
@@ -109,10 +140,17 @@ struct WorkOverview: View {
             } label: { Text("Manage connectors").frame(minHeight: 44) }
             ForEach(options?.connectors ?? []) { item in
                 LabeledContent(item.name, value: item.on ? "On" : "Off")
+                if item.on, item.needsSignIn, board.features.contains("plugins") {
+                    ConnectorAccess(board: board, connector: item)
+                }
             }
         case "outputs":
             if let outputs {
-                ForEach(outputs.items) { item in Text(verbatim: Sealed.visible(item.name)).textSelection(.enabled) }
+                ForEach(outputs.items) { item in
+                    if let kept = board.conversation?.keptFiles {
+                        OutputLink(session: board.id, item: item, kept: kept)
+                    } else { Text(verbatim: Sealed.visible(item.name)).textSelection(.enabled) }
+                }
                 if outputs.more > 0 { Text("\(outputs.more) more") }
                 if let away = outputs.away { Text("\(Sealed.visible(away)) is offline") }
             }
@@ -123,10 +161,15 @@ struct WorkOverview: View {
         case "pins":
             ForEach(board.pins ?? [], id: \.seq) { pin in
                 HStack {
-                    Text(verbatim: Sealed.visible(pin.text)).frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        board.showing = nil
+                        board.jump = pin.seq
+                    } label: {
+                        Text(verbatim: Sealed.visible(pin.text)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }.buttonStyle(.plain)
                     Button { board.pin(pin.seq, on: false) } label: {
                         MossGlyph(.unpin, size: 19).frame(width: 44, height: 44)
-                    }.accessibilityLabel("Unpin answer").disabled(board.busy)
+                    }.buttonStyle(.plain).accessibilityLabel("Unpin answer").disabled(board.busy)
                 }
             }
         case "tasks":
@@ -138,5 +181,34 @@ struct WorkOverview: View {
             }
         default: EmptyView()
         }
+    }
+}
+
+private struct OutputLink: View {
+    let session: String
+    let item: SessionOutputs.Item
+    let kept: KeptFiles
+    @State private var file: URL?
+    @State private var failed = false
+    var body: some View {
+        let id = "o." + session + "." + item.id
+        let getting = kept.coming[id] != nil
+        Button {
+            if getting { kept.stop(id); return }
+            Task {
+                file = await kept.fetch(id, kept: false, name: item.name, at: .library(id: id))
+                failed = file == nil && kept.refused[id] != nil
+            }
+        } label: {
+            HStack {
+                MossGlyph(AttachmentSymbol.forName(item.name), size: 20)
+                Text(verbatim: Sealed.visible(item.name)).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if getting { ProgressView(); Text("Stop") }
+            }.frame(minHeight: 44)
+        }
+        .accessibilityLabel(Sealed.visible(item.name))
+        .quickLookPreview($file)
+        .alert("Couldn’t open this output", isPresented: $failed) { Button("OK") {} }
     }
 }

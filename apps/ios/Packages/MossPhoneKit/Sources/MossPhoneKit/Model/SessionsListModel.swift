@@ -50,6 +50,7 @@ public final class SessionsListModel {
     var askingBeside: Asking?
     /// The session whose changes `/diff` opens.
     var openingChanges: String?
+    var match: (session: String, seq: Int64)?
     /// Words for a side chat that didn't go when it was begun: they wait in its box.
     @ObservationIgnored var unsent: [String: String] = [:]
     public private(set) var loaded = false
@@ -96,6 +97,7 @@ public final class SessionsListModel {
     func memberActivity(session: String) async -> String? { try? await client.memberActivity(session: session) }
 
     func changes(session: String) async throws -> SessionChanges { try await client.changes(session: session) }
+    var repository: RepositoryClient { client }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await client.files(session: session, path: path, offset: offset)
     }

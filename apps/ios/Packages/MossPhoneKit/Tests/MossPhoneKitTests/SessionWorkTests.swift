@@ -3,6 +3,270 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testPluginRequestsIncludeTheExactSourceAndConfirmation() throws {
+        let install = HostRequest<CatalogueInstall>.install(.index("notes", url: "https://example.com/index", version: "1.1.0"))
+        let p = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(install.params.utf8)) as? [String: [String: String]])
+        XCTAssertEqual(p["source"], ["from": "index", "id": "notes", "index": "https://example.com/index", "version": "1.1.0"])
+        let installResult = try install.answer(#"{"id":"notes","state":"waiting","card":"confirm"}"#, visible: { $0 })
+        XCTAssertEqual(installResult.card, "confirm")
+        for request in [HostRequest<HostOutcome>.signOut("notes", index: 1), .removeIndex("https://example.com/index")] {
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(request.params.utf8)) as? [String: Any])
+            XCTAssertEqual(body["card"] as? Bool, true)
+            XCTAssertEqual(try request.answer(#"{"applied":false,"card":"pending"}"#, visible: { $0 }), .card("pending"))
+        }
+        XCTAssertNil(PluginCatalogueScreen.address("file:///folder"))
+        XCTAssertNotNil(PluginCatalogueScreen.address("https://example.com/index"))
+        let row = try HostRequest<PluginInfo>.pluginDetails("notes").answer(#"{"plugin":{"id":"notes","name":{"en":"Notes"},"scope":"agents","source":"index","version":"1.0.0","enabled":true,"pinned":false}}"#, visible: { $0 })
+        XCTAssertEqual(row.name.text, "Notes")
+        XCTAssertEqual(row.scope, "agents")
+    }
+
+    func testProposedSessionKeepsItsPlaceAndBothOutcomesAreHandled() async throws {
+        var proposed = ChatMessage(id: "c3#8", role: .note, text: "", at: 20)
+        proposed.proposal = WorkProposal(id: "offer", state: "open", title: "Check changes", task: "Review the patch.", root: "home/Studio/shop", session: nil, worktree: true, conversation: true)
+        XCTAssertEqual(proposed.proposal?.knowledge, "Knows this conversation")
+        XCTAssertEqual(proposed.proposal?.whereItWorks, "shop on Studio · New worktree")
+        let fresh = WorkProposal(id: "other", state: "open", title: "Check", task: "Review.", root: nil, session: nil, worktree: false)
+        XCTAssertEqual(fresh.knowledge, "Knows only its task")
+        let client = FakeEngineClient(scenario: .work)
+        let opened = try await client.answerProposal("c3", proposal: "offer", start: true)
+        XCTAssertEqual(opened, "c1")
+        var receipt = ChatMessage(id: "c3#15", role: .note, text: "", at: 30)
+        receipt.proposal = WorkProposal(id: "offer", state: "started", title: "Check changes", task: nil, root: nil, session: opened, worktree: false)
+        let lines = workRows([proposed, receipt])
+        XCTAssertEqual(lines.count, 1)
+        XCTAssertEqual(lines.first?.id, proposed.id)
+        XCTAssertEqual(lines.first?.proposal?.session, "c1")
+        XCTAssertTrue(lines.first?.proposal?.conversation == true)
+        let declined = try await client.answerProposal("c3", proposal: "other", start: false)
+        XCTAssertNil(declined)
+    }
+
+    func testCodingScheduleEditsAndRunControlsAreSeparate() async throws {
+        var draft = CodeScheduleDraft()
+        draft.name = "Review"
+        draft.computer = "Studio"
+        draft.root = "home/Studio/shop"
+        draft.instructions = "Review the changes"
+        draft.model = "first"
+        let client = FakeEngineClient(scenario: .work)
+        let saved = try await client.saveSchedule(draft, editing: nil)
+        let page = try await client.codeSchedule(saved)
+        draft.model = ""
+        let data = try draft.request(editing: page)
+        let p = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let fields = try XCTUnwrap(p["patch"] as? [String: Any])
+        XCTAssertEqual(Array(fields.keys), ["model"])
+        XCTAssertTrue(fields["model"] is NSNull)
+        _ = try await client.scheduleAction(saved, .pause(true))
+        let started = try await client.scheduleAction(saved, .run)
+        let active = try await client.codeSchedule(saved)
+        XCTAssertTrue(active.routine.paused)
+        XCTAssertEqual(active.routine.running, started)
+        _ = try await client.scheduleAction(saved, .stop)
+        let stopped = try await client.codeSchedule(saved)
+        XCTAssertNil(stopped.routine.running)
+        _ = try await client.scheduleAction(saved, .remove)
+        let left = try await client.codeSchedules()
+        XCTAssertTrue(left.routines.isEmpty)
+    }
+
+    func testProjectEditsAreFieldSpecificAndOpeningAMemberIsSeparateFromMovingIt() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let projects = try await client.codeProjects()
+        let original = try XCTUnwrap(projects.projects.first)
+        var changed = original
+        changed.goal = "Prepare the next version"
+        let data = try changed.patch(from: original)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(sent["patch"] as? [String: String], ["goal": "Prepare the next version"])
+        try await client.editProject(original, to: changed)
+        let page = try await client.codeProject(original.id)
+        XCTAssertEqual(page.project.goal, changed.goal)
+        XCTAssertFalse(page.suggestions.isEmpty)
+        try await client.openMember(original.id, session: "c3")
+        try await client.moveMember("c1", to: original.id)
+        let group = try await client.codeProject(original.id)
+        XCTAssertTrue(group.sessions.contains { $0.id == "c1" })
+        try await client.moveMember("c1", to: nil)
+        let ungrouped = try await client.codeProject(original.id)
+        XCTAssertFalse(ungrouped.sessions.contains { $0.id == "c1" })
+        try await client.saveInstructions(project: original.root, note: nil, text: "Use the project conventions.")
+        let global = try await client.instructionText(project: nil, note: nil)
+        XCTAssertEqual(global, "")
+    }
+
+    func testSessionMarkdownContainsMessagesAndStepTitlesOnly() throws {
+        let row = SessionRow(id: "c3", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 1)
+        var call = ChatMessage(id: "c3#1", role: .note, text: "hidden arguments", at: 1)
+        call.step = WorkStep(call: "one", name: "Read")
+        var result = ChatMessage(id: "c3#2", role: .note, text: "hidden result", at: 2)
+        result.step = WorkStep(call: "one", name: nil, failed: true)
+        var back = ChatMessage(id: "c3#3", role: .user, text: "hidden message", at: 3)
+        back.delivery = .takenBack
+        let thought = ChatMessage(id: "c3#4", role: .thinking, text: "hidden reasoning", at: 4)
+        var answer = ChatMessage(id: "c3#5", role: .agent, text: "Finished the work", at: 5)
+        answer.files = [.init(n: 1, name: "folder/report.pdf", picture: false, state: "ok", preview: "hidden preview")]
+        let export = SessionDocument(row: row, messages: [call, result, back, thought, answer])
+        XCTAssertTrue(export.text.contains("Read (failed)"))
+        XCTAssertTrue(export.text.contains("Finished the work"))
+        XCTAssertTrue(export.text.contains("report.pdf"))
+        XCTAssertFalse(export.text.contains("folder/"))
+        XCTAssertFalse(export.text.contains("hidden"))
+    }
+
+    func testSuggestionsAndShortcutsStayScopedToTheSession() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let prompts = try await client.nextMessages("c3")
+        let other = try await client.nextMessages("c1")
+        XCTAssertEqual(prompts.count, 2)
+        XCTAssertTrue(other.isEmpty)
+        let box = MessageBox(folders: [])
+        var offers = ComposerOffers()
+        offers.plans = true
+        let commands = SlashCommands.all(box: box, offers: offers, sideChat: false, work: true, startOver: true, rewind: true).map(\.name)
+        XCTAssertTrue(["copy", "export", "environment", "add-dir", "plan", "clear", "rewind", "help"].allSatisfy(commands.contains))
+        let side = SlashCommands.all(box: box, offers: offers, sideChat: true, work: true, startOver: true, rewind: true)
+        XCTAssertFalse(side.contains { $0.name == "clear" || $0.name == "export" })
+    }
+
+    func testTerminalReadsOnlyItsOwnTabAndEndsOnClose() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let tab = try await client.openTerminal("c3", on: "Studio", cols: 80, rows: 24)
+        let (first, stream) = try await client.watchTerminal("c3", tab: tab)
+        XCTAssertEqual(first.data, "$ ")
+        try await client.terminalAction("c3", tab: tab, .resize(cols: 60, rows: 15))
+        try await client.terminalAction("c3", tab: tab, .write("hello", paste: false))
+        try await client.terminalAction("c3", tab: tab, .close)
+        var output = ""
+        for await part in stream { output += part.data }
+        XCTAssertEqual(output, "hello\n$ ")
+        do {
+            _ = try await client.watchTerminal("c3", tab: tab)
+            XCTFail("Closed terminal was still available")
+        } catch is SessionPanelUnavailable {}
+    }
+
+    func testTerminalShowsOnlyTextAndChecksTheExactFencedLine() {
+        var output = TerminalBuffer()
+        output.receive(TerminalText("\u{1B}[32mRunning\rDone\u{1B}[K\r\n\u{1B}]0;hidden"))
+        output.receive(TerminalText("title\u{7}reax\u{8}d"))
+        XCTAssertEqual(output.display, "Done\nread")
+        var message = ChatMessage(id: "c3#17", role: .bot, text: "🪴\n~~~sh\necho abc\n~~~\n", at: 0)
+        let found = ReplyCommand.choices(message)
+        XCTAssertEqual(found.map(\.at), [3])
+        XCTAssertEqual(found.map(\.seq), [17])
+        XCTAssertEqual(found.map(\.line), ["echo abc"])
+        for bad in ["echo\u{202e} abc", "echo a\necho b", "a\u{00AD}b", "   "] {
+            message.text = "~~~sh\n\(bad)\n~~~"
+            XCTAssertTrue(ReplyCommand.choices(message).isEmpty)
+        }
+    }
+
+    func testSessionPageUsesTheRemoteTabAndOnlyWebAddresses() async throws {
+        XCTAssertNil(SessionBrowser.webAddress("file:///example.html"))
+        XCTAssertNil(SessionBrowser.webAddress("about:blank"))
+        let url = try XCTUnwrap(SessionBrowser.webAddress(" https://example.com/ "))
+        let client = FakeEngineClient(scenario: .work)
+        let tab = try await client.openPage("c3", url: url)
+        XCTAssertEqual(tab.owner, .session("c3"))
+        XCTAssertEqual(tab.url, "https://example.com/")
+    }
+
+    func testMessageSearchOpensTheMatchingStepAndOlderMessagesAreSeparate() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let result = try await client.findSessions("12 tests passed")
+        XCTAssertEqual(result.hits.first(where: { $0.session == "c3" })?.seq, 4)
+        let earlier = try await client.earlierSessions("keyboard", cursor: nil)
+        let old = try XCTUnwrap(earlier.sessions.first)
+        let messages = try await client.earlierMessages(old.id, cursor: nil)
+        XCTAssertEqual(messages.events.count, old.messages)
+        let totals = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "source")
+        XCTAssertNil(totals.groups.first?.costUsd)
+        XCTAssertEqual(totals.groups.first?.outputTokens, 1200)
+    }
+
+    func testCompareAndMarkTheSameRevision() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let result = try await client.compare("c3", base: "release", target: "last commit")
+        XCTAssertEqual(result.base, "release")
+        XCTAssertEqual(result.target, "last commit")
+        let file = try XCTUnwrap(result.files.first)
+        let mark = try XCTUnwrap(file.mark)
+        try await client.repositoryAction("c3", .seen(path: file.path, mark: mark, seen: true))
+        let read = try await client.changes(session: "c3")
+        XCTAssertEqual(read.files.first?.seen, true)
+        let preview = try await client.restorePreview("c3", point: "first")
+        XCTAssertEqual(preview.files.first?.path, file.path)
+        try await client.repositoryAction("c3", .restore(point: "first", now: preview.now))
+        do {
+            try await client.repositoryAction("c3", .restore(point: "first", now: "earlier"))
+            XCTFail("An outdated preview cannot be used")
+        } catch is SessionPanelUnavailable {}
+    }
+
+    func testSessionControlsAreReadBackAndHiddenWhereUnavailable() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let old = try JSONDecoder().decode(MessageBox.self, from: Data(#"{"joins":false,"compacts":false,"commands":[],"waiting":[]}"#.utf8))
+        XCTAssertNil(old.work)
+        let names = SlashCommands.all(box: old, offers: .init(), sideChat: false).map(\.name)
+        XCTAssertFalse(names.contains("tasks"))
+        XCTAssertFalse(names.contains("terminal"))
+        XCTAssertTrue(SlashCommands.all(box: old, offers: .init(), sideChat: false, work: true, terminal: true).contains { $0.name == "terminal" })
+        try await client.changeWork("c3", .many(true))
+        try await client.changeWork("c3", .style("Brief"))
+        try await client.changeWork("c3", .compactAt(64000))
+        let now = try await client.messageBox(session: "c3")
+        XCTAssertEqual(now.work?.manyAgents?.on, true)
+        XCTAssertEqual(now.work?.style?.now, "Brief")
+        XCTAssertEqual(now.work?.compactAt?.size, 64000)
+        let actions = SlashCommands.all(box: now, offers: .init(), sideChat: false, work: true).map(\.name)
+        XCTAssertTrue(["tasks", "agents", "context", "output-style"].allSatisfy(actions.contains))
+        let id = try await client.beginPrivate(computer: "Studio", model: nil, effort: nil)
+        let chats = try await client.phoneControls().privateChats
+        let listed = try await client.sessions()
+        XCTAssertEqual(chats, [id])
+        XCTAssertFalse(listed.contains { $0.id == id })
+        try await client.endPrivate(id)
+        let closed = try await client.phoneControls().privateChats
+        XCTAssertTrue(closed.isEmpty)
+    }
+
+    func testReadAndGroupingEditsUseOnlyTheirOwnField() throws {
+        let encoder = JSONEncoder()
+        XCTAssertEqual(String(decoding: try encoder.encode(SessionEdit.label(nil)), as: UTF8.self), #"{"label":null}"#)
+        XCTAssertEqual(String(decoding: try encoder.encode(SessionEdit.unread), as: UTF8.self), #"{"unread":true}"#)
+        XCTAssertEqual(String(decoding: try encoder.encode(SessionEdit.transcript("all")), as: UTF8.self), #"{"transcript":"all"}"#)
+        var tool = ChatMessage(id: "c3#1", role: .note, text: "", at: 1)
+        tool.step = WorkStep(call: "read", name: "Read")
+        XCTAssertTrue(workRows([tool]).isEmpty)
+        XCTAssertEqual(workRows([tool], style: "all"), [tool])
+    }
+
+    func testWorktreeUsesTheSelectedRepositoryAndResetsWhenTheFolderChanges() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let start = NewSessionModel(client: client, computer: "Studio")
+        await start.load()
+        let page = try await client.startDirectory(on: "Studio", root: "home/Studio/shop")
+        start.choose(page, worktree: true, base: "release")
+        start.typedFolder = "tools"
+        XCTAssertFalse(start.worktree)
+        XCTAssertNil(start.base)
+        start.choose(page, worktree: true, base: "release")
+        let id = await start.start()
+        XCTAssertNotNil(id)
+        let made = await client.started.last
+        XCTAssertEqual(made?.root, page.root)
+        XCTAssertEqual(made?.base, "release")
+        XCTAssertEqual(made?.worktree, true)
+        let clone = try await client.clone(on: "Studio", repo: "sample/shop")
+        let result = try await client.cloneStatus(on: "Studio", id: clone)
+        XCTAssertEqual(result.folder?.root, "home/Studio/MOSS/shop")
+        try await client.stopClone(on: "Studio", id: clone)
+        let stopped = try await client.cloneStatus(on: "Studio", id: clone)
+        XCTAssertEqual(stopped.state, "stopped")
+    }
+
     func testOlderEngineOffersNoListAndWorkReadsNoOutputUntilOpened() async throws {
         let old = WorkBoard("c3", FakeEngineClient(scenario: .quiet))
         await old.refresh()
@@ -57,6 +321,7 @@ final class SessionWorkTests: XCTestCase {
 
     func testOverviewKeepsTheChosenPositions() {
         XCTAssertEqual(OverviewOrder.sections(""), OverviewOrder.names)
+        XCTAssertEqual(OverviewOrder.keepingUnknown("tasks,other,environment", in: OverviewOrder.names), "environment,other,agents,connectors,outputs,changes,pins,tasks")
         XCTAssertEqual(OverviewOrder.sections("tasks,environment,unknown,tasks"), ["tasks", "environment", "agents", "connectors", "outputs", "changes", "pins"])
     }
 }

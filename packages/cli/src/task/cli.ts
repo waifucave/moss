@@ -7,16 +7,18 @@
 //
 // Every verb takes --json (one JSON object on stdout). Exit codes: 0 done (start: started), 1 failed, refused or
 // cancelled, 2 timed out (wait) or not finished yet (result).
-import { TASK_LEVELS, TERMINAL_STATES, TaskError, parseTaskId, cancelTask, isTaskLevel, startAgentTask, startBotTask, taskResult, taskStatus, unknownLevel, waitTask, type Call, type TaskInfo } from "./core";
+import { TASK_LEVELS, TERMINAL_STATES, TaskError, parseTaskId, cancelTask, editTask, isTaskLevel, startAgentTask, startBotTask, taskResult, taskStatus, unknownLevel, waitTask, type Call, type TaskInfo } from "./core";
 
 export const TASK_USAGE = `usage:
   moss task start --bot <name|id> [--file <path in the folder tree>]... "<text>"
-  moss task start --agent <backend> --folder <path> [--computer <Name>] [--model <id>] [--effort <e>] [--level <level>] "<prompt>"
+  moss task start --agent <backend> --folder <path> [--environment <Name>] [--model <id>] [--effort <e>] [--level <level>] "<prompt>"
+  moss task edit <id> [--level <level>] ["<new instructions>"]
   moss task status <id> | result <id> | cancel <id>
   moss task wait <id> [--timeout <seconds>]      (default 600)
   add --json to any of them for one JSON object on stdout.
 --agent moss-code (or moss) starts the built-in coding agent.
---computer: left out, this environment when it is the only one (a folder home/<Name>/... names its own).
+--environment (also --computer): left out, this environment when it is the only one (a folder home/<Name>/... names its own).
+edit sends new instructions to the same conversation and gives you a new task id for the reply. A level alone keeps the id.
 --level: the coding session's approval level: ${TASK_LEVELS.join(", ")}. automatic needs your confirmation in MOSS,
   which this command never gives: the task starts at the level it has, and you set automatic in the session's level control.
 A task that needs a card answered waits until you answer it in MOSS or on your phone: moss task never answers one.
@@ -47,11 +49,12 @@ function parse(argv: readonly string[]): Parsed | string {
   const positional: string[] = [];
   let json = false;
   for (let i = 1; i < argv.length; i++) {
-    const a = argv[i]!;
+    const a = argv[i] === "--environment" ? "--computer" : argv[i]!;
     if (a === "--json") json = true;
     else if (VALUE_FLAGS.has(a)) {
       const v = argv[i + 1];
-      if (v === undefined || v === "") return `${a} needs a value`;
+      if (v === undefined || v === "" || v.startsWith("--")) return `${a} needs a value`;
+      if (a === "--computer" && flags.has(a)) return "name one environment";
       flags.set(a, [...(flags.get(a) ?? []), v]);
       i++;
     } else if (a.startsWith("-") && a !== "-") return `unknown option ${a}`;
@@ -112,6 +115,7 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
         if (level !== undefined && !isTaskLevel(level)) return fail(unknownLevel(level).message, "unknown_level");
         if (bot !== undefined && level !== undefined) return fail("a bot uses its environment's level, set in Settings: --level is for an agent task");
         if (bot !== undefined) {
+          if (one("--computer")) return fail("a bot runs on its main environment: --environment is for an agent task");
           const r = await startBotTask(td, { bot, text, ...(p.flags.has("--file") ? { files: p.flags.get("--file")! } : {}) });
           if (p.json) deps.log(JSON.stringify({ ok: true, ...r }));
           else deps.log(`Started ${r.task} (${r.bot.name}).`);
@@ -129,6 +133,20 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
             deps.log(`Started ${r.task} (${r.backend}) in ${r.root}${r.level === undefined ? "" : ` at the level ${r.level}`}.`);
             if (r.levelWaits !== undefined) deps.log(`The level ${r.levelWaits} waits for you: set it in the session's level control in MOSS. The task runs at the level it has until then.`);
           }
+        }
+        return 0;
+      }
+      case "edit": {
+        const [id, ...words] = p.positional;
+        if (!id) return fail(`name one task id\n${TASK_USAGE}`);
+        for (const [flag, values] of p.flags) if (flag !== "--level" || values.length !== 1) return fail("edit takes only one --level and new instructions");
+        let text = words.join(" ");
+        if (text === "-" && deps.readStdin) text = (await deps.readStdin()).trim();
+        const r = await editTask(td, id, text, one("--level"));
+        if (p.json) deps.log(JSON.stringify({ ok: true, ...r }));
+        else {
+          if (r.level) deps.log(`Level ${r.level} applies ${r.applies === "at-turn-end" ? "after this turn" : "now"}.`);
+          if (text.trim()) deps.log(`Sent. The reply is task ${r.task}.`);
         }
         return 0;
       }

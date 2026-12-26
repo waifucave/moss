@@ -1954,6 +1954,9 @@ impl Connection {
         typed!(self, |i| crate::engine::secret_save(&*i, &name, &purpose, value))
     }
     /// `plugin.auth.signIn` with a key: whether the provider's key was taken. Sent once, on the live link; a failure says a fixed sentence.
+    pub async fn provider_browser(&self, plugin: String, index: u32) -> Result<Option<String>, CoreError> {
+        typed!(self, |i| crate::engine::provider_browser(&*i, &plugin, index))
+    }
     pub async fn provider_key(&self, plugin: String, index: u32, key: String) -> Result<bool, CoreError> {
         typed!(self, |i| crate::engine::provider_key(&*i, &plugin, index, key))
     }
@@ -2010,6 +2013,22 @@ impl Connection {
     /// `agent.start`: the new session's id.
     pub async fn start_session(&self, request: crate::engine::StartRequest) -> Result<crate::engine::StartedSession, CoreError> {
         typed!(self, |i| crate::engine::start_session(&*i, request))
+    }
+
+    pub async fn phone_features(&self) -> Result<crate::engine::PhoneFeatures, CoreError> {
+        typed!(self, |i| crate::engine::phone_features(&*i))
+    }
+
+    pub async fn start_private(&self, computer: String, model: Option<String>, effort: Option<String>) -> Result<String, CoreError> {
+        typed!(self, |i| crate::engine::start_private(&*i, &computer, model, effort))
+    }
+
+    pub async fn close_private(&self, session: String) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::close_private(&*i, &session))
+    }
+
+    pub async fn tool_previews(&self, session: String, call: String, after: i64) -> Result<Vec<crate::engine::ToolPreview>, CoreError> {
+        typed!(self, |i| crate::engine::tool_previews(&*i, &session, &call, after))
     }
 
     pub async fn start_project(&self, request: crate::engine::StartRequest, name: String) -> Result<crate::engine::StartedSession, CoreError> {

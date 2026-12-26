@@ -17,8 +17,29 @@ public final class ConversationModel {
         return above.isEmpty ? rows : rows.filter { !above.contains($0.id) }
     }
     private var projected: [ChatMessage]?
+    var transcriptStyle = "standard" {
+        didSet { if transcriptStyle != oldValue { projected = workRows(held, style: transcriptStyle) } }
+    }
+    var workPanel: String?
+    func noAnswerToCopy() { errorText = "No answer to copy." }
+    var settingsRevision = 0
+    var offersWork = false
+    var offersTerminal = false
+    var offersStartOver = false
+    var offersRewind = false
+    var offersPlugins = false
+    func startOver(_ row: SessionRow) async {
+        guard let backend = row.backend, let root = row.root, row.id == sessionID, !row.chat else { return }
+        do {
+            let request = StartRequest(backend: backend, computer: row.computer, root: root, model: offers?.model ?? row.model, effort: offers?.effort)
+            let newID = try await client.startSession(request)
+            opens = .version(newID, at: nil, unsent: nil)
+        } catch let made as StartedElsewhere { errorText = made.words }
+        catch is MayHaveReached { errorText = "Check your session list before trying again. The environment didn’t answer." }
+        catch { errorText = "Couldn’t start a session in this folder." }
+    }
     private var held: [ChatMessage] = [] {
-        didSet { if kind != .bot { projected = workRows(held) } }
+        didSet { if kind != .bot { projected = workRows(held, style: transcriptStyle) } }
     }
     /// Counts the person's own messages as they are sent, one that waits over the box too: the conversation goes to its end for each, wherever
     /// they were reading.
@@ -488,6 +509,7 @@ public final class ConversationModel {
             if let m = row.model, m != offers?.model { offers?.model = m; if let o = offers, let c = o.models.first(where: { $0.id == m }) { offers?.efforts = c.efforts } }
         case .sessionRemoved(let id) where id == sessionID:
             markGone()
+        case .settingsChanged: settingsRevision += 1
         case .botRemoved(let id):
             if case .bot(let b) = source, b.id == id { markGone() }
         default: break
@@ -743,6 +765,7 @@ public final class ConversationModel {
     private(set) var anew: Anew?
     /// The place in the log a version is opened at; the end otherwise.
     var startsAt: Int64?
+    var pinnedTarget: String?
     /// The message that stands there, once it is read.
     var startsAtMessage: String? {
         guard let at = startsAt, loaded else { return nil }
@@ -818,7 +841,15 @@ public final class ConversationModel {
 
     /// The commands for what is typed after a `/`.
     var commandRows: [SlashCommand] { SlashCommands.found(draft, in: commands) }
-    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat, agent: opensSessions && !gone ? agent : nil) }?.filter { !isChat || $0.name != "diff" } ?? [] }
+    var commands: [SlashCommand] {
+        guard let box else { return [] }
+        return SlashCommands.all(box: box, offers: offers ?? ComposerOffers(), sideChat: isSideChat,
+                                 agent: opensSessions && !gone ? agent : nil, work: offersWork && !isChat,
+                                 terminal: offersTerminal, startOver: offersStartOver, rewind: offersRewind,
+                                 memory: offersRewind && { if case .session(let row) = source { return row.backend == "moss-code" }; return false }(),
+                                 plugins: offersPlugins)
+            .filter { !isChat || $0.name != "diff" }
+    }
 
     /// Reads it again: a turn began or ended, a message began or stopped waiting. One that said it has none is asked again only with `asking`.
     func refreshBox(asking: Bool = false) {
@@ -921,6 +952,8 @@ public final class ConversationModel {
             case .model: opens = .model
             case .permissions: opens = .permissions
             case .changes: opens = .changes
+            case .work("plan"): await setPermission(.plan)
+            case .work(let panel): workPanel = panel
             case .branch: branching = Branching(seq: nil)
             case .plugin(let id): try await client.runCommand(session: sessionID, command: id)
             case .compact:

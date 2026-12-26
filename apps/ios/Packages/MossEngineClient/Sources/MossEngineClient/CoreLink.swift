@@ -274,6 +274,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// The core's typed calls for a value the person typed: sent once on the live link, and a failure repeats nothing.
     func secretSave(name: String, purpose: String, value: String) async throws
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool
+    func providerBrowser(plugin: String, index: Int) async throws -> String?
     func settingsSecret(computer: String, id: String, value: String?) async throws -> SettingsEntry
     /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
     func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching
@@ -327,6 +328,7 @@ public extension ConnectionLink {
     func hostCall(method: String, params: String) async throws -> String { throw LinkError.rpc(code: -32601, words: "", dataJSON: nil) }
     func secretSave(name: String, purpose: String, value: String) async throws { throw NotSaved() }
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
+    func providerBrowser(plugin: String, index: Int) async throws -> String? { throw NotSaved() }
     func settingsSecret(computer: String, id: String, value: String?) async throws -> SettingsEntry { throw NotSaved() }
 }
 

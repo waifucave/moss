@@ -26,6 +26,7 @@ import { FILE_TOOLS } from "../../plugins/scene-files/host/tools";
 import { WEB_TOOLS } from "../../plugins/moss/plugins/web/src/tools";
 import { TOOLS as BUILDER_TOOLS, TOOL_NEW } from "../../plugins/moss/plugins/plugin-builder/src/tools";
 import { TOOLS as CREATIVE_TOOLS } from "../../plugins/creative/host/tools";
+import { TOOLS as WHITEBOARD_TOOLS } from "../../plugins/whiteboard/host/tools";
 import { TOOLS as OFFICE_TOOLS } from "../../plugins/office/host/tools";
 import { tools as PREVIEW_TOOLS } from "../../plugins/preview/host/tools";
 import { TOOLS as MEDIA_TOOLS } from "../../plugins/media/host/tools";
@@ -51,6 +52,7 @@ const SERVERS: Record<string, readonly string[]> = {
   "moss/web/web": WEB_TOOLS.map((t) => t.name),
   "office/office": OFFICE_TOOLS.map((t) => t.name),
   "creative/creative": CREATIVE_TOOLS.map((t) => t.name),
+  "whiteboard/whiteboard": WHITEBOARD_TOOLS.map((t) => t.name),
   "preview/preview": PREVIEW_TOOLS.map((t) => t.name),
   "media/media": MEDIA_TOOLS.map((t) => t.name),
   // Named so its tools are checked: never offered where its plugin isn't run, and offered but never called where it is (a
@@ -66,6 +68,11 @@ const BOTS_ONLY: ReadonlySet<string> = new Set(["alpha/stage"]);
 
 /** One harmless call per tool: it reads, or changes only a display (Alpha's room, the avatar), and undoes what it pins. */
 const INPUTS: Record<string, Record<string, unknown>> = {
+  WhiteboardRead: {},
+  WhiteboardEdit: { diagram: ["Draft -> Read"] },
+  WhiteboardExport: { output: "acceptance-smoke.svg" },
+  DataPageRead: {},
+  DataPageEdit: { data: { columns: ["Books"], rows: [[2]] } },
   stage_status: {},
   set_scene: { scene: "meadow" },
   set_mood: { mood: "calm" },
@@ -159,6 +166,11 @@ const INPUTS: Record<string, Record<string, unknown>> = {
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
  *  say so when no avatar is shown for the session, or when the model shown has no such name. */
 const HONEST: Record<string, RegExp> = {
+  WhiteboardRead: /Open one whiteboard panel in this session/,
+  WhiteboardEdit: /Open one whiteboard panel in this session/,
+  WhiteboardExport: /Open one whiteboard panel in this session/,
+  DataPageRead: /Open one datapage panel in this session/,
+  DataPageEdit: /Open one datapage panel in this session/,
   set_expression: /no avatar is shown|this model has no expression|nothing is drawing the figure/,
   play_motion: /no avatar is shown|this model has no motion|nothing is drawing the figure|doesn't do motions/,
   toggle_outfit: /no avatar is shown|this model has no outfit part|nothing is drawing the figure|doesn't do outfits/,
@@ -328,7 +340,7 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
   const problems: string[] = [];
   // Before any deliberate refusal below, check the fresh home's actual registry, including
   // the client-only renderers and panel plugins which cannot be exercised by an MCP call.
-  const editors = ["creative", "media", "office", "scene", "scene-files", "mochi-maker", "preview",
+  const editors = ["creative", "media", "office", "scene", "scene-files", "mochi-maker", "preview", "whiteboard",
     "moss/vrm", "moss/live2d", "moss/character", "moss/alpha-figure", "moss/canvas",
     "moss/panel", "moss/panel-files", "moss/panel-diff", "moss/panel-terminal"];
   for (const id of editors) {

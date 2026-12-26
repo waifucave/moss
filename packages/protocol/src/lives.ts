@@ -79,12 +79,12 @@ const LINES: Lines = [
   [{ of: "session", key: "session", paired: "send a message again" }, "session.resend"],
   // (Its terminals that hold a command. The one here that the window looks at comes first: what it says is told to that window, computers/shared-terminals.ts.
   // The shells the person opens themselves are found by their place, and name no session here.)
-  [{ of: "session", key: "session", first: "copy" }, "terminal.join"],
-  [{ of: "session", key: "session", first: "press", writes: true }, "terminal.write terminal.close"],
-  [{ of: "session", key: "session", writes: true }, "terminal.runLine"],
+  [{ of: "session", key: "session", first: "copy", paired: "join a terminal" }, "terminal.join"],
+  [{ of: "session", key: "session", first: "press", writes: true, paired: "use a terminal" }, "terminal.write terminal.close"],
+  [{ of: "session", key: "session", writes: true, paired: "run a line of a reply" }, "terminal.runLine"],
   [{ of: "session", key: "session", elseHere: true }, "models.list"],
   [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context session.labels"],
-  [{ of: "session", key: "id", by: "copy" }, "session.get session.attach session.detach session.history session.openQuestions session.nextMessages"],
+  [{ of: "session", key: "id", by: "copy" }, "session.get session.attach session.detach session.history session.toolPreview session.openQuestions session.nextMessages"],
   [{ of: "session", by: "copy" }, "session.list session.links"],
   [{ of: "session", key: "id", by: "told" }, "session.read session.organize session.pin session.pins session.setIcon"],
   // (What is sent with it is looked at here first; then it goes as its device signed it, within the time a send may take: links/bot-relay.ts.)
@@ -138,7 +138,9 @@ const LINES: Lines = [
   [{ of: "environment", key: "computer", older: "start" }, "agent.backends agent.options agent.folders agent.repositories agent.cloneStatus agent.cloneStop"],
   [{ of: "environment", key: "computer", older: "start", writes: true, paired: "clone a repository" }, "agent.clone"],
   [{ of: "environment", key: "computer", older: "start", paired: "start a session", once: true }, "agent.start"],
-  [{ of: "here" }, "session.programs session.closePrivate archive.list archive.history agent.definitions agent.recent agent.listOutside agent.adoptOutside codeAgent.open codeAgent.send session.post"],
+  [{ of: "here" }, "session.programs agent.definitions agent.recent codeAgent.open codeAgent.send session.post"],
+  [{ of: "here", paired: "use a private chat" }, "agent.startPrivate session.closePrivate session.phoneFeatures"],
+  [{ of: "here", paired: "read earlier sessions" }, "archive.list archive.history agent.listOutside agent.adoptOutside"],
   // ---- projects and routines ----
   // (One is where its main agent is. What is said about it is a record on every environment, and its sessions are listed on each.)
   [{ of: "project", key: "id", elseHere: true }, "projects.get"],
@@ -192,7 +194,8 @@ const LINES: Lines = [
   [{ of: "environment", key: "computer" }, "usage.rows usage.summary usage.plans plugin.logs"],
   // (Whether an agent moves the pointer of the screen this window is on.)
   [{ of: "here" }, "computer.acting"],
-  [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch terminal.open terminal.resize"],
+  [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch"],
+  [{ of: "environment", by: "tree", paired: "use a terminal" }, "terminal.open terminal.resize"],
   // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one for its own window, links/as-person.ts,
   // and carries a phone's call there; the picture and the input are link streams, passed on to the phone by links/through-here.ts.)
   [{ of: "environment", key: "computer", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
@@ -204,10 +207,12 @@ const LINES: Lines = [
   [{ of: "environment", key: "computer" }, "plugin.list plugin.auth.list"],
   [{ of: "environment", key: "computer", writes: true }, "plugin.setEnabled"],
   // ---- the same on every environment, by a copy of it ----
-  [{ of: "environment", by: "told" }, "plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
+  [{ of: "environment", by: "told" }, "plugin.settings.set plugin.remove plugin.auth.signIn signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
+  [{ of: "environment", by: "told", paired: "manage plugins" }, "plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list"],
+  [{ of: "here", paired: "manage plugin indexes" }, "plugin.index.list plugin.index.add plugin.index.remove plugin.index.search"],
   // ---- this device's own: its windows, its programs, its links ----
-  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit unlock.about unlock.enter ui.keyTaken computers.atWork computers.screenUse computers.screenCard settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computers.mountStatus"],
-  [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.index.list plugin.index.add plugin.index.remove plugin.index.search plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],
+  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit unlock.about unlock.enter ui.keyTaken computers.atWork computers.screenUse computers.screenCard settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computer.peerFolders.review computers.mountStatus"],
+  [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],
   [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.replacesPhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.status account.signIn account.signOut account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
   [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],
   [{ of: "here" }, "card.confirm browser.stream.data browser.report presence.report card.placement host.ready host.exiting host.menu host.surfaces host.status host.tab.frame browser.view.open browser.view.close browser.view.input activity.list picture.list picture.open picture.close screen.permissions screen.ask stream.open stream.write stream.ack stream.end stream.cancel"],

@@ -460,10 +460,32 @@ fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
 #[test]
 fn proposed_session_keeps_the_task_and_decision() {
     let mut event = json!({"sessionId":"s1", "seq":1, "type":"session_proposal", "proposal":"p", "state":"open", "title":"Tests", "task":"Run tests", "worktree":true});
-    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { task: Some(t), worktree: true, .. } if t == "Run tests"));
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { task: Some(t), worktree: true, conversation: false, .. } if t == "Run tests"));
+    event["conversation"] = json!(true);
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { conversation: true, .. }));
+    event.as_object_mut().unwrap().remove("conversation");
     event["state"] = json!("started");
     event["session"] = json!("s2");
     assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::SessionProposal { session: Some(s), .. } if s == "s2"));
+}
+
+#[test]
+fn a_coding_row_carries_optional_work_and_window_choices() {
+    let mut row = fixture("session_changed")["session"].clone();
+    let old = engine::session_row(&row).unwrap();
+    assert_eq!((old.label, old.transcript, old.many_agents, old.terminals), (None, None, None, None));
+    row["label"] = json!("Review");
+    row["transcript"] = json!("all");
+    row["unread"] = json!(true);
+    row["pins"] = json!(7);
+    row["manyAgents"] = json!({"call":"c", "running":2, "finished":4, "tokens":50});
+    row["terminals"] = json!([{"id":"job", "title":"Test", "running":true, "line":{"seq":3, "at":4}}]);
+    row["shows"] = json!({"what":"terminal", "n":10, "tab":"job"});
+    let now = engine::session_row(&row).unwrap();
+    assert_eq!((now.label.as_deref(), now.transcript.as_deref(), now.unread, now.pins_at), (Some("Review"), Some("all"), true, Some(7)));
+    assert_eq!(now.many_agents.unwrap().tokens, Some(50));
+    assert_eq!(now.terminals.unwrap()[0].seq, Some(3));
+    assert_eq!(now.shows.unwrap().tab.as_deref(), Some("job"));
 }
 
 #[test]

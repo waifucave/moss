@@ -191,7 +191,10 @@ export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise
   if (!computer && !(a.folder !== undefined && /^home\/[^/]+/.test(a.folder))) computer = await onlyEnvironment(deps.call, a.local);
   const root = treeRootOf(a.folder, { cwd: a.cwd ?? process.cwd(), home: a.home ?? homedir(), ...(computer ? { computer } : {}) });
   if (!root.ok) throw new TaskError(root.message, "bad_folder");
-  const on = computer ?? root.computer;
+  if (a.computer && root.computer && a.computer.toLowerCase() !== root.computer.toLowerCase()) {
+    throw new TaskError(`The folder is on ${root.computer}. Choose a folder on ${a.computer}.`, "bad_folder");
+  }
+  const on = root.computer ?? computer;
   if (!on) throw new TaskError("name the environment to run on with --computer <Name>", "bad_folder");
   const level = a.level as Level | undefined;
   // With a level, the session opens first, takes its level while idle (so it holds from the first turn), then gets the prompt.
@@ -222,6 +225,29 @@ export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// A change of instructions goes to the same conversation. Keep the old result addressable, and return the id of the new reply.
+export async function editTask(deps: TaskDeps, task: string, text: string, level?: string) {
+  const { kind, session } = parseTaskId(task);
+  if (!text.trim() && level === undefined) throw new TaskError("give new instructions or a level", "empty");
+  let applies: "now" | "at-turn-end" | undefined;
+  if (level !== undefined) {
+    if (!isTaskLevel(level)) throw unknownLevel(level);
+    if (kind === "bot") throw new TaskError("a bot uses its environment's level, set in Settings", "bot_level");
+    if (level === CONFIRMED_LEVEL) throw new TaskError("set automatic in the session's level control in MOSS", "confirmation_needed");
+    ({ applies } = await deps.call("session.setLevel", { id: session, level }) as { applies: "now" | "at-turn-end" });
+  }
+  const change = level === undefined ? {} : { level, applies };
+  if (!text.trim()) return { task, session, ...change };
+  const clientMessageId = (deps.newId ?? (() => `task-${randomUUID()}`))();
+  try {
+    const { seq } = await deps.call("session.send", { id: session, message: { text, clientMessageId } }) as { seq: number };
+    return { task: kind === "bot" ? botTaskId(session, seq) : followTaskId(session, seq), session, ...change };
+  } catch (err) {
+    if (level === undefined) throw err;
+    throw new TaskError(`The level was set to ${level}, but the instructions weren't sent: ${err instanceof Error ? err.message : String(err)}`, "not_sent");
+  }
+}
+
 // Reading
 
 export type Ev = { type: string; seq: number; text?: unknown; stopReason?: unknown; message?: unknown; [k: string]: unknown };

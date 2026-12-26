@@ -7,15 +7,16 @@ import { MOSS_EVENTS, MOSS_METHODS, allowedEvents, allowedMethods } from "../src
 describe("windowOnly methods and the roles beside app", () => {
   const SETTINGS = ["coding.get", "coding.list", "coding.set", "reads.deny", "reads.list", "reads.remove", "secret.remove", "secret.save", "secret.saved"];
   const ROUTINES = ["routine.edit", "routine.get", "routine.remove"];
-  test("only notices, private entry, unlocking a screen, private files, saved secrets and routines list remote beside app on windowOnly methods", () => {
+  const CODE = ["agent.listOutside", "agent.adoptOutside", "session.closePrivate"];
+  test("only the named window actions also list the paired phone", () => {
     const wider = [...MOSS_METHODS.values()].filter((m) => m.windowOnly === true && m.roles.some((r) => r !== "app"));
-    expect(wider.map((m) => m.name).sort()).toEqual(["notices.dismiss", "notices.list", "notices.seen", "secret.pending", "secret.submit", "unlock.about", "unlock.enter", ...SETTINGS, ...ROUTINES].sort());
+    expect(wider.map((m) => m.name).sort()).toEqual(["notices.dismiss", "notices.list", "notices.seen", "secret.pending", "secret.submit", "unlock.about", "unlock.enter", ...SETTINGS, ...ROUTINES, ...CODE].sort());
     for (const m of wider) expect([...m.roles].sort()).toEqual(["app", "remote"]);
   });
 
   test("notice, private entry and routine calls and events stay off web, peer, cli and every plugin role", () => {
     for (const role of ["web", "peer", "cli", "layer", "plugin-host", "bridge"] as const) {
-      for (const n of ["notices.list", "notices.seen", "notices.dismiss", "secret.pending", "secret.submit", "unlock.about", "unlock.enter", ...SETTINGS, ...ROUTINES]) expect([role, n, allowedMethods(role).has(n)]).toEqual([role, n, false]);
+      for (const n of ["notices.list", "notices.seen", "notices.dismiss", "secret.pending", "secret.submit", "unlock.about", "unlock.enter", ...SETTINGS, ...ROUTINES, ...CODE]) expect([role, n, allowedMethods(role).has(n)]).toEqual([role, n, false]);
       expect([role, allowedEvents(role).has("secret_prompts_changed")]).toEqual([role, false]);
       expect([role, allowedEvents(role).has("notice_changed")]).toEqual([role, false]);
     }
