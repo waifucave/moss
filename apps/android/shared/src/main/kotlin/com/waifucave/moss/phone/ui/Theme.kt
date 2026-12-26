@@ -157,26 +157,26 @@ fun hex(s: String): Color {
 /** The times the screens write, as the iPhone's `TimeText`. The zone and locale are the phone's own unless given. */
 object TimeText {
     private fun zoned(at: Long, zone: ZoneId) = Instant.ofEpochMilli(at).atZone(zone)
-    private fun clock(locale: Locale) = DateTimeFormatter.ofPattern("h:mm a", locale)
+    private fun clock(locale: Locale) = DateTimeFormatter.ofPattern(if (locale.language == "ja") "H:mm" else "h:mm a", locale)
 
     /** The list's stamp: the time today ("8:41 AM"), "Yesterday", the weekday, then the date. */
-    fun stamp(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+    fun stamp(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = PhoneWords.locale): String {
         val d = zoned(at, zone); val today = zoned(now, zone).toLocalDate()
         if (d.toLocalDate() == today) return d.format(clock(locale))
-        if (d.toLocalDate() == today.minusDays(1)) return "Yesterday"
+        if (d.toLocalDate() == today.minusDays(1)) return phoneText("Yesterday")
         if (now - at < 6 * 86_400_000L) return d.format(DateTimeFormatter.ofPattern("EEEE", locale))
-        return d.format(DateTimeFormatter.ofPattern("MMM d", locale))
+        return d.format(DateTimeFormatter.ofPattern(if (locale.language == "ja") "M月d日" else "MMM d", locale))
     }
     /** The centred time above a run of messages: the time, with "Yesterday" or the date before it when not today. */
-    fun divider(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+    fun divider(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = PhoneWords.locale): String {
         val d = zoned(at, zone); val t = d.format(clock(locale))
         if (d.toLocalDate() == zoned(now, zone).toLocalDate()) return t
         return stamp(at, now, zone, locale) + " " + t
     }
     /** The same in a bot's conversation, which names today too: "Today 8:41 AM". */
-    fun chatDivider(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+    fun chatDivider(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = PhoneWords.locale): String {
         val today = zoned(at, zone).toLocalDate() == zoned(now, zone).toLocalDate()
-        return (if (today) "Today " else "") + divider(at, now, zone, locale)
+        return (if (today) phoneText("Today ") else "") + divider(at, now, zone, locale)
     }
     /** "2 hours ago", "in 5 minutes". */
     fun relative(at: Long, now: Long): String {
@@ -184,10 +184,18 @@ object TimeText {
         val past = s >= 0
         val a = kotlin.math.abs(s)
         val (n, unit) = when {
-            a < 60 -> return if (past) "just now" else "in a moment"
+            a < 60 -> return phoneText(if (past) "just now" else "in a moment")
             a < 3600 -> a / 60 to "minute"
             a < 86400 -> a / 3600 to "hour"
             else -> a / 86400 to "day"
+        }
+        if (PhoneWords.language == "ja") {
+            val text = when (unit) {
+                "minute" -> if (past) "{0} minutes ago" else "in {0} minutes"
+                "hour" -> if (past) "{0} hours ago" else "in {0} hours"
+                else -> if (past) "{0} days ago" else "in {0} days"
+            }
+            return phoneText(text, n)
         }
         val words = "$n $unit" + if (n == 1L) "" else "s"
         return if (past) "$words ago" else "in $words"

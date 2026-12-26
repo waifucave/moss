@@ -115,10 +115,10 @@ public enum TimeText {
     /// The list's stamp: the time today ("8:41 AM"), "Yesterday", the weekday, then the date.
     public static func stamp(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
         let date = Date(timeIntervalSince1970: Double(at) / 1000), today = Date(timeIntervalSince1970: Double(now) / 1000)
-        if calendar.isDate(date, inSameDayAs: today) { return date.formatted(.dateTime.hour().minute()) }
-        if let y = calendar.date(byAdding: .day, value: -1, to: today), calendar.isDate(date, inSameDayAs: y) { return "Yesterday" }
-        if now - at < 6 * 86_400_000 { return date.formatted(.dateTime.weekday(.wide)) }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+        if calendar.isDate(date, inSameDayAs: today) { return date.formatted(.dateTime.hour().minute().locale(PhoneWords.current.locale)) }
+        if let y = calendar.date(byAdding: .day, value: -1, to: today), calendar.isDate(date, inSameDayAs: y) { return phoneText("Yesterday") }
+        if now - at < 6 * 86_400_000 { return date.formatted(.dateTime.weekday(.wide).locale(PhoneWords.current.locale)) }
+        return date.formatted(.dateTime.day().month(.abbreviated).locale(PhoneWords.current.locale))
     }
     static func chatDivider(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
         let date = Date(timeIntervalSince1970: Double(at) / 1000)
@@ -126,28 +126,29 @@ public enum TimeText {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: today), to: calendar.startOfDay(for: date))
         guard days.day == 0 || days.day == -1 else { return divider(at: at, now: now, calendar: calendar) }
         let formatter = RelativeDateTimeFormatter()
+        formatter.locale = PhoneWords.current.locale
         formatter.unitsStyle = .full
         formatter.dateTimeStyle = .named
         formatter.formattingContext = .beginningOfSentence
-        return formatter.localizedString(from: days) + " " + date.formatted(.dateTime.hour().minute())
+        return formatter.localizedString(from: days) + " " + date.formatted(.dateTime.hour().minute().locale(PhoneWords.current.locale))
     }
 
     /// The centred time above a run of messages: the time, with "Yesterday" or the date before it when not today.
     public static func divider(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
         let date = Date(timeIntervalSince1970: Double(at) / 1000), today = Date(timeIntervalSince1970: Double(now) / 1000)
-        let t = date.formatted(.dateTime.hour().minute())
+        let t = date.formatted(.dateTime.hour().minute().locale(PhoneWords.current.locale))
         if calendar.isDate(date, inSameDayAs: today) { return t }
         return stamp(at: at, now: now, calendar: calendar) + " " + t
     }
     /// "now", "4 min", "3 h", "Yesterday", then the weekday, then the date.
     public static func short(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
         let seconds = max(0, (now - at) / 1000)
-        if seconds < 60 { return "Now" }
-        if seconds < 3600 { return "\(seconds / 60) min" }
+        if seconds < 60 { return phoneText("Now") }
+        if seconds < 3600 { return phoneText("{0} min", seconds / 60) }
         let date = Date(timeIntervalSince1970: Double(at) / 1000), today = Date(timeIntervalSince1970: Double(now) / 1000)
-        if calendar.isDate(date, inSameDayAs: today) { return "\(seconds / 3600) h" }
-        if let y = calendar.date(byAdding: .day, value: -1, to: today), calendar.isDate(date, inSameDayAs: y) { return "Yesterday" }
-        if seconds < 6 * 86400 { return date.formatted(.dateTime.weekday(.wide)) }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+        if calendar.isDate(date, inSameDayAs: today) { return phoneText("{0} h", seconds / 3600) }
+        if let y = calendar.date(byAdding: .day, value: -1, to: today), calendar.isDate(date, inSameDayAs: y) { return phoneText("Yesterday") }
+        if seconds < 6 * 86400 { return date.formatted(.dateTime.weekday(.wide).locale(PhoneWords.current.locale)) }
+        return date.formatted(.dateTime.day().month(.abbreviated).locale(PhoneWords.current.locale))
     }
 }

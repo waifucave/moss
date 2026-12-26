@@ -106,7 +106,7 @@ fun SettingsScreen(
     }
     if (cards != null && raised != null && raised != setAside) {
         BackHandler { setAside = raised }
-        NeedsYouScreen(cards, { model.computer?.name ?: "Your environment" }, only = raised) { setAside = raised }
+        NeedsYouScreen(cards, { model.computer?.name ?: phoneText("Your environment") }, only = raised) { setAside = raised }
         return
     }
 
@@ -172,21 +172,21 @@ fun SettingsScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { NameText(top?.title(model) ?: (if (bot != null && only == "look") "Customize" else bot?.name) ?: if (page == "") "This phone" else if (page == "about") "About" else current?.title ?: "Settings", MossType.title, c.text) },
+                title = { NameText(top?.title(model) ?: (if (bot != null && only == "look") phoneText("Customize") else bot?.name) ?: if (page == "") phoneText("This phone") else if (page == "about") phoneText("About") else current?.let { phoneText(it.title) } ?: phoneText("Settings"), MossType.title, c.text) },
                 navigationIcon = {
                     Box(Modifier.padding(start = 8.dp)) {
                         if (nav != null && page == only && top == null) nav()
                         // What lies over the chat closes with a cross; a page inside it goes back.
-                        else if (page == null && bot == null || bot != null && top == null) RoundButton(MossIcon.Close.vector, "Close", onClick = back)
-                        else RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = back)
+                        else if (page == null && bot == null || bot != null && top == null) RoundButton(MossIcon.Close.vector, phoneText("Close"), onClick = back)
+                        else RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back"), onClick = back)
                     }
                 },
-                actions = { if (page == null && bot == null) Box(Modifier.padding(end = 8.dp)) { RoundButton(MossIcon.Info.vector, "About $appName") { page = "about" } } },
+                actions = { if (page == null && bot == null) Box(Modifier.padding(end = 8.dp)) { RoundButton(MossIcon.Info.vector, phoneText("About {0}", appName)) { page = "about" } } },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
         bottomBar = {
-            if (page == null && bot == null) FootSearch(query, "Find a setting", Modifier.imePadding().navigationBarsPadding().fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 10.dp), tag = "settings-search") { query = it }
+            if (page == null && bot == null) FootSearch(query, phoneText("Find a setting"), Modifier.imePadding().navigationBarsPadding().fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 10.dp), tag = "settings-search") { query = it }
         },
     ) { pad ->
         Column(
@@ -207,7 +207,7 @@ fun SettingsScreen(
                 val index = sections.indexOfFirst { it.id == page }.coerceAtLeast(0)
                 if (only == null) ScrollableTabRow(selectedTabIndex = index, edgePadding = 12.dp, containerColor = c.background) {
                     sections.forEachIndexed { i, section ->
-                        Tab(selected = index == i, onClick = { page = section.id }, text = { Text(section.title) })
+                        Tab(selected = index == i, onClick = { page = section.id }, text = { Text(phoneText(section.title)) })
                     }
                 }
                 if (preview != null) Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
@@ -216,31 +216,34 @@ fun SettingsScreen(
                 if (page == "instructions") model.instructions?.let { BotInstructions(bot.name, it) }
                 else if (page == "memory") BotMemory(bot.id, bot.name, model.client)
                 else if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
-                    "No settings available here.", color = c.secondary, modifier = Modifier.padding(24.dp))
+                    phoneText("No settings available here."), color = c.secondary, modifier = Modifier.padding(24.dp))
             }
             if (page == null && bot == null) {
                 val q = query.trim()
                 Spacer(Modifier.height(8.dp))
                 if (q.isEmpty()) SettingsGroup {
-                    TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
+                    TabLink("", phoneText("This phone"), model.computer?.name ?: phoneText("Not paired")) { page = "" }
                     if (model.app == PhoneApp.code) { RowLine(60.dp); ShardRow { previewShard = true } }
                     if (!model.olderMoss && model.environments.size > 1) { RowLine(60.dp); EnvironmentPicker(model) }
                 } else {
-                    val here = listOf("Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "MOSS folder", "Unpair", "About", "Version", "Built")
-                        .filter { (it.contains(q, true) || "This phone".contains(q, true)) && (it != "MOSS folder" || model.app == PhoneApp.moss) }
+                    val here = listOf("Language", "Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "MOSS folder", "Unpair", "About", "Version", "Built")
+                        .filter { (it.matchesSetting(q) || "This phone".matchesSetting(q)) && (it != "MOSS folder" || model.app == PhoneApp.moss) }
                     if (here.isNotEmpty()) SettingsGroup {
                         here.forEachIndexed { i, label ->
                             if (i > 0) RowLine(60.dp)
                             val about = label in setOf("About", "Version", "Built")
-                            TabLink("", label, if (about) "About" else "This phone", under = true) { page = if (about) "about" else ""; focus = label }
+                            TabLink("", phoneText(label), if (about) phoneText("About") else phoneText("This phone"), under = true) { page = if (about) "about" else ""; focus = label }
                         }
                     }
                 }
-                if (q.isNotEmpty() && model.app == PhoneApp.code && "Shard".contains(q, true)) { Spacer(Modifier.height(26.dp)); SettingsGroup { ShardRow { previewShard = true } } }
+                if (q.isNotEmpty() && model.app == PhoneApp.code && "Shard".matchesSetting(q)) { Spacer(Modifier.height(26.dp)); SettingsGroup { ShardRow { previewShard = true } } }
             }
             if (page == "") {
+                PhoneTarget(focus, "Language")
+                Spacer(Modifier.height(8.dp))
+                SettingsGroup { PhoneLanguagePicker() }
                 PhoneTarget(focus, "Environments")
-                SettingsSectionHeader("Environments")
+                SettingsSectionHeader(phoneText("Environments"))
                 SettingsGroup {
                     model.hosts.forEachIndexed { index, host ->
                         if (index > 0) RowLine(16.dp)
@@ -271,7 +274,7 @@ fun SettingsScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Add an environment", style = MossType.body, color = c.text)
+                        Text(phoneText("Add an environment"), style = MossType.body, color = c.text)
                     }
                 }
                 model.hostError?.let { err ->
@@ -323,9 +326,9 @@ fun SettingsScreen(
                         SettingsGroup {
                             card.forEachIndexed { i, section ->
                                 if (i > 0) RowLine(60.dp)
-                                TabLink(section.id, section.title, when (section.id) {
-                                    "plugins" -> model.host.plugins.size.let { if (it == 0) "" else "$it added" }
-                                    "appearance", "levels" -> section.entries.firstOrNull()?.let(model::displayTitle).orEmpty()
+                                TabLink(section.id, phoneText(section.title), when (section.id) {
+                                    "plugins" -> model.host.plugins.size.let { if (it == 0) "" else phoneText("{0} added", it) }
+                                    "appearance", "levels" -> section.entries.firstOrNull()?.let { phoneText(model.displayTitle(it)) }.orEmpty()
                                     else -> ""
                                 }) { page = section.id }
                             }
@@ -335,15 +338,15 @@ fun SettingsScreen(
                         val hits = mutableListOf<@Composable () -> Unit>()
                         sections.forEach { section ->
                             section.entries.filter {
-                                section.title.contains(q, true) || it.title.contains(q, true) || it.help?.contains(q, true) == true
+                                section.title.matchesSetting(q) || it.title.matchesSetting(q) || it.tabName().matchesSetting(q) || it.help?.matchesSetting(q) == true
                             }.filterNot { model.hostHere && it.id.startsWith("tools:") }.forEach { entry ->
-                                hits += { TabLink(section.id, entry.tabName(), section.title, under = true) {
+                                hits += { TabLink(section.id, phoneText(entry.tabName()), phoneText(section.title), under = true) {
                                     focus = entry.id; page = section.id
                                     if (section.id == "plugins") opened = listOf(HostPage.Plugin(entry.section.removePrefix("plugin:")))
                                 } }
                             }
-                            if (model.hostHere) hostRows(model, section.id).filter { it.first.contains(q, true) || section.title.contains(q, true) }.forEach { (title, pages) ->
-                                hits += { TabLink(section.id, title, section.title, under = true) { page = section.id; focus = null; opened = pages } }
+                            if (model.hostHere) hostRows(model, section.id).filter { it.first.contains(q, true) || section.title.matchesSetting(q) }.forEach { (title, pages) ->
+                                hits += { TabLink(section.id, title, phoneText(section.title), under = true) { page = section.id; focus = null; opened = pages } }
                             }
                         }
                         Spacer(Modifier.height(26.dp))
@@ -358,7 +361,7 @@ fun SettingsScreen(
                 val host = model.hostHere && bot == null
                 val entries = when { host && current.id == "plugins" -> emptyList(); host && current.id == "tools" -> current.entries.filterNot { it.id.startsWith("tools:") }; else -> current.entries }
                 if (host) HostTab(current.id, model, now, openPage)
-                if (host && current.id == "devices" && entries.isNotEmpty()) SettingsSectionHeader("Connections") else if (entries.isNotEmpty()) Spacer(Modifier.height(16.dp))
+                if (host && current.id == "devices" && entries.isNotEmpty()) SettingsSectionHeader(phoneText("Connections")) else if (entries.isNotEmpty()) Spacer(Modifier.height(16.dp))
                 if (entries.isNotEmpty()) SettingsGroup {
                     entries.forEachIndexed { idx, entry ->
                         key(entry.id) {
@@ -388,20 +391,20 @@ fun SettingsScreen(
             if (page == "keys" && model.hostHere && bot == null) KeysTabMore(model, openPage)
             if (page == "") {
                 // Pairing
-                SettingsSectionHeader("This phone")
+                SettingsSectionHeader(phoneText("This phone"))
                 SettingsGroup {
                     val pc = model.computer
                     if (pc != null) {
                         PhoneTarget(focus, "Environment")
-                        FadingDetailRow("Environment", pc.name)
+                        FadingDetailRow(phoneText("Environment"), pc.name)
                         RowLine(16.dp)
                         PhoneTarget(focus, "This phone")
-                        FadingDetailRow("This phone", pc.deviceName)
+                        FadingDetailRow(phoneText("This phone"), pc.deviceName)
                         RowLine(16.dp)
                         PhoneTarget(focus, "Status")
-                        FadingDetailRow("Status", model.lastSeenText(now))
+                        FadingDetailRow(phoneText("Status"), phoneText(model.lastSeenText(now)))
                     } else {
-                        Text("Not paired", style = MossType.body, color = c.secondary, modifier = Modifier.padding(16.dp))
+                        Text(phoneText("Not paired"), style = MossType.body, color = c.secondary, modifier = Modifier.padding(16.dp))
                     }
                 }
 
@@ -411,7 +414,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(22.dp))
                     SettingsGroup {
                         Text(
-                            "Screen",
+                            phoneText("Screen"),
                             style = MossType.body,
                             color = c.text,
                             modifier = Modifier
@@ -422,7 +425,7 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 15.dp),
                         )
                     }
-                    PhoneHelp("Screen", "Watch and control $envName’s screen from this phone.")
+                    PhoneHelp(phoneText("Screen"), phoneText("Watch and control {0}’s screen from this phone.", envName))
                 }
 
                 if (model.app == PhoneApp.moss) {
@@ -435,7 +438,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(22.dp))
                 SettingsGroup {
                     Text(
-                        if (model.leavesAll) "Leave your devices" else "Unpair ${model.computer?.name ?: "environment"}",
+                        if (model.leavesAll) phoneText("Leave your devices") else phoneText("Unpair {0}", model.computer?.name ?: phoneText("environment")),
                         style = MossType.body,
                         color = if (model.computer != null) c.destructive else c.secondary,
                         modifier = Modifier
@@ -448,13 +451,13 @@ fun SettingsScreen(
                             .padding(horizontal = 16.dp, vertical = 15.dp),
                     )
                 }
-                PhoneHelp("Unpair", if (model.leavesAll) "This phone leaves all of your environments. To use it with them again, pair it with any one of them." else "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings.")
+                PhoneHelp(phoneText("Unpair"), if (model.leavesAll) phoneText("This phone leaves all of your environments. To use it with them again, pair it with any one of them.") else phoneText("This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings."))
             }
             if (page == "about") {
                 Spacer(Modifier.height(8.dp))
                 SettingsGroup {
                     PhoneTarget(focus, "Version")
-                    FadingDetailRow("Version", model.version)
+                    FadingDetailRow(phoneText("Version"), model.version)
                     model.built?.let {
                         RowLine(16.dp)
                         PhoneTarget(focus, "Built")
@@ -469,8 +472,8 @@ fun SettingsScreen(
     if (model.confirmingUnpair) {
         AlertDialog(
             onDismissRequest = { model.confirmingUnpair = false },
-            title = { Text(if (model.leavesAll) "Leave your devices?" else "Unpair from ${model.computer?.name ?: "this environment"}?") },
-            text = { Text(if (model.leavesAll) "This phone forgets all of your environments. Remove it there too, in Settings, Devices." else "You will have to scan the code on your environment again.") },
+            title = { Text(if (model.leavesAll) phoneText("Leave your devices?") else phoneText("Unpair from {0}?", model.computer?.name ?: phoneText("this environment"))) },
+            text = { Text(if (model.leavesAll) phoneText("This phone forgets all of your environments. Remove it there too, in Settings, Devices.") else phoneText("You will have to scan the code on your environment again.")) },
             confirmButton = {
                 TextButton(onClick = {
                     val removedID = model.computer?.id
@@ -483,10 +486,10 @@ fun SettingsScreen(
                             onUnpaired()
                         }
                     }
-                }) { Text(if (model.leavesAll) "Leave" else "Unpair", color = c.destructive) }
+                }) { Text(if (model.leavesAll) phoneText("Leave") else phoneText("Unpair"), color = c.destructive) }
             },
             dismissButton = {
-                TextButton(onClick = { model.confirmingUnpair = false }) { Text("Cancel", color = c.text) }
+                TextButton(onClick = { model.confirmingUnpair = false }) { Text(phoneText("Cancel"), color = c.text) }
             },
             containerColor = c.card,
         )
@@ -495,15 +498,15 @@ fun SettingsScreen(
     model.confirmingRemoveHost?.let { target ->
         val message = when {
             target.isActive && model.hosts.size > 1 ->
-                "This phone will forget ${target.name} and switch to another environment. You will have to scan its code again to reconnect."
+                phoneText("This phone will forget {0} and switch to another environment. You will have to scan its code again to reconnect.", target.name)
             model.hosts.size <= 1 ->
-                "This phone will forget ${target.name}. You will have to scan the code on your environment again."
+                phoneText("This phone will forget {0}. You will have to scan the code on your environment again.", target.name)
             else ->
-                "This phone will forget ${target.name}. The environment in use will stay connected."
+                phoneText("This phone will forget {0}. The environment in use will stay connected.", target.name)
         }
         AlertDialog(
             onDismissRequest = { model.cancelRemoveHost() },
-            title = { Text("Remove ${target.name}?") },
+            title = { Text(phoneText("Remove {0}?", target.name)) },
             text = { Text(message) },
             confirmButton = {
                 TextButton(onClick = {
@@ -519,10 +522,10 @@ fun SettingsScreen(
                             onHostChanged?.invoke(res.nextActive, res.removedID)
                         }
                     }
-                }) { Text("Remove", color = c.destructive) }
+                }) { Text(phoneText("Remove"), color = c.destructive) }
             },
             dismissButton = {
-                TextButton(onClick = { model.cancelRemoveHost() }) { Text("Cancel", color = c.text) }
+                TextButton(onClick = { model.cancelRemoveHost() }) { Text(phoneText("Cancel"), color = c.text) }
             },
             containerColor = c.card,
         )
@@ -531,8 +534,8 @@ fun SettingsScreen(
     helpEntry?.let { entry ->
         AlertDialog(
             onDismissRequest = { helpEntry = null },
-            title = { Text(entry.title) },
-            text = { Text(entry.help ?: "") },
+            title = { Text(phoneText(entry.title)) },
+            text = { Text(phoneText(entry.help ?: "")) },
             confirmButton = {
                 TextButton(onClick = { helpEntry = null }) { Text("OK", color = c.text) }
             },
@@ -555,7 +558,7 @@ private fun ShardRow(open: () -> Unit) {
     Row(Modifier.fillMaxWidth().testTag("settings-shard").clickable(role = Role.Button, onClick = open).heightIn(min = 54.dp).padding(start = 14.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         PersonalShard(null, 32.dp)
         Spacer(Modifier.width(14.dp))
-        Text("Shard", Modifier.weight(1f), style = MossType.chat, color = c.text)
+        Text(phoneText("Shard"), Modifier.weight(1f), style = MossType.chat, color = c.text)
         Icon(MossIcon.ChevronRight.vector, null, Modifier.size(18.dp), tint = c.quiet)
     }
 }
@@ -569,13 +572,13 @@ private fun EnvironmentPicker(model: SettingsModel) {
     Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 18.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(MossIcon.Laptop.vector, null, Modifier.size(24.dp), tint = c.text)
         Spacer(Modifier.width(18.dp))
-        FadingText("Environment", MossType.chat, c.text, Modifier.weight(1f))
+        FadingText(phoneText("Environment"), MossType.chat, c.text, Modifier.weight(1f))
         Box {
-            FadingMenuTrigger(label = "Environment", currentTitle = selected?.computer ?: "", onClick = { open = true })
+            FadingMenuTrigger(label = phoneText("Environment"), currentTitle = selected?.computer ?: "", onClick = { open = true })
             DropdownMenu(open, { open = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card) {
                 model.environments.forEach { env ->
-                    DropdownMenuItem({ FadingText(if (env.online) env.computer else "${env.computer} (Offline)", MossType.body, c.text, maxLines = 2) }, { open = false; model.selectedEnvironment = env.computer },
-                        trailingIcon = if (env.computer == selected?.computer) ({ Icon(MossIcon.Check.vector, "Chosen", Modifier.size(18.dp)) }) else null)
+                    DropdownMenuItem({ FadingText(if (env.online) env.computer else phoneText("{0} (Offline)", env.computer), MossType.body, c.text, maxLines = 2) }, { open = false; model.selectedEnvironment = env.computer },
+                        trailingIcon = if (env.computer == selected?.computer) ({ Icon(MossIcon.Check.vector, phoneText("Chosen"), Modifier.size(18.dp)) }) else null)
                 }
             }
         }
@@ -589,13 +592,13 @@ private fun PendingConfirmationDialog(model: SettingsModel) {
     val pending = model.pendingConfirmation ?: return
     AlertDialog(
         onDismissRequest = { model.cancelConfirmation() },
-        title = { Text(pending.entry.title) },
-        text = { Text("Change ${pending.entry.title} to ${pending.choice.title}?") },
+        title = { Text(phoneText(pending.entry.title)) },
+        text = { Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title))) },
         confirmButton = {
-            TextButton(onClick = { scope.launch { model.confirmPending() } }) { Text("Confirm", color = c.text) }
+            TextButton(onClick = { scope.launch { model.confirmPending() } }) { Text(phoneText("Confirm"), color = c.text) }
         },
         dismissButton = {
-            TextButton(onClick = { model.cancelConfirmation() }) { Text("Cancel", color = c.secondary) }
+            TextButton(onClick = { model.cancelConfirmation() }) { Text(phoneText("Cancel"), color = c.secondary) }
         },
         containerColor = c.card,
     )
@@ -630,7 +633,7 @@ private fun HostRow(
         if (host.isActive) {
             Icon(
                 MossIcon.Check.vector,
-                contentDescription = "Active",
+                contentDescription = phoneText("Active"),
                 tint = c.text,
                 modifier = Modifier.padding(horizontal = 4.dp).size(20.dp),
             )
@@ -642,7 +645,7 @@ private fun HostRow(
         ) {
             Icon(
                 MossIcon.Trash.vector,
-                contentDescription = "Remove ${host.name}",
+                contentDescription = phoneText("Remove {0}", host.name),
                 tint = c.secondary,
                 modifier = Modifier.size(20.dp),
             )
@@ -664,16 +667,16 @@ private fun KeyField(model: SettingsModel, entry: SettingsEntry) {
     if (model.saving(entry)) return Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) { CircularProgressIndicator(Modifier.size(20.dp), color = c.secondary, strokeWidth = 2.dp) }
     Row(Modifier.fillMaxWidth().testTag("settings-key-${entry.id}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (saved && !replacing) {
-            Box(Modifier.offset(x = (-8).dp)) { press("Replace") { replacing = true } }
-            press("Remove", quiet = true) { scope.launch { model.setSecret(entry, null) } }
+            Box(Modifier.offset(x = (-8).dp)) { press(phoneText("Replace")) { replacing = true } }
+            press(phoneText("Remove"), quiet = true) { scope.launch { model.setSecret(entry, null) } }
         } else {
-            PrivateKeyField(slot, entry.title, if (saved) "Paste the new one" else "Paste it here", Modifier.weight(1f))
-            press("Save") {
+            PrivateKeyField(slot, entry.title, if (saved) phoneText("Paste the new one") else phoneText("Paste it here"), Modifier.weight(1f))
+            press(phoneText("Save")) {
                 val value = slot.field?.take()
                 unfit = value.isNullOrBlank()
                 if (!unfit) scope.launch { if (model.setSecret(entry, value)) replacing = false }
             }
-            if (replacing) press("Cancel", quiet = true) { replacing = false; unfit = false }
+            if (replacing) press(phoneText("Cancel"), quiet = true) { replacing = false; unfit = false }
         }
     }
     if (unfit) Text(UNFIT_KEY, style = MossType.footnote, color = c.secondary)
@@ -706,10 +709,10 @@ internal fun SettingEntryRow(
                 SettingRowLayout(entry = entry, onHelp = onHelp, largeText = largeText) {
                     val checked = (entry.value as? SettingValue.Bool)?.value ?: false
                     if (editable) {
-                        SettingsSwitch(checked, true, Modifier.semantics { contentDescription = entry.title }) { v -> scope.launch { model.setToggle(entry, v) } }
+                        SettingsSwitch(checked, true, Modifier.semantics { contentDescription = phoneText(entry.title) }) { v -> scope.launch { model.setToggle(entry, v) } }
                     } else {
                         FadingText(
-                            entry.value?.displayText ?: "Off",
+                            phoneText(entry.value?.displayText ?: "Off"),
                             MossType.body,
                             c.secondary,
                             maxLines = 1,
@@ -719,7 +722,7 @@ internal fun SettingEntryRow(
             }
 
             SettingKind.choice -> {
-                val current = model.displayTitle(entry)
+                val current = model.displayTitle(entry).let { if (entry.choicesFrom == null) phoneText(it) else it }
                 if (preview != null && entry.id == "bot:${preview.id}.material" && !entry.choices.isNullOrEmpty()) {
                     SettingTitleBar(entry, onHelp)
                     MaterialSwatches(preview, model.choices(entry), entry.value, editable) { choice ->
@@ -759,7 +762,7 @@ internal fun SettingEntryRow(
                         if (editable) {
                             Box {
                                 FadingMenuTrigger(
-                                    label = entry.title,
+                                    label = phoneText(entry.title),
                                     currentTitle = current,
                                     onClick = { menuOpen = true },
                                     largeText = largeText,
@@ -778,7 +781,7 @@ internal fun SettingEntryRow(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
-                                                    FadingText(choice.title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
+                                                    FadingText(if (entry.choicesFrom == null) phoneText(choice.title) else choice.title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
                                                     if (isCurrent) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(18.dp))
                                                 }
                                             },
@@ -817,7 +820,7 @@ internal fun SettingEntryRow(
                             CompactSettingField(
                                 value = currentDraft,
                                 onValueChange = { model.setDraft(it, entry) },
-                                placeholder = "Number",
+                                placeholder = phoneText("Number"),
                                 keyboardType = KeyboardType.Decimal,
                                 alignEnd = !largeText,
                                 onDone = { scope.launch { model.setNumber(entry, model.draft(entry)) } },
@@ -828,7 +831,7 @@ internal fun SettingEntryRow(
                                     onClick = { scope.launch { model.setNumber(entry, model.draft(entry)) } },
                                     contentPadding = PaddingValues(horizontal = 8.dp),
                                 ) {
-                                    Text("Save", style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text)
+                                    Text(phoneText("Save"), style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text)
                                 }
                             }
                         }
@@ -858,7 +861,7 @@ internal fun SettingEntryRow(
                             CompactSettingField(
                                 value = currentDraft,
                                 onValueChange = { model.setDraft(it, entry) },
-                                placeholder = "Value",
+                                placeholder = phoneText("Value"),
                                 keyboardType = KeyboardType.Text,
                                 lines = if (entry.id == "coding.instructions") 6 else 1,
                                 alignEnd = !largeText,
@@ -870,7 +873,7 @@ internal fun SettingEntryRow(
                                     onClick = { scope.launch { model.setText(entry, model.draft(entry)) } },
                                     contentPadding = PaddingValues(horizontal = 8.dp),
                                 ) {
-                                    Text("Save", style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text)
+                                    Text(phoneText("Save"), style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text)
                                 }
                             }
                         }
@@ -890,7 +893,7 @@ internal fun SettingEntryRow(
             SettingKind.secret -> {
                 SettingRowLayout(entry = entry, onHelp = onHelp, largeText = largeText) {
                     Text(
-                        if (entry.set == true) "Saved" else "Not set",
+                        if (entry.set == true) phoneText("Saved") else phoneText("Not set"),
                         style = MossType.body,
                         color = c.secondary,
                     )
@@ -988,7 +991,7 @@ private fun SettingTitleBar(entry: SettingsEntry, onHelp: () -> Unit) {
     val c = MossTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            entry.title,
+            if (entry.id.startsWith("opensky:")) entry.title else phoneText(entry.title),
             style = MossType.body,
             color = c.text,
             modifier = Modifier.weight(1f, fill = false),
@@ -1000,7 +1003,7 @@ private fun SettingTitleBar(entry: SettingsEntry, onHelp: () -> Unit) {
             ) {
                 Icon(
                     MossIcon.Help.vector,
-                    contentDescription = "About ${entry.title}",
+                    contentDescription = phoneText("About {0}", phoneText(entry.title)),
                     tint = c.secondary,
                     modifier = Modifier.size(16.dp),
                 )
@@ -1117,9 +1120,9 @@ private fun SettingsChoicePickerScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { FadingText(currentEntry.title, MossType.title, c.text, maxLines = 1) },
+                title = { FadingText(phoneText(currentEntry.title), MossType.title, c.text, maxLines = 1) },
                 navigationIcon = {
-                    RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack)
+                    RoundButton(MossIcon.ArrowLeft.vector, phoneText("Back"), onClick = onBack)
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
@@ -1135,7 +1138,7 @@ private fun SettingsChoicePickerScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search", color = c.secondary) },
+                placeholder = { Text(phoneText("Search"), color = c.secondary) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -1184,7 +1187,7 @@ private fun SettingsChoicePickerScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                FadingText(choice.title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
+                                FadingText(if (entry.choicesFrom == null) phoneText(choice.title) else choice.title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
                                 if (isSelected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp))
                             }
                         }
@@ -1276,6 +1279,28 @@ internal fun SettingsLabeledRow(
     }
 }
 
+private fun String.matchesSetting(q: String) = contains(q, true) || phoneText(this).contains(q, true)
+
+@Composable
+private fun PhoneLanguagePicker() {
+    val label = phoneText("Language")
+    val options = listOf("system" to phoneText("Use system language"), "en" to "English", "ja" to "日本語")
+    var open by remember { mutableStateOf(false) }
+    SettingsLabeledRow(label) {
+        Box(Modifier.testTag("settings-language")) {
+            FadingMenuTrigger(label, options.firstOrNull { it.first == PhoneWords.choice }?.second ?: options.first().second, { open = true })
+            DropdownMenu(open, { open = false }, containerColor = MossTheme.colors.card) {
+                options.forEach { (id, name) ->
+                    DropdownMenuItem(text = { Text(name) }, onClick = {
+                        open = false
+                        PhoneWords.choose(id)
+                    })
+                }
+            }
+        }
+    }
+}
+
 private fun SettingsEntry.tabName() = if (section.startsWith("bot:"))
     title.substringAfter(": ").replaceFirstChar { it.uppercase() } else fieldWords(title)
 
@@ -1286,11 +1311,11 @@ internal fun fieldWords(title: String): String =
 
 /** The rows of the environment's own pages that a search finds, and the pages each opens. */
 private fun hostRows(model: SettingsModel, tab: String): List<Pair<String, List<HostPage>>> = when (tab) {
-    "keys" -> listOf("Add a provider" to listOf(HostPage.AddProvider)) + if (model.app == PhoneApp.moss) listOf("Saved secrets" to emptyList()) else emptyList()
-    "devices" -> model.host.devices.map { it.name to listOf(HostPage.Device(it.id)) } + listOf("Main environment" to emptyList(), "Rename" to emptyList())
+    "keys" -> listOf(phoneText("Add a provider") to listOf(HostPage.AddProvider)) + if (model.app == PhoneApp.moss) listOf(phoneText("Saved secrets") to emptyList()) else emptyList()
+    "devices" -> model.host.devices.map { it.name to listOf(HostPage.Device(it.id)) } + listOf(phoneText("Main environment") to emptyList(), phoneText("Rename") to emptyList())
     "plugins" -> model.host.plugins.filter { !it.notYet }.map { it.name to listOf(HostPage.Plugin(it.id)) }
-    "tools" -> listOf("What each tool may do" to emptyList())
-    "privacy" -> listOf("Private files" to emptyList())
+    "tools" -> listOf(phoneText("What each tool may do") to emptyList())
+    "privacy" -> listOf(phoneText("Private files") to emptyList())
     else -> emptyList()
 }
 
@@ -1363,7 +1388,7 @@ private fun MossFolderRows() {
         Box(Modifier.testTag("settings-moss-folder")) { FadingDetailRow("MOSS folder", holds?.words(context) ?: " ") }
         Spacer(Modifier.height(2.dp))
         Text(
-            "Open in Files",
+            phoneText("Open in Files"),
             style = MossType.body,
             color = MossTheme.colors.text,
             modifier = Modifier
@@ -1374,7 +1399,7 @@ private fun MossFolderRows() {
                 .padding(horizontal = 16.dp, vertical = 15.dp),
         )
     }
-    PhoneHelp("MOSS folder", "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone.")
+    PhoneHelp(phoneText("MOSS folder"), phoneText("Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone."))
 }
 
 @Composable
@@ -1393,7 +1418,7 @@ private fun PhoneHelp(label: String, message: String) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(end = 16.dp), horizontalArrangement = Arrangement.End) {
         IconButton(onClick = { open = true }) {
-            Icon(MossIcon.Help.vector, "About $label", tint = MossTheme.colors.secondary)
+            Icon(MossIcon.Help.vector, phoneText("About {0}", label), tint = MossTheme.colors.secondary)
         }
     }
     if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text(label) }, text = { Text(message) },
