@@ -1334,7 +1334,7 @@ export class BotSessionDriver implements SessionDriver {
   #pauseEnds(): Pick<Parameters<typeof routedMcpServer>[0], "pause"> {
     const gate = this.#ctx.pause;
     if (gate === undefined) return {};
-    return { pause: { gate, lifted: (signal) => this.#gate(signal ?? new AbortController().signal) } };
+    return { pause: { gate, lifted: async (signal) => (await this.#gate(signal ?? new AbortController().signal)) === undefined } };
   }
 
   /** Where an attached session's plugin call runs (`routedMcpServer`'s `place`): a home plugin at home; a built-in that acts

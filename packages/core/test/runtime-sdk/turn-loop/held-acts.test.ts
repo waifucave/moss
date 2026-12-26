@@ -6,7 +6,7 @@ import { agentPluginTools, type AgentPluginReachDeps } from "../../../src/agents
 import type { AgentSessionFacts } from "../../../src/agents/bridge/tools";
 import { McpRouter } from "../../../src/computers/mcp";
 import { ContractError } from "../../../src/contracts/common";
-import { PAUSED_MID_ACT, type ActGate } from "../../../src/runtime-sdk/turn-loop/held-acts";
+import { PAUSED_MID_ACT, PAUSED_STILL, type ActGate } from "../../../src/runtime-sdk/turn-loop/held-acts";
 import { routedMcpServer, type BotMcpServer, type McpRunner } from "../../../src/runtime-sdk/turn-loop/servers";
 
 const BOT = { kind: "session", sessionId: "b_alpha", sessionKind: "bot", bot: "alpha" } as Caller;
@@ -22,7 +22,7 @@ function pauseSwitch() {
   return {
     gate, watchers: () => fns.size,
     set: (on: boolean) => { paused = on; for (const fn of [...fns]) fn(); if (!on) for (const go of waiting.splice(0)) go(); },
-    lifted: () => (paused ? new Promise<undefined>((r) => { waiting.push(() => r(undefined)); }) : Promise.resolve(undefined)),
+    lifted: () => (paused ? new Promise<boolean>((r) => { waiting.push(() => r(true)); }) : Promise.resolve(true)),
   };
 }
 
@@ -61,6 +61,22 @@ for (const plugin of ["moss/opensky", "moss/opensky-browser"]) {
     expect((await next).content[0]!.text).toBe("done");
   });
 }
+
+test("a pause that outlasts the wait: the bot reads that part may be done and to look first, never that nothing was done", async () => {
+  for (const lifted of [async () => false, async () => { throw new ContractError("closed", "the turn is over"); }]) {
+    const p = pauseSwitch(), r = runner();
+    const { instance } = routedMcpServer({ server: serverOf("moss/opensky"), runner: r.runner, session: "b_alpha", as: BOT, pause: { gate: p.gate, lifted } }) as unknown as Instance;
+    const call = instance.callTool("js", {});
+    await tick();
+    p.set(true);
+    expect(await call).toEqual({ content: [{ type: "text", text: PAUSED_STILL }] as never, isError: true });
+  }
+  for (const words of [PAUSED_MID_ACT, PAUSED_STILL]) {
+    expect(words).toContain("Part of it may be done");
+    expect(words).toContain("look first at what is done".slice(1));
+    expect(words).not.toMatch(/nothing was done|started over/i);
+  }
+});
 
 test("another plugin's call goes on through the pause", async () => {
   const p = pauseSwitch(), r = runner();
