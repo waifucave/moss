@@ -797,7 +797,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
   const showAskNow = useRef<(person?: boolean) => void>(() => undefined);
-  const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
+  const [selectedFiles, setSelectedFiles] = useKept<Record<string, { path: string; n: number }>>("shell.selectedFiles", {});
+  const fileAsk = tabSession === undefined ? undefined : selectedFiles[tabSession];
+  const showFile = (id: string, path: string, asked = true) => setSelectedFiles((all) => ({
+    ...all, [id]: { path, n: (all[id]?.n ?? 0) + Number(asked) },
+  }));
   /** Opens a session of a project: one another environment keeps is brought here first, or the refusal says why it can't be. */
   const openOfProject = (project: string) => async (id: string) => {
     if (!sessions?.some((x) => x.id === id)) {
@@ -811,9 +815,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   /** What the stock panels hand each other through the window; never in `panelProps`, which also goes to the core as plain data. */
   const panelLinks = (id: string): Record<string, unknown> =>
     id === "diff" && session?.root !== undefined
-      ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), ...(changesAsk.made !== undefined ? { made: changesAsk.made } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }) }
+      ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), ...(changesAsk.made !== undefined ? { made: changesAsk.made } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { showFile(session.id, `${session.root!.replace(/\/+$/, "")}/${path}`); openPanelTab("files", { person: true }); } }) }
       : PROJECT_PANELS.includes(id) && session?.project !== undefined ? { project: session.project.id, onOpenSession: openOfProject(session.project.id), onEditProject: () => navigate({ route: "projects", params: { edit: session.project!.id } }) }
-      : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
+      : id === "files" && tabSession !== undefined ? { ...(fileAsk ? { openFile: fileAsk } : {}), onSelectedFile: (path: string) => showFile(tabSession, path, false) } : {};
   // The screen each session's panel shows (its part says it), and the one the small window gave back.
   const [screens, setScreens] = useState<Readonly<Record<string, ScreenShown>>>({});
   const [screenBack, setScreenBack] = useState<(ScreenShown & { session: string; n: number }) | undefined>(undefined);
@@ -963,6 +967,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const vid = viewOf(tab);
     const done = () => {
       if (tab.kind === "side-chat" && tabSession !== undefined) { sideDraft(id).write(""); tellSide(id, undefined); }
+      if (tab.kind === "files" && tabSession !== undefined) setSelectedFiles(({ [tabSession]: _old, ...rest }) => rest);
       if (tab.kind === "browser" && tab.page !== undefined) pages.closePage(tab.page);
       if (tab.kind === "terminal") { termControls.current.get(tab.id)?.current?.close(); termControls.current.delete(tab.id); }
       setNote((p) => ({ n: p.n + 1, why: "press" }));
@@ -1113,7 +1118,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const toShow = inFront?.news === true ? undefined : inFront?.wants;
   useEffect(() => {
     if (toShow === undefined || inFront === undefined || session === undefined) return;
-    if (inFront.kind === "files") setFileAsk((a) => ({ session: session.id, path: toShow, n: (a?.n ?? 0) + 1 }));
+    if (inFront.kind === "files") showFile(session.id, toShow);
     if (inFront.kind === "diff") setChangesAsk((a) => ({ session: session.id, files: [toShow], file: toShow, n: (a?.n ?? 0) + 1 }));
     setModel((m) => T.taken(m, inFront.id));
   }, [toShow, inFront?.id, session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
