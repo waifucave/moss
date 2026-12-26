@@ -1568,6 +1568,40 @@ public actor CoreEngineClient: EngineClient {
 
     // MARK: The message box
 
+    public func findSessions(_ query: String) async throws -> SessionMatches {
+        try JSONDecoder().decode(SessionMatches.self, from: try await boxCall("session.search", ["query": query, "limit": 50], link()))
+    }
+    public func earlierSessions(_ query: String, cursor: String?) async throws -> SessionArchive {
+        var params = ["query": query]
+        if let cursor { params["cursor"] = cursor }
+        return try JSONDecoder().decode(SessionArchive.self, from: try await boxCall("archive.list", params, link()))
+    }
+    public func earlierMessages(_ id: String, cursor: String?) async throws -> ArchivedMessages {
+        var params = ["id": id]
+        if let cursor { params["cursor"] = cursor }
+        return try JSONDecoder().decode(ArchivedMessages.self, from: try await boxCall("archive.history", params, link()))
+    }
+    public func outsideSessions() async throws -> OutsideSessions {
+        try JSONDecoder().decode(OutsideSessions.self, from: try await boxCall("agent.listOutside", [:], link()))
+    }
+    public func openOutside(_ token: String) async throws -> String {
+        struct Answer: Decodable { let session: String }
+        return try JSONDecoder().decode(Answer.self, from: try await boxCall("agent.adoptOutside", ["token": token], link())).session
+    }
+    public func planUsage(on computer: String?) async throws -> PlanUsage {
+        try JSONDecoder().decode(PlanUsage.self, from: try await boxCall("usage.plans", computer.map { ["computer": $0] } ?? [:], link()))
+    }
+    public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String) async throws -> UsageTotals {
+        var params: [String: Any] = ["from": from, "to": to, "groupBy": group, "timeZone": TimeZone.current.identifier]
+        if let computer { params["computer"] = computer }
+        return try JSONDecoder().decode(UsageTotals.self, from: try await boxCall("usage.summary", params, link()))
+    }
+    public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
+        var params: [String: Any] = ["since": from, "until": to, "limit": 50]
+        if let computer { params["computer"] = computer }
+        if let cursor { params["cursor"] = cursor }
+        return try JSONDecoder().decode(CodeUsageRows.self, from: try await boxCall("usage.rows", params, link()))
+    }
     public func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String {
         struct Answer: Decodable { let session: String }
         var params = ["computer": computer]

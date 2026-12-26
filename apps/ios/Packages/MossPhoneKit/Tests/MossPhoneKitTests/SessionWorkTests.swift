@@ -3,6 +3,19 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testMessageSearchOpensTheMatchingStepAndOlderMessagesAreSeparate() async throws {
+        let client = FakeEngineClient(scenario: .work)
+        let result = try await client.findSessions("12 tests passed")
+        XCTAssertEqual(result.hits.first(where: { $0.session == "c3" })?.seq, 4)
+        let earlier = try await client.earlierSessions("keyboard", cursor: nil)
+        let old = try XCTUnwrap(earlier.sessions.first)
+        let messages = try await client.earlierMessages(old.id, cursor: nil)
+        XCTAssertEqual(messages.events.count, old.messages)
+        let totals = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "source")
+        XCTAssertNil(totals.groups.first?.costUsd)
+        XCTAssertEqual(totals.groups.first?.outputTokens, 1200)
+    }
+
     func testCompareAndMarkTheSameRevision() async throws {
         let client = FakeEngineClient(scenario: .work)
         let result = try await client.compare("c3", base: "release", target: "last commit")

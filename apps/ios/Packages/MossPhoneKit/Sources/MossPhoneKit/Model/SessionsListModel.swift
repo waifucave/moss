@@ -50,6 +50,7 @@ public final class SessionsListModel {
     var askingBeside: Asking?
     /// The session whose changes `/diff` opens.
     var openingChanges: String?
+    var match: (session: String, seq: Int64)?
     /// Words for a side chat that didn't go when it was begun: they wait in its box.
     @ObservationIgnored var unsent: [String: String] = [:]
     public private(set) var loaded = false

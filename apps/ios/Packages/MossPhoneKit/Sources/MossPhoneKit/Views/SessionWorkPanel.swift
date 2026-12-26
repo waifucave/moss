@@ -62,6 +62,7 @@ extension EnvironmentValues {
 
 struct ShowsWork: ViewModifier {
     let model: ConversationModel
+    @Environment(SessionsListModel.self) private var sessions: SessionsListModel?
     @Environment(\.sessionControls) private var controls
     @Environment(\.scenePhase) private var scene
     @State private var board: WorkBoard?
@@ -80,6 +81,12 @@ struct ShowsWork: ViewModifier {
                               last: row.waiting == nil ? nil : model.messages.last(where: { $0.step != nil })?.id,
                               reconnecting: model.reconnecting)
             content.environment(\.workBoard, here)
+                .onChange(of: sessions?.match?.session == row.id, initial: true) { _, yes in
+                    if yes, let hit = sessions?.match {
+                        model.pinnedTarget = "\(row.id)#\(hit.seq)"
+                        sessions?.match = nil
+                    }
+                }
                 .onChange(of: row.transcript, initial: true) { _, style in model.transcriptStyle = style ?? "standard" }
                 .onChange(of: model.workPanel) { _, panel in
                     guard let panel, let here else { return }

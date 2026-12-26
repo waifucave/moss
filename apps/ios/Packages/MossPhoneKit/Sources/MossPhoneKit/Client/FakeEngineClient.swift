@@ -1196,7 +1196,35 @@ public actor FakeEngineClient: EngineClient {
     private var privateChats: [String] = []
     public func phoneControls() async throws -> PhoneControls {
         guard scenario == .work else { throw SessionPanelUnavailable() }
-        return PhoneControls(features: ["private", "worktree"], privateChats: privateChats)
+        return PhoneControls(features: ["private", "worktree", "archive", "outside"], privateChats: privateChats)
+    }
+    public func findSessions(_ query: String) async throws -> SessionMatches {
+        let hits: [SessionMatches.Hit] = sessionList.compactMap { row in
+            guard let m = conversations[row.id]?.last(where: { !$0.text.isEmpty && $0.text.localizedCaseInsensitiveContains(query) }) else { return nil }
+            return SessionMatches.Hit(session: row.id, text: m.text, by: m.role == .user ? "person" : "agent", seq: EarlierShown.seq(ofMessage: m.id))
+        }
+        return SessionMatches(hits: hits, old: [], reading: false, cut: false)
+    }
+    public func earlierSessions(_ query: String, cursor: String?) async throws -> SessionArchive {
+        let archive = SessionArchive.Row(id: "old", title: "Check keyboard navigation", project: "shop", messages: 1)
+        return SessionArchive(sessions: query.isEmpty || archive.title?.localizedCaseInsensitiveContains(query) == true ? [archive] : [], cursor: nil)
+    }
+    public func earlierMessages(_ id: String, cursor: String?) async throws -> ArchivedMessages {
+        ArchivedMessages(events: [.init(type: "assistant_message", seq: 1, text: "The arrow keys move the selection.")], cursor: nil)
+    }
+    public func outsideSessions() async throws -> OutsideSessions {
+        OutsideSessions(sessions: [.init(token: "sample", folder: "shop", title: "Check the folder picker", backend: "MOSS Code")], failed: nil)
+    }
+    public func openOutside(_ token: String) async throws -> String { "c3" }
+    public func planUsage(on computer: String?) async throws -> PlanUsage {
+        PlanUsage(readings: [.init(source: "MOSS Code", computer: computer ?? "Studio", plan: "Weekly", window: "7 days", usedPercent: 25)])
+    }
+    public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String) async throws -> UsageTotals {
+        UsageTotals(groups: [.init(key: "MOSS Code", inputTokens: 14000, outputTokens: 1200, costUsd: nil)])
+    }
+    public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
+        CodeUsageRows(rows: [.init(id: "row", computer: computer ?? "Studio", source: "MOSS Code", at: to - 60000,
+                                   inputTokens: 14000, outputTokens: 1200, model: nil, costUsd: nil)], next: nil)
     }
     public func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String {
         let id = "private-" + UUID().uuidString
