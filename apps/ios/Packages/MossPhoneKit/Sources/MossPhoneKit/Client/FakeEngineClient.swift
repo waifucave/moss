@@ -1194,6 +1194,38 @@ public actor FakeEngineClient: EngineClient {
     private var pinnedAnswers = [AnswerPins.Pin]()
     private var sectionOrder = ""
     private var privateChats: [String] = []
+    private var schedules: [String: CodeSchedulePage] = [:]
+    public func codeSchedules() async throws -> CodeSchedules {
+        guard scenario == .work else { throw SessionPanelUnavailable() }
+        return CodeSchedules(routines: schedules.values.map(\.routine))
+    }
+    public func codeSchedule(_ row: CodeSchedule) async throws -> CodeSchedulePage {
+        guard let page = schedules[row.key] else { throw SessionPanelUnavailable() }
+        return page
+    }
+    public func saveSchedule(_ draft: CodeScheduleDraft, editing: CodeSchedulePage?) async throws -> CodeSchedule {
+        _ = try draft.request(editing: editing)
+        var row = CodeSchedule(id: editing?.routine.id ?? "r_" + UUID().uuidString.lowercased().prefix(8), computer: draft.computer,
+                               name: draft.name, schedule: draft.schedule, backend: draft.backend, root: draft.root, state: editing?.routine.state ?? "active")
+        row.model = draft.model; row.effort = draft.effort; row.running = editing?.routine.running
+        schedules[row.key] = CodeSchedulePage(routine: row, instructions: draft.instructions, runs: editing?.runs ?? [])
+        return row
+    }
+    public func scheduleAction(_ row: CodeSchedule, _ action: ScheduleAction) async throws -> String? {
+        let current = try await codeSchedule(row)
+        switch action {
+        case .pause(let paused): schedules[row.key]?.routine.state = paused ? "paused" : "active"
+        case .run:
+            guard current.routine.running == nil else { throw SessionPanelUnavailable() }
+            schedules[row.key]?.routine.running = "c3"
+            schedules[row.key]?.runs = [.init(session: "c3", outcome: "running", startedAt: SampleData.now)]
+            return "c3"
+        case .open(let session): return session
+        case .stop: schedules[row.key]?.routine.running = nil
+        case .remove: schedules[row.key] = nil
+        }
+        return nil
+    }
     private var sampleProject = ProjectInfo(id: "c3", name: "Shop", computer: "Studio", root: "home/Studio/shop", backend: "moss-code")
     private var instructionEdits: [String: String] = [:]
     public func codeProjects() async throws -> ProjectList {

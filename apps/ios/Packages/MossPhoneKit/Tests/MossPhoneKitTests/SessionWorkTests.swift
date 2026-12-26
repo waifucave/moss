@@ -3,6 +3,35 @@ import XCTest
 
 @MainActor
 final class SessionWorkTests: XCTestCase {
+    func testCodingScheduleEditsAndRunControlsAreSeparate() async throws {
+        var draft = CodeScheduleDraft()
+        draft.name = "Review"
+        draft.computer = "Studio"
+        draft.root = "home/Studio/shop"
+        draft.instructions = "Review the changes"
+        draft.model = "first"
+        let client = FakeEngineClient(scenario: .work)
+        let saved = try await client.saveSchedule(draft, editing: nil)
+        let page = try await client.codeSchedule(saved)
+        draft.model = ""
+        let data = try draft.request(editing: page)
+        let p = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let fields = try XCTUnwrap(p["patch"] as? [String: Any])
+        XCTAssertEqual(Array(fields.keys), ["model"])
+        XCTAssertTrue(fields["model"] is NSNull)
+        _ = try await client.scheduleAction(saved, .pause(true))
+        let started = try await client.scheduleAction(saved, .run)
+        let active = try await client.codeSchedule(saved)
+        XCTAssertTrue(active.routine.paused)
+        XCTAssertEqual(active.routine.running, started)
+        _ = try await client.scheduleAction(saved, .stop)
+        let stopped = try await client.codeSchedule(saved)
+        XCTAssertNil(stopped.routine.running)
+        _ = try await client.scheduleAction(saved, .remove)
+        let left = try await client.codeSchedules()
+        XCTAssertTrue(left.routines.isEmpty)
+    }
+
     func testProjectEditsAreFieldSpecificAndOpeningAMemberIsSeparateFromMovingIt() async throws {
         let client = FakeEngineClient(scenario: .work)
         let projects = try await client.codeProjects()

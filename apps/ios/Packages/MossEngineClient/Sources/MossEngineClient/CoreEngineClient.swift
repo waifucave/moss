@@ -1746,6 +1746,39 @@ public actor CoreEngineClient: EngineClient {
         let reply = try await boxCall("plugin.settings.set", ["id": "moss/panel", "key": "sections", "value": order, "noSecret": true], link())
         guard try JSONDecoder().decode(Answer.self, from: reply).applied else { throw SessionPanelUnavailable() }
     }
+    public func codeSchedules() async throws -> CodeSchedules {
+        try JSONDecoder().decode(CodeSchedules.self, from: try await boxCall("coderoutines.list", [:], link()))
+    }
+    public func codeSchedule(_ row: CodeSchedule) async throws -> CodeSchedulePage {
+        let data = try await boxCall("coderoutines.get", ["computer": row.computer, "id": row.id], link())
+        return try JSONDecoder().decode(CodeSchedulePage.self, from: data)
+    }
+    public func saveSchedule(_ draft: CodeScheduleDraft, editing: CodeSchedulePage?) async throws -> CodeSchedule {
+        struct Saved: Decodable { let routine: CodeSchedule }
+        let c = try await link()
+        guard let p = try JSONSerialization.jsonObject(with: draft.request(editing: editing)) as? [String: Any] else { throw SessionPanelUnavailable() }
+        let data = try await boxCall(editing == nil ? "coderoutines.create" : "coderoutines.edit", p, c)
+        return try JSONDecoder().decode(Saved.self, from: data).routine
+    }
+    public func scheduleAction(_ row: CodeSchedule, _ action: ScheduleAction) async throws -> String? {
+        let c = try await link()
+        var params: [String: Any] = ["computer": row.computer, "id": row.id]
+        switch action {
+        case .pause(let paused):
+            params["patch"] = ["paused": paused]
+            _ = try await boxCall("coderoutines.edit", params, c)
+        case .run:
+            struct Result: Decodable { let session: String }
+            return try JSONDecoder().decode(Result.self, from: try await boxCall("coderoutines.runNow", params, c)).session
+        case .remove: _ = try await boxCall("coderoutines.delete", params, c)
+        case .stop: _ = try await boxCall("coderoutines.stop", params, c)
+        case .open(let session):
+            _ = try await boxCall("coderoutines.openRun", ["computer": row.computer, "session": session], c)
+            return session
+        }
+        return nil
+    }
+
     public func codeProjects() async throws -> ProjectList {
         try JSONDecoder().decode(ProjectList.self, from: try await boxCall("projects.list", [:], link()))
     }
