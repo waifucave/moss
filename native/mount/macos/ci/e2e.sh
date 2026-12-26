@@ -18,6 +18,8 @@ for i in $(seq 1 5000); do : > "$FAR/big5000/f$i"; done
 for d in $(seq 1 20); do mkdir -p "$FAR/small/d$d"; for i in $(seq 1 100); do printf 'line %s\nneedle %s\n' "$i" "$d" > "$FAR/small/d$d/f$i.txt"; done; done
 ( cd "$FAR/repo" && git init -q && for d in $(seq 1 40); do mkdir -p "p$d"; for i in $(seq 1 50); do echo "$d $i" > "p$d/f$i.txt"; done; done \
   && git add . && git -c user.email=p@e -c user.name=p commit -qm init )
+# hdiutil, asked again while the runner's disk-image service is busy, and only then (scripts/release/disk-image.ts).
+disk() { "$BUN" scripts/release/disk-image.ts ask "$@"; }
 di() { stat -f '%d:%i' "$1"; }
 EXPECT="$(di "$W/scratch"),$(di "$W/scratch/home"),$(di "$M")"
 TOKEN="$(openssl rand -hex 32)"
@@ -98,13 +100,13 @@ kill -9 "$MP" "$HP" 2>/dev/null; wait 2>/dev/null
 rm "$W/scratch/home"; mv "$W/scratch/home.real" "$W/scratch/home"
 # 2. home swapped WHILE mounted, the other folder holding a mount of the person's own (a disk image): the helper's
 #    unmount takes down ours and nothing else.
-hdiutil create -quiet -size 2m -fs HFS+ -volname Other "$W/other.dmg" >/dev/null 2>&1
-hdiutil attach -quiet -nobrowse -mountpoint "$W/elsewhere/Studio" "$W/other.dmg" >/dev/null 2>&1
+disk create -quiet -ov -size 2m -fs HFS+ -volname Other "$W/other.dmg"
+disk attach -quiet -nobrowse -mountpoint "$W/elsewhere/Studio" "$W/other.dmg"
 up; say swap.whileMounted.up "$UP theirs=$(other)"
 mv "$W/scratch/home" "$W/scratch/home.real" && ln -s "$W/elsewhere" "$W/scratch/home"
 down; say swap.whileMounted "$DOWN ours=$(mount | grep -c " on $W/scratch/home.real/Studio ") theirs=$(other) helper: $(head -c 200 "$W/helper.err")"
 rm "$W/scratch/home"; mv "$W/scratch/home.real" "$W/scratch/home"
-hdiutil detach -quiet "$W/elsewhere/Studio" >/dev/null 2>&1
+disk detach -quiet "$W/elsewhere/Studio"
 # 3. The point replaced by another folder (no link): not the folder the engine made.
 mv "$M" "$M.old"; mkdir "$M"
 up; say swap.pointReplaced "$UP mountsAnywhere=$(mount | grep -c " on $W/")"
@@ -136,12 +138,12 @@ down; say update.down "$DOWN mounts=$(ours)"
 
 # Something of the person's mounted OVER ours (a disk image at the point): the helper's unmount at its end leaves it
 # alone (ours is not the top mount there), never unmounting theirs.
-hdiutil create -quiet -size 2m -fs HFS+ -volname Stacked "$W/stacked.dmg" >/dev/null 2>&1
+disk create -quiet -ov -size 2m -fs HFS+ -volname Stacked "$W/stacked.dmg"
 up; say stacked.up "$UP"
-hdiutil attach -quiet -nobrowse -mountpoint "$M" "$W/stacked.dmg" >/dev/null 2>&1
+disk attach -quiet -nobrowse -mountpoint "$M" "$W/stacked.dmg"
 st=$(mount | grep " on $M " | awk '{print $1}' | tr '\n' ' ')
 down; say stacked "$DOWN on the point: [$st] after: [$(mount | grep " on $M " | awk '{print $1}' | tr '\n' ' ')] helper: $(head -c 200 "$W/helper.err")"
-hdiutil detach -quiet "$M" >/dev/null 2>&1; umount -f "$M" 2>/dev/null; say stacked.cleaned "mounts=$(ours)"
+disk detach -quiet "$M"; umount -f "$M" 2>/dev/null; say stacked.cleaned "mounts=$(ours)"
 
 # The port while the helper lives: still bound by it, so no other process can listen there.
 up; say held.up "$UP"
