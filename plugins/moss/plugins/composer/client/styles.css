@@ -295,10 +295,10 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  height: 28px;
+  height: 24px;
   padding: 0 4px;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-small-button-radius, var(--moss-radius-small));
   background: transparent;
   cursor: pointer;
 }
@@ -770,6 +770,15 @@
   border-radius: inherit;
 }
 
+/* The box is the ground, whole, also while its words are pointed at or their menu is open. */
+.cl-composer__level[data-own] > .cl-composer__pill:is(:hover, [aria-expanded="true"]) {
+  background: transparent;
+}
+
+.cl-composer__level[data-own]:has(> .cl-composer__pill:is(:hover, [aria-expanded="true"]):not(:disabled)) {
+  background: color-mix(in srgb, var(--moss-composer-text) 10%, transparent);
+}
+
 .cl-composer__level[data-own] > .cl-composer__pill .cl-composer__pill-label,
 .cl-composer__level[data-own] > .cl-composer__pill .cl-composer__pill-icon {
   color: var(--moss-color-attention-text);
@@ -991,8 +1000,8 @@
 .cl-composer__filter {
   position: absolute;
   bottom: 10px;
-  left: calc(7px + 28px + var(--moss-space-xs) + 5px + 0.5em);
-  color: var(--moss-composer-placeholder);
+  left: calc(7px + 28px + var(--moss-space-xs) + 3.5px + 0.5em);
+  color: var(--cl-hint);
   pointer-events: none;
 }
 

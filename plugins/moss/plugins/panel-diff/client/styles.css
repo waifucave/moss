@@ -173,6 +173,15 @@
   cursor: pointer;
 }
 
+/* In the bar over the files a sign is as strong as the words beside it. */
+.cl-diff-with > .cl-diff-tool {
+  color: var(--moss-color-text);
+}
+
+.cl-diff-file .cl-diff-with > .cl-diff-tool {
+  color: var(--moss-color-text-muted);
+}
+
 /* A deleted file has nothing to open: its row keeps the arrow's room, so the numbers stay in one column. */
 .cl-diff-file__room {
   flex: none;
