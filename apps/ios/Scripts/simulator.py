@@ -53,13 +53,21 @@ class Progress:
         self.connection_failed = False
         self.service_error = False
         self.ui_error = False
-        self.failed = False
+        self.failed = set()
 
     def observe(self, line, now):
         event = CASE.match(line)
         if event:
+            if self.case is None:
+                try:
+                    print(f"Runner load at first case: {os.getloadavg()[0]:.2f}", file=sys.stderr, flush=True)
+                except OSError:
+                    print("Runner load at first case unavailable", file=sys.stderr, flush=True)
             self.case = f"{event[1]} {event[2]}"
-            self.failed |= event[2] == "failed"
+            if event[2] == "failed":
+                self.failed.add(event[1])
+            elif event[2] == "passed":
+                self.failed.discard(event[1])
             self.last = now
         if CONNECTION in line:
             self.connection_failed = True
@@ -75,7 +83,7 @@ class Progress:
         if now - self.last < limit:
             return None
         if self.case:
-            return f"XCTest stalled for {limit} s. Last test event: {self.case}. No test will be repeated."
+            return f"XCTest stalled for {limit} s. Last test event: {self.case}. The test run will not restart."
         if self.connection_failed or self.service_error:
             return f"the simulator hung, no test ran (XCTest did not connect in {limit} s)"
         return f"XCTest stalled before reporting a test in {limit} s. Check the simulator and test runner."

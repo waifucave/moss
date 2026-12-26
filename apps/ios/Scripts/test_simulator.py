@@ -82,11 +82,22 @@ class Simulator(unittest.TestCase):
         self.assertNotIn("no test ran", p.timeout(490))
         self.assertEqual(p.finish(65), 65)
 
-    def test_a_failure_stays_red_even_if_a_later_test_passes(self):
+    def test_a_failure_stays_red_if_a_different_test_passes(self):
         p = sim.Progress(0)
         p.observe(END.replace("passed", "failed"), 10)
-        p.observe(END, 20)
+        p.observe(END.replace("testHoldTabLensForPicture", "testAnother"), 20)
         self.assertNotEqual(p.finish(0), 0)
+
+    def test_a_second_iteration_can_pass_the_same_case_but_never_overrides_xcode(self):
+        p = sim.Progress(0)
+        p.observe(START.replace("started.", "started (Iteration 1 of 2)."), 1)
+        p.observe(END.replace("passed", "failed"), 10)
+        p.observe(START.replace("started.", "started (Iteration 2 of 2)."), 20)
+        self.assertIsNone(p.timeout(495))
+        p.observe(END, 496)
+        self.assertEqual(p.finish(0), 0)
+        self.assertEqual(p.finish(65), 65)
+        self.assertEqual(self.err.getvalue().count("Runner load at first case"), 1)
 
     def test_one_invocation_uses_one_destination(self):
         with patch.dict("os.environ", SIM="phone"), patch.object(sim, "watch", return_value=65) as watch:

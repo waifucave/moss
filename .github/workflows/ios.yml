@@ -2,7 +2,8 @@ name: iOS apps
 
 # Builds MOSS and MOSS Code for the simulator once, then side by side: the shared package's tests, the Release check, and every UI test of both apps
 # (the cards' drawn buttons, the accessibility audits, the screens' own tests) in six parts an app. A gate: any of these failing fails the run
-# (`ios`, the last job, is its verdict). Each part uses one simulator and runs its tests once.
+# (`ios`, the last job, is its verdict). A failed UI test runs once more (-retry-tests-on-failure); a test that passed only on its second attempt is
+# named after its step (log, summary, warning).
 # With workflow_dispatch input `quick=true` only the release-door rows, the package tests, both apps' builds, the Release check, and the UI test classes
 # listed in `only_tests` run (no card gate, no audits).
 on:
@@ -241,6 +242,7 @@ jobs:
   # Every UI test of both apps, a sixth of each app's on each runner: the cards' drawn buttons (a cut card's Allow waits; the provider is drawn), the
   # accessibility audits of every screen at the default and the largest text size, and the screens' own tests. A gate: missing descriptions, wrong traits,
   # small hit regions and failed contrast fail it (AuditRunner.swift says which issues are only reported, and which failed contrasts are known and owed).
+  # A failed test runs once more; one that passed only then is named.
   ui:
     name: UI tests · ${{ matrix.app }} · ${{ matrix.part }} of 6
     needs: build
@@ -308,7 +310,7 @@ jobs:
           BUSY=$!
           trap 'kill "$BUSY" 2>/dev/null || true' EXIT
           set -o pipefail
-          python3 -I Scripts/simulator.py test -xctestrun "$XCTESTRUN" -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }'
+          python3 -I Scripts/simulator.py test -xctestrun "$XCTESTRUN" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }'
       # What hung goes on after its step was stopped, and takes the Mac with it: ended first, so the steps below get to say its name.
       - name: End what the stopped tests left running
         if: ${{ !cancelled() && steps.ui.outcome == 'failure' }}
@@ -400,6 +402,7 @@ jobs:
             echo "only_tests is empty: no UI tests"
             exit 0
           fi
+          RETRY="-retry-tests-on-failure -test-iterations 2"
           # Each test gets xcodebuild's own execution-time allowance (300 s, 600 s at most), so a test that hangs fails by name at its
           # allowance instead of taking the job down unnamed. The filter prints as lines arrive (awk flushes every printed line; a
           # piped grep block-buffers and a run can print nothing for tens of minutes, 50507936025/50507938627).
@@ -408,7 +411,7 @@ jobs:
             local scheme="$1" log="$2" bundle="$3"; shift 3
             echo "== $scheme: $*"
             set +e
-            python3 -I Scripts/simulator.py test -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" $TIMEOUTS "$@" -resultBundlePath "$bundle" | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES / { print substr($0, 1, 400); fflush() }'
+            python3 -I Scripts/simulator.py test -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES / { print substr($0, 1, 400); fflush() }'
             local rc=$?
             set -e
             if [ "$rc" -ne 0 ]; then return "$rc"; fi

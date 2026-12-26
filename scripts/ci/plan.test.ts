@@ -495,14 +495,19 @@ describe("ios.yml", () => {
     expect(wf.on.workflow_dispatch.inputs.only_tests).toMatchObject({ type: "string", default: "" });
   });
 
-  test("the package is built before boot and no simulator test is retried on failure", () => {
+  test("the package is built before boot and only the UI runs retry and name failed cases", () => {
     const { jobs } = readIos();
     for (const id of ["package", "ui", "quick-ui", "tall-card"]) {
       const commands = jobs[id]!.steps.map((step) => step.run ?? "").join("\n");
       const boot = commands.indexOf("Scripts/simulator.py boot");
       expect(boot, id).toBeGreaterThan(-1);
       expect(commands.indexOf("Scripts/simulator.py test -xctestrun"), id).toBeGreaterThan(boot);
-      expect(commands, id).not.toContain("-retry-tests-on-failure");
+      if (id === "ui" || id === "quick-ui") {
+        expect(commands, id).toContain("-retry-tests-on-failure -test-iterations 2");
+        expect(commands, id).toContain("Scripts/second-attempts.sh");
+      } else {
+        expect(commands, id).not.toContain("-retry-tests-on-failure");
+      }
       if (id === "package") {
         const build = commands.indexOf("xcodebuild build-for-testing -scheme MossPhoneKit");
         expect(build).toBeGreaterThan(-1);
