@@ -41,7 +41,7 @@ final class SettingsTabsTests: XCTestCase {
         let keys = moss.sections.first { $0.id == "keys" }!
         XCTAssertEqual(moss.tabLine(keys), "Default model, Fireworks, Anthropic")
         let bot = moss.sections.first { $0.id == "bot:alpha" }!
-        XCTAssertEqual(moss.tabLine(bot), "Name, Shape, Colour, Eyes, Temper, Material, Visual answers", "a bot's tab doesn't repeat the bot's name")
+        XCTAssertEqual(moss.tabLine(bot), "Name, Shape, Colour, Eyes, Temper, Material, Visual answers, Starts things by itself", "a bot's tab doesn't repeat the bot's name")
         XCTAssertEqual(moss.phoneLine, moss.computer?.name)
     }
 
@@ -66,8 +66,43 @@ final class SettingsTabsTests: XCTestCase {
         XCTAssertFalse(model.appSections.contains { $0.id.hasPrefix("bot:") })
         XCTAssertFalse(model.search("visual").contains { $0.tabID.hasPrefix("bot:") })
         XCTAssertEqual(model.botTabs("alpha").map(\.id), ["look", "conversation"])
-        XCTAssertEqual(model.botTabs("alpha").flatMap(\.entries).map(\.id), ["bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.eyes", "bot:alpha.temper", "bot:alpha.material", "bot:alpha.visualAnswers"])
+        XCTAssertEqual(model.botTabs("alpha").flatMap(\.entries).map(\.id), ["bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.eyes", "bot:alpha.temper", "bot:alpha.material", "bot:alpha.visualAnswers", "bot:alpha.ownWork"])
         XCTAssertTrue(model.botTabs("luna").flatMap(\.entries).isEmpty)
+    }
+
+    func testWhatABotDidByItselfIsAListWithTheQuietLooksFolded() async throws {
+        let (_, model) = await make(app: .moss)
+        let alpha = SampleData.bots.first { $0.id == "alpha" }!
+        let listing = await model.looks(of: alpha)
+        let lines = try XCTUnwrap(listing?.lines)
+        XCTAssertEqual(Self.shown(lines), ["failed", "did", "Looked once more, nothing to do", "did", "Looked 9 more times, nothing to do"])
+        guard case .look(let last) = lines[0], case .look(let lisbon) = lines[1], case .look(let notes) = lines[3] else { return XCTFail("not the rows") }
+        XCTAssertEqual(last.line, "Didn't finish"); XCTAssertNil(last.under)
+        XCTAssertEqual(lisbon.line, "Three routes to Lisbon for March"); XCTAssertEqual(lisbon.under, "Wrote: I looked at March: three ways to Lisbon.")
+        XCTAssertEqual(notes.under, "Done, without a message to you")
+        let other = await model.looks(of: SampleData.bots.first { $0.id != "alpha" }!)
+        XCTAssertEqual(other, OwnWorkListing(looks: []))
+        let wire = #"{"looks":[{"at":5,"endedAt":9,"outcome":"did","found":"x","said":"y"}],"next":12}"#
+        XCTAssertEqual(try JSONDecoder().decode(OwnWorkListing.self, from: Data(wire.utf8)), OwnWorkListing(looks: [OwnWorkLook(at: 5, outcome: "did", found: "x", said: "y")], next: 12))
+    }
+    private static func shown(_ lines: [OwnWorkListing.Line]) -> [String] { lines.map { switch $0 { case .look(let l): l.outcome; case .quiet(_, let words): words } } }
+
+    /// The Mac and Android have the same rows.
+    func testWhatIsFoldedWhatStandsByItselfAndItsDays() {
+        func shown(_ looks: OwnWorkLook...) -> [String] { Self.shown(OwnWorkListing(looks: looks).lines) }
+        func at(_ outcome: String, _ found: String? = nil, _ said: String? = nil) -> OwnWorkLook { OwnWorkLook(at: 1, outcome: outcome, found: found, said: said) }
+        XCTAssertEqual(shown(), [])
+        XCTAssertEqual(shown(at("nothing"), at("stopped"), at("failed")), ["Looked 3 times, nothing to do"])
+        XCTAssertEqual(shown(at("nothing")), ["Looked once, nothing to do"])
+        XCTAssertEqual(shown(at("running"), at("failed"), at("did")), ["running", "Looked once more, nothing to do", "did"])
+        XCTAssertEqual(shown(at("stopped"), at("nothing"), at("later")), ["stopped", "Looked 2 times, nothing to do"])
+        XCTAssertEqual(shown(at("did"), at("failed", "x", "y"), at("failed", "x")), ["did", "failed", "Looked once more, nothing to do"])
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "UTC")!
+        let us = Locale(identifier: "en_US"), h: Int64 = 3_600_000, now: Int64 = 1_798_131_600_000 // 24 December 2026, 17:00 UTC
+        func day(_ ago: Int64) -> String { OwnWorkLook(at: now - ago, outcome: "did").day(now: now, calendar: calendar, locale: us).replacingOccurrences(of: "\u{202F}", with: " ") }
+        XCTAssertEqual([day(h / 2), day(24 * h), day(6 * 24 * h)], ["Today 4:30 PM", "Wed", "Dec 18"])
+        func next(_ ahead: Int64) -> String { OwnWorkListing.nextWords(now + ahead, now: now, calendar: calendar, locale: us).replacingOccurrences(of: "\u{202F}", with: " ") }
+        XCTAssertEqual([next(h * 11 / 10), next(16 * h), next(40 * h)], ["Next look around 6 PM", "Next look tomorrow around 9 AM", "Next look Sat around 9 AM"])
     }
 
     func testLookWritesThroughSettingsKeepsSeedAndRestoresRejectedChanges() async throws {

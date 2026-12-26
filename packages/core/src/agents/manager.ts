@@ -2959,7 +2959,8 @@ export class AgentManager {
     });
     if (!decision.allowed) {
       const why = decision.by === "card" ? "the person said no" : decision.by === "level" ? (this.#levelOf(e) === "read-only" ? "this session only reads" : "this session's level doesn't allow it") : decision.by === "expired" ? "nobody answered in time"
-        : decision.by === "held" || decision.by === "fence" ? "it would change what runs by itself later, and nobody is here to allow it" : undefined;
+        : decision.by === "held" || decision.by === "fence" ? "it would change what runs by itself later, and nobody is here to allow it"
+        : decision.by === "unasked" ? "it needs the person's yes, and nobody asked for this work: say in your report what is still open" : undefined;
       if (why !== undefined) this.#tellAgent(e, refusalWords(ask.title, why));
     }
     return acpOutcomeFor(decision, ask.options);

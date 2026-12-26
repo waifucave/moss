@@ -130,7 +130,7 @@ export function untouchedDefaultBot(record: BotRecord, instructions: string): bo
   if (!defaultFace) return false;
   const pluginEra = record.model === PLUGIN_ERA_MODEL.model && (record.effort === undefined || record.effort === PLUGIN_ERA_MODEL.effort);
   if (!(record.model === undefined && record.effort === undefined) && !pluginEra) return false;
-  return record.visualAnswers === undefined;
+  return record.visualAnswers === undefined && record.ownWork === undefined;
 }
 
 /** Runs the step once. Returns the fields it changed, or undefined when it didn't run (already done, her record isn't

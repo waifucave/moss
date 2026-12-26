@@ -1130,7 +1130,8 @@ export class BotSessionDriver implements SessionDriver {
     if (startsOn !== undefined) deps.tree?.attachments?.set(ctx.sessionId, startsOn);
     this.#door = deps.tree === undefined || this.#router === undefined ? undefined : new TreeDoor({
       sessionId: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }), computer: ctx.computer,
-      ...(ctx.level === undefined ? {} : { level: ctx.level }),
+      // Read at each call: a turn the bot began by itself is judged lower than its level (`bots/unasked.ts`).
+      get level() { return deps.mcp?.level?.(ctx) ?? ctx.level; },
       gate: (signal) => this.#gate(signal),
       here: (command, signal) => this.#hereFor(ctx, () => this.#origin, command, signal),
       origin: () => this.#origin,
@@ -3559,6 +3560,8 @@ export class BotSessionDriver implements SessionDriver {
     const line = this.#deviceLine(input);
     const about = (id: string): AgentAbout | undefined => { try { return this.#d.aboutAgent?.(id); } catch { return undefined; } };
     if (this.#ownThread && input.from === "reaction") return reactionInput(input);
+    // What it does by itself is the engine's own text, whole (`bots/own-work.ts`).
+    if (input.from === "routine" && input.own !== undefined) return input.text;
     if (this.#ownThread && input.from === "routine" && input.notify === true) return formatTurnInput(input, this.#ctx.kind, line, about).replace(ROUTINE_REPORT_FRAME, () => ROUTINE_REPORT_OWN);
     if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, about);
     const { images, ...rest } = input;
@@ -3569,6 +3572,7 @@ export class BotSessionDriver implements SessionDriver {
   #beside(input: TurnInput, text: string): string {
     if (this.#ownThread) {
       if (input.from === "reaction") return text;
+      if (input.from === "routine" && input.own !== undefined) return `${text}\n[${ONLY_SENT}]`;
       if (input.from !== "user") return `${INTO_YOUR_THREAD}\n${text}`;
       if (input.text.trimStart().startsWith("/")) return text;
       const cut = this.#d.messages!.latest(this.#ctx.sessionId), told = cut?.cutOff !== true || cut.id === this.#cutOffTold;
