@@ -16,7 +16,7 @@ export function disk(path: string): number {
 
 type Group = "engine" | "code" | "moss";
 export type Roots = Record<Group, number>;
-interface Sample { group: Group; cpu: number; rss: number; wake: number; gpu: boolean }
+interface Sample { group: Group; cpu: number; rss: number; wake: number; role: string }
 
 /** The engine itself and each app including its helpers. CPU from cumulative times, RSS in KiB
  *  (shared pages counted in each process). Count only processes present at both ends for deltas. */
@@ -25,7 +25,7 @@ export function sample(roots: Partial<Roots>) {
   const at = performance.now();
   const all = execFileSync("ps", ["-axo", "pid=,ppid=,time=,rss=,comm="], { encoding: "utf8" });
   const children = new Map<number, number[]>();
-  const stats = new Map<number, { cpu: number; rss: number; gpu: boolean }>();
+  const stats = new Map<number, { cpu: number; rss: number; role: string }>();
   for (const line of all.split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(?:(\d+):)?(\d+):([\d.]+)\s+(\d+)\s+(.*)$/.exec(line);
     if (!m) continue;
@@ -33,14 +33,15 @@ export function sample(roots: Partial<Roots>) {
     const list = children.get(parent) ?? [];
     list.push(pid);
     children.set(parent, list);
-    stats.set(pid, { cpu: Number(m[3] ?? 0) * 3600 + Number(m[4]) * 60 + Number(m[5]), rss: Number(m[6]), gpu: m[7]!.includes("(GPU)") });
+    const role = /\((GPU|Renderer|Plugin)\)/.exec(m[7]!)?.[1] ?? "helper";
+    stats.set(pid, { cpu: Number(m[3] ?? 0) * 3600 + Number(m[4]) * 60 + Number(m[5]), rss: Number(m[6]), role });
   }
   function take(group: Group, pid: number) {
     const s = stats.get(pid);
     if (s === undefined) throw new Error(`unreadable ${group} process`);
     let wake: number;
     try { wake = read(pid).interrupt; } catch (e) { if (pid === roots[group]) throw e; return; }
-    rows.set(pid, { group, ...s, wake });
+    rows.set(pid, { group, ...s, wake, role: pid === roots[group] ? "main" : s.role });
     if (group !== "engine") for (const child of children.get(pid) ?? []) take(group, child);
   }
   for (const group of ["engine", "code", "moss"] as const) {
@@ -55,6 +56,7 @@ export function cost(name: string, before: ReturnType<typeof sample>, after: Ret
   const round = (n: number) => Math.round(n * 10) / 10;
   for (const group of ["engine", "code", "moss"] as const) {
     let wake = 0, cpu = 0, rss = 0, gpu = 0;
+    const byRole: Record<string, number> = {};
     for (const [pid, s] of after.rows) {
       if (s.group !== group) continue;
       rss += s.rss;
@@ -62,8 +64,9 @@ export function cost(name: string, before: ReturnType<typeof sample>, after: Ret
       if (b?.group !== group) continue;
       wake += s.wake - b.wake;
       cpu += s.cpu - b.cpu;
-      if (s.gpu) gpu += s.cpu - b.cpu;
+      byRole[s.role] = round((byRole[s.role] ?? 0) + (s.wake - b.wake) / seconds);
+      if (s.role === "GPU") gpu += s.cpu - b.cpu;
     }
-    if (rss) report(group + "_" + name, { seconds: round(seconds), cpuPercent: round(100 * cpu / seconds), gpuProcessCpuPercent: round(100 * gpu / seconds), rssMiB: round(rss / 1024), wakesPerSec: round(wake / seconds) });
+    if (rss) report(group + "_" + name, { seconds: round(seconds), cpuPercent: round(100 * cpu / seconds), ...(byRole.GPU === undefined ? {} : { gpuProcessCpuPercent: round(100 * gpu / seconds) }), rssMiB: round(rss / 1024), wakesPerSec: round(wake / seconds), byRole });
   }
 }

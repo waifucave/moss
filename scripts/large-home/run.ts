@@ -59,6 +59,7 @@ async function start(ctx: Context) {
   await again.stopEngine();
   const ids = seed(ctx.home, join(ctx.root, "user"), computer, bots);
   report("disk_mib", { home: disk(ctx.home), repository: disk(join(ctx.root, "user/work/ledger")), codeBuild: disk("apps/desktop/out"), mossBuild: disk("apps/moss/out") });
+  if (process.env.MEASURE_STORES) await (await import("./stores")).profile(ctx.root);
   const client = await time("engine_to_hello", () => again.startEngine());
   return { ids, bots, client };
 }
@@ -118,6 +119,21 @@ export async function run(ctx: Context) {
       const after = sample(roots);
       cost("idle", before, after);
       before = after;
+    }
+    if (process.env.MEASURE_STORES) {
+      const read = async (label: string) => {
+        await Bun.sleep(2000);
+        const from = sample(roots);
+        await Bun.sleep(10_000);
+        cost(label, from, sample(roots));
+      };
+      for (const value of ["no-preference", "reduce", undefined]) {
+        await moss.cdp.send("Emulation.setEmulatedMedia", { features: value ? [{ name: "prefers-reduced-motion", value }] : [] }, moss.page);
+        if (value) await read(value);
+      }
+      await code.front();
+      await read("code_front");
+      await moss.front();
     }
     const working = [...ids.slice(1, 10), bots[1]!.mainSession];
     const running = async () => {
