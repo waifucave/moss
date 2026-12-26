@@ -65,6 +65,8 @@ enum Harness {
         if mode == "guide" { onMain { card.window.orderOut(nil) }; GuidePictures.layOut(); onMain { MainActor.assumeIsolated { GuidePictures.run() } }; GuidePictures.live() }
         // `away`: the display asleep and the screen locked, watched through the helper (AwayRun.swift).
         if mode == "away" { AwayRun.run(card: card) }
+        // `unlock`: the lock screen of the signed-in user opened with a password made up for the run (UnlockRun.swift).
+        if mode == "unlock" { UnlockRun.run(card: card) }
         // `idle`: the helper started as a child and left with no stream (LongRun.runIdle; the screen-long workflow).
         if mode == "idle" { LongRun.runIdle(card: card) }
         // `card`: the card alone, stamped with the wall clock, for a viewer in another program (scripts/acceptance/screen-joined.ts); its

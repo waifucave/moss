@@ -1,0 +1,40 @@
+name: screen-unlock
+
+# What macOS lets MOSS Screen do on the lock screen of the user who is signed in, with the permissions it has (native/screen/macos, UnlockRun.swift).
+# Runner only: the runner's own account gets a password made up for this run, which no line prints.
+on:
+  push:
+    branches: ['lane/ctl-unlock-the-screen']
+    paths:
+      - native/screen/macos/**
+      - .github/workflows/screen-unlock.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unlock:
+    name: the lock screen, with its password · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build the harness
+        timeout-minutes: 10
+        run: swift build -c release --package-path native/screen/macos --product screen-harness
+      - name: A password for this run, and the lock screen opened with it
+        timeout-minutes: 9
+        run: |
+          MOSS_RUN_PASSWORD="Ab$(openssl rand -hex 7)"
+          echo "::add-mask::$MOSS_RUN_PASSWORD"
+          sudo dscl . -passwd "/Users/$USER" "$MOSS_RUN_PASSWORD" && echo "[screen] $SCREEN_RUNNER password_set=true" || echo "[screen] $SCREEN_RUNNER password_set=false"
+          echo "[screen] $SCREEN_RUNNER asks_for_it=$(sysadminctl -screenLock status 2>&1 | tail -1 | sed 's/^.*sysadminctl[^ ]* //')"
+          export MOSS_RUN_PASSWORD
+          native/screen/macos/.build/release/screen-harness unlock
