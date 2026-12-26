@@ -1,6 +1,7 @@
 import XCTest
 
 /// A question half answered in a coding session stays as the person left it while they look at another session.
+@MainActor
 final class QuestionKeptUITests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
     private let words = "and the footer, last"
