@@ -408,6 +408,633 @@
     "moss.conversation.ui.mFlight": "m · Flight",
     "moss.conversation.ui.copied": "Copied",
     "moss.conversation.ui.copyManually": "Select the text to copy it manually",
-    "moss.conversation.named.goTo": "Go to {title}"
+    "moss.conversation.named.goTo": "Go to {title}",
+    "moss.conversation.startedKnowing": "Started a session that knows this conversation",
+    "moss.conversation.proposalKnows": "Knows this conversation",
+    "moss.conversation.proposalFresh": "Knows only its task",
+    "moss.conversation.action.does.startFailed.done": {
+      "one": "couldn't start a session",
+      "other": "couldn't start {count} sessions"
+    },
+    "moss.conversation.action.does.startFailed.doing": {
+      "one": "starting a session",
+      "other": "starting {count} sessions"
+    },
+    "moss.conversation.action.does.taskUnsent.done": {
+      "one": "couldn't send the task to the new session",
+      "other": "couldn't send tasks to {count} new sessions"
+    },
+    "moss.conversation.action.does.taskUnsent.doing": {
+      "one": "sending the task to the new session",
+      "other": "sending tasks to {count} new sessions"
+    },
+    "moss.conversation.action.exec.done": {
+      "one": "ran a script",
+      "other": "ran {count} scripts"
+    },
+    "moss.conversation.action.exec.doing": {
+      "one": "running a script",
+      "other": "running {count} scripts"
+    },
+    "moss.conversation.action.Bash.done": {
+      "one": "ran a command",
+      "other": "ran {count} commands"
+    },
+    "moss.conversation.action.Bash.doing": {
+      "one": "running a command",
+      "other": "running {count} commands"
+    },
+    "moss.conversation.action.PowerShell.done": {
+      "one": "ran a PowerShell command",
+      "other": "ran {count} PowerShell commands"
+    },
+    "moss.conversation.action.PowerShell.doing": {
+      "one": "running a PowerShell command",
+      "other": "running {count} PowerShell commands"
+    },
+    "moss.conversation.action.Read.done": {
+      "one": "read a file",
+      "other": "read {count} files"
+    },
+    "moss.conversation.action.Read.doing": {
+      "one": "reading a file",
+      "other": "reading {count} files"
+    },
+    "moss.conversation.action.Write.done": {
+      "one": "wrote a file",
+      "other": "wrote {count} files"
+    },
+    "moss.conversation.action.Write.doing": {
+      "one": "writing a file",
+      "other": "writing {count} files"
+    },
+    "moss.conversation.action.Edit.done": {
+      "one": "made an edit",
+      "other": "made {count} edits"
+    },
+    "moss.conversation.action.Edit.doing": {
+      "one": "making an edit",
+      "other": "making {count} edits"
+    },
+    "moss.conversation.action.Glob.done": {
+      "one": "looked for files",
+      "other": "looked for files {count} times"
+    },
+    "moss.conversation.action.Glob.doing": {
+      "one": "looking for files",
+      "other": "looking for files {count} times"
+    },
+    "moss.conversation.action.Grep.done": {
+      "one": "searched files",
+      "other": "searched files {count} times"
+    },
+    "moss.conversation.action.Grep.doing": {
+      "one": "searching files",
+      "other": "searching files {count} times"
+    },
+    "moss.conversation.action.SendMessage.done": {
+      "one": "messaged an agent",
+      "other": "messaged an agent {count} times"
+    },
+    "moss.conversation.action.SendMessage.doing": {
+      "one": "messaging an agent",
+      "other": "messaging an agent {count} times"
+    },
+    "moss.conversation.action.Agent.done": {
+      "one": "started an agent",
+      "other": "started {count} agents"
+    },
+    "moss.conversation.action.Agent.doing": {
+      "one": "running an agent",
+      "other": "running {count} agents"
+    },
+    "moss.conversation.action.Workflow.done": {
+      "one": "sent off many agents",
+      "other": "sent off many agents {count} times"
+    },
+    "moss.conversation.action.Workflow.doing": {
+      "one": "sending off many agents",
+      "other": "sending off many agents {count} times"
+    },
+    "moss.conversation.action.TaskStop.done": {
+      "one": "stopped an agent",
+      "other": "stopped {count} agents"
+    },
+    "moss.conversation.action.TaskStop.doing": {
+      "one": "stopping an agent",
+      "other": "stopping {count} agents"
+    },
+    "moss.conversation.action.ListAgents.done": {
+      "one": "checked running sessions",
+      "other": "checked running sessions {count} times"
+    },
+    "moss.conversation.action.ListAgents.doing": {
+      "one": "checking running sessions",
+      "other": "checking running sessions {count} times"
+    },
+    "moss.conversation.action.ListSessions.done": {
+      "one": "checked running sessions",
+      "other": "checked running sessions {count} times"
+    },
+    "moss.conversation.action.ListSessions.doing": {
+      "one": "checking running sessions",
+      "other": "checking running sessions {count} times"
+    },
+    "moss.conversation.action.NotifyPerson.done": {
+      "one": "sent you a notification",
+      "other": "sent you {count} notifications"
+    },
+    "moss.conversation.action.NotifyPerson.doing": {
+      "one": "sending you a notification",
+      "other": "sending you {count} notifications"
+    },
+    "moss.conversation.action.Suggest.done": {
+      "one": "looked for a connector",
+      "other": "looked for a connector {count} times"
+    },
+    "moss.conversation.action.Suggest.doing": {
+      "one": "looking for a connector",
+      "other": "looking for a connector {count} times"
+    },
+    "moss.conversation.action.McpResources.done": {
+      "one": "looked through a connector",
+      "other": "looked through connectors {count} times"
+    },
+    "moss.conversation.action.McpResources.doing": {
+      "one": "looking through a connector",
+      "other": "looking through connectors {count} times"
+    },
+    "moss.conversation.action.Routine.done": {
+      "one": "wrote a routine",
+      "other": "wrote {count} routines"
+    },
+    "moss.conversation.action.Routine.doing": {
+      "one": "writing a routine",
+      "other": "writing {count} routines"
+    },
+    "moss.conversation.action.Glossary.done": {
+      "one": "searched the glossary",
+      "other": "searched the glossary {count} times"
+    },
+    "moss.conversation.action.Glossary.doing": {
+      "one": "searching the glossary",
+      "other": "searching the glossary {count} times"
+    },
+    "moss.conversation.action.EnterPlanMode.done": {
+      "one": "started to plan",
+      "other": "started to plan {count} times"
+    },
+    "moss.conversation.action.EnterPlanMode.doing": {
+      "one": "starting to plan",
+      "other": "starting to plan {count} times"
+    },
+    "moss.conversation.action.ExitPlanMode.done": {
+      "one": "wrote a plan",
+      "other": "wrote {count} plans"
+    },
+    "moss.conversation.action.ExitPlanMode.doing": {
+      "one": "writing a plan",
+      "other": "writing {count} plans"
+    },
+    "moss.conversation.action.AskUserQuestion.done": {
+      "one": "asked a question",
+      "other": "asked {count} questions"
+    },
+    "moss.conversation.action.AskUserQuestion.doing": {
+      "one": "asking a question",
+      "other": "asking {count} questions"
+    },
+    "moss.conversation.action.TaskCreate.done": {
+      "one": "added a task",
+      "other": "added {count} tasks"
+    },
+    "moss.conversation.action.TaskCreate.doing": {
+      "one": "adding a task",
+      "other": "adding {count} tasks"
+    },
+    "moss.conversation.action.TaskUpdate.done": {
+      "one": "updated a task",
+      "other": "updated {count} tasks"
+    },
+    "moss.conversation.action.TaskUpdate.doing": {
+      "one": "updating a task",
+      "other": "updating {count} tasks"
+    },
+    "moss.conversation.action.TaskList.done": {
+      "one": "checked the task list",
+      "other": "checked the task list {count} times"
+    },
+    "moss.conversation.action.TaskList.doing": {
+      "one": "checking the task list",
+      "other": "checking the task list {count} times"
+    },
+    "moss.conversation.action.TaskGet.done": {
+      "one": "checked a task",
+      "other": "checked {count} tasks"
+    },
+    "moss.conversation.action.TaskGet.doing": {
+      "one": "checking a task",
+      "other": "checking {count} tasks"
+    },
+    "moss.conversation.action.TaskOutput.done": {
+      "one": "checked a command's output",
+      "other": "checked command output {count} times"
+    },
+    "moss.conversation.action.TaskOutput.doing": {
+      "one": "checking a command's output",
+      "other": "checking command output {count} times"
+    },
+    "moss.conversation.action.Monitor.done": {
+      "one": "watched a command",
+      "other": "watched {count} commands"
+    },
+    "moss.conversation.action.Monitor.doing": {
+      "one": "watching a command",
+      "other": "watching {count} commands"
+    },
+    "moss.conversation.action.ListMcpResources.done": {
+      "one": "listed resources",
+      "other": "listed resources {count} times"
+    },
+    "moss.conversation.action.ListMcpResources.doing": {
+      "one": "listing resources",
+      "other": "listing resources {count} times"
+    },
+    "moss.conversation.action.ReadMcpResource.done": {
+      "one": "read a resource",
+      "other": "read {count} resources"
+    },
+    "moss.conversation.action.ReadMcpResource.doing": {
+      "one": "reading a resource",
+      "other": "reading {count} resources"
+    },
+    "moss.conversation.action.mcp__moss__WebSearch.done": {
+      "one": "searched the web",
+      "other": "searched the web {count} times"
+    },
+    "moss.conversation.action.mcp__moss__WebSearch.doing": {
+      "one": "searching the web",
+      "other": "searching the web {count} times"
+    },
+    "moss.conversation.action.mcp__moss__WebFetch.done": {
+      "one": "fetched a page",
+      "other": "fetched {count} pages"
+    },
+    "moss.conversation.action.mcp__moss__WebFetch.doing": {
+      "one": "fetching a page",
+      "other": "fetching {count} pages"
+    },
+    "moss.conversation.action.mcp__moss__Browser.done": {
+      "one": "used the browser",
+      "other": "used the browser {count} times"
+    },
+    "moss.conversation.action.mcp__moss__Browser.doing": {
+      "one": "using the browser",
+      "other": "using the browser {count} times"
+    },
+    "moss.conversation.action.does.browser.done": {
+      "one": "used your browser",
+      "other": "used your browser {count} times"
+    },
+    "moss.conversation.action.does.browser.doing": {
+      "one": "using your browser",
+      "other": "using your browser {count} times"
+    },
+    "moss.conversation.action.does.computer.done": {
+      "one": "used the computer",
+      "other": "used the computer {count} times"
+    },
+    "moss.conversation.action.does.computer.doing": {
+      "one": "using the computer",
+      "other": "using the computer {count} times"
+    },
+    "moss.conversation.action.does.reset.done": {
+      "one": "cleared its computer use",
+      "other": "cleared its computer use {count} times"
+    },
+    "moss.conversation.action.does.reset.doing": {
+      "one": "clearing its computer use",
+      "other": "clearing its computer use {count} times"
+    },
+    "moss.conversation.action.does.Terminal.list.done": {
+      "one": "checked the terminals",
+      "other": "checked the terminals {count} times"
+    },
+    "moss.conversation.action.does.Terminal.list.doing": {
+      "one": "checking the terminals",
+      "other": "checking the terminals {count} times"
+    },
+    "moss.conversation.action.does.Terminal.read.done": {
+      "one": "read a terminal",
+      "other": "read a terminal {count} times"
+    },
+    "moss.conversation.action.does.Terminal.read.doing": {
+      "one": "reading a terminal",
+      "other": "reading a terminal {count} times"
+    },
+    "moss.conversation.action.does.Terminal.open.done": {
+      "one": "opened a terminal",
+      "other": "opened {count} terminals"
+    },
+    "moss.conversation.action.does.Terminal.open.doing": {
+      "one": "opening a terminal",
+      "other": "opening {count} terminals"
+    },
+    "moss.conversation.action.does.Panel.show.done": {
+      "one": "put something beside the conversation",
+      "other": "put {count} things beside the conversation"
+    },
+    "moss.conversation.action.does.Panel.show.doing": {
+      "one": "putting something beside the conversation",
+      "other": "putting {count} things beside the conversation"
+    },
+    "moss.conversation.action.does.Panel.close.done": {
+      "one": "took back what it showed",
+      "other": "took back what it showed {count} times"
+    },
+    "moss.conversation.action.does.Panel.close.doing": {
+      "one": "taking back what it showed",
+      "other": "taking back what it showed {count} times"
+    },
+    "moss.conversation.action.does.Sessions.list.done": {
+      "one": "looked through your sessions",
+      "other": "looked through your sessions {count} times"
+    },
+    "moss.conversation.action.does.Sessions.list.doing": {
+      "one": "looking through your sessions",
+      "other": "looking through your sessions {count} times"
+    },
+    "moss.conversation.action.does.Sessions.read.done": {
+      "one": "looked through your sessions",
+      "other": "looked through your sessions {count} times"
+    },
+    "moss.conversation.action.does.Sessions.read.doing": {
+      "one": "looking through your sessions",
+      "other": "looking through your sessions {count} times"
+    },
+    "moss.conversation.action.does.Sessions.search.done": {
+      "one": "looked through your sessions",
+      "other": "looked through your sessions {count} times"
+    },
+    "moss.conversation.action.does.Sessions.search.doing": {
+      "one": "looking through your sessions",
+      "other": "looking through your sessions {count} times"
+    },
+    "moss.conversation.action.does.Sessions.start.done": {
+      "one": "tried to start a session",
+      "other": "tried to start {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.start.doing": {
+      "one": "starting a session",
+      "other": "starting {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.propose.done": {
+      "one": "proposed a session",
+      "other": "proposed {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.propose.doing": {
+      "one": "proposing a session",
+      "other": "proposing {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.rename.done": {
+      "one": "renamed a session",
+      "other": "renamed {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.rename.doing": {
+      "one": "renaming a session",
+      "other": "renaming {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.pin.done": {
+      "one": "pinned a session",
+      "other": "pinned {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.pin.doing": {
+      "one": "pinning a session",
+      "other": "pinning {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.unpin.done": {
+      "one": "unpinned a session",
+      "other": "unpinned {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.unpin.doing": {
+      "one": "unpinning a session",
+      "other": "unpinning {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.group.done": {
+      "one": "grouped a session",
+      "other": "grouped {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.group.doing": {
+      "one": "grouping a session",
+      "other": "grouping {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.archive.done": {
+      "one": "archived a session",
+      "other": "archived {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.archive.doing": {
+      "one": "archiving a session",
+      "other": "archiving {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.unarchive.done": {
+      "one": "brought back a session",
+      "other": "brought back {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.unarchive.doing": {
+      "one": "bringing back a session",
+      "other": "bringing back {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.model.done": {
+      "one": "changed a session's model",
+      "other": "changed the model of {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.model.doing": {
+      "one": "changing a session's model",
+      "other": "changing the model of {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.watch.done": {
+      "one": "watched a session",
+      "other": "watched {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.watch.doing": {
+      "one": "watching a session",
+      "other": "watching {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.unwatch.done": {
+      "one": "stopped watching a session",
+      "other": "stopped watching {count} sessions"
+    },
+    "moss.conversation.action.does.Sessions.unwatch.doing": {
+      "one": "ending the watch on a session",
+      "other": "ending the watch on {count} sessions"
+    },
+    "moss.conversation.action.does.Workspace.awake.done": {
+      "one": "kept this environment awake",
+      "other": "kept this environment awake {count} times"
+    },
+    "moss.conversation.action.does.Workspace.awake.doing": {
+      "one": "keeping this environment awake",
+      "other": "keeping this environment awake {count} times"
+    },
+    "moss.conversation.action.does.Workspace.let_sleep.done": {
+      "one": "let this environment sleep",
+      "other": "let this environment sleep {count} times"
+    },
+    "moss.conversation.action.does.Workspace.let_sleep.doing": {
+      "one": "letting this environment sleep",
+      "other": "letting this environment sleep {count} times"
+    },
+    "moss.conversation.action.does.Workspace.open.done": {
+      "one": "opened a file for you",
+      "other": "opened {count} files for you"
+    },
+    "moss.conversation.action.does.Workspace.open.doing": {
+      "one": "opening a file for you",
+      "other": "opening {count} files for you"
+    },
+    "moss.conversation.action.does.Workspace.pulls.done": {
+      "one": "checked its pull requests",
+      "other": "checked its pull requests {count} times"
+    },
+    "moss.conversation.action.does.Workspace.pulls.doing": {
+      "one": "checking its pull requests",
+      "other": "checking its pull requests {count} times"
+    },
+    "moss.conversation.action.does.Workspace.watch.done": {
+      "one": "watched a pull request",
+      "other": "watched {count} pull requests"
+    },
+    "moss.conversation.action.does.Workspace.watch.doing": {
+      "one": "watching a pull request",
+      "other": "watching {count} pull requests"
+    },
+    "moss.conversation.action.does.Workspace.unwatch.done": {
+      "one": "stopped watching a pull request",
+      "other": "stopped watching {count} pull requests"
+    },
+    "moss.conversation.action.does.Workspace.unwatch.doing": {
+      "one": "ending the watch on a pull request",
+      "other": "ending the watch on {count} pull requests"
+    },
+    "moss.conversation.action.does.Workspace.worktrees.done": {
+      "one": "checked the worktrees",
+      "other": "checked the worktrees {count} times"
+    },
+    "moss.conversation.action.does.Workspace.worktrees.doing": {
+      "one": "checking the worktrees",
+      "other": "checking the worktrees {count} times"
+    },
+    "moss.conversation.action.does.Workspace.remove_worktrees.done": {
+      "one": "cleaned up worktrees",
+      "other": "cleaned up worktrees {count} times"
+    },
+    "moss.conversation.action.does.Workspace.remove_worktrees.doing": {
+      "one": "cleaning up worktrees",
+      "other": "cleaning up worktrees {count} times"
+    },
+    "moss.conversation.action.does.Routines.list.done": {
+      "one": "checked your routines",
+      "other": "checked your routines {count} times"
+    },
+    "moss.conversation.action.does.Routines.list.doing": {
+      "one": "checking your routines",
+      "other": "checking your routines {count} times"
+    },
+    "moss.conversation.action.does.Routines.read.done": {
+      "one": "read a routine",
+      "other": "read {count} routines"
+    },
+    "moss.conversation.action.does.Routines.read.doing": {
+      "one": "reading a routine",
+      "other": "reading {count} routines"
+    },
+    "moss.conversation.action.does.Routines.create.done": {
+      "one": "made a routine",
+      "other": "made {count} routines"
+    },
+    "moss.conversation.action.does.Routines.create.doing": {
+      "one": "making a routine",
+      "other": "making {count} routines"
+    },
+    "moss.conversation.action.does.Routines.change.done": {
+      "one": "changed a routine",
+      "other": "changed {count} routines"
+    },
+    "moss.conversation.action.does.Routines.change.doing": {
+      "one": "changing a routine",
+      "other": "changing {count} routines"
+    },
+    "moss.conversation.action.does.Routines.pause.done": {
+      "one": "paused a routine",
+      "other": "paused {count} routines"
+    },
+    "moss.conversation.action.does.Routines.pause.doing": {
+      "one": "pausing a routine",
+      "other": "pausing {count} routines"
+    },
+    "moss.conversation.action.does.Settings.search.done": {
+      "one": "looked up a setting",
+      "other": "looked up {count} settings"
+    },
+    "moss.conversation.action.does.Settings.search.doing": {
+      "one": "looking up a setting",
+      "other": "looking up {count} settings"
+    },
+    "moss.conversation.action.does.Settings.get.done": {
+      "one": "looked up a setting",
+      "other": "looked up {count} settings"
+    },
+    "moss.conversation.action.does.Settings.get.doing": {
+      "one": "looking up a setting",
+      "other": "looking up {count} settings"
+    },
+    "moss.conversation.action.does.Settings.set.done": {
+      "one": "changed a setting",
+      "other": "changed {count} settings"
+    },
+    "moss.conversation.action.does.Settings.set.doing": {
+      "one": "changing a setting",
+      "other": "changing {count} settings"
+    },
+    "moss.conversation.action.connector": "{name}'s {tool}",
+    "moss.conversation.action.connectorPlural": "{name}' {tool}",
+    "moss.conversation.action.used": {
+      "one": "used {thing}",
+      "other": "used {thing} {count} times"
+    },
+    "moss.conversation.action.using": {
+      "one": "using {thing}",
+      "other": "using {thing} {count} times"
+    },
+    "moss.conversation.action.script": "Script · {text}",
+    "moss.conversation.action.stopped": " ({count} stopped)",
+    "moss.conversation.action.finished": " ({count} finished)",
+    "moss.conversation.action.rest": "and {count} more",
+    "moss.conversation.action.separator": ", ",
+    "moss.conversation.fileAction.Read": "Read",
+    "moss.conversation.fileAction.Reading": "Reading",
+    "moss.conversation.fileAction.Edited": "Edited",
+    "moss.conversation.fileAction.Editing": "Editing",
+    "moss.conversation.fileAction.Wrote": "Wrote",
+    "moss.conversation.fileAction.Writing": "Writing",
+    "moss.conversation.fileAction.Created": "Created",
+    "moss.conversation.fileAction.Deleted": "Deleted",
+    "moss.conversation.fileAction.Renamed": "Renamed",
+    "moss.conversation.filesAction.edited": {
+      "one": "edited a file",
+      "other": "edited {count} files"
+    },
+    "moss.conversation.filesAction.created": {
+      "one": "created a file",
+      "other": "created {count} files"
+    },
+    "moss.conversation.filesAction.deleted": {
+      "one": "deleted a file",
+      "other": "deleted {count} files"
+    },
+    "moss.conversation.filesAction.renamed": {
+      "one": "renamed a file",
+      "other": "renamed {count} files"
+    }
   }
 }
