@@ -9,6 +9,9 @@
 // browser sent there meanwhile, all that was typed while the new one drew the words, would be dropped with no word to either. Moved from the root, another
 // process, the browser knows first: all that came before reaches the old field, and its note; all that comes after goes to the new document.
 //
+// The limit: an accent begun in the very moment the keyboard moves (some milliseconds; on a slow machine about as long as the gap between two letters), which only
+// somebody meets who types on without a pause, is cut from its letter by the browser and stays beside it, "´é" for "é"; nothing is lost.
+//
 // The note never outlives the change: the new document removes it as it becomes the window, with the keyboard or without; the old one does if the change doesn't
 // come about; and one whose document isn't beside this one any more counts for nothing and is removed where it is found. For the app's own parts only.
 

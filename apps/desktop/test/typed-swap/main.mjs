@@ -40,6 +40,7 @@ async function round() {
       typed += d;
       await gap();
       if (n % 5 === 4) { await text("🙂"); typed += "🙂"; await gap(); }
+      if (n % 10 === 3) { await send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 }); await wait(60); await text("é"); typed += "é"; await gap(); }
       if (n % 10 === 8) { await press("Backspace", 8); typed = typed.slice(0, -1); await gap(); }
     }
   })();
