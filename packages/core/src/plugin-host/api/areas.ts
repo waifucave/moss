@@ -50,8 +50,8 @@ export interface AreaServices {
   bots(): BotSide | undefined;
   /** While these services are still coming up: settles when their start has ended. Undefined once it has. */
   starting?(path?: string): Promise<unknown> | undefined;
-  /** Only the coding list and its live changes are available during agent reattachment. */
-  restoredSessions?(): Pick<BotSide["host"], "list" | "watch"> | undefined;
+  /** While agents reattach the snapshot can be read. A watch still opens on the live service. */
+  restoredSessions?(): Pick<BotSide["host"], "list"> | undefined;
   node(): ComputerNode | undefined;
   /** Brings the conversation of a session that is only listed here, which the person opens in a page (`KeptThere.whole`). */
   whole?(session: string): Promise<void>;
@@ -235,7 +235,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     get: (_ctx, args) => sessionOfKind(stringArg(args, 0, "the session")),
     watch: (ctx, args) => {
       const listener = listenerArg<SessionView>(args, 0);
-      const host = listing();
+      const host = side().host;
       return watch(ctx, () => host.watch((view) => { if (dataKindOfSession(view) === kind) listener(view); }));
     },
     history: async (ctx, args) => {

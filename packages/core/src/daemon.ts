@@ -5674,7 +5674,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),
       // The API's areas on the other lanes' services, which come up with the links after this: read at each call.
       areas: {
-        starting: path => partsStarted ? undefined : path === "sessions.list" || path === "sessions.watch"
+        starting: path => partsStarted ? undefined : path === "sessions.list"
           ? Promise.race([restoredList.promise, partsStart.promise]) : partsStart.promise,
         restoredSessions: () => restoredSessions,
         bots: () => daemonParts?.bots, node: () => daemonParts?.node, links: () => daemonLinks?.links ?? undefined, browser: () => daemonParts?.browser?.service,
