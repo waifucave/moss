@@ -1239,5 +1239,8 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 :root .window[data-small] > .middle, :root[data-os="mac"] .window[data-small] > .middle { border-left: 0; border-radius: 0; box-shadow: none; }
 /* Stop stands at the top, whatever is in the box: once is enough. */
 .window[data-small] .composer .stop { display: none; }
+/* Stop and the way back stand on the middle line of the Mac's own three buttons (index.ts puts them 13 down). */
+.window[data-small] .conversation__actions { align-items: center; }
+:root[data-os="mac"] .window[data-small] .conversation__actions { top: 6px; height: 28px; }
 .small-stop { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 8px; border: 0; border-radius: 9px; background: var(--hover); color: var(--text); font: inherit; font-size: 13px; }
 .small-stop:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
