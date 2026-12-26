@@ -70,6 +70,8 @@ export async function run(ctx: Day): Promise<void> {
   const turns: Turn[] = [
     { phrase: first, title: "Pear trees", rounds: [{ text: firstReply }] },
     { phrase: second, title: "Cider press", rounds: [{ text: secondReply }] },
+    { phrase: "List every barrel", rounds: [{ text: Array.from({ length: 60 }, (_, i) => `Barrel ${i + 1} is ready for filling.`).join("\n\n"), pace: 0 }] },
+    { phrase: "Read both notes", rounds: [{ calls: ["crates.txt", "harvest.md"].map((name) => ({ tool: "Read", input: { file_path: join(root, name) } })) }, { text: "Both notes read." }] },
     { phrase: side, rounds: [{ text: "There are three in that row." }] },
     { phrase: job, rounds: [{ wait: 75_000, text: "The long count ended." }] },
     { phrase: queued, rounds: [{ text: "The list is here." }] },
@@ -98,7 +100,14 @@ export async function run(ctx: Day): Promise<void> {
   const value = (sel: string) => page<string | undefined>(`document.querySelector(${J(sel)})?.value`);
   const holds = (sel: string, words: string) => until(`matching draft in ${sel}`, async () => await value(sel) === words, 8_000);
   const press = async (sel: string, text?: string) => {
-    const at = await until(`${sel} ${text ?? ""}`, () => cdp.centerOf(doc, sel, text).catch(() => undefined));
+    // Buttons can trade places while a turn ends or a tab opens. One press, once the intended control is in place.
+    const at = await until(`${sel} ${text ?? ""}`, async () => {
+      const a = await cdp.centerOf(doc, sel, text).catch(() => undefined);
+      if (!a) return;
+      await sleep(60);
+      const b = await cdp.centerOf(doc, sel, text).catch(() => undefined);
+      return b && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 ? b : undefined;
+    });
     await cdp.click(doc, at.x, at.y);
   };
   const write = async (sel: string, words: string) => {
@@ -122,13 +131,13 @@ export async function run(ctx: Day): Promise<void> {
     await until("window key", async () => count() > before, 10_000);
     await key(k, k === "Enter" ? 13 : k.toUpperCase().charCodeAt(0), mod ? process.platform === "darwin" ? 4 : 2 : 0, k === "Enter" ? "\r" : k);
   };
-  const findWindow = async (afterEngine = false) => {
+  const findWindow = async () => {
     doc = await until("window", async () => {
       for (const d of await cdp.documents()) {
         const at = await cdp.centerOf(d.session, "[data-moss-welcome=skip]").catch(() => undefined);
         if (at) { await cdp.click(d.session, at.x, at.y); return undefined; }
       }
-      for (const d of await cdp.documents()) if (await cdp.evaluate(d.session, `!!document.querySelector('.cl-sidebar__action') && ${afterEngine ? "!window.beforeEngineRestart" : "true"}`).catch(() => false)) return d.session;
+      for (const d of await cdp.documents()) if (await cdp.evaluate(d.session, "!!document.querySelector('.cl-sidebar__action')").catch(() => false)) return d.session;
     }, 90_000);
     const code = ".cl-sidebar__switch-option[aria-pressed=false][aria-label^=Code]";
     if (await shown(code)) await press(code);
@@ -190,10 +199,13 @@ export async function run(ctx: Day): Promise<void> {
       seam("WINDOW_SIZE_FILE", "1512x949 ");
       if (!quit) throw new Error("Quit did not finish in 20s");
     } else {
-      await page("window.beforeEngineRestart = true");
+      const connections = () => [join(ctx.home, "logs", "app.log"), join(ctx.logs, "app.log")].map((p) => existsSync(p) ? readFileSync(p, "utf8") : "").join("").split("pair: connected").length;
+      const before = connections();
       await ctx.again.crashEngine();
       rpc = await ctx.again.startEngine();
-      await findWindow(true);
+      // Reconnecting can keep the document or replace it. The app itself must see the new engine either way.
+      await until("app reconnected", async () => connections() > before, 60_000);
+      await findWindow();
     }
   };
   const allow = async () => {
@@ -272,6 +284,10 @@ export async function run(ctx: Day): Promise<void> {
     await row("question", "Choose Willow on a question card", "The answer is recorded and the agent continues", async () => {
       await ask(choose); await press(".cl-conv-ask__option", "Willow"); await see(".cl-conv-answered", "Willow"); await done("One basket reserved.");
     });
+    await row("folded", "Ask for both notes at once", "The folded line names the files and counts both steps", async () => {
+      await ask("Read both notes"); await done("Both notes read.");
+      await see(".cl-conv-tools__sentence", "crates.txt · harvest.md · Read 2 files");
+    });
     await row("permission", "Allow one write", "The requested file appears with the exact contents", async () => {
       await ask(modify);
       await allow();
@@ -313,6 +329,26 @@ export async function run(ctx: Day): Promise<void> {
       await until("cider press selected", async () => await current() === b); await see(answer, secondReply);
     });
     await key("Escape", 27);
+    await row("message", "Search for a reply above sixty later paragraphs and open the hit", "The exact reply stays in sight after layout settles", async () => {
+      await ask("List every barrel"); await done("Barrel 60 is ready");
+      await open(a); await see(answer, firstReply);
+      await press(".cl-sidebar__action", "Search"); await write(".cl-search__field", "The press is ready");
+      await press(".cl-search__row[data-said]", "The press is ready");
+      await until("cider press selected", async () => await current() === b);
+      const top = () => page<number | undefined>(`(() => {
+        const el = [...document.querySelectorAll('.cl-conv-md')].find(e => e.innerText.trim() === ${J(secondReply)});
+        const v = el?.closest('.cl-conv__viewport');
+        if (!v || v.scrollHeight < v.clientHeight * 2) return;
+        const p = el.getBoundingClientRect();
+        if (p.top >= 44 && p.bottom < document.querySelector('.cl-composer').getBoundingClientRect().top) return p.top;
+      })()`);
+      const initial = await until("the searched message visible", top);
+      await sleep(3000);
+      const after = await top();
+      if (after === undefined || Math.abs(after - initial) > 4) throw new Error(`The reply moved from ${initial} to ${after}`);
+      console.log(`Search reply top: ${initial}, then ${after} points`);
+    });
+    await key("Escape", 27);
     await open(a);
     await row("files", "Open crates.txt in Files", "Its original contents appear", async () => {
       await panel("files"); await press(".cl-files__row", "crates.txt"); await see(".cl-files__viewer", "twelve");
@@ -329,6 +365,7 @@ export async function run(ctx: Day): Promise<void> {
       await see(".cl-window__side .cl-session");
       await see(".cl-session__pr", "41", 60_000); await see(".cl-session__pr [data-checks=running]", "3/5");
     });
+    if (await shown(".cl-window__side .cl-session")) await press(".cl-panel-toggle[aria-label=Session][aria-pressed=true]");
     await row("terminal", "Run pwd in a terminal", "The shell prints the work folder", async () => {
       await panel("terminal"); await see(".cl-term__screen"); await press(".cl-term__screen");
       for (const k of ["p", "w", "d", "Enter"]) await input(k);
@@ -345,6 +382,17 @@ export async function run(ctx: Day): Promise<void> {
         await until("local page", async () => requested && await shown("[data-panel-tab]", "Pear calendar"));
       } finally { void server.stop(true); }
     });
+    await row("tabs", "Open the list at the end of the compact panel row", "All tabs are named, including the file and browser page", async () => {
+      await panel("tasks");
+      await press("[data-open-tabs]");
+      await see(".cl-panel-tabs__list", "harvest.md"); await see(".cl-panel-tabs__list", "Pear calendar");
+      if (!await page<boolean>("document.querySelectorAll('.cl-panel-tabs__list [role=menuitemradio]').length === document.querySelectorAll('[data-panel-tab]').length")) throw new Error("Missing open tab");
+    });
+    await row("select", "Choose the file from that list", "The file opens at its own tab", async () => {
+      await press(".cl-panel-tabs__list [role=menuitemradio]", "harvest.md");
+      await see(".cl-files__viewer", "Autumn pears");
+    });
+    await key("Escape", 27);
     await row("window", "Open the other session in its own window", "Two app windows, with the other reply in the new one", async () => {
       const c = await cdp.sessionRowCenter(doc, b);
       if (!c) throw new Error("Missing session row");
