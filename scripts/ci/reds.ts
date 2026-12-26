@@ -5,7 +5,7 @@
 //   bun scripts/ci/reds.ts --repo owner/name [--summary <file>] [--fail]   the same; also as a run's summary, and exits 1 when anything is red
 //                                                                          (.github/workflows/nightly-lane-int.yml, each time it starts the runs)
 //   bun scripts/ci/reds.ts --repo owner/name --unasked [--summary <file>]  of the kinds main's gate does not ask for alone, for the summary of a landing
-//                                                                          (ci.yml `already-tested`): it holds nothing up, and nobody lands without seeing it
+//                                                                          (ci.yml `unasked`): it holds nothing up, and nobody lands without seeing it
 //
 // "Finished": a cancelled run is none, as in full-run.ts. "Since": the same row of the same job in the kind's earlier finished runs, newest first, until
 // one passed it, with the changes that came in between: one of them made it red. A run in which the job or the row did not run says nothing either way; at most RUNS_BACK runs are looked at.
