@@ -159,7 +159,8 @@ enum Records {
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
                                        failure: r.failure, sideOf: r.sideOf, placed: r.placed ? true : nil, under: r.under, seen: r.seen, chat: r.chat,
                                        version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) },
-                                       branchOf: r.branchOf, startedBy: r.startedBy)
+                                       branchOf: r.branchOf, startedBy: r.startedBy,
+                                       inputQuestion: r.inputQuestion.map { MossPhoneKit.InputQuestion(seq: $0.seq, start: $0.start, end: $0.end) })
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {

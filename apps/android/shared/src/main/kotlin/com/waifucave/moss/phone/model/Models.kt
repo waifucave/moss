@@ -374,6 +374,9 @@ enum class SessionStatus { starting, ready, prompting, cancelling, idle, stopped
 /** [app]: the app the person is using, which the session waits for; nobody has to answer anything. */
 data class SessionWaiting(val tasks: Int, val children: Int, val app: String? = null)
 
+/** Half-open UTF-16 range in the assistant message numbered [seq]. */
+data class InputQuestion(val seq: Long, val start: Long, val end: Long)
+
 data class NeedsYou(val cards: Int, val questions: Int) {
     val total: Int get() = cards + questions
 }
@@ -428,6 +431,7 @@ data class SessionRow(
     val branchOf: String? = null,
     /** The session whose agent started it: it stands under that one until the person puts it elsewhere. */
     val startedBy: String? = null,
+    val inputQuestion: InputQuestion? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
