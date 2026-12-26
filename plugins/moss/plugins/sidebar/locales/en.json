@@ -146,6 +146,17 @@
     "moss.sidebar.waiting": "Waiting for {work}",
     "moss.sidebar.waitAnswer": "Waiting for your answer",
     "moss.sidebar.waitUnsaved": "Waiting for unsaved work",
-    "moss.sidebar.waitApp": "Waiting for MOSS"
+    "moss.sidebar.waitApp": "Waiting for MOSS",
+    "moss.sidebar.dynamic.now": "Just now",
+    "moss.sidebar.dynamic.minutes": "{min} min ago",
+    "moss.sidebar.dynamic.agent": "Agent",
+    "moss.sidebar.dynamic.pinned": "Pinned",
+    "moss.sidebar.dynamic.projects": "Projects",
+    "moss.sidebar.dynamic.hours": "{hours} h ago",
+    "moss.sidebar.dynamic.done": "Done",
+    "moss.sidebar.dynamic.inProgress": "In progress",
+    "moss.sidebar.dynamic.needsInput": "Needs input",
+    "moss.sidebar.dynamic.blocked": "Blocked",
+    "moss.sidebar.dynamic.review": "Ready for review"
   }
 }

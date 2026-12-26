@@ -142,6 +142,17 @@
     "moss.sidebar.waiting": "{work}の終了待ち",
     "moss.sidebar.waitAnswer": "回答待ち",
     "moss.sidebar.waitUnsaved": "作業の保存待ち",
-    "moss.sidebar.waitApp": "MOSSの応答待ち"
+    "moss.sidebar.waitApp": "MOSSの応答待ち",
+    "moss.sidebar.dynamic.now": "たった今",
+    "moss.sidebar.dynamic.minutes": "{min}分前",
+    "moss.sidebar.dynamic.agent": "エージェント",
+    "moss.sidebar.dynamic.pinned": "ピン留め済み",
+    "moss.sidebar.dynamic.projects": "プロジェクト",
+    "moss.sidebar.dynamic.hours": "{hours}時間前",
+    "moss.sidebar.dynamic.done": "完了",
+    "moss.sidebar.dynamic.inProgress": "進行中",
+    "moss.sidebar.dynamic.needsInput": "入力待ち",
+    "moss.sidebar.dynamic.blocked": "保留中",
+    "moss.sidebar.dynamic.review": "レビュー待ち"
   }
 }

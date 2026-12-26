@@ -141,3 +141,16 @@ export const S = {
   takeover: (main: string, here: string) => t("moss.sidebar.takeover", { main, here }),
   get offline() { return t("moss.sidebar.offline"); },
 };
+
+/** The engine's five status labels are display words. Keep the original label
+ * for grouping, editing and sending back to the engine. */
+export function labelText(value: string): string {
+  switch (value) {
+    case "Done": return t("moss.sidebar.dynamic.done");
+    case "In progress": return t("moss.sidebar.dynamic.inProgress");
+    case "Needs input": return t("moss.sidebar.dynamic.needsInput");
+    case "Blocked": return t("moss.sidebar.dynamic.blocked");
+    case "Ready for review": return t("moss.sidebar.dynamic.review");
+    default: return value;
+  }
+}
