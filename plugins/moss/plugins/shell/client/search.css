@@ -87,7 +87,7 @@
 }
 
 .cl-search__field::placeholder {
-  color: var(--moss-color-text-muted);
+  color: light-dark(var(--moss-color-text-muted), color-mix(in srgb, var(--moss-color-text) 48%, transparent));
 }
 
 .cl-search__close {
@@ -108,7 +108,6 @@
 .cl-search__kinds {
   display: flex;
   flex: none;
-  gap: 2px;
   padding: 0 24px 15px;
   overflow-x: auto;
   border-bottom: var(--moss-line-width) solid var(--cl-search-line);
@@ -476,7 +475,7 @@
 .cl-search__key {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 7.5px;
   padding: 0;
   border: none;
   background: transparent;
@@ -508,13 +507,18 @@ button.cl-search__key:hover {
   box-sizing: border-box;
   min-width: 18px;
   height: 18px;
-  padding: 0 3.5px;
+  padding: 0;
   /* Clear on the raised ground. */
   border: var(--moss-line-width) solid color-mix(in srgb, var(--moss-color-text) 14%, transparent);
   border-radius: 4px;
   font: inherit;
   line-height: 16px;
   text-align: center;
+}
+
+/* A key with a name; one sign alone stands in a square. */
+.cl-search__keys kbd[data-word] {
+  padding: 0 3.5px;
 }
 
 /* Return drawn as a sign (Windows): as wide as a letter, level with the words beside it. */

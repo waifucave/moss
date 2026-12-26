@@ -265,7 +265,7 @@ export function SearchWindow(p: SearchProps) {
   useEffect(() => { if (hadMenu.current && menu === undefined) field.current?.focus(); hadMenu.current = menu !== undefined; }, [menu]);
 
   const key = (word: string, keys: readonly string[], act?: () => void) => {
-    const inner = <>{word}<span className="cl-search__caps">{keys.map((k) => <kbd key={k}>{k === "↵" ? returnSign() : k}</kbd>)}</span></>;
+    const inner = <>{word}<span className="cl-search__caps">{keys.map((k) => <kbd key={k} data-word={k.length > 1 || undefined}>{k === "↵" ? returnSign() : k}</kbd>)}</span></>;
     return act === undefined ? <span className="cl-search__key">{inner}</span> : <button type="button" tabIndex={-1} className="cl-search__key" onMouseDown={(e) => e.preventDefault()} onClick={act}>{inner}</button>;
   };
   const alt = onMac() ? "⌥" : "Alt";
